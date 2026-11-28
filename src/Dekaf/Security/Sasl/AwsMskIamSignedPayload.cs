@@ -37,12 +37,12 @@ internal static class AwsMskIamSignedPayload
             throw new ArgumentOutOfRangeException(nameof(expiration), "Expiration is too large");
         }
 
-        var utc = now.ToUniversalTime();
-        var dateStamp = utc.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        var amzDate = utc.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
-        var expires = ((int)expiration.TotalSeconds).ToString(CultureInfo.InvariantCulture);
-        var credentialScope = $"{dateStamp}/{region}/{Service}/aws4_request";
-        var credential = $"{credentials.AccessKeyId}/{credentialScope}";
+        DateTimeOffset utc = now.ToUniversalTime();
+        string dateStamp = utc.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        string amzDate = utc.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
+        string expires = ((int)expiration.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        string credentialScope = $"{dateStamp}/{region}/{Service}/aws4_request";
+        string credential = $"{credentials.AccessKeyId}/{credentialScope}";
 
         var queryParameters = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
@@ -59,15 +59,15 @@ internal static class AwsMskIamSignedPayload
             queryParameters["X-Amz-Security-Token"] = credentials.SessionToken;
         }
 
-        var canonicalRequest = CreateCanonicalRequest(queryParameters, host);
-        var stringToSign = string.Join(
+        string canonicalRequest = CreateCanonicalRequest(queryParameters, host);
+        string stringToSign = string.Join(
             "\n",
             Algorithm,
             amzDate,
             credentialScope,
             Hex(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalRequest))));
 
-        var signature = CalculateSignature(credentials.SecretAccessKey, dateStamp, region, stringToSign);
+        string signature = CalculateSignature(credentials.SecretAccessKey, dateStamp, region, stringToSign);
 
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -98,7 +98,7 @@ internal static class AwsMskIamSignedPayload
         SortedDictionary<string, string> queryParameters,
         string host)
     {
-        var canonicalQuery = string.Join(
+        string canonicalQuery = string.Join(
             "&",
             queryParameters.Select(pair => $"{UriEncode(pair.Key)}={UriEncode(pair.Value)}"));
 
@@ -118,10 +118,10 @@ internal static class AwsMskIamSignedPayload
         string region,
         string stringToSign)
     {
-        var dateKey = Hmac(Encoding.UTF8.GetBytes("AWS4" + secretAccessKey), dateStamp);
-        var dateRegionKey = Hmac(dateKey, region);
-        var dateRegionServiceKey = Hmac(dateRegionKey, Service);
-        var signingKey = Hmac(dateRegionServiceKey, "aws4_request");
+        byte[] dateKey = Hmac(Encoding.UTF8.GetBytes("AWS4" + secretAccessKey), dateStamp);
+        byte[] dateRegionKey = Hmac(dateKey, region);
+        byte[] dateRegionServiceKey = Hmac(dateRegionKey, Service);
+        byte[] signingKey = Hmac(dateRegionServiceKey, "aws4_request");
         return Hex(Hmac(signingKey, stringToSign));
     }
 
@@ -137,10 +137,10 @@ internal static class AwsMskIamSignedPayload
 
     private static string UriEncode(string value)
     {
-        var bytes = Encoding.UTF8.GetBytes(value);
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
         var builder = new StringBuilder(bytes.Length);
 
-        foreach (var b in bytes)
+        foreach (byte b in bytes)
         {
             if ((b >= 'A' && b <= 'Z') ||
                 (b >= 'a' && b <= 'z') ||

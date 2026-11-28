@@ -107,11 +107,11 @@ public sealed class Headers : IReadOnlyList<Header>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get
         {
-            var source = _serializationSource;
-            var headerCount = source?._headers.Count ?? _headers.Count;
-            var count = headerCount;
-            var traceparentIndex = source?._deferredTraceparentIndex ?? _deferredTraceparentIndex;
-            var tracestateIndex = source?._deferredTracestateIndex ?? _deferredTracestateIndex;
+            Headers? source = _serializationSource;
+            int headerCount = source?._headers.Count ?? _headers.Count;
+            int count = headerCount;
+            int traceparentIndex = source?._deferredTraceparentIndex ?? _deferredTraceparentIndex;
+            int tracestateIndex = source?._deferredTracestateIndex ?? _deferredTracestateIndex;
             if ((uint)traceparentIndex < (uint)headerCount)
             {
                 count--;
@@ -140,16 +140,16 @@ public sealed class Headers : IReadOnlyList<Header>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Header GetSerializationHeader(int index)
     {
-        var source = _serializationSource;
-        var headers = source?._headers ?? _headers;
-        var stagedCount = _stagedHeaderCount;
+        Headers? source = _serializationSource;
+        List<Header> headers = source?._headers ?? _headers;
+        int stagedCount = _stagedHeaderCount;
         if (stagedCount == 0)
         {
             return headers[index];
         }
 
-        var traceparentIndex = source?._deferredTraceparentIndex ?? _deferredTraceparentIndex;
-        var insertionIndex = traceparentIndex >= 0 ? traceparentIndex : headers.Count;
+        int traceparentIndex = source?._deferredTraceparentIndex ?? _deferredTraceparentIndex;
+        int insertionIndex = traceparentIndex >= 0 ? traceparentIndex : headers.Count;
         if (index < insertionIndex)
         {
             return headers[index];
@@ -166,12 +166,12 @@ public sealed class Headers : IReadOnlyList<Header>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void CopySerializationHeadersTo(Header[] destination)
     {
-        var source = _serializationSource;
-        var headers = source?._headers ?? _headers;
-        var stagedCount = _stagedHeaderCount;
+        Headers? source = _serializationSource;
+        List<Header> headers = source?._headers ?? _headers;
+        int stagedCount = _stagedHeaderCount;
         if (stagedCount == 0)
         {
-            for (var i = 0; i < headers.Count; i++)
+            for (int i = 0; i < headers.Count; i++)
             {
                 destination[i] = headers[i];
             }
@@ -179,19 +179,19 @@ public sealed class Headers : IReadOnlyList<Header>
             return;
         }
 
-        var traceparentIndex = source?._deferredTraceparentIndex ?? _deferredTraceparentIndex;
-        var insertionIndex = traceparentIndex >= 0 ? traceparentIndex : headers.Count;
-        for (var i = 0; i < insertionIndex; i++)
+        int traceparentIndex = source?._deferredTraceparentIndex ?? _deferredTraceparentIndex;
+        int insertionIndex = traceparentIndex >= 0 ? traceparentIndex : headers.Count;
+        for (int i = 0; i < insertionIndex; i++)
         {
             destination[i] = headers[i];
         }
 
-        for (var i = 0; i < stagedCount; i++)
+        for (int i = 0; i < stagedCount; i++)
         {
             destination[insertionIndex + i] = GetStagedHeader(i);
         }
 
-        for (var i = insertionIndex; i < headers.Count; i++)
+        for (int i = insertionIndex; i < headers.Count; i++)
         {
             destination[stagedCount + i] = headers[i];
         }
@@ -230,10 +230,10 @@ public sealed class Headers : IReadOnlyList<Header>
     public Header? GetFirst(string key)
     {
         // Manual loop to avoid closure allocation from lambda predicate.
-        var count = Count;
-        for (var index = 0; index < count; index++)
+        int count = Count;
+        for (int index = 0; index < count; index++)
         {
-            var header = GetSerializationHeader(index);
+            Header header = GetSerializationHeader(index);
             if (header.Key == key)
             {
                 return header;
@@ -251,10 +251,10 @@ public sealed class Headers : IReadOnlyList<Header>
     {
         // Use iterator method for zero-allocation deferred execution.
         // The state machine is only allocated when the caller enumerates.
-        var count = Count;
-        for (var index = 0; index < count; index++)
+        int count = Count;
+        for (int index = 0; index < count; index++)
         {
-            var header = GetSerializationHeader(index);
+            Header header = GetSerializationHeader(index);
             if (header.Key == key)
             {
                 yield return header;
@@ -267,7 +267,7 @@ public sealed class Headers : IReadOnlyList<Header>
     /// </summary>
     public string? GetFirstAsString(string key)
     {
-        var header = GetFirst(key);
+        Header? header = GetFirst(key);
         return header?.GetValueAsString();
     }
 
@@ -314,7 +314,7 @@ public sealed class Headers : IReadOnlyList<Header>
     {
         if (_serializationSource is not null)
         {
-            var firstMatch = FindFirstSerializationMatch(ref matcher);
+            int firstMatch = FindFirstSerializationMatch(ref matcher);
             if (firstMatch >= 0)
             {
                 MaterializeWithout(ref matcher, firstMatch);
@@ -332,8 +332,8 @@ public sealed class Headers : IReadOnlyList<Header>
     private void RemoveMatchingHeaders<TMatcher>(ref TMatcher matcher)
         where TMatcher : struct, IHeaderMatcher
     {
-        var count = _headers.Count;
-        var first = 0;
+        int count = _headers.Count;
+        int first = 0;
         while (first < count && !matcher.IsMatch(_headers[first]))
         {
             first++;
@@ -344,12 +344,12 @@ public sealed class Headers : IReadOnlyList<Header>
             return;
         }
 
-        var traceparentIndex = _deferredTraceparentIndex;
-        var tracestateIndex = _deferredTracestateIndex;
-        var keySchemaIdentityIndex = _keySchemaIdentityIndex;
-        var valueSchemaIdentityIndex = _valueSchemaIdentityIndex;
-        var newTraceparentIndex = traceparentIndex < first ? traceparentIndex : -1;
-        var newTracestateIndex = tracestateIndex < first ? tracestateIndex : -1;
+        int traceparentIndex = _deferredTraceparentIndex;
+        int tracestateIndex = _deferredTracestateIndex;
+        int keySchemaIdentityIndex = _keySchemaIdentityIndex;
+        int valueSchemaIdentityIndex = _valueSchemaIdentityIndex;
+        int newTraceparentIndex = traceparentIndex < first ? traceparentIndex : -1;
+        int newTracestateIndex = tracestateIndex < first ? tracestateIndex : -1;
         if (keySchemaIdentityIndex >= first)
         {
             _keySchemaIdentityIndex = -1;
@@ -360,10 +360,10 @@ public sealed class Headers : IReadOnlyList<Header>
             _valueSchemaIdentityIndex = -1;
         }
 
-        var retained = first;
-        for (var index = first + 1; index < count; index++)
+        int retained = first;
+        for (int index = first + 1; index < count; index++)
         {
-            var header = _headers[index];
+            Header header = _headers[index];
             if (matcher.IsMatch(header))
             {
                 continue;
@@ -487,7 +487,7 @@ public sealed class Headers : IReadOnlyList<Header>
     private void RestoreTraceAware(in Checkpoint checkpoint)
     {
         RemoveDeferredTraceContext(checkpoint.DeferredTraceContextVersion);
-        var countWithoutTraceContext = CountWithoutDeferredTraceContext;
+        int countWithoutTraceContext = CountWithoutDeferredTraceContext;
         if ((uint)checkpoint.Count > (uint)countWithoutTraceContext)
         {
             throw new ArgumentOutOfRangeException(nameof(checkpoint));
@@ -546,7 +546,7 @@ public sealed class Headers : IReadOnlyList<Header>
         }
 
         _deferredTraceparentIndex = _headers.Count;
-        var version = unchecked(_nextDeferredTraceContextVersion + 1);
+        int version = unchecked(_nextDeferredTraceContextVersion + 1);
         if (version == 0)
         {
             version = 1;
@@ -604,8 +604,8 @@ public sealed class Headers : IReadOnlyList<Header>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void RemoveCurrentDeferredTraceContext()
     {
-        var traceparentIndex = _deferredTraceparentIndex;
-        var tracestateIndex = _deferredTracestateIndex;
+        int traceparentIndex = _deferredTraceparentIndex;
+        int tracestateIndex = _deferredTracestateIndex;
         _deferredTraceContextVersion = 0;
         if (traceparentIndex < 0 && tracestateIndex < 0)
         {
@@ -637,15 +637,15 @@ public sealed class Headers : IReadOnlyList<Header>
                 ? _headers[_deferredTracestateIndex]
                 : default,
             _deferredTraceContextVersion);
-        var depth = _deferredTraceContextDepth;
+        int depth = _deferredTraceContextDepth;
         if (depth == 0)
         {
             _previousDeferredTraceContext = checkpoint;
         }
         else
         {
-            var stackIndex = depth - 1;
-            var stack = _deferredTraceContextStack;
+            int stackIndex = depth - 1;
+            DeferredTraceContextCheckpoint[]? stack = _deferredTraceContextStack;
             if (stack is null)
             {
                 stack = new DeferredTraceContextCheckpoint[2];
@@ -666,7 +666,7 @@ public sealed class Headers : IReadOnlyList<Header>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void RestorePreviousDeferredTraceContext()
     {
-        var depth = _deferredTraceContextDepth;
+        int depth = _deferredTraceContextDepth;
         if (depth == 0)
         {
             return;
@@ -681,7 +681,7 @@ public sealed class Headers : IReadOnlyList<Header>
         }
         else
         {
-            var stackIndex = depth - 1;
+            int stackIndex = depth - 1;
             checkpoint = _deferredTraceContextStack![stackIndex];
             _deferredTraceContextStack[stackIndex] = default;
         }
@@ -735,8 +735,8 @@ public sealed class Headers : IReadOnlyList<Header>
     private int FindFirstSerializationMatch<TMatcher>(ref TMatcher matcher)
         where TMatcher : struct, IHeaderMatcher
     {
-        var count = SerializationCount;
-        for (var index = 0; index < count; index++)
+        int count = SerializationCount;
+        for (int index = 0; index < count; index++)
         {
             if (matcher.IsMatch(GetSerializationHeader(index)))
             {
@@ -751,27 +751,27 @@ public sealed class Headers : IReadOnlyList<Header>
     private void MaterializeWithout<TMatcher>(ref TMatcher matcher, int firstMatch)
         where TMatcher : struct, IHeaderMatcher
     {
-        var count = SerializationCount;
-        var source = _serializationSource!;
+        int count = SerializationCount;
+        Headers source = _serializationSource!;
         _headers.Clear();
         if (_headers.Capacity < count)
         {
             _headers.Capacity = count;
         }
 
-        var traceparentIndex = -1;
-        var tracestateIndex = -1;
+        int traceparentIndex = -1;
+        int tracestateIndex = -1;
         _keySchemaIdentityIndex = -1;
         _valueSchemaIdentityIndex = -1;
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
-            var header = GetSerializationHeader(index);
+            Header header = GetSerializationHeader(index);
             if (index == firstMatch || (index > firstMatch && matcher.IsMatch(header)))
             {
                 continue;
             }
 
-            var materializedIndex = _headers.Count;
+            int materializedIndex = _headers.Count;
             _headers.Add(header);
             if (header.HasDeferredTraceparent)
             {
@@ -796,11 +796,11 @@ public sealed class Headers : IReadOnlyList<Header>
     private void RemoveStagedHeaders<TMatcher>(ref TMatcher matcher)
         where TMatcher : struct, IHeaderMatcher
     {
-        var count = _stagedHeaderCount;
-        var retained = 0;
-        for (var index = 0; index < count; index++)
+        int count = _stagedHeaderCount;
+        int retained = 0;
+        for (int index = 0; index < count; index++)
         {
-            var header = GetStagedHeader(index);
+            Header header = GetStagedHeader(index);
             if (!matcher.IsMatch(header))
             {
                 SetStagedHeader(retained++, header);
@@ -812,7 +812,7 @@ public sealed class Headers : IReadOnlyList<Header>
             return;
         }
 
-        for (var index = retained; index < count; index++)
+        for (int index = retained; index < count; index++)
         {
             SetStagedHeader(index, default);
         }
@@ -898,9 +898,9 @@ public sealed class Headers : IReadOnlyList<Header>
     {
         _stagedKeySchemaIdentityIndex = -1;
         _stagedValueSchemaIdentityIndex = -1;
-        for (var index = 0; index < _stagedHeaderCount; index++)
+        for (int index = 0; index < _stagedHeaderCount; index++)
         {
-            var key = GetStagedHeader(index).Key;
+            string key = GetStagedHeader(index).Key;
             if (string.Equals(key, KeySchemaIdentityHeader, StringComparison.Ordinal))
             {
                 _stagedKeySchemaIdentityIndex = index;
@@ -921,7 +921,7 @@ public sealed class Headers : IReadOnlyList<Header>
             return;
         }
 
-        var traceparentIndex = _deferredTraceparentIndex;
+        int traceparentIndex = _deferredTraceparentIndex;
         if (traceparentIndex < 0)
         {
             _headers.Add(header);
@@ -935,8 +935,8 @@ public sealed class Headers : IReadOnlyList<Header>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddHeaderBeforeDeferredTraceContext(Header header, int traceparentIndex)
     {
-        var traceparent = _headers[traceparentIndex];
-        var tracestateIndex = _deferredTracestateIndex;
+        Header traceparent = _headers[traceparentIndex];
+        int tracestateIndex = _deferredTracestateIndex;
         if (tracestateIndex < 0)
         {
             _headers.Add(traceparent);
@@ -945,7 +945,7 @@ public sealed class Headers : IReadOnlyList<Header>
         }
         else
         {
-            var tracestate = _headers[tracestateIndex];
+            Header tracestate = _headers[tracestateIndex];
             _headers.Add(tracestate);
             _headers[traceparentIndex] = header;
             _headers[tracestateIndex] = traceparent;
@@ -959,7 +959,7 @@ public sealed class Headers : IReadOnlyList<Header>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryGetLastSchemaIdentity(SerializationComponent component, out Header header)
     {
-        var stagedIndex = component switch
+        int stagedIndex = component switch
         {
             SerializationComponent.Key => _stagedKeySchemaIdentityIndex,
             SerializationComponent.Value => _stagedValueSchemaIdentityIndex,
@@ -971,11 +971,11 @@ public sealed class Headers : IReadOnlyList<Header>
             return true;
         }
 
-        var source = _serializationSource;
-        var index = component == SerializationComponent.Key
+        Headers? source = _serializationSource;
+        int index = component == SerializationComponent.Key
             ? source?._keySchemaIdentityIndex ?? _keySchemaIdentityIndex
             : source?._valueSchemaIdentityIndex ?? _valueSchemaIdentityIndex;
-        var headers = source?._headers ?? _headers;
+        List<Header> headers = source?._headers ?? _headers;
         if ((uint)index < (uint)headers.Count)
         {
             header = headers[index];
@@ -989,7 +989,7 @@ public sealed class Headers : IReadOnlyList<Header>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AddStagedRecordHeader(Header header)
     {
-        var stagedIndex = _stagedHeaderCount;
+        int stagedIndex = _stagedHeaderCount;
         if (stagedIndex == 0)
         {
             _stagedHeader0 = header;
@@ -1004,7 +1004,7 @@ public sealed class Headers : IReadOnlyList<Header>
         }
 
         _stagedHeaderCount = stagedIndex + 1;
-        var key = header.Key;
+        string key = header.Key;
         if (key.Length == KeySchemaIdentityHeader.Length
             && string.Equals(key, KeySchemaIdentityHeader, StringComparison.Ordinal))
         {
@@ -1048,7 +1048,7 @@ public sealed class Headers : IReadOnlyList<Header>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddStagedOverflowHeader(Header header, int overflowIndex)
     {
-        var overflow = _stagedHeaderOverflow;
+        Header[]? overflow = _stagedHeaderOverflow;
         if (overflow is null)
         {
             overflow = ArrayPool<Header>.Shared.Rent(4);
@@ -1056,7 +1056,7 @@ public sealed class Headers : IReadOnlyList<Header>
         }
         else if (overflowIndex == overflow.Length)
         {
-            var resized = ArrayPool<Header>.Shared.Rent(checked(overflow.Length * 2));
+            Header[] resized = ArrayPool<Header>.Shared.Rent(checked(overflow.Length * 2));
             overflow.AsSpan().CopyTo(resized);
             ArrayPool<Header>.Shared.Return(overflow, clearArray: true);
             overflow = resized;
@@ -1069,7 +1069,7 @@ public sealed class Headers : IReadOnlyList<Header>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ReturnStagedHeaderOverflow()
     {
-        var overflow = _stagedHeaderOverflow;
+        Header[]? overflow = _stagedHeaderOverflow;
         if (overflow is null)
         {
             return;
@@ -1089,15 +1089,15 @@ public sealed class Headers : IReadOnlyList<Header>
             _stagedHeaderCount,
             _stagedKeySchemaIdentityIndex,
             _stagedValueSchemaIdentityIndex);
-        var depth = _stagedRecordHeadersDepth;
+        int depth = _stagedRecordHeadersDepth;
         if (depth == 0)
         {
             _previousStagedRecordHeaders = checkpoint;
         }
         else
         {
-            var stackIndex = depth - 1;
-            var stack = _stagedRecordHeadersStack;
+            int stackIndex = depth - 1;
+            StagedRecordHeadersCheckpoint[]? stack = _stagedRecordHeadersStack;
             if (stack is null)
             {
                 stack = new StagedRecordHeadersCheckpoint[2];
@@ -1119,7 +1119,7 @@ public sealed class Headers : IReadOnlyList<Header>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void RestorePreviousStagedRecordHeaders()
     {
-        var depth = _stagedRecordHeadersDepth;
+        int depth = _stagedRecordHeadersDepth;
         if (depth == 0)
         {
             return;
@@ -1134,7 +1134,7 @@ public sealed class Headers : IReadOnlyList<Header>
         }
         else
         {
-            var stackIndex = depth - 1;
+            int stackIndex = depth - 1;
             checkpoint = _stagedRecordHeadersStack![stackIndex];
             _stagedRecordHeadersStack[stackIndex] = default;
         }
@@ -1155,7 +1155,7 @@ public sealed class Headers : IReadOnlyList<Header>
         _previousStagedRecordHeaders = default;
         if (_stagedRecordHeadersStack is not null)
         {
-            for (var index = 0; index < _stagedRecordHeadersDepth - 1; index++)
+            for (int index = 0; index < _stagedRecordHeadersDepth - 1; index++)
             {
                 ReturnStagedHeaderOverflow(_stagedRecordHeadersStack[index].Overflow);
             }
@@ -1196,9 +1196,9 @@ public sealed class Headers : IReadOnlyList<Header>
 
     private void InitializeSchemaIdentityIndexes()
     {
-        for (var index = _headers.Count - 1; index >= 0; index--)
+        for (int index = _headers.Count - 1; index >= 0; index--)
         {
-            var key = _headers[index].Key;
+            string key = _headers[index].Key;
             if (_keySchemaIdentityIndex < 0
                 && string.Equals(key, KeySchemaIdentityHeader, StringComparison.Ordinal))
             {
@@ -1234,7 +1234,7 @@ public sealed class Headers : IReadOnlyList<Header>
 
     private int FindLastSchemaIdentityIndex(string key, int count)
     {
-        for (var index = count - 1; index >= 0; index--)
+        for (int index = count - 1; index >= 0; index--)
         {
             if (string.Equals(_headers[index].Key, key, StringComparison.Ordinal))
             {
@@ -1287,7 +1287,7 @@ public sealed class Headers : IReadOnlyList<Header>
     /// <returns>This Headers instance for chaining.</returns>
     public Headers AddRange(IEnumerable<KeyValuePair<string, string>> headers)
     {
-        foreach (var kvp in headers)
+        foreach (KeyValuePair<string, string> kvp in headers)
         {
             Add(kvp.Key, kvp.Value);
         }
@@ -1354,8 +1354,8 @@ public sealed class Headers : IReadOnlyList<Header>
 
     public IEnumerator<Header> GetEnumerator()
     {
-        var count = Count;
-        for (var index = 0; index < count; index++)
+        int count = Count;
+        for (int index = 0; index < count; index++)
         {
             yield return GetSerializationHeader(index);
         }
@@ -1499,7 +1499,7 @@ public readonly record struct Header
         if (_deferredValue is null)
         {
 #if NETSTANDARD2_0
-            if (MemoryMarshal.TryGetArray(_value, out var segment))
+            if (MemoryMarshal.TryGetArray(_value, out ArraySegment<byte> segment))
             {
                 return Encoding.UTF8.GetString(
                     segment.Array!,
@@ -1555,9 +1555,9 @@ public readonly record struct Header
     private static byte[] EncodeTraceparent(object activity)
     {
 #if NETSTANDARD2_0
-        var value = new byte[TraceparentLength];
+        byte[] value = new byte[TraceparentLength];
 #else
-        var value = GC.AllocateUninitializedArray<byte>(TraceparentLength);
+        byte[] value = GC.AllocateUninitializedArray<byte>(TraceparentLength);
 #endif
         WriteTraceparentUnchecked(activity, value);
         return value;
@@ -1566,7 +1566,7 @@ public readonly record struct Header
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void WriteTraceparentUnchecked(object activity, Span<byte> destination)
     {
-        var writer = s_deferredTraceparentWriter
+        DeferredTraceparentWriter writer = s_deferredTraceparentWriter
             ?? throw new InvalidOperationException("Deferred traceparent writer is not configured.");
         writer(activity, destination);
     }

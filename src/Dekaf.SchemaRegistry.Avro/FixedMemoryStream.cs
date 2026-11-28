@@ -32,7 +32,7 @@ internal sealed class FixedMemoryStream : Stream
 
     public override void Write(byte[] buffer, int offset, int count)
     {
-        var newPosition = _position + count;
+        int newPosition = _position + count;
         if (newPosition > _memory.Length)
         {
             throw new FixedMemoryStreamOverflowException(newPosition);
@@ -44,7 +44,7 @@ internal sealed class FixedMemoryStream : Stream
 
     public override void Write(ReadOnlySpan<byte> buffer)
     {
-        var newPosition = _position + buffer.Length;
+        int newPosition = _position + buffer.Length;
         if (newPosition > _memory.Length)
         {
             throw new FixedMemoryStreamOverflowException(newPosition);
@@ -56,7 +56,7 @@ internal sealed class FixedMemoryStream : Stream
 
     public override void WriteByte(byte value)
     {
-        var newPosition = _position + 1;
+        int newPosition = _position + 1;
         if (newPosition > _memory.Length)
         {
             throw new FixedMemoryStreamOverflowException(newPosition);

@@ -53,7 +53,7 @@ public sealed class OAuthBearerAuthenticator : ISaslAuthenticator
     /// </remarks>
     public ValueTask<OAuthBearerToken> GetTokenAsync(CancellationToken cancellationToken = default)
     {
-        var cachedToken = Volatile.Read(ref _currentToken);
+        OAuthBearerToken? cachedToken = Volatile.Read(ref _currentToken);
         return cachedToken is not null && !cachedToken.IsExpired(bufferSeconds: 60)
             ? new ValueTask<OAuthBearerToken>(cachedToken)
             : RefreshTokenAsync(cachedToken, cancellationToken);
@@ -69,7 +69,7 @@ public sealed class OAuthBearerAuthenticator : ISaslAuthenticator
         Task? refreshCompleted = null;
         lock (_tokenLock)
         {
-            var cachedToken = _currentToken;
+            OAuthBearerToken? cachedToken = _currentToken;
             // Only a replacement token can invalidate the caller's expired-cache observation.
             if (!ReferenceEquals(cachedToken, observedToken) && cachedToken is not null && !cachedToken.IsExpired(bufferSeconds: 60))
             {
@@ -94,10 +94,10 @@ public sealed class OAuthBearerAuthenticator : ISaslAuthenticator
         // Invoke user code outside the lock; only genuinely overlapping callers need a signal.
         try
         {
-            var pendingToken = _tokenProvider(cancellationToken);
+            ValueTask<OAuthBearerToken> pendingToken = _tokenProvider(cancellationToken);
             if (pendingToken.IsCompletedSuccessfully)
             {
-                var token = pendingToken.GetAwaiter().GetResult();
+                OAuthBearerToken token = pendingToken.GetAwaiter().GetResult();
                 CompleteRefresh(token);
                 return new ValueTask<OAuthBearerToken>(token);
             }
@@ -200,7 +200,7 @@ public sealed class OAuthBearerAuthenticator : ISaslAuthenticator
         // Extension key/value pairs, each terminated by SOH
         if (token.Extensions is { Count: > 0 })
         {
-            foreach (var (key, value) in token.Extensions)
+            foreach ((string? key, string? value) in token.Extensions)
             {
                 builder.Append(key);
                 builder.Append('=');
@@ -226,7 +226,7 @@ public sealed class OAuthBearerAuthenticator : ISaslAuthenticator
         // RFC 7628 errors use JSON, but malformed or unexpected nonempty replies must also fail.
         if (challenge.Length > 0)
         {
-            var errorResponse = Encoding.UTF8.GetString(challenge);
+            string errorResponse = Encoding.UTF8.GetString(challenge);
             throw new AuthenticationException($"OAUTHBEARER authentication failed: {errorResponse}");
         }
 

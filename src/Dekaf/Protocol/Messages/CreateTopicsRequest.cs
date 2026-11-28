@@ -102,14 +102,14 @@ public sealed class CreateTopicData
         writer.WriteInt16(ReplicationFactor);
 
         // Assignments
-        var assignments = Assignments ?? [];
+        IReadOnlyList<CreateTopicAssignment> assignments = Assignments ?? [];
         writer.WriteCompactArray(
             assignments,
             static (ref KafkaProtocolWriter w, CreateTopicAssignment a, short v) => a.Write(ref w, v),
             version);
 
         // Configs
-        var configs = Configs ?? [];
+        IReadOnlyList<CreateTopicConfig> configs = Configs ?? [];
         writer.WriteCompactArray(
             configs,
             static (ref KafkaProtocolWriter w, CreateTopicConfig c, short v) => c.Write(ref w, v),

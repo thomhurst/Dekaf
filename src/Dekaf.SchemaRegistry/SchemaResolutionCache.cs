@@ -34,7 +34,7 @@ internal sealed class SchemaResolutionCache<TValue>
         _cache = new ConcurrentDictionary<SchemaResolutionKey, TValue>(
             concurrencyLevel: 1, capacity: Math.Min(maxCachedEntries, 31), SchemaResolutionKeyComparer.Instance);
         // Avoid repeated small-table growth while keeping sparse, large-capacity caches cheap.
-        var initialCapacity = cacheCompletedResolutions ? Math.Min(maxCachedEntries, 16) : 0;
+        int initialCapacity = cacheCompletedResolutions ? Math.Min(maxCachedEntries, 16) : 0;
         _evictionEntries = new Dictionary<SchemaResolutionKey, int>(
             initialCapacity, SchemaResolutionKeyComparer.Instance);
         _evictionNodes = initialCapacity == 0 ? [] : new EvictionNode[initialCapacity];
@@ -90,21 +90,21 @@ internal sealed class SchemaResolutionCache<TValue>
         CancellationToken cancellationToken)
     {
         var key = new SchemaResolutionKey(subject, schema, scope);
-        if (_cache.TryGetValue(key, out var cached))
+        if (_cache.TryGetValue(key, out TValue? cached))
         {
             return new ValueTask<TValue>(cached);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var entry = GetOrAddInFlight(key, state, resolve);
+        Entry entry = GetOrAddInFlight(key, state, resolve);
         if (_cache.TryGetValue(key, out cached))
         {
             RemoveInFlight(key, entry);
             return new ValueTask<TValue>(cached);
         }
 
-        var task = entry.Resolution.Value;
+        Task<TValue> task = entry.Resolution.Value;
         if (task.IsCompletedSuccessfully)
         {
             return new ValueTask<TValue>(task.Result);
@@ -132,19 +132,19 @@ internal sealed class SchemaResolutionCache<TValue>
         TimeSpan timeout)
     {
         var key = new SchemaResolutionKey(subject, schema, scope);
-        if (_cache.TryGetValue(key, out var cached))
+        if (_cache.TryGetValue(key, out TValue? cached))
         {
             return cached;
         }
 
-        var entry = GetOrAddInFlight(key, state, resolve);
+        Entry entry = GetOrAddInFlight(key, state, resolve);
         if (_cache.TryGetValue(key, out cached))
         {
             RemoveInFlight(key, entry);
             return cached;
         }
 
-        var task = entry.Resolution.Value;
+        Task<TValue> task = entry.Resolution.Value;
         return task.IsCompletedSuccessfully
             ? task.Result
             : task.WaitAsync(timeout).ConfigureAwait(false).GetAwaiter().GetResult();
@@ -173,7 +173,7 @@ internal sealed class SchemaResolutionCache<TValue>
     {
         try
         {
-            var value = await resolve(state, key.Subject, key.Schema).ConfigureAwait(false);
+            TValue? value = await resolve(state, key.Subject, key.Schema).ConfigureAwait(false);
             CacheSuccessfulResolution(key, value);
             return value;
         }
@@ -205,7 +205,7 @@ internal sealed class SchemaResolutionCache<TValue>
 
             if (_cacheCount == _maxCachedEntries)
             {
-                var oldest = _evictionNodes[_oldestEntry].Key;
+                SchemaResolutionKey oldest = _evictionNodes[_oldestEntry].Key;
                 _cache.TryRemove(oldest, out _);
                 RemoveEvictionEntry(oldest);
             }
@@ -224,7 +224,7 @@ internal sealed class SchemaResolutionCache<TValue>
             {
                 if (_allocatedEntryCount == _evictionNodes.Length)
                 {
-                    var newCapacity = _evictionNodes.Length <= _maxCachedEntries / 2
+                    int newCapacity = _evictionNodes.Length <= _maxCachedEntries / 2
                         ? _evictionNodes.Length * 2
                         : _maxCachedEntries;
                     Array.Resize(ref _evictionNodes, newCapacity);
@@ -250,9 +250,9 @@ internal sealed class SchemaResolutionCache<TValue>
 
     private void RemoveEvictionEntry(SchemaResolutionKey key)
     {
-        var removed = _evictionEntries.Remove(key, out var index);
+        bool removed = _evictionEntries.Remove(key, out int index);
         System.Diagnostics.Debug.Assert(removed);
-        ref var node = ref _evictionNodes[index];
+        ref EvictionNode node = ref _evictionNodes[index];
         if (node.Previous >= 0)
         {
             _evictionNodes[node.Previous].Next = node.Next;
@@ -374,16 +374,16 @@ internal sealed class SchemaResolutionCache<TValue>
                 return true;
             }
 
-            var count = left?.Count ?? 0;
+            int count = left?.Count ?? 0;
             if (count != (right?.Count ?? 0))
             {
                 return false;
             }
 
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
-                var leftReference = left![index];
-                var rightReference = right![index];
+                SchemaReference leftReference = left![index];
+                SchemaReference rightReference = right![index];
                 if (!string.Equals(leftReference.Name, rightReference.Name, StringComparison.Ordinal) ||
                     !string.Equals(leftReference.Subject, rightReference.Subject, StringComparison.Ordinal) ||
                     leftReference.Version != rightReference.Version)
@@ -439,16 +439,16 @@ internal sealed class SchemaResolutionCache<TValue>
                 return true;
             }
 
-            var count = left?.Count ?? 0;
+            int count = left?.Count ?? 0;
             if (count != (right?.Count ?? 0))
             {
                 return false;
             }
 
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
-                var leftRule = left![index];
-                var rightRule = right![index];
+                SchemaRule leftRule = left![index];
+                SchemaRule rightRule = right![index];
                 if (!string.Equals(leftRule.Name, rightRule.Name, StringComparison.Ordinal) ||
                     !string.Equals(leftRule.Doc, rightRule.Doc, StringComparison.Ordinal) ||
                     leftRule.Kind != rightRule.Kind ||
@@ -477,7 +477,7 @@ internal sealed class SchemaResolutionCache<TValue>
                 return true;
             }
 
-            var count = left?.Count ?? 0;
+            int count = left?.Count ?? 0;
             if (count != (right?.Count ?? 0))
             {
                 return false;
@@ -495,9 +495,9 @@ internal sealed class SchemaResolutionCache<TValue>
                 return false;
             }
 
-            foreach (var pair in leftDictionary)
+            foreach (KeyValuePair<string, IReadOnlySet<string>> pair in leftDictionary)
             {
-                if (!rightDictionary.TryGetValue(pair.Key, out var rightTags) ||
+                if (!rightDictionary.TryGetValue(pair.Key, out IReadOnlySet<string>? rightTags) ||
                     !StringSetEquals(pair.Value, rightTags))
                 {
                     return false;
@@ -516,7 +516,7 @@ internal sealed class SchemaResolutionCache<TValue>
                 return true;
             }
 
-            var count = left?.Count ?? 0;
+            int count = left?.Count ?? 0;
             if (count != (right?.Count ?? 0))
             {
                 return false;
@@ -534,9 +534,9 @@ internal sealed class SchemaResolutionCache<TValue>
                 return false;
             }
 
-            foreach (var pair in leftDictionary)
+            foreach (KeyValuePair<string, string> pair in leftDictionary)
             {
-                if (!rightDictionary.TryGetValue(pair.Key, out var rightValue) ||
+                if (!rightDictionary.TryGetValue(pair.Key, out string? rightValue) ||
                     !string.Equals(pair.Value, rightValue, StringComparison.Ordinal))
                 {
                     return false;
@@ -555,7 +555,7 @@ internal sealed class SchemaResolutionCache<TValue>
                 return true;
             }
 
-            var count = left?.Count ?? 0;
+            int count = left?.Count ?? 0;
             if (count != (right?.Count ?? 0))
             {
                 return false;
@@ -573,7 +573,7 @@ internal sealed class SchemaResolutionCache<TValue>
                 return false;
             }
 
-            foreach (var value in leftSet)
+            foreach (string value in leftSet)
             {
                 if (!rightSet.Contains(value))
                 {
@@ -590,12 +590,12 @@ internal static class SchemaFingerprintCache
 {
     internal static int GetHashCode(Schema schema)
     {
-        if (schema.TryGetCachedFingerprint(out var cached))
+        if (schema.TryGetCachedFingerprint(out int cached))
         {
             return cached;
         }
 
-        var fingerprint = ComputeHashCode(schema);
+        int fingerprint = ComputeHashCode(schema);
         schema.CacheFingerprint(fingerprint);
         return fingerprint;
     }
@@ -607,9 +607,9 @@ internal static class SchemaFingerprintCache
         hash.Add(schema.SchemaString, StringComparer.Ordinal);
         if (schema.References is { } references)
         {
-            for (var index = 0; index < references.Count; index++)
+            for (int index = 0; index < references.Count; index++)
             {
-                var reference = references[index];
+                SchemaReference reference = references[index];
                 hash.Add(reference.Name, StringComparer.Ordinal);
                 hash.Add(reference.Subject, StringComparer.Ordinal);
                 hash.Add(reference.Version);
@@ -625,7 +625,7 @@ internal static class SchemaDataContractFingerprintCache
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int GetHashCode(Schema schema)
     {
-        if (schema.TryGetCachedFingerprint(out var cached))
+        if (schema.TryGetCachedFingerprint(out int cached))
         {
             return cached;
         }
@@ -636,7 +636,7 @@ internal static class SchemaDataContractFingerprintCache
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int ComputeAndCacheHashCode(Schema schema)
     {
-        var fingerprint = ComputeHashCode(schema);
+        int fingerprint = ComputeHashCode(schema);
         schema.CacheFingerprint(fingerprint);
         return fingerprint;
     }
@@ -654,11 +654,11 @@ internal static class SchemaDataContractFingerprintCache
 
     private static void AddReferences(ref HashCode hash, IReadOnlyList<SchemaReference>? references)
     {
-        var count = references?.Count ?? 0;
+        int count = references?.Count ?? 0;
         hash.Add(count);
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
-            var reference = references![index];
+            SchemaReference reference = references![index];
             hash.Add(reference.Name, StringComparer.Ordinal);
             hash.Add(reference.Subject, StringComparer.Ordinal);
             hash.Add(reference.Version);
@@ -694,11 +694,11 @@ internal static class SchemaDataContractFingerprintCache
 
     private static void AddRules(ref HashCode hash, IReadOnlyList<SchemaRule>? rules)
     {
-        var count = rules?.Count ?? 0;
+        int count = rules?.Count ?? 0;
         hash.Add(count);
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
-            var rule = rules![index];
+            SchemaRule rule = rules![index];
             hash.Add(rule.Name, StringComparer.Ordinal);
             hash.Add(rule.Doc, StringComparer.Ordinal);
             hash.Add(rule.Kind);
@@ -715,7 +715,7 @@ internal static class SchemaDataContractFingerprintCache
 
     private static int GetTagsHashCode(IReadOnlyDictionary<string, IReadOnlySet<string>>? tags)
     {
-        var count = tags?.Count ?? 0;
+        int count = tags?.Count ?? 0;
         if (count == 0)
         {
             return 0;
@@ -726,9 +726,9 @@ internal static class SchemaDataContractFingerprintCache
             return RuntimeHelpers.GetHashCode(tags!);
         }
 
-        var sum = 0;
-        var xor = 0;
-        foreach (var pair in dictionary)
+        int sum = 0;
+        int xor = 0;
+        foreach (KeyValuePair<string, IReadOnlySet<string>> pair in dictionary)
         {
             var entryHash = new HashCode();
             entryHash.Add(pair.Key, dictionary.Comparer);
@@ -741,7 +741,7 @@ internal static class SchemaDataContractFingerprintCache
 
     private static int GetStringDictionaryHashCode(IReadOnlyDictionary<string, string>? values)
     {
-        var count = values?.Count ?? 0;
+        int count = values?.Count ?? 0;
         if (count == 0)
         {
             return 0;
@@ -752,9 +752,9 @@ internal static class SchemaDataContractFingerprintCache
             return RuntimeHelpers.GetHashCode(values!);
         }
 
-        var sum = 0;
-        var xor = 0;
-        foreach (var pair in dictionary)
+        int sum = 0;
+        int xor = 0;
+        foreach (KeyValuePair<string, string> pair in dictionary)
         {
             var entryHash = new HashCode();
             entryHash.Add(pair.Key, dictionary.Comparer);
@@ -767,7 +767,7 @@ internal static class SchemaDataContractFingerprintCache
 
     private static int GetStringSetHashCode(IReadOnlySet<string>? values)
     {
-        var count = values?.Count ?? 0;
+        int count = values?.Count ?? 0;
         if (count == 0)
         {
             return 0;
@@ -778,11 +778,11 @@ internal static class SchemaDataContractFingerprintCache
             return RuntimeHelpers.GetHashCode(values!);
         }
 
-        var sum = 0;
-        var xor = 0;
-        foreach (var value in set)
+        int sum = 0;
+        int xor = 0;
+        foreach (string value in set)
         {
-            var valueHash = set.Comparer.GetHashCode(value);
+            int valueHash = set.Comparer.GetHashCode(value);
             AccumulateUnordered(valueHash, ref sum, ref xor);
         }
 

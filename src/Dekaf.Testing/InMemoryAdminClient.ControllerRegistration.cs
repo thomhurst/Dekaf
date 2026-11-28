@@ -12,7 +12,7 @@ public sealed partial class InMemoryAdminClient : IControllerRegistrationAdminCl
         CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(controllerId);
-        var timeoutMs = options?.TimeoutMs ?? UnregisterControllerOptions.DefaultTimeoutMs;
+        int timeoutMs = options?.TimeoutMs ?? UnregisterControllerOptions.DefaultTimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs, nameof(options));
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();

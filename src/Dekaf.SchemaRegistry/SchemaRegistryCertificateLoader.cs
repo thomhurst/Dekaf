@@ -45,14 +45,14 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
         ArgumentNullException.ThrowIfNull(config);
         Validate(config);
 
-        var caCertificates = LoadCaCertificates(config, out var ownsCaCertificates);
+        X509Certificate2Collection? caCertificates = LoadCaCertificates(config, out bool ownsCaCertificates);
         X509Certificate2Collection? clientCertificates = null;
-        var ownsClientCertificates = false;
+        bool ownsClientCertificates = false;
         try
         {
             clientCertificates = LoadClientCertificates(config, out ownsClientCertificates);
-            var clientCertificate = SelectClientCertificate(clientCertificates);
-            var clientIntermediateCertificates = GetIntermediateCertificates(
+            X509Certificate2? clientCertificate = SelectClientCertificate(clientCertificates);
+            X509Certificate2Collection? clientIntermediateCertificates = GetIntermediateCertificates(
                 clientCertificates,
                 clientCertificate);
             return new SchemaRegistryCertificateMaterial(
@@ -80,7 +80,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
 
     private static void Validate(SchemaRegistryTlsConfig config)
     {
-        var caSourceCount = CountSet(
+        int caSourceCount = CountSet(
             config.CaCertificatePath,
             config.CaCertificatePem,
             config.CaCertificate,
@@ -92,7 +92,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
                 nameof(config));
         }
 
-        var clientSourceCount = CountSet(
+        int clientSourceCount = CountSet(
             config.ClientCertificate,
             config.ClientCertificatePath,
             config.ClientCertificatePem);
@@ -137,7 +137,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
 
         if (config.ClientCertificatePath is not null)
         {
-            var isPkcs12 = IsPkcs12(config.ClientCertificatePath);
+            bool isPkcs12 = IsPkcs12(config.ClientCertificatePath);
             if (isPkcs12 && config.ClientPrivateKeyPath is not null)
             {
                 throw new ArgumentException("A separate private key cannot be combined with a PKCS#12 client certificate.", nameof(config));
@@ -179,7 +179,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
         object? third,
         object? fourth = null)
     {
-        var count = 0;
+        int count = 0;
         if (first is not null)
         {
             count++;
@@ -240,7 +240,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
             return null;
         }
 
-        var loaded = Directory.Exists(config.CaCertificatePath)
+        X509Certificate2Collection loaded = Directory.Exists(config.CaCertificatePath)
             ? LoadCaDirectory(config.CaCertificatePath, config.CaCertificatePassword)
             : LoadCaFile(config.CaCertificatePath, config.CaCertificatePassword);
         try
@@ -259,7 +259,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
     private static X509Certificate2Collection LoadCaDirectory(string path, string? password)
     {
         var files = new List<string>();
-        foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly))
+        foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly))
         {
             if (IsSupportedCaExtension(Path.GetExtension(file)))
             {
@@ -279,14 +279,14 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
         var certificates = new X509Certificate2Collection();
         try
         {
-            foreach (var file in files)
+            foreach (string file in files)
             {
-                var loaded = LoadCaFile(file, password);
+                X509Certificate2Collection loaded = LoadCaFile(file, password);
                 try
                 {
                     while (loaded.Count > 0)
                     {
-                        var certificate = loaded[0];
+                        X509Certificate2 certificate = loaded[0];
                         loaded.RemoveAt(0);
                         certificates.Add(certificate);
                     }
@@ -313,7 +313,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
             throw new FileNotFoundException("CA certificate file was not found.", path);
         }
 
-        var extension = Path.GetExtension(path);
+        string extension = Path.GetExtension(path);
         if (!IsSupportedCaExtension(extension))
         {
             throw new ArgumentException("Unsupported CA certificate file extension.", nameof(path));
@@ -321,7 +321,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
 
         if (IsPkcs12(path))
         {
-            var bytes = File.ReadAllBytes(path);
+            byte[] bytes = File.ReadAllBytes(path);
             try
             {
                 return LoadPkcs12Collection(bytes, password);
@@ -375,10 +375,10 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
 
             if (IsPkcs12(config.ClientCertificatePath))
             {
-                var bytes = File.ReadAllBytes(config.ClientCertificatePath);
+                byte[] bytes = File.ReadAllBytes(config.ClientCertificatePath);
                 try
                 {
-                    var certificates = LoadPkcs12Collection(bytes, config.ClientCertificatePassword);
+                    X509Certificate2Collection certificates = LoadPkcs12Collection(bytes, config.ClientCertificatePassword);
                     try
                     {
                         PreparePkcs12ClientCertificates(certificates);
@@ -403,14 +403,14 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
                     throw new FileNotFoundException("Client private-key file was not found.", config.ClientPrivateKeyPath);
                 }
 
-                var certificate = config.ClientCertificatePassword is null
+                X509Certificate2 certificate = config.ClientCertificatePassword is null
                     ? X509Certificate2.CreateFromPemFile(config.ClientCertificatePath, config.ClientPrivateKeyPath)
                     : X509Certificate2.CreateFromEncryptedPemFile(
                         config.ClientCertificatePath,
                         config.ClientCertificatePassword,
                         config.ClientPrivateKeyPath);
                 certificate = PrepareWindowsClientCertificate(certificate);
-                var certificates = LoadPemClientCertificates(
+                X509Certificate2Collection certificates = LoadPemClientCertificates(
                     certificate,
                     config.ClientCertificatePath,
                     sourceIsFile: true);
@@ -420,14 +420,14 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
         }
         else if (config.ClientCertificatePem is not null)
         {
-            var certificate = config.ClientCertificatePassword is null
+            X509Certificate2 certificate = config.ClientCertificatePassword is null
                 ? X509Certificate2.CreateFromPem(config.ClientCertificatePem, config.ClientPrivateKeyPem)
                 : X509Certificate2.CreateFromEncryptedPem(
                     config.ClientCertificatePem,
                     config.ClientPrivateKeyPem,
                     config.ClientCertificatePassword);
             certificate = PrepareWindowsClientCertificate(certificate);
-            var certificates = LoadPemClientCertificates(
+            X509Certificate2Collection certificates = LoadPemClientCertificates(
                 certificate,
                 config.ClientCertificatePem,
                 sourceIsFile: false);
@@ -470,9 +470,9 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
         X509Certificate2Collection certificates,
         X509Certificate2 clientCertificate)
     {
-        for (var index = 0; index < certificates.Count; index++)
+        for (int index = 0; index < certificates.Count; index++)
         {
-            var certificate = certificates[index];
+            X509Certificate2 certificate = certificates[index];
             if (!certificate.RawDataMemory.Span.SequenceEqual(clientCertificate.RawDataMemory.Span))
             {
                 continue;
@@ -495,7 +495,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
             return null;
         }
 
-        foreach (var certificate in certificates)
+        foreach (X509Certificate2 certificate in certificates)
         {
             if (!certificate.HasPrivateKey)
             {
@@ -524,7 +524,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
         }
 
         var intermediateCertificates = new X509Certificate2Collection();
-        foreach (var certificate in certificates)
+        foreach (X509Certificate2 certificate in certificates)
         {
             if (!ReferenceEquals(certificate, clientCertificate))
             {
@@ -571,15 +571,15 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
             return;
         }
 
-        for (var index = 0; index < certificates.Count; index++)
+        for (int index = 0; index < certificates.Count; index++)
         {
-            var certificate = certificates[index];
+            X509Certificate2 certificate = certificates[index];
             if (!certificate.HasPrivateKey)
             {
                 continue;
             }
 
-            var preparedCertificate = PrepareWindowsClientCertificate(certificate);
+            X509Certificate2 preparedCertificate = PrepareWindowsClientCertificate(certificate);
             certificates.RemoveAt(index);
             try
             {
@@ -595,14 +595,14 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
 
     private static bool IsPkcs12(string path)
     {
-        var extension = Path.GetExtension(path);
+        string extension = Path.GetExtension(path);
         return string.Equals(extension, ".pfx", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(extension, ".p12", StringComparison.OrdinalIgnoreCase);
     }
 
     private static X509Certificate2Collection LoadPkcs12Collection(byte[] bytes, string? password)
     {
-        var keyStorageFlags = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+        X509KeyStorageFlags keyStorageFlags = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? X509KeyStorageFlags.Exportable
             : X509KeyStorageFlags.DefaultKeySet;
         return X509CertificateLoader.LoadPkcs12Collection(
@@ -629,7 +629,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
 
     private static bool IsSupportedCaExtension(string extension)
     {
-        foreach (var candidate in SupportedCaExtensions)
+        foreach (string candidate in SupportedCaExtensions)
         {
             if (string.Equals(candidate, extension, StringComparison.OrdinalIgnoreCase))
             {
@@ -650,7 +650,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
 
     private static void DisposeCertificates(X509Certificate2Collection certificates)
     {
-        foreach (var certificate in certificates)
+        foreach (X509Certificate2 certificate in certificates)
         {
             certificate.Dispose();
         }
@@ -705,7 +705,7 @@ internal static class SchemaRegistryCertificateValidator
         X509Certificate2? ownedCertificate = null;
         try
         {
-            var certificate2 = certificate as X509Certificate2 ??
+            X509Certificate2 certificate2 = certificate as X509Certificate2 ??
                 (ownedCertificate = new X509Certificate2(certificate));
             using var chain = new X509Chain();
             chain.ChainPolicy.RevocationMode = checkCertificateRevocation
@@ -715,7 +715,7 @@ internal static class SchemaRegistryCertificateValidator
             chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
             chain.ChainPolicy.ApplicationPolicy.Add(ServerAuthenticationOid);
 
-            foreach (var trustedCertificate in trustedCertificates)
+            foreach (X509Certificate2 trustedCertificate in trustedCertificates)
             {
                 chain.ChainPolicy.CustomTrustStore.Add(trustedCertificate);
                 chain.ChainPolicy.ExtraStore.Add(trustedCertificate);
@@ -723,7 +723,7 @@ internal static class SchemaRegistryCertificateValidator
 
             if (serverChain is not null)
             {
-                for (var index = 1; index < serverChain.ChainElements.Count; index++)
+                for (int index = 1; index < serverChain.ChainElements.Count; index++)
                 {
                     chain.ChainPolicy.ExtraStore.Add(serverChain.ChainElements[index].Certificate);
                 }
@@ -748,8 +748,8 @@ internal static class SchemaRegistryCertificateValidator
             return false;
         }
 
-        var terminalCertificate = chain.ChainElements[^1].Certificate;
-        foreach (var trustedCertificate in trustedCertificates)
+        X509Certificate2 terminalCertificate = chain.ChainElements[^1].Certificate;
+        foreach (X509Certificate2 trustedCertificate in trustedCertificates)
         {
             if (terminalCertificate.RawDataMemory.Span.SequenceEqual(trustedCertificate.RawDataMemory.Span))
             {

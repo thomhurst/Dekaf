@@ -203,15 +203,15 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         }
 
         // Retry-topic delays and Redeliver dispositions pause partitions; revocation cancels them.
-        using var postponementRebalanceRegistration = _consumer is IConsumerRebalanceEventSource eventSource
+        using IDisposable? postponementRebalanceRegistration = _consumer is IConsumerRebalanceEventSource eventSource
             ? eventSource.RegisterRuntimeRebalanceListener(new PostponementRebalanceListener(this))
             : null;
 
         // Failures outside record processing leave no record in doubt, so restarting them cannot
         // commit away unprocessed work. A transient failure (see ServiceRestartPolicy), such as a
         // broker, topic, or ACL that is not ready yet, delays this consumer instead of faulting the host.
-        var subscriptionTopics = BuildSubscriptionTopics();
-        var restartAttempt = 0;
+        string[] subscriptionTopics = BuildSubscriptionTopics();
+        int restartAttempt = 0;
         while (true)
         {
             try
@@ -243,7 +243,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            var topics = string.Join(", ", subscriptionTopics);
+            string topics = string.Join(", ", subscriptionTopics);
             LogStartedConsuming(topics);
         }
 
@@ -251,7 +251,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         {
             try
             {
-                await foreach (var result in _consumer.ConsumeAsync(stoppingToken).ConfigureAwait(false))
+                await foreach (ConsumeResult<TKey, TValue> result in _consumer.ConsumeAsync(stoppingToken).ConfigureAwait(false))
                 {
                     restartAttempt = 0;
                     // Keep this catch in the long-lived loop state machine. An async helper would
@@ -319,7 +319,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     private async ValueTask<bool> DelayBeforeRestartAsync(
         Exception exception, int restartAttempt, CancellationToken stoppingToken)
     {
-        var delay = ServiceRestartPolicy.GetDelay(
+        TimeSpan delay = ServiceRestartPolicy.GetDelay(
             _serviceOptions.PollRetryBackoff,
             _serviceOptions.MaxPollRetryBackoff,
             restartAttempt);
@@ -391,7 +391,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         // still runs, for example inside a handler that ignores cancellation. That record is
         // unfinished, not processed: treat it as in doubt, and do not pull from the consumer
         // concurrently with the loop's own enumeration.
-        var processingLoopActive = ExecuteTask is { IsCompleted: false };
+        bool processingLoopActive = ExecuteTask is { IsCompleted: false };
         if (processingLoopActive)
         {
             LogStopWaitExpiredWithActiveProcessing();
@@ -423,7 +423,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         // mode (Manual + WithAutoOffsetStore(false)) commits exactly what the application
         // stored, so the commit must run there — the close path has no manual-mode fallback
         // and skipping would lose every explicitly stored offset.
-        var commitWouldVouchForInDoubtRecord =
+        bool commitWouldVouchForInDoubtRecord =
             _consumer is not IConsumerCommitConfiguration commitConfiguration
             || commitConfiguration.OffsetCommitMode == OffsetCommitMode.Auto
             || commitConfiguration.EnableAutoOffsetStore;
@@ -450,7 +450,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
         using var drainCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         drainCts.CancelAfter(_serviceOptions.ShutdownTimeout);
-        var drainedCount = 0;
+        int drainedCount = 0;
 
         try
         {
@@ -458,7 +458,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
             // with a short timeout to avoid blocking if the buffer is empty
             while (!drainCts.Token.IsCancellationRequested)
             {
-                var result = await _consumer.ConsumeOneAsync(
+                ConsumeResult<TKey, TValue>? result = await _consumer.ConsumeOneAsync(
                     TimeSpan.FromMilliseconds(100),
                     drainCts.Token).ConfigureAwait(false);
 
@@ -610,7 +610,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     {
         // Topic membership, not a header, identifies a retry record. Retry headers on any other
         // record (a replayed retry or DLQ copy, or a producer-supplied value) control nothing.
-        var previousFailureCount = 0;
+        int previousFailureCount = 0;
         if (TryGetRetrySourceTopic(result.Topic, out _))
         {
             if (PostponeRetryTopicMessageIfNeeded(result, stoppingToken))
@@ -624,8 +624,8 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         byte[]? rawKey = null;
         byte[]? rawValue = null;
 
-        var maxAttemptsWithoutPolicy = _retryTopicOptions?.IsEnabled == true ? 1 : _deadLetterOptions?.MaxFailures ?? 1;
-        var attempt = 0;
+        int maxAttemptsWithoutPolicy = _retryTopicOptions?.IsEnabled == true ? 1 : _deadLetterOptions?.MaxFailures ?? 1;
+        int attempt = 0;
         while (true)
         {
             attempt++;
@@ -644,7 +644,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
                 await OnErrorAsync(ex, result, stoppingToken).ConfigureAwait(false);
 
-                var delay = _retryPolicy?.GetNextDelay(attempt, ex);
+                TimeSpan? delay = _retryPolicy?.GetNextDelay(attempt, ex);
                 if (delay is not null)
                 {
                     // Stop retrying a record whose partition this member no longer owns: its next
@@ -696,16 +696,16 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         int maxAttemptsWithoutPolicy,
         CancellationToken stoppingToken)
     {
-        var deadLetterFailureCount = (int)Math.Min((long)previousFailureCount + attempt, int.MaxValue);
-        var retryTopicFailureCount = GetNextRetryTopicFailureCount(previousFailureCount);
-        TryGetRetrySourceTopic(result.Topic, out var retrySourceTopic);
+        int deadLetterFailureCount = (int)Math.Min((long)previousFailureCount + attempt, int.MaxValue);
+        int retryTopicFailureCount = GetNextRetryTopicFailureCount(previousFailureCount);
+        TryGetRetrySourceTopic(result.Topic, out string? retrySourceTopic);
         // Hooks and dispositions keep the original record; routing decisions and the
         // headers of routed copies see only retry metadata this service can vouch for.
-        var routingResult = _dlqProducer is null && _deadLetterPolicy is null
+        ConsumeResult<TKey, TValue> routingResult = _dlqProducer is null && _deadLetterPolicy is null
             ? result
             : CreateRoutingResult(result, retrySourceTopic);
-        var sourceTopic = retrySourceTopic ?? result.Topic;
-        var retryTopicOutcome = await TryRouteToRetryTopicAsync(
+        string sourceTopic = retrySourceTopic ?? result.Topic;
+        RetryTopicRouteOutcome retryTopicOutcome = await TryRouteToRetryTopicAsync(
                 result,
                 routingResult,
                 sourceTopic,
@@ -734,7 +734,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                 return false;
             }
 
-            var deadLetterException = await RouteToDeadLetterAsync(
+            Exception? deadLetterException = await RouteToDeadLetterAsync(
                     result,
                     routingResult,
                     sourceTopic,
@@ -797,7 +797,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
             failureCount,
             stage,
             routingException);
-        var disposition = await GetFailureDispositionAsync(context, cancellationToken).ConfigureAwait(false);
+        MessageFailureDisposition disposition = await GetFailureDispositionAsync(context, cancellationToken).ConfigureAwait(false);
 
         if (disposition == MessageFailureDisposition.Discard)
         {
@@ -903,7 +903,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     /// </summary>
     private bool AbandonIfOwnershipChanged(ConsumeResult<TKey, TValue> result)
     {
-        var ownership = GetOwnership(result);
+        RecordOwnership ownership = GetOwnership(result);
         AfterOwnershipCheckedForTest?.Invoke(this);
         switch (ownership)
         {
@@ -946,7 +946,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     {
         if (_recordOwnership is { } recordOwnership)
         {
-            var ownership = recordOwnership.RewindIfOwned(
+            RecordOwnership ownership = recordOwnership.RewindIfOwned(
                 in result,
                 new TopicPartitionOffset(result.Topic, result.Partition, offset, leaderEpoch),
                 whileRevocationPending);
@@ -1050,7 +1050,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
     private string[] BuildSubscriptionTopics()
     {
-        var sourceTopics = Topics.ToArray();
+        string[] sourceTopics = Topics.ToArray();
         if (_retryTopicOptions?.IsEnabled != true)
         {
             return sourceTopics;
@@ -1059,9 +1059,9 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         var explicitTopics = new HashSet<string>(sourceTopics, StringComparer.Ordinal);
         var topics = new HashSet<string>(sourceTopics, StringComparer.Ordinal);
         var retrySourceTopics = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var sourceTopic in sourceTopics)
+        foreach (string sourceTopic in sourceTopics)
         {
-            foreach (var retryTopic in _retryTopicOptions.GetRetryTopics(sourceTopic))
+            foreach (string retryTopic in _retryTopicOptions.GetRetryTopics(sourceTopic))
             {
                 topics.Add(retryTopic);
                 // Explicit source topics never inherit retry-control semantics from their names.
@@ -1070,7 +1070,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                     continue;
                 }
 
-                if (retrySourceTopics.TryGetValue(retryTopic, out var existingSource) &&
+                if (retrySourceTopics.TryGetValue(retryTopic, out string? existingSource) &&
                     !string.Equals(existingSource, sourceTopic, StringComparison.Ordinal))
                 {
                     throw new InvalidOperationException(
@@ -1115,11 +1115,11 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         ConsumeResult<TKey, TValue> result, string? retrySourceTopic)
     {
         // Hoisted: each Headers access on the readonly struct constructs a new lazy wrapper.
-        var originalHeaders = result.Headers;
+        IReadOnlyList<Serialization.Header> originalHeaders = result.Headers;
         var headers = new Dekaf.Serialization.Headers(originalHeaders.Count + 1);
-        for (var index = 0; index < originalHeaders.Count; index++)
+        for (int index = 0; index < originalHeaders.Count; index++)
         {
-            var header = originalHeaders[index];
+            Serialization.Header header = originalHeaders[index];
             if (header.Key == RetryTopicHeaders.SourceTopicKey || (retrySourceTopic is null && header.Key is
                 RetryTopicHeaders.SourcePartitionKey or RetryTopicHeaders.SourceOffsetKey or
                 RetryTopicHeaders.FailureCountKey or RetryTopicHeaders.DelayMsKey or RetryTopicHeaders.DueTimestampMsKey))
@@ -1152,12 +1152,12 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         ConsumeResult<TKey, TValue> result,
         CancellationToken cancellationToken)
     {
-        if (!RetryTopicHeaders.TryGetDueAt(result.Headers, out var dueAt))
+        if (!RetryTopicHeaders.TryGetDueAt(result.Headers, out DateTimeOffset dueAt))
         {
             return false;
         }
 
-        var delay = dueAt - DateTimeOffset.UtcNow;
+        TimeSpan delay = dueAt - DateTimeOffset.UtcNow;
         if (delay <= TimeSpan.Zero)
         {
             return false;
@@ -1185,12 +1185,12 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         lock (_postponementsLock)
         {
             // One entry per partition: a failure at another offset starts a new backoff sequence.
-            attempt = _redeliveries.TryGetValue(partition, out var previous) && previous.Offset == result.Offset
+            attempt = _redeliveries.TryGetValue(partition, out Redelivery previous) && previous.Offset == result.Offset
                 ? previous.Attempt == int.MaxValue ? int.MaxValue : previous.Attempt + 1
                 : 1;
         }
 
-        var delay = ServiceRestartPolicy.GetDelay(
+        TimeSpan delay = ServiceRestartPolicy.GetDelay(
             _serviceOptions.PollRetryBackoff,
             _serviceOptions.MaxPollRetryBackoff,
             attempt);
@@ -1221,7 +1221,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
             return;
         }
 
-        var assignment = _consumer.Assignment;
+        IReadOnlySet<TopicPartition> assignment = _consumer.Assignment;
         if (assignment is null)
         {
             return;
@@ -1230,7 +1230,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         IReadOnlySet<TopicPartition> assigned = assignment as IReadOnlySet<TopicPartition>
             ?? new HashSet<TopicPartition>(assignment);
         List<TopicPartition>? unassigned = null;
-        foreach (var partition in _redeliveries.Keys)
+        foreach (TopicPartition partition in _redeliveries.Keys)
         {
             // The current record was just delivered, so its partition is assigned.
             if (partition != current && !assigned.Contains(partition))
@@ -1244,7 +1244,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
             return;
         }
 
-        foreach (var partition in unassigned)
+        foreach (TopicPartition partition in unassigned)
         {
             _redeliveries.Remove(partition);
         }
@@ -1286,7 +1286,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
             postponement = new PartitionPostponement(
                 result.Offset, result.LeaderEpoch ?? -1, dueAt, delay, _rebalanceEpoch);
-            if (_postponements.TryGetValue(partition, out var pending)
+            if (_postponements.TryGetValue(partition, out PartitionPostponement pending)
                 && !IsEarlierPartitionPostponement(postponement, pending))
             {
                 // A live postponement keeps its partition paused, so this delivery means the
@@ -1352,7 +1352,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         lock (_postponementsLock)
         {
             _rebalanceEpoch++;
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 if (_retryBackoff is { } backoff && backoff.Partition == partition)
                 {
@@ -1392,7 +1392,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     {
         lock (_postponementsLock)
         {
-            if (!_postponements.TryGetValue(partition, out var pending) ||
+            if (!_postponements.TryGetValue(partition, out PartitionPostponement pending) ||
                 pending != postponement)
             {
                 return false;
@@ -1448,13 +1448,13 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     {
         while (true)
         {
-            var remaining = dueAt - DateTimeOffset.UtcNow;
+            TimeSpan remaining = dueAt - DateTimeOffset.UtcNow;
             if (remaining <= TimeSpan.Zero)
             {
                 return;
             }
 
-            var delay = remaining <= MaxPostponementDelayChunk
+            TimeSpan delay = remaining <= MaxPostponementDelayChunk
                 ? remaining
                 : MaxPostponementDelayChunk;
 
@@ -1478,7 +1478,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         if (attempt == 1 &&
             _deadLetterPolicy is not null &&
             _consumer is IRawRecordAccessor accessor &&
-            accessor.TryGetCurrentRawRecord(out var rawKeyMemory, out var rawValueMemory))
+            accessor.TryGetCurrentRawRecord(out ReadOnlyMemory<byte> rawKeyMemory, out ReadOnlyMemory<byte> rawValueMemory))
         {
             rawKey = rawKeyMemory.Equals(default(ReadOnlyMemory<byte>)) ? null : rawKeyMemory.ToArray();
             rawValue = rawValueMemory.Equals(default(ReadOnlyMemory<byte>)) ? null : rawValueMemory.ToArray();
@@ -1499,9 +1499,9 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
         try
         {
-            var dlqTopic = _deadLetterPolicy.GetDeadLetterTopic(sourceTopic);
+            string dlqTopic = _deadLetterPolicy.GetDeadLetterTopic(sourceTopic);
 
-            var headers = DeadLetterHeaders.Build(
+            Serialization.Headers headers = DeadLetterHeaders.Build(
                 routingResult, exception, failureCount,
                 _deadLetterOptions.IncludeExceptionInHeaders);
 
@@ -1543,7 +1543,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
             return new RetryTopicRouteOutcome(RetryTopicRouteResult.Disabled, null);
         }
 
-        if (!_retryTopicOptions.TryGetRetryTopic(sourceTopic, failureCount, out var retryTopic, out var delay))
+        if (!_retryTopicOptions.TryGetRetryTopic(sourceTopic, failureCount, out string retryTopic, out TimeSpan delay))
         {
             return new RetryTopicRouteOutcome(RetryTopicRouteResult.Exhausted, null);
         }
@@ -1556,8 +1556,8 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
         try
         {
-            var dueAt = DateTimeOffset.UtcNow + delay;
-            var headers = RetryTopicHeaders.Build(routingResult, failureCount, delay, dueAt);
+            DateTimeOffset dueAt = DateTimeOffset.UtcNow + delay;
+            Serialization.Headers headers = RetryTopicHeaders.Build(routingResult, failureCount, delay, dueAt);
             var message = new ProducerMessage<byte[]?, byte[]?>
             {
                 Topic = retryTopic,
@@ -1609,7 +1609,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                 "or provide a ConfigureProducer action that sets bootstrap servers.");
         }
 
-        var builder = Kafka.CreateProducer<byte[]?, byte[]?>()
+        ProducerBuilder<byte[]?, byte[]?> builder = Kafka.CreateProducer<byte[]?, byte[]?>()
             .WithClientId("dekaf-dlq-producer")
             .WithAcks(Acks.All);
 

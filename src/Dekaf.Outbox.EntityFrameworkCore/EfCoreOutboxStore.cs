@@ -86,9 +86,9 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
     /// </summary>
     public async ValueTask<OutboxPendingMetrics?> GetPendingMetricsAsync(CancellationToken cancellationToken = default)
     {
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using var contextDisposal = context.ConfigureAwait(false);
-        var messages = context.Set<OutboxMessage>().AsNoTracking();
+        TContext context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using ConfiguredAsyncDisposable contextDisposal = context.ConfigureAwait(false);
+        IQueryable<OutboxMessage> messages = context.Set<OutboxMessage>().AsNoTracking();
         if (context.Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
         {
             return new OutboxPendingMetrics(await messages.LongCountAsync(cancellationToken).ConfigureAwait(false), null);
@@ -111,7 +111,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var now = _timeProvider.GetUtcNow();
+        DateTimeOffset now = _timeProvider.GetUtcNow();
         if (IsRestingStandby(request, now))
         {
             return [];
@@ -120,12 +120,12 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // A round that fails proves nothing about the queue, so the next one runs in full.
         _distantStandby = null;
 
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using var contextDisposal = context.ConfigureAwait(false);
-        var expiry = now + request.LeaseDuration;
-        var leases = context.Set<OutboxLease>();
+        TContext context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using ConfiguredAsyncDisposable contextDisposal = context.ConfigureAwait(false);
+        DateTimeOffset expiry = now + request.LeaseDuration;
+        DbSet<OutboxLease> leases = context.Set<OutboxLease>();
 
-        var heartbeatRecorded = await RecordHeartbeatAsync(context, request, now, cancellationToken)
+        bool heartbeatRecorded = await RecordHeartbeatAsync(context, request, now, cancellationToken)
             .ConfigureAwait(false);
         await EnsureLeasesSeededAsync(context, request.BucketCount, cancellationToken).ConfigureAwait(false);
         await ThrowIfRowsOutsideBucketRangeAsync(context, request.BucketCount, cancellationToken)
@@ -134,8 +134,8 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // A relay that released its buckets is gone from that moment, whatever its timestamp
         // says: its row only stays behind to refuse the statements of the round its stop
         // cancelled.
-        var activeCutoff = now - request.LeaseDuration;
-        var activeRelayIds = await context.Set<OutboxRelayInstance>()
+        DateTimeOffset activeCutoff = now - request.LeaseDuration;
+        List<string> activeRelayIds = await context.Set<OutboxRelayInstance>()
             .Where(r => r.LastSeenUtc >= activeCutoff && r.StoppedAtUtc == null)
             .Select(r => r.RelayId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -143,7 +143,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // Bounded to the active range: stale lease rows left behind by a larger previous
         // BucketCount must not participate in fair share or be renewed as owned buckets,
         // or a relay could satisfy its whole share with buckets that no longer exist.
-        var snapshot = await leases.AsNoTracking()
+        List<OutboxLease> snapshot = await leases.AsNoTracking()
             .Where(l => l.Bucket >= 0 && l.Bucket < request.BucketCount)
             .OrderBy(l => l.Bucket)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -151,7 +151,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         var mine = new List<int>();
         var free = new List<int>();
         var held = new Dictionary<string, int>(activeRelayIds.Count, StringComparer.Ordinal);
-        foreach (var lease in snapshot)
+        foreach (OutboxLease lease in snapshot)
         {
             if (lease.Owner == request.RelayId)
             {
@@ -173,7 +173,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // duration, leaving what the incumbents hold where it is. The algorithm lives in core
         // (OutboxFairShare) so every store computes shares identically - the anti-starvation
         // guarantee depends on that.
-        var fairShare = OutboxFairShare.Compute(request.BucketCount, activeRelayIds, request.RelayId, held);
+        int fairShare = OutboxFairShare.Compute(request.BucketCount, activeRelayIds, request.RelayId, held);
 
         // A standby has nothing to renew, hand back or claim, so nothing to read back either.
         if (fairShare == 0 && mine.Count == 0)
@@ -191,10 +191,10 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
 
         // Keep (renew) currently-owned buckets first so rebalancing never churns buckets
         // this relay is already publishing; release the rest down to the fair share.
-        var keepCount = Math.Min(mine.Count, fairShare);
+        int keepCount = Math.Min(mine.Count, fairShare);
         if (keepCount > 0)
         {
-            var kept = mine.GetRange(0, keepCount).ToArray();
+            int[] kept = mine.GetRange(0, keepCount).ToArray();
             // The expiry only moves forward. A statement this relay gave up on (a provider
             // that breaks the connection when cancellation times out) can still run later,
             // and a host whose clock was set back computes an earlier expiry than it stored;
@@ -207,7 +207,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
 
         if (mine.Count > fairShare)
         {
-            var excess = mine.GetRange(fairShare, mine.Count - fairShare).ToArray();
+            int[] excess = mine.GetRange(fairShare, mine.Count - fairShare).ToArray();
             await leases
                 .Where(l => l.Owner == request.RelayId && excess.Contains(l.Bucket))
                 .ExecuteUpdateAsync(setters => setters
@@ -229,10 +229,10 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // Nor after a later heartbeat of the same id: a process restarted under it clears the
         // stopped mark, and a claim of the round the stop cancelled would then pass. Rounds of
         // one relay run one at a time, so a later heartbeat means this round was abandoned.
-        var deficit = fairShare - keepCount;
+        int deficit = fairShare - keepCount;
         if (deficit > 0 && free.Count > 0 && heartbeatRecorded)
         {
-            var candidates = free.GetRange(0, Math.Min(deficit, free.Count)).ToArray();
+            int[] candidates = free.GetRange(0, Math.Min(deficit, free.Count)).ToArray();
             await leases
                 .Where(l => candidates.Contains(l.Bucket) && (l.Owner == null || l.ExpiresAtUtc <= now)
                     && context.Set<OutboxRelayInstance>().Any(r => r.RelayId == request.RelayId
@@ -272,8 +272,8 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
             return false;
         }
 
-        var rested = now - standby.Since;
-        var sinceLastCall = now - standby.LastCall;
+        TimeSpan rested = now - standby.Since;
+        TimeSpan sinceLastCall = now - standby.LastCall;
         standby.LastCall = now;
 
         // The relay calls at its own cadence, which the store is not told, so the time since
@@ -296,22 +296,22 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
             return [];
         }
 
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using var contextDisposal = context.ConfigureAwait(false);
-        var bucketArray = buckets as int[] ?? [.. buckets];
+        TContext context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using ConfiguredAsyncDisposable contextDisposal = context.ConfigureAwait(false);
+        int[] bucketArray = buckets as int[] ?? [.. buckets];
         // Acquired buckets always have a lease row. Probe each of those bounded rows
         // with EXISTS, allowing the (Bucket, Id) index to stop at the first message.
         // DISTINCT over messages instead visits the entire owned backlog on some providers.
         if (_leasesSeeded)
         {
-            var query = PendingBucketQueries.GetValue(context.Model, static _ => EF.CompileAsyncQuery<TContext, int[], int>(
+            Func<TContext, int[], IAsyncEnumerable<int>> query = PendingBucketQueries.GetValue(context.Model, static _ => EF.CompileAsyncQuery<TContext, int[], int>(
                 (TContext db, int[] requestedBuckets) => db.Set<OutboxLease>().AsNoTracking()
                     .Where(lease => requestedBuckets.Contains(lease.Bucket)
                         && db.Set<OutboxMessage>().Any(message => message.Bucket == lease.Bucket))
                     .Select(lease => lease.Bucket)
                     .OrderBy(bucket => bucket)));
             var pending = new List<int>();
-            await foreach (var bucket in query(context, bucketArray).WithCancellation(cancellationToken).ConfigureAwait(false))
+            await foreach (int bucket in query(context, bucketArray).WithCancellation(cancellationToken).ConfigureAwait(false))
             {
                 pending.Add(bucket);
             }
@@ -340,15 +340,15 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
             return true;
         }
 
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using var contextDisposal = context.ConfigureAwait(false);
-        var now = _timeProvider.GetUtcNow();
-        var expiry = now + request.LeaseDuration;
-        var bucketArray = buckets as int[] ?? [.. buckets];
+        TContext context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using ConfiguredAsyncDisposable contextDisposal = context.ConfigureAwait(false);
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        DateTimeOffset expiry = now + request.LeaseDuration;
+        int[] bucketArray = buckets as int[] ?? [.. buckets];
         // The expiry only moves forward, as it does in an acquisition: after this host's clock
         // was set back, a renewal would shorten the lease while the relay goes on counting a
         // whole lease duration. Refused, the relay drops the bucket and reacquires it.
-        var renewed = await context.Set<OutboxLease>()
+        int renewed = await context.Set<OutboxLease>()
             .Where(lease => lease.Owner == request.RelayId
                 && lease.ExpiresAtUtc > now && lease.ExpiresAtUtc <= expiry
                 && lease.Bucket >= 0 && lease.Bucket < request.BucketCount && bucketArray.Contains(lease.Bucket))
@@ -383,9 +383,9 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using var contextDisposal = context.ConfigureAwait(false);
-        var now = _timeProvider.GetUtcNow();
+        TContext context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using ConfiguredAsyncDisposable contextDisposal = context.ConfigureAwait(false);
+        DateTimeOffset now = _timeProvider.GetUtcNow();
 
         // A stop cancels the acquisition round it interrupts. Providers wait for the server
         // to confirm a cancelled statement, so normally nothing of that round is left to
@@ -407,11 +407,11 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // A claim that passed its guard just before the stamp can still commit after the
         // first pass, so the release repeats until a pass finds nothing. A healthy release is
         // two passes.
-        for (var attempt = 0; attempt < MaxReleaseAttempts; attempt++)
+        for (int attempt = 0; attempt < MaxReleaseAttempts; attempt++)
         {
             // Scoped to the owner, not to previousBuckets: one statement also frees leases that
             // an acquisition claimed before it failed, and the guard leaves a peer's takeover alone.
-            var released = await context.Set<OutboxLease>()
+            int released = await context.Set<OutboxLease>()
                 .Where(l => l.Owner == request.RelayId)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(l => l.Owner, (string?)null)
@@ -442,9 +442,9 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
     private static async Task RecordStoppedAsync(
         TContext context, string relayId, DateTimeOffset stoppedAt, CancellationToken cancellationToken)
     {
-        for (var attempt = 0; ; attempt++)
+        for (int attempt = 0; ; attempt++)
         {
-            var stamped = await context.Set<OutboxRelayInstance>()
+            int stamped = await context.Set<OutboxRelayInstance>()
                 .Where(r => r.RelayId == relayId)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(r => r.LastSeenUtc, stoppedAt)
@@ -481,8 +481,8 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
 
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using var contextDisposal = context.ConfigureAwait(false);
+        TContext context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using ConfiguredAsyncDisposable contextDisposal = context.ConfigureAwait(false);
         return await context.Set<OutboxMessage>().AsNoTracking()
             .Where(m => m.Bucket == bucket)
             .OrderBy(m => m.Id)
@@ -501,10 +501,10 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
             return;
         }
 
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using var contextDisposal = context.ConfigureAwait(false);
-        var ids = new long[publishedMessages.Count];
-        for (var i = 0; i < publishedMessages.Count; i++)
+        TContext context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using ConfiguredAsyncDisposable contextDisposal = context.ConfigureAwait(false);
+        long[] ids = new long[publishedMessages.Count];
+        for (int i = 0; i < publishedMessages.Count; i++)
         {
             ids[i] = publishedMessages[i].Id;
         }
@@ -524,14 +524,14 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // must not make a live relay look older, or dead, to its peers, nor bring back a relay
         // whose release stamped a later time. A heartbeat that passes clears the stopped mark,
         // so a relay started again under the same id is counted again.
-        var updated = await context.Set<OutboxRelayInstance>()
+        int updated = await context.Set<OutboxRelayInstance>()
             .Where(r => r.RelayId == request.RelayId && r.LastSeenUtc <= now)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(r => r.LastSeenUtc, now)
                 .SetProperty(r => r.StoppedAtUtc, (DateTimeOffset?)null), cancellationToken).ConfigureAwait(false);
 
         // No row, or a row that already carries a later timestamp, which stays as it is.
-        var recorded = updated > 0;
+        bool recorded = updated > 0;
         if (!recorded && !await context.Set<OutboxRelayInstance>()
                 .AnyAsync(r => r.RelayId == request.RelayId, cancellationToken).ConfigureAwait(false))
         {
@@ -552,7 +552,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
                 // wraps genuine failures (dropped connection, timeout). Verify instead of
                 // assuming: if the row is really missing, rethrow so the relay's backoff
                 // retries rather than silently proceeding without a heartbeat.
-                var exists = await context.Set<OutboxRelayInstance>()
+                bool exists = await context.Set<OutboxRelayInstance>()
                     .AnyAsync(r => r.RelayId == request.RelayId, cancellationToken).ConfigureAwait(false);
                 if (!exists)
                 {
@@ -566,8 +566,8 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // cancelled, which are long gone once it could no longer count as active anyway.
         if (++_renewalRound % HeartbeatPruneFactor == 0)
         {
-            var pruneCutoff = now - (request.LeaseDuration * HeartbeatPruneFactor);
-            var stoppedCutoff = now - request.LeaseDuration;
+            DateTimeOffset pruneCutoff = now - (request.LeaseDuration * HeartbeatPruneFactor);
+            DateTimeOffset stoppedCutoff = now - request.LeaseDuration;
             await context.Set<OutboxRelayInstance>()
                 .Where(r => r.LastSeenUtc < pruneCutoff || (r.StoppedAtUtc != null && r.LastSeenUtc < stoppedCutoff))
                 .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
@@ -579,10 +579,10 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
     // Acquisition and renewal can run on different threads.
     private void RaiseLastHeartbeatSent(long now)
     {
-        var seen = Volatile.Read(ref _lastHeartbeatSent);
+        long seen = Volatile.Read(ref _lastHeartbeatSent);
         while (now > seen)
         {
-            var current = Interlocked.CompareExchange(ref _lastHeartbeatSent, now, seen);
+            long current = Interlocked.CompareExchange(ref _lastHeartbeatSent, now, seen);
             if (current == seen)
             {
                 return;
@@ -605,7 +605,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // Verify bucket identity, never row counts: a table can hold rows outside
         // [0, bucketCount) (e.g. seeded by a larger-count relay), and Bucket is the
         // primary key, so an in-range count of bucketCount proves every bucket exists.
-        var existing = await context.Set<OutboxLease>().AsNoTracking()
+        List<int> existing = await context.Set<OutboxLease>().AsNoTracking()
             .Where(l => l.Bucket >= 0 && l.Bucket < bucketCount)
             .Select(l => l.Bucket)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -613,7 +613,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         if (existing.Count < bucketCount)
         {
             var have = new HashSet<int>(existing);
-            for (var bucket = 0; bucket < bucketCount; bucket++)
+            for (int bucket = 0; bucket < bucketCount; bucket++)
             {
                 if (!have.Contains(bucket))
                 {
@@ -635,7 +635,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
                 context.ChangeTracker.Clear();
                 // Same verify-don't-assume rule as the heartbeat insert: latching the
                 // seeded flag on a transient failure would leave unclaimable buckets.
-                var seededCount = await context.Set<OutboxLease>()
+                int seededCount = await context.Set<OutboxLease>()
                     .Where(l => l.Bucket >= 0 && l.Bucket < bucketCount)
                     .CountAsync(cancellationToken).ConfigureAwait(false);
                 if (seededCount < bucketCount)
@@ -656,7 +656,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
     private static async Task ThrowIfRowsOutsideBucketRangeAsync(
         TContext context, int bucketCount, CancellationToken cancellationToken)
     {
-        var orphaned = await context.Set<OutboxMessage>().AsNoTracking()
+        bool orphaned = await context.Set<OutboxMessage>().AsNoTracking()
             .Where(m => m.Bucket >= bucketCount || m.Bucket < 0)
             .AnyAsync(cancellationToken).ConfigureAwait(false);
         if (orphaned)

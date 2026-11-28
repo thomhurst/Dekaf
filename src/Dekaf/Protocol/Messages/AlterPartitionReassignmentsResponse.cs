@@ -55,11 +55,11 @@ public sealed class AlterPartitionReassignmentsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
-        var allowReplicationFactorChange = version >= 1 && reader.ReadBoolean();
+        int throttleTimeMs = reader.ReadInt32();
+        bool allowReplicationFactorChange = version >= 1 && reader.ReadBoolean();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
-        var responses = reader.ReadCompactArray(
+        string? errorMessage = reader.ReadCompactString();
+        AlterPartitionReassignmentsResponseTopic[] responses = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => AlterPartitionReassignmentsResponseTopic.Read(ref r, v),
             version,
             minElementSize: 3,
@@ -101,8 +101,8 @@ public sealed class AlterPartitionReassignmentsResponseTopic
 
     public static AlterPartitionReassignmentsResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = reader.ReadCompactString() ?? string.Empty;
-        var partitions = reader.ReadCompactArray(
+        string name = reader.ReadCompactString() ?? string.Empty;
+        AlterPartitionReassignmentsResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => AlterPartitionReassignmentsResponsePartition.Read(ref r, v),
             version,
             minElementSize: 8,
@@ -149,9 +149,9 @@ public sealed class AlterPartitionReassignmentsResponsePartition
 
     public static AlterPartitionReassignmentsResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 

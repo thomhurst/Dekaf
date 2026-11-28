@@ -249,7 +249,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         ArgumentNullException.ThrowIfNull(topics);
         ThrowIfDisposed();
 
-        var topicPartitions = topics
+        TopicPartition[] topicPartitions = topics
             .Where(topic => !string.IsNullOrWhiteSpace(topic))
             .Distinct(StringComparer.Ordinal)
             .SelectMany(topic => _cluster.GetTopicPartitions(topic))
@@ -261,13 +261,13 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             ReleasePendingUnderLock();
             UnregisterShareGroupMemberUnderLock();
             _subscription.Clear();
-            foreach (var topic in topics.Where(topic => !string.IsNullOrWhiteSpace(topic)).Distinct(StringComparer.Ordinal))
+            foreach (string topic in topics.Where(topic => !string.IsNullOrWhiteSpace(topic)).Distinct(StringComparer.Ordinal))
             {
                 _subscription.Add(topic);
             }
 
             _assignment.Clear();
-            foreach (var topicPartition in topicPartitions)
+            foreach (TopicPartition topicPartition in topicPartitions)
             {
                 _assignment.Add(topicPartition);
             }
@@ -308,7 +308,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         List<ShareConsumeResult<TKey, TValue>>? renewed = null;
         lock (_gate)
         {
-            foreach (var pair in _pending)
+            foreach (KeyValuePair<ShareConsumeResult<TKey, TValue>, PendingShareRecord> pair in _pending)
             {
                 if (pair.Value.IsRenewed)
                 {
@@ -317,12 +317,12 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             }
         }
 
-        var recordCount = 0;
+        int recordCount = 0;
         // Reserve the poll budget for fresh records before replaying renewed acquisitions.
         for (; recordCount < _options.MaxPollRecords; recordCount++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var record = HasPotentialFault(KafkaFaultOperation.ShareConsume)
+            ShareConsumeResult<TKey, TValue>? record = HasPotentialFault(KafkaFaultOperation.ShareConsume)
                 ? await TryTakeAvailableRecordWithFaultAsync(cancellationToken).ConfigureAwait(false)
                 : _requiresAsyncDeserialization
                 ? await TryTakeAvailableRecordAsync(cancellationToken).ConfigureAwait(false)
@@ -337,7 +337,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
         if (renewed is not null)
         {
-            foreach (var record in renewed)
+            foreach (ShareConsumeResult<TKey, TValue> record in renewed)
             {
                 if (recordCount == _options.MaxPollRecords)
                 {
@@ -347,7 +347,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
                 cancellationToken.ThrowIfCancellationRequested();
                 lock (_gate)
                 {
-                    if (!_pending.TryGetValue(record, out var pending) || !pending.IsRenewed)
+                    if (!_pending.TryGetValue(record, out PendingShareRecord? pending) || !pending.IsRenewed)
                     {
                         continue;
                     }
@@ -379,7 +379,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
         lock (_gate)
         {
-            if (!_pending.TryGetValue(record, out var pending))
+            if (!_pending.TryGetValue(record, out PendingShareRecord? pending))
             {
                 throw new InvalidOperationException("Record was not returned by the current poll.");
             }
@@ -453,8 +453,8 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
                 EnsureCommitRecordCapacity(_pending.Count);
                 EnsureSnapshotCapacity(_pending.Count);
-                var recordCount = 0;
-                foreach (var pair in _pending)
+                int recordCount = 0;
+                foreach (KeyValuePair<ShareConsumeResult<TKey, TValue>, PendingShareRecord> pair in _pending)
                 {
                     pair.Value.ResolveImplicitAcknowledgement(allowDisposed, _options.AcknowledgementMode);
                     if (!pair.Value.HasAcknowledgement)
@@ -489,7 +489,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
     private ValueTask CommitWithFaultAsync(bool allowDisposed, CancellationToken cancellationToken)
     {
-        var snapshotCount = 0;
+        int snapshotCount = 0;
         try
         {
             lock (_gate)
@@ -509,7 +509,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
                 }
 
                 EnsureSnapshotCapacity(_pending.Count);
-                foreach (var pair in _pending)
+                foreach (KeyValuePair<ShareConsumeResult<TKey, TValue>, PendingShareRecord> pair in _pending)
                 {
                     pair.Value.ResolveImplicitAcknowledgement(allowDisposed, _options.AcknowledgementMode);
                     if (pair.Value.HasAcknowledgement)
@@ -519,15 +519,15 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
                 }
             }
 
-            for (var index = 0; index < snapshotCount; index++)
+            for (int index = 0; index < snapshotCount; index++)
             {
-                var record = _commitSnapshot[index].Value;
+                PendingShareRecord record = _commitSnapshot[index].Value;
                 if (!HasPotentialFault(KafkaFaultOperation.ShareAcknowledge, record.TopicPartition))
                 {
                     continue;
                 }
 
-                var apply = _cluster.FaultPlan.ApplyAsync(
+                ValueTask apply = _cluster.FaultPlan.ApplyAsync(
                     new KafkaFaultScope(
                         KafkaFaultOperation.ShareAcknowledge,
                         record.TopicPartition.Topic,
@@ -564,9 +564,9 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         try
         {
             await apply.ConfigureAwait(false);
-            for (var index = nextIndex; index < snapshotCount; index++)
+            for (int index = nextIndex; index < snapshotCount; index++)
             {
-                var record = _commitSnapshot[index].Value;
+                PendingShareRecord record = _commitSnapshot[index].Value;
                 if (!HasPotentialFault(KafkaFaultOperation.ShareAcknowledge, record.TopicPartition))
                 {
                     continue;
@@ -596,11 +596,11 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         {
             RemoveInvalidPendingUnderLock();
             EnsureCommitRecordCapacity(snapshotCount);
-            var recordCount = 0;
-            for (var index = 0; index < snapshotCount; index++)
+            int recordCount = 0;
+            for (int index = 0; index < snapshotCount; index++)
             {
-                var pair = _commitSnapshot[index];
-                if (_pending.TryGetValue(pair.Key, out var record) && ReferenceEquals(record, pair.Value))
+                KeyValuePair<ShareConsumeResult<TKey, TValue>, PendingShareRecord> pair = _commitSnapshot[index];
+                if (_pending.TryGetValue(pair.Key, out PendingShareRecord? record) && ReferenceEquals(record, pair.Value))
                 {
                     _commitRecords[recordCount++] = record;
                 }
@@ -626,11 +626,11 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
     private void RemoveCompletedRecords(int snapshotCount)
     {
-        for (var index = 0; index < snapshotCount; index++)
+        for (int index = 0; index < snapshotCount; index++)
         {
-            var pair = _commitSnapshot[index];
+            KeyValuePair<ShareConsumeResult<TKey, TValue>, PendingShareRecord> pair = _commitSnapshot[index];
             if (pair.Value.HasAcknowledgement &&
-                _pending.TryGetValue(pair.Key, out var record) && ReferenceEquals(record, pair.Value))
+                _pending.TryGetValue(pair.Key, out PendingShareRecord? record) && ReferenceEquals(record, pair.Value))
             {
                 _pending.Remove(pair.Key);
             }
@@ -689,15 +689,15 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
     private ShareConsumeResult<TKey, TValue>? TryTakeAvailableRecord()
     {
-        var assignment = OrderedAssignment(out var registration);
-        foreach (var partition in assignment)
+        TopicPartition[] assignment = OrderedAssignment(out ShareGroupMemberRegistration? registration);
+        foreach (TopicPartition partition in assignment)
         {
             if (!TryAcquireRecord(
                     partition,
                     registration,
-                    out var record,
-                    out var deliveryCount,
-                    out var acquiredRegistration))
+                    out InMemoryRecord record,
+                    out int deliveryCount,
+                    out ShareGroupMemberRegistration acquiredRegistration))
             {
                 continue;
             }
@@ -727,15 +727,15 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     private async ValueTask<ShareConsumeResult<TKey, TValue>?> TryTakeAvailableRecordAsync(
         CancellationToken cancellationToken)
     {
-        var assignment = OrderedAssignment(out var registration);
-        foreach (var partition in assignment)
+        TopicPartition[] assignment = OrderedAssignment(out ShareGroupMemberRegistration? registration);
+        foreach (TopicPartition partition in assignment)
         {
             if (!TryAcquireRecord(
                     partition,
                     registration,
-                    out var record,
-                    out var deliveryCount,
-                    out var acquiredRegistration))
+                    out InMemoryRecord record,
+                    out int deliveryCount,
+                    out ShareGroupMemberRegistration acquiredRegistration))
             {
                 continue;
             }
@@ -760,10 +760,10 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     private async ValueTask<ShareConsumeResult<TKey, TValue>?> TryTakeAvailableRecordWithFaultAsync(
         CancellationToken cancellationToken)
     {
-        var assignment = OrderedAssignment(out var assignmentRegistration);
-        foreach (var partition in assignment)
+        TopicPartition[] assignment = OrderedAssignment(out ShareGroupMemberRegistration? assignmentRegistration);
+        foreach (TopicPartition partition in assignment)
         {
-            var hasPotentialFault = HasPotentialFault(KafkaFaultOperation.ShareConsume, partition);
+            bool hasPotentialFault = HasPotentialFault(KafkaFaultOperation.ShareConsume, partition);
             InMemoryRecord record;
             int deliveryCount;
             ShareGroupMemberRegistration registration;
@@ -853,7 +853,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             return true;
         }
 
-        var version = indexedPlan.ShareFaultIndexVersion;
+        int version = indexedPlan.ShareFaultIndexVersion;
         if (Volatile.Read(ref _shareFaultIndexVersion) != version)
         {
             return RefreshShareFaultIndex(indexedPlan, operation);
@@ -1021,10 +1021,10 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         int deliveryCount,
         CancellationToken cancellationToken)
     {
-        var serializationHeaders = _keyUsesRecordHeaders || _valueUsesRecordHeaders
+        Headers? serializationHeaders = _keyUsesRecordHeaders || _valueUsesRecordHeaders
             ? new Headers(record.Headers)
             : null;
-        var key = record.IsKeyNull
+        TKey? key = record.IsKeyNull
             ? default
             : await InMemoryDeserializer.DeserializeAsync(
                 _asyncKeyDeserializer,
@@ -1037,7 +1037,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
                     isNull: false),
                 cancellationToken).ConfigureAwait(false);
 
-        var value = await InMemoryDeserializer.DeserializeAsync(
+        TValue? value = await InMemoryDeserializer.DeserializeAsync(
             _asyncValueDeserializer,
             _valueDeserializer,
             record.IsValueNull ? ReadOnlyMemory<byte>.Empty : record.Value,
@@ -1065,10 +1065,10 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
     private ShareConsumeResult<TKey, TValue> ToShareResult(InMemoryRecord record, int deliveryCount)
     {
-        var serializationHeaders = _keyUsesRecordHeaders || _valueUsesRecordHeaders
+        Headers? serializationHeaders = _keyUsesRecordHeaders || _valueUsesRecordHeaders
             ? new Headers(record.Headers)
             : null;
-        var key = record.IsKeyNull
+        TKey? key = record.IsKeyNull
             ? default
             : _keyDeserializer.Deserialize(
                 record.Key,
@@ -1078,7 +1078,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
                     _keyUsesRecordHeaders ? serializationHeaders : null,
                     isNull: false));
 
-        var value = record.IsValueNull
+        TValue? value = record.IsValueNull
             ? _valueDeserializer.Deserialize(
                 ReadOnlyMemory<byte>.Empty,
                 Context(
@@ -1119,7 +1119,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
     private void RemoveInvalidPendingUnderLock()
     {
-        foreach (var pair in _pending)
+        foreach (KeyValuePair<ShareConsumeResult<TKey, TValue>, PendingShareRecord> pair in _pending)
         {
             if (!IsCurrentRecord(pair.Value))
             {
@@ -1182,9 +1182,9 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
 
     private void CompleteRecords(int recordCount)
     {
-        for (var index = 0; index < recordCount; index++)
+        for (int index = 0; index < recordCount; index++)
         {
-            var record = _commitRecords[index];
+            PendingShareRecord record = _commitRecords[index];
             _completedRecords[index] = new InMemoryShareRecordCompletion(
                 record.Record,
                 record.AcknowledgeType);
@@ -1198,9 +1198,9 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             recordCount,
             _deadLetterEligible);
 
-        for (var index = 0; index < recordCount; index++)
+        for (int index = 0; index < recordCount; index++)
         {
-            var record = _commitRecords[index];
+            PendingShareRecord record = _commitRecords[index];
             if (record.AcknowledgeType == AcknowledgeType.Renew)
             {
                 record.CompleteRenewal();
@@ -1213,9 +1213,9 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         }
 
         // KIP-1191: the broker writes each rejected record to the group's dead-letter topic.
-        for (var index = 0; index < recordCount; index++)
+        for (int index = 0; index < recordCount; index++)
         {
-            var record = _commitRecords[index];
+            PendingShareRecord record = _commitRecords[index];
             if (_deadLetterEligible[index])
             {
                 _cluster.AppendShareDeadLetterRecord(

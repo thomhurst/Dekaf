@@ -8,12 +8,12 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (_classicGroupDescriptions?.TryGetValue(groupId, out var snapshot) == true)
+            if (_classicGroupDescriptions?.TryGetValue(groupId, out ClassicGroupDescription? snapshot) == true)
             {
                 var classicMembers = new MemberDescription[snapshot.Members.Count];
-                for (var i = 0; i < classicMembers.Length; i++)
+                for (int i = 0; i < classicMembers.Length; i++)
                 {
-                    var member = snapshot.Members[i];
+                    ClassicGroupMemberDescription member = snapshot.Members[i];
                     classicMembers[i] = new MemberDescription
                     {
                         MemberId = member.MemberId,
@@ -36,19 +36,19 @@ public sealed partial class InMemoryKafkaCluster
                 };
             }
 
-            var hasGeneration = _consumerGroupGenerations.TryGetValue(groupId, out var generation);
-            var exists = hasGeneration || _consumerGroupOffsets.ContainsKey(groupId);
-            var state = exists ? "Empty" : "Dead";
+            bool hasGeneration = _consumerGroupGenerations.TryGetValue(groupId, out int generation);
+            bool exists = hasGeneration || _consumerGroupOffsets.ContainsKey(groupId);
+            string state = exists ? "Empty" : "Dead";
             var descriptions = new List<MemberDescription>();
-            if (_consumerGroupMembers.TryGetValue(groupId, out var members))
+            if (_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members))
             {
                 if (members.Count > 0)
                 {
                     state = "Stable";
                 }
 
-                var assignments = BuildConsumerGroupAssignments(groupId);
-                foreach (var (memberId, member) in members)
+                Dictionary<string, HashSet<TopicPartition>> assignments = BuildConsumerGroupAssignments(groupId);
+                foreach ((string memberId, ConsumerGroupMemberState member) in members)
                 {
                     descriptions.Add(new MemberDescription
                     {

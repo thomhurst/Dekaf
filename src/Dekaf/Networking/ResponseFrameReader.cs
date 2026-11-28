@@ -114,7 +114,7 @@ internal sealed class ResponseFrameReader : IDisposable
                     _start = 0;
                 }
 
-                var read = await ReadSourceAsync(_buffer[_end..]).ConfigureAwait(false);
+                int read = await ReadSourceAsync(_buffer[_end..]).ConfigureAwait(false);
                 if (read == 0)
                 {
                     return ResponseFrame.EndOfStream;
@@ -123,7 +123,7 @@ internal sealed class ResponseFrameReader : IDisposable
                 _end += read;
             }
 
-            var frameSize = BinaryPrimitives.ReadInt32BigEndian(_buffer.Span[_start..]);
+            int frameSize = BinaryPrimitives.ReadInt32BigEndian(_buffer.Span[_start..]);
             ConnectionHelper.ValidateResponseFrameSize(frameSize, _responseBufferPool.MaxArrayLength);
             _start += 4;
 
@@ -139,7 +139,7 @@ internal sealed class ResponseFrameReader : IDisposable
             _frameSize = frameSize;
 
             // Copy whatever part of the payload is already buffered.
-            var buffered = Math.Min(frameSize, BufferedByteCount);
+            int buffered = Math.Min(frameSize, BufferedByteCount);
             _buffer.Span.Slice(_start, buffered).CopyTo(FrameMemory.Span);
             _start += buffered;
             _frameFilled = buffered;
@@ -155,7 +155,7 @@ internal sealed class ResponseFrameReader : IDisposable
         // the netstandard2.0 TLS compatibility case without affecting plain sockets.
         while (_frameFilled < _frameSize)
         {
-            var read = await ReadSourceAsync(FrameMemory.Slice(_frameFilled, _frameSize - _frameFilled))
+            int read = await ReadSourceAsync(FrameMemory.Slice(_frameFilled, _frameSize - _frameFilled))
                 .ConfigureAwait(false);
             if (read == 0)
             {
@@ -167,8 +167,8 @@ internal sealed class ResponseFrameReader : IDisposable
             _frameFilled += read;
         }
 
-        var correlationId = BinaryPrimitives.ReadInt32BigEndian(FrameMemory.Span);
-        var response = _nativeFrame is not null
+        int correlationId = BinaryPrimitives.ReadInt32BigEndian(FrameMemory.Span);
+        PooledResponseBuffer response = _nativeFrame is not null
             ? new PooledResponseBuffer(_nativeFrame, _frameSize)
             : new PooledResponseBuffer(_frameArray!, _frameSize, isPooled: true, pool: _responseBufferPool);
         _nativeFrame = null;
@@ -198,7 +198,7 @@ internal sealed class ResponseFrameReader : IDisposable
                     _start = 0;
                 }
 
-                var read = await ReadSourceAsync(_buffer[_end..]).ConfigureAwait(false);
+                int read = await ReadSourceAsync(_buffer[_end..]).ConfigureAwait(false);
                 if (read == 0)
                 {
                     return BoundedResponseFrame.EndOfStream;
@@ -207,7 +207,7 @@ internal sealed class ResponseFrameReader : IDisposable
                 _end += read;
             }
 
-            var frameSize = BinaryPrimitives.ReadInt32BigEndian(_buffer.Span[_start..]);
+            int frameSize = BinaryPrimitives.ReadInt32BigEndian(_buffer.Span[_start..]);
             ConnectionHelper.ValidateResponseFrameSize(frameSize, _responseBufferPool.MaxArrayLength);
             _start += 4;
 
@@ -220,7 +220,7 @@ internal sealed class ResponseFrameReader : IDisposable
                     _start = 0;
                 }
 
-                var read = await ReadSourceAsync(_buffer[_end..]).ConfigureAwait(false);
+                int read = await ReadSourceAsync(_buffer[_end..]).ConfigureAwait(false);
                 if (read == 0)
                 {
                     return BoundedResponseFrame.EndOfStream;
@@ -229,8 +229,8 @@ internal sealed class ResponseFrameReader : IDisposable
                 _end += read;
             }
 
-            var frameCorrelationId = BinaryPrimitives.ReadInt32BigEndian(_buffer.Span[_start..]);
-            var admission = getAdmission(frameCorrelationId);
+            int frameCorrelationId = BinaryPrimitives.ReadInt32BigEndian(_buffer.Span[_start..]);
+            ResponseFrameAdmission admission = getAdmission(frameCorrelationId);
             if (admission.Discard)
             {
                 if (!await DiscardFrameAsync(frameSize).ConfigureAwait(false))
@@ -245,7 +245,7 @@ internal sealed class ResponseFrameReader : IDisposable
             {
                 try
                 {
-                    var reserveTask = admission.MemoryPool.ReserveAsync(frameSize, _abortCts.Token);
+                    ValueTask<IResponseMemoryReservation> reserveTask = admission.MemoryPool.ReserveAsync(frameSize, _abortCts.Token);
                     if (reserveTask.IsCompleted)
                     {
                         _frameReservation = reserveTask.GetAwaiter().GetResult();
@@ -273,7 +273,7 @@ internal sealed class ResponseFrameReader : IDisposable
 
             _frameSize = frameSize;
 
-            var buffered = Math.Min(frameSize, BufferedByteCount);
+            int buffered = Math.Min(frameSize, BufferedByteCount);
             _buffer.Span.Slice(_start, buffered).CopyTo(FrameMemory.Span);
             _start += buffered;
             _frameFilled = buffered;
@@ -287,7 +287,7 @@ internal sealed class ResponseFrameReader : IDisposable
 
         while (_frameFilled < _frameSize)
         {
-            var read = await ReadSourceAsync(FrameMemory.Slice(_frameFilled, _frameSize - _frameFilled))
+            int read = await ReadSourceAsync(FrameMemory.Slice(_frameFilled, _frameSize - _frameFilled))
                 .ConfigureAwait(false);
             if (read == 0)
             {
@@ -298,11 +298,11 @@ internal sealed class ResponseFrameReader : IDisposable
             _frameFilled += read;
         }
 
-        var correlationId = BinaryPrimitives.ReadInt32BigEndian(FrameMemory.Span);
-        var response = _nativeFrame is not null
+        int correlationId = BinaryPrimitives.ReadInt32BigEndian(FrameMemory.Span);
+        PooledResponseBuffer response = _nativeFrame is not null
             ? new PooledResponseBuffer(_nativeFrame, _frameSize)
             : new PooledResponseBuffer(_frameArray!, _frameSize, isPooled: true, pool: _responseBufferPool);
-        var reservation = _frameReservation;
+        IResponseMemoryReservation? reservation = _frameReservation;
         _nativeFrame = null;
         _frameArray = null;
         _frameReservation = null;
@@ -315,9 +315,9 @@ internal sealed class ResponseFrameReader : IDisposable
 #endif
     private async ValueTask<bool> DiscardFrameAsync(int frameSize)
     {
-        var buffered = Math.Min(frameSize, BufferedByteCount);
+        int buffered = Math.Min(frameSize, BufferedByteCount);
         _start += buffered;
-        var remaining = frameSize - buffered;
+        int remaining = frameSize - buffered;
 
         if (_start == _end)
         {
@@ -327,7 +327,7 @@ internal sealed class ResponseFrameReader : IDisposable
 
         while (remaining > 0)
         {
-            var read = await ReadSourceAsync(_buffer[..Math.Min(_buffer.Length, remaining)])
+            int read = await ReadSourceAsync(_buffer[..Math.Min(_buffer.Length, remaining)])
                 .ConfigureAwait(false);
             if (read == 0)
             {
@@ -358,7 +358,7 @@ internal sealed class ResponseFrameReader : IDisposable
             if (_stream is not null && _nativeFrame is not null)
             {
                 Debug.Assert(BufferedByteCount == 0);
-                var intermediate = _buffer[..Math.Min(_buffer.Length, destination.Length)];
+                Memory<byte> intermediate = _buffer[..Math.Min(_buffer.Length, destination.Length)];
                 read = await _stream.ReadAsync(intermediate).ConfigureAwait(false);
                 intermediate.Span[..read].CopyTo(destination.Span);
             }
@@ -447,9 +447,9 @@ internal sealed class ResponseFrameReader : IDisposable
 
     private void AbandonInProgressFrame()
     {
-        var frameArray = _frameArray;
-        var nativeFrame = _nativeFrame;
-        var frameReservation = _frameReservation;
+        byte[]? frameArray = _frameArray;
+        NativeResponseBuffer? nativeFrame = _nativeFrame;
+        IResponseMemoryReservation? frameReservation = _frameReservation;
         _frameArray = null;
         _nativeFrame = null;
         _frameReservation = null;

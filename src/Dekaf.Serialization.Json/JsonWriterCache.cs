@@ -21,7 +21,7 @@ internal sealed class JsonWriterCache
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Utf8JsonWriter GetWriter(IBufferWriter<byte> buffer, JsonSerializerOptions options)
     {
-        var writer = _lastWriter;
+        Utf8JsonWriter? writer = _lastWriter;
         if (writer is not null && ReferenceEquals(_lastOptions, options) && options.IsReadOnly)
         {
             writer.Reset(buffer);
@@ -52,7 +52,7 @@ internal sealed class JsonWriterCache
         Utf8JsonWriter writer;
         if (options.IsReadOnly)
         {
-            var writers = _writers ??= new();
+            ConditionalWeakTable<JsonSerializerOptions, Utf8JsonWriter> writers = _writers ??= new();
             if (!writers.TryGetValue(options, out writer!))
             {
                 writer = CreateWriter(options);

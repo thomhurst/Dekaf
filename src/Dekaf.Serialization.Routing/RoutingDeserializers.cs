@@ -31,7 +31,7 @@ public sealed class TopicRoutingDeserializer<TBase> :
         ArgumentException.ThrowIfNullOrWhiteSpace(topic);
         ArgumentNullException.ThrowIfNull(deserializer);
         deserializer = RecordHeaderDeserializer.WrapIfNeeded(deserializer);
-        var requiresPreparation = DeserializerPreparation.RequiresPreparation(deserializer);
+        bool requiresPreparation = DeserializerPreparation.RequiresPreparation(deserializer);
         IDeserializer<TBase> route = requiresPreparation ||
                                      deserializer is IAsyncDeserializerPreparationRequirement
             ? new AsyncDeserializerRoute<TBase, TDerived>(deserializer)
@@ -45,7 +45,7 @@ public sealed class TopicRoutingDeserializer<TBase> :
     {
         ArgumentNullException.ThrowIfNull(deserializer);
         deserializer = RecordHeaderDeserializer.WrapIfNeeded(deserializer);
-        var route = DeserializerPreparation.RequiresPreparation(deserializer)
+        IDeserializer<TBase> route = DeserializerPreparation.RequiresPreparation(deserializer)
             ? new AsyncDeserializerRoute<TBase, TBase>(deserializer)
             : deserializer;
         _routes.SetFallback(route);
@@ -62,7 +62,7 @@ public sealed class TopicRoutingDeserializer<TBase> :
     /// <inheritdoc />
     public TBase Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
     {
-        if (_routes.TryGetRoute(context.Topic, out var route))
+        if (_routes.TryGetRoute(context.Topic, out IDeserializer<TBase> route))
         {
             return route.Deserialize(data, context);
         }
@@ -78,7 +78,7 @@ public sealed class TopicRoutingDeserializer<TBase> :
         SerializationContext context,
         out TBase value)
     {
-        if (_routes.TryGetRoute(context.Topic, out var route))
+        if (_routes.TryGetRoute(context.Topic, out IDeserializer<TBase> route))
         {
             return DeserializerPreparation.TryDeserialize(route, data, context, out value);
         }
@@ -91,7 +91,7 @@ public sealed class TopicRoutingDeserializer<TBase> :
         SerializationContext context,
         CancellationToken cancellationToken)
     {
-        if (_routes.TryGetRoute(context.Topic, out var route))
+        if (_routes.TryGetRoute(context.Topic, out IDeserializer<TBase> route))
         {
             return DeserializerPreparation.PrepareAsync(route, data, context, cancellationToken);
         }
@@ -104,7 +104,7 @@ public sealed class TopicRoutingDeserializer<TBase> :
         SerializationContext context,
         in RecordHeaderRoutingLookup headers)
     {
-        if (_routes.TryGetRoute(context.Topic, out var route))
+        if (_routes.TryGetRoute(context.Topic, out IDeserializer<TBase> route))
         {
             return RecordHeaderDeserializer.DeserializeChild(route, data, context, in headers);
         }
@@ -118,7 +118,7 @@ public sealed class TopicRoutingDeserializer<TBase> :
         in RecordHeaderRoutingLookup headers,
         out TBase value)
     {
-        if (_routes.TryGetRoute(context.Topic, out var route))
+        if (_routes.TryGetRoute(context.Topic, out IDeserializer<TBase> route))
         {
             return DeserializerPreparation.TryDeserialize(
                 route,
@@ -137,7 +137,7 @@ public sealed class TopicRoutingDeserializer<TBase> :
         RecordHeaderRoutingLookup headers,
         CancellationToken cancellationToken)
     {
-        if (_routes.TryGetRoute(context.Topic, out var route))
+        if (_routes.TryGetRoute(context.Topic, out IDeserializer<TBase> route))
         {
             return DeserializerPreparation.PrepareAsync(
                 route,
@@ -154,7 +154,7 @@ public sealed class TopicRoutingDeserializer<TBase> :
         ReadOnlyMemory<byte> data,
         SerializationContext context)
     {
-        if (_routes.TryGetRoute(context.Topic, out var route))
+        if (_routes.TryGetRoute(context.Topic, out IDeserializer<TBase> route))
         {
             return RecordHeaderDeserializer.DeserializeCallerOwned(route, data, context);
         }
@@ -215,7 +215,7 @@ public sealed class SchemaIdRoutingDeserializer<TBase> :
         ArgumentOutOfRangeException.ThrowIfNegative(schemaId);
         ArgumentNullException.ThrowIfNull(deserializer);
         deserializer = RecordHeaderDeserializer.WrapIfNeeded(deserializer);
-        var requiresPreparation = DeserializerPreparation.RequiresPreparation(deserializer);
+        bool requiresPreparation = DeserializerPreparation.RequiresPreparation(deserializer);
         IDeserializer<TBase> route = requiresPreparation ||
                                      deserializer is IAsyncDeserializerPreparationRequirement
             ? new AsyncDeserializerRoute<TBase, TDerived>(deserializer)
@@ -229,7 +229,7 @@ public sealed class SchemaIdRoutingDeserializer<TBase> :
     {
         ArgumentNullException.ThrowIfNull(deserializer);
         deserializer = RecordHeaderDeserializer.WrapIfNeeded(deserializer);
-        var route = DeserializerPreparation.RequiresPreparation(deserializer)
+        IDeserializer<TBase> route = DeserializerPreparation.RequiresPreparation(deserializer)
             ? new AsyncDeserializerRoute<TBase, TBase>(deserializer)
             : deserializer;
         _routes.SetFallback(route);
@@ -251,8 +251,8 @@ public sealed class SchemaIdRoutingDeserializer<TBase> :
             return null!;
         }
 
-        var schemaId = ReadSchemaId(data, context);
-        if (_routes.TryGetRoute(schemaId, out var route))
+        int schemaId = ReadSchemaId(data, context);
+        if (_routes.TryGetRoute(schemaId, out IDeserializer<TBase> route))
         {
             return route.Deserialize(data, context);
         }
@@ -274,8 +274,8 @@ public sealed class SchemaIdRoutingDeserializer<TBase> :
             return true;
         }
 
-        var schemaId = ReadSchemaId(data, context);
-        if (_routes.TryGetRoute(schemaId, out var route))
+        int schemaId = ReadSchemaId(data, context);
+        if (_routes.TryGetRoute(schemaId, out IDeserializer<TBase> route))
         {
             return DeserializerPreparation.TryDeserialize(route, data, context, out value);
         }
@@ -293,8 +293,8 @@ public sealed class SchemaIdRoutingDeserializer<TBase> :
             return default;
         }
 
-        var schemaId = ReadSchemaId(data, context);
-        if (_routes.TryGetRoute(schemaId, out var route))
+        int schemaId = ReadSchemaId(data, context);
+        if (_routes.TryGetRoute(schemaId, out IDeserializer<TBase> route))
         {
             return DeserializerPreparation.PrepareAsync(route, data, context, cancellationToken);
         }
@@ -312,8 +312,8 @@ public sealed class SchemaIdRoutingDeserializer<TBase> :
             return null!;
         }
 
-        var schemaId = ReadSchemaId(data, context);
-        if (_routes.TryGetRoute(schemaId, out var route))
+        int schemaId = ReadSchemaId(data, context);
+        if (_routes.TryGetRoute(schemaId, out IDeserializer<TBase> route))
         {
             return RecordHeaderDeserializer.DeserializeChild(route, data, context, in headers);
         }
@@ -333,8 +333,8 @@ public sealed class SchemaIdRoutingDeserializer<TBase> :
             return true;
         }
 
-        var schemaId = ReadSchemaId(data, context);
-        if (_routes.TryGetRoute(schemaId, out var route))
+        int schemaId = ReadSchemaId(data, context);
+        if (_routes.TryGetRoute(schemaId, out IDeserializer<TBase> route))
         {
             return DeserializerPreparation.TryDeserialize(
                 route,
@@ -358,8 +358,8 @@ public sealed class SchemaIdRoutingDeserializer<TBase> :
             return default;
         }
 
-        var schemaId = ReadSchemaId(data, context);
-        if (_routes.TryGetRoute(schemaId, out var route))
+        int schemaId = ReadSchemaId(data, context);
+        if (_routes.TryGetRoute(schemaId, out IDeserializer<TBase> route))
         {
             return DeserializerPreparation.PrepareAsync(
                 route,
@@ -381,8 +381,8 @@ public sealed class SchemaIdRoutingDeserializer<TBase> :
             return null!;
         }
 
-        var schemaId = ReadSchemaId(data, context);
-        if (_routes.TryGetRoute(schemaId, out var route))
+        int schemaId = ReadSchemaId(data, context);
+        if (_routes.TryGetRoute(schemaId, out IDeserializer<TBase> route))
         {
             return RecordHeaderDeserializer.DeserializeCallerOwned(route, data, context);
         }
@@ -456,7 +456,7 @@ internal sealed class AsyncDeserializerRoute<TBase, TDerived>(IDeserializer<TDer
                 _deserializer,
                 data,
                 context,
-                out var derivedValue))
+                out TDerived derivedValue))
         {
             value = default!;
             return false;
@@ -501,7 +501,7 @@ internal sealed class AsyncDeserializerRoute<TBase, TDerived>(IDeserializer<TDer
                 data,
                 context,
                 in headers,
-                out var derivedValue))
+                out TDerived derivedValue))
         {
             value = default!;
             return false;

@@ -72,9 +72,9 @@ public sealed class AlterShareGroupOffsetsRequestTopic
 
     public static AlterShareGroupOffsetsRequestTopic Read(ref KafkaProtocolReader reader)
     {
-        var topicName = reader.ReadCompactNonNullableString();
+        string topicName = reader.ReadCompactNonNullableString();
 
-        var partitions = reader.ReadCompactArray(
+        AlterShareGroupOffsetsRequestPartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => AlterShareGroupOffsetsRequestPartition.Read(ref r));
 
         reader.SkipTaggedFields();
@@ -118,8 +118,8 @@ public sealed class AlterShareGroupOffsetsRequestPartition
 
     public static AlterShareGroupOffsetsRequestPartition Read(ref KafkaProtocolReader reader)
     {
-        var partitionIndex = reader.ReadInt32();
-        var startOffset = reader.ReadInt64();
+        int partitionIndex = reader.ReadInt32();
+        long startOffset = reader.ReadInt64();
 
         reader.SkipTaggedFields();
 

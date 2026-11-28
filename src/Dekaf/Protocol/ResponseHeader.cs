@@ -32,7 +32,7 @@ public sealed class ResponseHeader
 
     public static ResponseHeader Read(ref KafkaProtocolReader reader, short headerVersion)
     {
-        var correlationId = reader.ReadInt32();
+        int correlationId = reader.ReadInt32();
 
         if (headerVersion >= 1)
         {

@@ -9,7 +9,7 @@ internal static class DeadLetterHeaderFormatting
     public static string FormatInt(int value)
     {
         Span<byte> buffer = stackalloc byte[11];
-        if (Utf8Formatter.TryFormat(value, buffer, out var bytesWritten))
+        if (Utf8Formatter.TryFormat(value, buffer, out int bytesWritten))
         {
             return Encoding.UTF8.GetString(buffer[..bytesWritten]);
         }
@@ -20,7 +20,7 @@ internal static class DeadLetterHeaderFormatting
     public static string FormatLong(long value)
     {
         Span<byte> buffer = stackalloc byte[20];
-        if (Utf8Formatter.TryFormat(value, buffer, out var bytesWritten))
+        if (Utf8Formatter.TryFormat(value, buffer, out int bytesWritten))
         {
             return Encoding.UTF8.GetString(buffer[..bytesWritten]);
         }

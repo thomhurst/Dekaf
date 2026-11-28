@@ -15,7 +15,7 @@ public sealed partial class InMemoryKafkaCluster
 
     private ErrorCode GetShareGroupMutationErrorUnderLock(string groupId, bool allowMissing = false)
     {
-        if (_shareGroupMembers.TryGetValue(groupId, out var members) && members.Count != 0)
+        if (_shareGroupMembers.TryGetValue(groupId, out Dictionary<string, int>? members) && members.Count != 0)
         {
             return ErrorCode.NonEmptyGroup;
         }
@@ -28,7 +28,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var groupError = GetShareGroupMutationErrorUnderLock(groupId, allowMissing: true);
+            ErrorCode groupError = GetShareGroupMutationErrorUnderLock(groupId, allowMissing: true);
             if (groupError != ErrorCode.None)
             {
                 return groupError;
@@ -39,7 +39,7 @@ public sealed partial class InMemoryKafkaCluster
                 _shareGroupOffsets.Add(groupId, new());
             }
 
-            var error = GetTopicPartitionErrorUnderLock(item.TopicPartition);
+            ErrorCode error = GetTopicPartitionErrorUnderLock(item.TopicPartition);
             if (error != ErrorCode.None)
             {
                 return error == ErrorCode.UnknownTopicId ? ErrorCode.UnknownTopicOrPartition : error;
@@ -59,7 +59,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var groupError = GetShareGroupMutationErrorUnderLock(groupId);
+            ErrorCode groupError = GetShareGroupMutationErrorUnderLock(groupId);
             if (groupError != ErrorCode.None)
             {
                 return groupError;
@@ -70,7 +70,7 @@ public sealed partial class InMemoryKafkaCluster
                 return ErrorCode.UnknownTopicOrPartition;
             }
 
-            if (_shareGroupOffsets.TryGetValue(groupId, out var offsets))
+            if (_shareGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets))
             {
                 // Keep the group identity after deleting its final offset, as the broker does.
                 RemoveTopicPartitions(offsets, topicName);

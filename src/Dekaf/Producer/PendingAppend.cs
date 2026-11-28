@@ -178,12 +178,12 @@ internal sealed class PendingAppend : IValueTaskSource<bool>
 
         // Idle state is odd; the next even value names this rental. Parameters above are
         // published by this release write, so a reader that observes the generation sees them.
-        var generation = unchecked(_state + 1);
+        int generation = unchecked(_state + 1);
         _generation = generation;
         Volatile.Write(ref _state, generation);
 
         // Arm timeout timer. Compute remaining ms from deadline.
-        var remainingMs = deadlineTickCount - Dekaf.MonotonicClock.GetMilliseconds();
+        long remainingMs = deadlineTickCount - Dekaf.MonotonicClock.GetMilliseconds();
         if (remainingMs > 0)
         {
             _timer.Change(remainingMs, Timeout.Infinite);
@@ -240,7 +240,7 @@ internal sealed class PendingAppend : IValueTaskSource<bool>
         // Register while the rental still reads as completed: a callback that runs inside
         // Register (an already-cancelled token) then does nothing, and the check below fails the
         // rental instead, so no registration can outlive it.
-        var cancellationToken = _cancellationToken;
+        CancellationToken cancellationToken = _cancellationToken;
         if (cancellationToken.CanBeCanceled)
         {
             _cancellationRegistration = cancellationToken.Register(static state =>
@@ -251,7 +251,7 @@ internal sealed class PendingAppend : IValueTaskSource<bool>
         }
 
         Volatile.Write(ref _state, generation);
-        var remainingMs = Volatile.Read(ref _deadlineTickCount) - Dekaf.MonotonicClock.GetMilliseconds();
+        long remainingMs = Volatile.Read(ref _deadlineTickCount) - Dekaf.MonotonicClock.GetMilliseconds();
         _timer.Change(Math.Max(0, remainingMs), Timeout.Infinite);
 
         if (cancellationToken.IsCancellationRequested
@@ -341,21 +341,21 @@ internal sealed class PendingAppend : IValueTaskSource<bool>
     {
         // Timer.Change(Infinite) can leave an already-queued callback from a previous rental.
         // Capture the rental first so a callback that outlives it can never fail a later one.
-        var generation = Volatile.Read(ref _state);
+        int generation = Volatile.Read(ref _state);
         if ((generation & 1) != 0)
         {
             return;
         }
 
-        var now = Dekaf.MonotonicClock.GetMilliseconds();
-        var deadlineTickCount = Volatile.Read(ref _deadlineTickCount);
+        long now = Dekaf.MonotonicClock.GetMilliseconds();
+        long deadlineTickCount = Volatile.Read(ref _deadlineTickCount);
         if (now < deadlineTickCount)
         {
             _timer.Change(deadlineTickCount - now, Timeout.Infinite);
             return;
         }
 
-        var accumulator = _accumulator;
+        RecordAccumulator accumulator = _accumulator;
         if (accumulator is null)
         {
             return;
@@ -383,19 +383,19 @@ internal sealed class PendingAppend : IValueTaskSource<bool>
         // it observed, then act only if that rental's own token is cancelled. Initialize publishes
         // _cancellationToken before the generation, so the token read here is at least as new as
         // the observed generation; a newer token only means the CAS below fails.
-        var generation = Volatile.Read(ref _state);
+        int generation = Volatile.Read(ref _state);
         if ((generation & 1) != 0)
         {
             return;
         }
 
-        var cancellationToken = _cancellationToken;
+        CancellationToken cancellationToken = _cancellationToken;
         if (!cancellationToken.IsCancellationRequested)
         {
             return;
         }
 
-        var accumulator = _accumulator;
+        RecordAccumulator accumulator = _accumulator;
         if (TryFail(new OperationCanceledException(cancellationToken), generation))
         {
             accumulator?.DrainPendingAppendsIfHead(this);

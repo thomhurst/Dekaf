@@ -14,9 +14,9 @@ public sealed partial class InMemoryAdminClient
         ArgumentNullException.ThrowIfNull(groupSpecs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var opts = options ?? new ListStreamsGroupOffsetsOptions();
+        ListStreamsGroupOffsetsOptions opts = options ?? new ListStreamsGroupOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
-        var requests = ValidateGroupOffsetQueries(groupSpecs, static spec => spec.TopicPartitions);
+        (string GroupId, TopicPartition[]? Partitions)[] requests = ValidateGroupOffsetQueries(groupSpecs, static spec => spec.TopicPartitions);
         return await ExecuteWithTimeoutAsync(
             token => ReadGroupOffsetSnapshotsAsync(requests, opts.RequireStable, token),
             opts.TimeoutMs, nameof(ListStreamsGroupOffsetsAsync), cancellationToken).ConfigureAwait(false);
@@ -32,12 +32,12 @@ public sealed partial class InMemoryAdminClient
         ArgumentNullException.ThrowIfNull(offsets);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var opts = options ?? new AlterStreamsGroupOffsetsOptions();
+        AlterStreamsGroupOffsetsOptions opts = options ?? new AlterStreamsGroupOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
 
-        var offsetList = offsets.ToArray();
+        TopicPartitionOffset[] offsetList = offsets.ToArray();
         var results = new Dictionary<TopicPartition, StreamsGroupOffsetOperationResult>(offsetList.Length);
-        foreach (var offset in offsetList)
+        foreach (TopicPartitionOffset offset in offsetList)
         {
             var partition = new TopicPartition(offset.Topic, offset.Partition);
             ValidateTopicPartition(partition);
@@ -56,7 +56,7 @@ public sealed partial class InMemoryAdminClient
                 return results;
             }
 
-            foreach (var offset in offsetList)
+            foreach (TopicPartitionOffset offset in offsetList)
             {
                 await ApplyAdminFaultAsync(
                     operationToken,
@@ -65,11 +65,11 @@ public sealed partial class InMemoryAdminClient
                     groupId).ConfigureAwait(false);
             }
 
-            var alterResults = _cluster.AlterStreamsGroupOffsets(groupId, offsetList);
-            foreach (var offset in offsetList)
+            IReadOnlyDictionary<TopicPartition, ErrorCode> alterResults = _cluster.AlterStreamsGroupOffsets(groupId, offsetList);
+            foreach (TopicPartitionOffset offset in offsetList)
             {
                 var partition = new TopicPartition(offset.Topic, offset.Partition);
-                var errorCode = alterResults[partition];
+                ErrorCode errorCode = alterResults[partition];
                 if (errorCode != ErrorCode.None)
                 {
                     results[partition] = new StreamsGroupOffsetOperationResult
@@ -94,12 +94,12 @@ public sealed partial class InMemoryAdminClient
         ArgumentNullException.ThrowIfNull(partitions);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var opts = options ?? new DeleteStreamsGroupOffsetsOptions();
+        DeleteStreamsGroupOffsetsOptions opts = options ?? new DeleteStreamsGroupOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
 
-        var partitionList = partitions.ToArray();
+        TopicPartition[] partitionList = partitions.ToArray();
         var results = new Dictionary<TopicPartition, StreamsGroupOffsetOperationResult>(partitionList.Length);
-        foreach (var partition in partitionList)
+        foreach (TopicPartition partition in partitionList)
         {
             ValidateTopicPartition(partition);
             if (!results.TryAdd(partition, Success(partition)))
@@ -115,7 +115,7 @@ public sealed partial class InMemoryAdminClient
                 await ApplyAdminFaultAsync(operationToken, groupId: groupId).ConfigureAwait(false);
             }
 
-            foreach (var partition in partitionList)
+            foreach (TopicPartition partition in partitionList)
             {
                 await ApplyAdminFaultAsync(
                     operationToken,
@@ -124,10 +124,10 @@ public sealed partial class InMemoryAdminClient
                     groupId).ConfigureAwait(false);
             }
 
-            var deleteResults = _cluster.DeleteStreamsGroupOffsets(groupId, partitionList);
-            foreach (var partition in partitionList)
+            IReadOnlyDictionary<TopicPartition, ErrorCode> deleteResults = _cluster.DeleteStreamsGroupOffsets(groupId, partitionList);
+            foreach (TopicPartition partition in partitionList)
             {
-                var errorCode = deleteResults[partition];
+                ErrorCode errorCode = deleteResults[partition];
                 if (errorCode != ErrorCode.None)
                 {
                     results[partition] = new StreamsGroupOffsetOperationResult
@@ -150,12 +150,12 @@ public sealed partial class InMemoryAdminClient
         ArgumentNullException.ThrowIfNull(groupIds);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var opts = options ?? new DeleteStreamsGroupsOptions();
+        DeleteStreamsGroupsOptions opts = options ?? new DeleteStreamsGroupsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
 
-        var groupIdList = groupIds.ToArray();
+        string[] groupIdList = groupIds.ToArray();
         var results = new Dictionary<string, DeleteStreamsGroupResult>(groupIdList.Length, StringComparer.Ordinal);
-        foreach (var groupId in groupIdList)
+        foreach (string groupId in groupIdList)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
             if (!results.TryAdd(groupId, new DeleteStreamsGroupResult
@@ -175,10 +175,10 @@ public sealed partial class InMemoryAdminClient
                 await ApplyAdminFaultAsync(operationToken).ConfigureAwait(false);
             }
 
-            foreach (var groupId in groupIdList)
+            foreach (string groupId in groupIdList)
             {
                 await ApplyAdminFaultAsync(operationToken, groupId: groupId).ConfigureAwait(false);
-                var errorCode = _cluster.DeleteGroup(groupId);
+                ErrorCode errorCode = _cluster.DeleteGroup(groupId);
                 if (errorCode != ErrorCode.None)
                 {
                     results[groupId] = new DeleteStreamsGroupResult

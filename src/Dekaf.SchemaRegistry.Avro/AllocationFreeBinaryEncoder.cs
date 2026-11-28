@@ -30,7 +30,7 @@ internal sealed class AllocationFreeBinaryEncoder(Stream stream) : global::Avro.
 
     public void WriteLong(long value)
     {
-        var encoded = (ulong)((value << 1) ^ (value >> 63));
+        ulong encoded = (ulong)((value << 1) ^ (value >> 63));
         while ((encoded & ~0x7FUL) != 0)
         {
             _stream.WriteByte((byte)((encoded & 0x7F) | 0x80));
@@ -91,17 +91,17 @@ internal sealed class AllocationFreeBinaryEncoder(Stream stream) : global::Avro.
         if (value.Length <= MaxStackChars)
         {
             Span<byte> bytes = stackalloc byte[StackBufferSize];
-            var written = Encoding.UTF8.GetBytes(value, bytes);
+            int written = Encoding.UTF8.GetBytes(value, bytes);
             WriteLong(written);
             _stream.Write(bytes.Slice(0, written));
             return;
         }
 
-        var byteCount = Encoding.UTF8.GetByteCount(value);
-        var rented = ArrayPool<byte>.Shared.Rent(byteCount);
+        int byteCount = Encoding.UTF8.GetByteCount(value);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(byteCount);
         try
         {
-            var written = Encoding.UTF8.GetBytes(value, rented);
+            int written = Encoding.UTF8.GetBytes(value, rented);
             WriteLong(written);
             _stream.Write(rented.AsSpan(0, written));
         }

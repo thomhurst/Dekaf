@@ -34,13 +34,13 @@ public static class RetryTopicHeaders
         RetryTopicOptions.ValidateDelay(delay);
 
         // Hoisted: each Headers access on the readonly struct constructs a new lazy wrapper.
-        var originalHeaders = result.Headers;
-        var sourceTopic = GetSourceTopic(originalHeaders) ?? result.Topic;
-        var sourcePartition = GetSourcePartition(originalHeaders) ?? result.Partition;
-        var sourceOffset = GetSourceOffset(originalHeaders) ?? result.Offset;
+        IReadOnlyList<Header> originalHeaders = result.Headers;
+        string sourceTopic = GetSourceTopic(originalHeaders) ?? result.Topic;
+        int sourcePartition = GetSourcePartition(originalHeaders) ?? result.Partition;
+        long sourceOffset = GetSourceOffset(originalHeaders) ?? result.Offset;
         var headers = new Headers(originalHeaders.Count + 6);
 
-        foreach (var header in originalHeaders)
+        foreach (Header header in originalHeaders)
         {
             if (!IsRetryHeader(header.Key))
             {
@@ -62,7 +62,7 @@ public static class RetryTopicHeaders
     /// </summary>
     public static int GetFailureCount(IReadOnlyList<Header>? headers)
     {
-        return TryGetInt(headers, FailureCountKey, out var value) && value > 0 ? value : 0;
+        return TryGetInt(headers, FailureCountKey, out int value) && value > 0 ? value : 0;
     }
 
     /// <summary>
@@ -71,7 +71,7 @@ public static class RetryTopicHeaders
     /// <returns>False when the header is missing, malformed, or outside the DateTimeOffset range.</returns>
     public static bool TryGetDueAt(IReadOnlyList<Header>? headers, out DateTimeOffset dueAt)
     {
-        if (TryGetLong(headers, DueTimestampMsKey, out var timestampMs)
+        if (TryGetLong(headers, DueTimestampMsKey, out long timestampMs)
             && timestampMs is >= -62135596800000L and <= 253402300799999L)
         {
             dueAt = DateTimeOffset.FromUnixTimeMilliseconds(timestampMs);
@@ -95,7 +95,7 @@ public static class RetryTopicHeaders
     /// </summary>
     public static int? GetSourcePartition(IReadOnlyList<Header>? headers)
     {
-        return TryGetInt(headers, SourcePartitionKey, out var value) ? value : null;
+        return TryGetInt(headers, SourcePartitionKey, out int value) ? value : null;
     }
 
     /// <summary>
@@ -103,7 +103,7 @@ public static class RetryTopicHeaders
     /// </summary>
     public static long? GetSourceOffset(IReadOnlyList<Header>? headers)
     {
-        return TryGetLong(headers, SourceOffsetKey, out var value) ? value : null;
+        return TryGetLong(headers, SourceOffsetKey, out long value) ? value : null;
     }
 
     private static bool IsRetryHeader(string key)
@@ -118,9 +118,9 @@ public static class RetryTopicHeaders
             return null;
         }
 
-        for (var i = 0; i < headers.Count; i++)
+        for (int i = 0; i < headers.Count; i++)
         {
-            var header = headers[i];
+            Header header = headers[i];
             if (header.Key == key)
             {
                 return header.GetValueAsString();

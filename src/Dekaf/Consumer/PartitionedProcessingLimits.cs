@@ -58,10 +58,10 @@ internal sealed class PartitionedBufferBudget
 
     public bool TryReserve()
     {
-        var current = Volatile.Read(ref _count);
+        int current = Volatile.Read(ref _count);
         while (current < _max)
         {
-            var observed = Interlocked.CompareExchange(ref _count, current + 1, current);
+            int observed = Interlocked.CompareExchange(ref _count, current + 1, current);
             if (observed == current)
             {
                 return true;
@@ -80,8 +80,8 @@ internal sealed class PartitionedBufferBudget
             return;
         }
 
-        var remaining = Interlocked.Add(ref _count, -count);
-        var previous = remaining + count;
+        int remaining = Interlocked.Add(ref _count, -count);
+        int previous = remaining + count;
         if (previous >= _max && remaining < _max)
         {
             _capacityAvailable();
@@ -200,7 +200,7 @@ internal sealed class HandlerSlotLimiter
                     return;
                 }
 
-                var waiter = _waiters.Dequeue();
+                HandlerSlotWaiter waiter = _waiters.Dequeue();
                 Interlocked.Decrement(ref _queued);
                 if (Interlocked.CompareExchange(ref waiter.State, HandlerSlotWaiter.Granted, HandlerSlotWaiter.Waiting)
                     == HandlerSlotWaiter.Waiting)
@@ -230,10 +230,10 @@ internal sealed class HandlerSlotLimiter
 
     private bool TryTakeAvailable()
     {
-        var current = Volatile.Read(ref _available);
+        int current = Volatile.Read(ref _available);
         while (current > 0)
         {
-            var observed = Interlocked.CompareExchange(ref _available, current - 1, current);
+            int observed = Interlocked.CompareExchange(ref _available, current - 1, current);
             if (observed == current)
             {
                 return true;
@@ -268,7 +268,7 @@ internal abstract class HandlerSlotWaiter
     /// </summary>
     internal bool Cancel()
     {
-        var state = Interlocked.CompareExchange(ref State, Cancelled, Waiting);
+        int state = Interlocked.CompareExchange(ref State, Cancelled, Waiting);
         if (state == Waiting)
         {
             return false;
@@ -393,7 +393,7 @@ internal sealed class AsyncHandlerSlotWaiter : HandlerSlotWaiter, IValueTaskSour
     {
         _registration.Dispose();
         _registration = default;
-        var granted = _core.GetResult(token);
+        bool granted = _core.GetResult(token);
         // Granted: the slot now belongs to the caller. Interrupted: the waiter stays cancelled.
         if (granted)
         {

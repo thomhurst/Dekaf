@@ -154,7 +154,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var records = context.SyntaxProvider.ForAttributeWithMetadataName(
+        IncrementalValuesProvider<INamedTypeSymbol> records = context.SyntaxProvider.ForAttributeWithMetadataName(
             RecordAttribute,
             static (node, _) => node is TypeDeclarationSyntax,
             static (attributeContext, _) => (INamedTypeSymbol)attributeContext.TargetSymbol);
@@ -198,21 +198,21 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         }
 
         var builder = new ModelBuilder(context);
-        var model = builder.BuildRecord(symbol);
+        RecordModel? model = builder.BuildRecord(symbol);
         if (model is null || builder.HasErrors)
         {
             return;
         }
 
         var emitter = new CodecEmitter(model);
-        var source = emitter.Emit();
-        var hintName = CreateHintName(symbol);
+        string source = emitter.Emit();
+        string hintName = CreateHintName(symbol);
         context.AddSource(hintName, SourceText.From(source, Encoding.UTF8));
     }
 
     private static string CreateHintName(INamedTypeSymbol symbol)
     {
-        var identity = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        string identity = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         return Sanitize(identity) + '_' + StableHash(identity).ToString("x16", CultureInfo.InvariantCulture) +
             ".AvroPoco.g.cs";
     }
@@ -221,10 +221,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
     {
         const ulong offsetBasis = 14695981039346656037UL;
         const ulong prime = 1099511628211UL;
-        var hash = offsetBasis;
+        ulong hash = offsetBasis;
         unchecked
         {
-            foreach (var character in value)
+            foreach (char character in value)
             {
                 hash ^= character;
                 hash *= prime;
@@ -237,7 +237,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
     private static string Sanitize(string value)
     {
         var builder = new StringBuilder(value.Length);
-        foreach (var character in value)
+        foreach (char character in value)
         {
             builder.Append(char.IsLetterOrDigit(character) ? character : '_');
         }
@@ -270,7 +270,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         internal RecordModel? BuildRecord(INamedTypeSymbol symbol)
         {
-            if (_records.TryGetValue(symbol, out var existing))
+            if (_records.TryGetValue(symbol, out RecordModel existing))
             {
                 return existing;
             }
@@ -293,9 +293,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 return null;
             }
 
-            var recordAttribute = GetAttribute(symbol, RecordAttribute)!;
-            var avroName = GetNamedString(recordAttribute, "Name") ?? symbol.Name;
-            var avroNamespace = GetNamedString(recordAttribute, "Namespace") ??
+            AttributeData recordAttribute = GetAttribute(symbol, RecordAttribute)!;
+            string avroName = GetNamedString(recordAttribute, "Name") ?? symbol.Name;
+            string avroNamespace = GetNamedString(recordAttribute, "Namespace") ??
                 (symbol.ContainingNamespace.IsGlobalNamespace
                     ? string.Empty
                     : symbol.ContainingNamespace.ToDisplayString());
@@ -310,7 +310,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 return null;
             }
 
-            var fullName = string.IsNullOrEmpty(avroNamespace)
+            string fullName = string.IsNullOrEmpty(avroNamespace)
                 ? avroName
                 : avroNamespace + "." + avroName;
             if (!TryRegisterNamedType(fullName, symbol, symbol.Locations.FirstOrDefault()))
@@ -320,8 +320,8 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             }
 
             var members = new List<MemberModel>();
-            var hasBoundedConstructionAllocations = HasBoundedConstructionAllocations(symbol);
-            foreach (var member in symbol.GetMembers())
+            bool hasBoundedConstructionAllocations = HasBoundedConstructionAllocations(symbol);
+            foreach (ISymbol member in symbol.GetMembers())
             {
                 if (member.IsStatic || GetAttribute(member, IgnoreAttribute) is not null)
                 {
@@ -335,7 +335,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 }
 
                 ITypeSymbol? memberType = null;
-                var sourceOrder = long.MaxValue;
+                long sourceOrder = long.MaxValue;
                 switch (member)
                 {
                     case IPropertySymbol property when !property.IsIndexer && !property.IsImplicitlyDeclared:
@@ -372,24 +372,24 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     continue;
                 }
 
-                var attribute = GetAttribute(member, FieldAttribute);
-                var unionTypes = GetNamedTypes(attribute, "UnionTypes");
-                var precision = GetNamedInt(attribute, "Precision");
-                var scale = GetNamedInt(attribute, "Scale");
-                var logicalType = GetNamedString(attribute, "LogicalType");
-                var type = BuildType(memberType, unionTypes, logicalType, precision, scale, member, avroNamespace);
+                AttributeData? attribute = GetAttribute(member, FieldAttribute);
+                ImmutableArray<ITypeSymbol> unionTypes = GetNamedTypes(attribute, "UnionTypes");
+                int precision = GetNamedInt(attribute, "Precision");
+                int scale = GetNamedInt(attribute, "Scale");
+                string? logicalType = GetNamedString(attribute, "LogicalType");
+                TypeModel? type = BuildType(memberType, unionTypes, logicalType, precision, scale, member, avroNamespace);
                 if (type is null)
                 {
                     continue;
                 }
 
-                var defaultJson = GetNamedString(attribute, "DefaultJson");
+                string? defaultJson = GetNamedString(attribute, "DefaultJson");
                 if (defaultJson is not null)
                 {
                     try
                     {
                         using var document = JsonDocument.Parse(defaultJson);
-                        if (!TryValidateDefault(type, document.RootElement, out var defaultError))
+                        if (!TryValidateDefault(type, document.RootElement, out string defaultError))
                         {
                             Error(InvalidDefault, member.Locations.FirstOrDefault(), member.Name, defaultError);
                             continue;
@@ -402,16 +402,16 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     }
                 }
 
-                var avroFieldName = GetNamedString(attribute, "Name") ?? member.Name;
-                var aliases = GetNamedStrings(attribute, "Aliases");
+                string avroFieldName = GetNamedString(attribute, "Name") ?? member.Name;
+                ImmutableArray<string> aliases = GetNamedStrings(attribute, "Aliases");
                 if (!IsAvroName(avroFieldName))
                 {
                     Error(InvalidAvroName, member.Locations.FirstOrDefault(), avroFieldName, "field name");
                     continue;
                 }
 
-                var hasInvalidAlias = false;
-                foreach (var alias in aliases)
+                bool hasInvalidAlias = false;
+                foreach (string alias in aliases)
                 {
                     if (IsAvroName(alias))
                     {
@@ -448,7 +448,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             var explicitOrders = new HashSet<int>();
             var avroNames = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var member in members)
+            foreach (MemberModel member in members)
             {
                 if (member.Order >= 0 && !explicitOrders.Add(member.Order))
                 {
@@ -460,7 +460,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     Error(DuplicateFieldName, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString(), member.AvroName);
                 }
 
-                foreach (var alias in member.Aliases)
+                foreach (string alias in member.Aliases)
                 {
                     if (!avroNames.Add(alias))
                     {
@@ -471,15 +471,15 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             members.Sort(static (left, right) =>
             {
-                var leftOrder = left.Order >= 0 ? left.Order : int.MaxValue;
-                var rightOrder = right.Order >= 0 ? right.Order : int.MaxValue;
-                var order = leftOrder.CompareTo(rightOrder);
+                int leftOrder = left.Order >= 0 ? left.Order : int.MaxValue;
+                int rightOrder = right.Order >= 0 ? right.Order : int.MaxValue;
+                int order = leftOrder.CompareTo(rightOrder);
                 if (order != 0)
                 {
                     return order;
                 }
 
-                var sourceOrder = left.SourceOrder.CompareTo(right.SourceOrder);
+                int sourceOrder = left.SourceOrder.CompareTo(right.SourceOrder);
                 return sourceOrder != 0
                     ? sourceOrder
                     : string.CompareOrdinal(left.ClrName, right.ClrName);
@@ -504,22 +504,22 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 return false;
             }
 
-            var constructor = symbol.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.Length == 0);
+            IMethodSymbol? constructor = symbol.InstanceConstructors.FirstOrDefault(static candidate => candidate.Parameters.Length == 0);
             if (constructor is null || !HasBoundedConstructor(constructor))
             {
                 return false;
             }
 
-            foreach (var member in symbol.GetMembers())
+            foreach (ISymbol member in symbol.GetMembers())
             {
                 if (member.IsStatic)
                 {
                     continue;
                 }
 
-                foreach (var syntaxReference in member.DeclaringSyntaxReferences)
+                foreach (SyntaxReference syntaxReference in member.DeclaringSyntaxReferences)
                 {
-                    var initializer = syntaxReference.GetSyntax() switch
+                    ExpressionSyntax? initializer = syntaxReference.GetSyntax() switch
                     {
                         VariableDeclaratorSyntax variable => variable.Initializer?.Value,
                         PropertyDeclarationSyntax property => property.Initializer?.Value,
@@ -580,7 +580,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 return false;
             }
 
-            var accessor = declaration.AccessorList?.Accessors.FirstOrDefault(static candidate =>
+            AccessorDeclarationSyntax? accessor = declaration.AccessorList?.Accessors.FirstOrDefault(static candidate =>
                 candidate.IsKind(SyntaxKind.SetAccessorDeclaration) ||
                 candidate.IsKind(SyntaxKind.InitAccessorDeclaration));
             return accessor is { Body: null, ExpressionBody: null };
@@ -605,13 +605,13 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     return null;
                 }
 
-                var branches = ImmutableArray.CreateBuilder<TypeModel>();
+                ImmutableArray<TypeModel>.Builder branches = ImmutableArray.CreateBuilder<TypeModel>();
                 if (symbol.NullableAnnotation == NullableAnnotation.Annotated)
                 {
                     branches.Add(TypeModel.Primitive(TypeKindModel.Null));
                 }
 
-                foreach (var unionType in unionTypes)
+                foreach (ITypeSymbol unionType in unionTypes)
                 {
                     if (unionType is null)
                     {
@@ -621,9 +621,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     }
                 }
 
-                for (var left = 0; left < unionTypes.Length; left++)
+                for (int left = 0; left < unionTypes.Length; left++)
                 {
-                    for (var right = left + 1; right < unionTypes.Length; right++)
+                    for (int right = left + 1; right < unionTypes.Length; right++)
                     {
                         if (!IsAssignableTo(unionTypes[left], unionTypes[right]) &&
                             !IsAssignableTo(unionTypes[right], unionTypes[left]))
@@ -641,7 +641,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     }
                 }
 
-                foreach (var unionType in unionTypes)
+                foreach (ITypeSymbol unionType in unionTypes)
                 {
                     if (symbol.TypeKind == TypeKind.Interface && !IsAssignableTo(unionType, symbol))
                     {
@@ -651,7 +651,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         return null;
                     }
 
-                    var branch = BuildType(unionType, default, null, 0, 0, member, enclosingNamespace);
+                    TypeModel? branch = BuildType(unionType, default, null, 0, 0, member, enclosingNamespace);
                     if (branch is null)
                     {
                         return null;
@@ -661,9 +661,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 }
 
                 var identities = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var branch in branches)
+                foreach (TypeModel branch in branches)
                 {
-                    var identity = GetUnionIdentity(branch);
+                    string identity = GetUnionIdentity(branch);
                     if (!identities.Add(identity))
                     {
                         Error(AmbiguousUnion, member.Locations.FirstOrDefault(), member.Name,
@@ -672,7 +672,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     }
                 }
 
-                foreach (var unionType in unionTypes)
+                foreach (ITypeSymbol unionType in unionTypes)
                 {
                     if (!symbol.IsReferenceType || unionType is null || !unionType.IsValueType)
                     {
@@ -694,14 +694,14 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             if (symbol is INamedTypeSymbol named &&
                 named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
             {
-                var inner = BuildType(named.TypeArguments[0], default, logicalType, precision, scale, member, enclosingNamespace);
+                TypeModel? inner = BuildType(named.TypeArguments[0], default, logicalType, precision, scale, member, enclosingNamespace);
                 return inner is null ? null : TypeModel.Nullable(symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), inner);
             }
 
             // Keep nested nullable annotations (List<string?>) so generated locals and
             // collection constructions match the member type; the top-level annotation is
             // represented by the Nullable wrapper below.
-            var display = symbol.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
+            string display = symbol.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
                 .ToDisplayString(NullableAnnotatedFormat);
             TypeModel? model = symbol.SpecialType switch
             {
@@ -731,7 +731,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 }
                 else
                 {
-                    var item = BuildType(array.ElementType, default, null, 0, 0, member, enclosingNamespace);
+                    TypeModel? item = BuildType(array.ElementType, default, null, 0, 0, member, enclosingNamespace);
                     if (item is not null)
                     {
                         model = TypeModel.Collection(TypeKindModel.Array, display, item);
@@ -741,10 +741,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             if (model is null && symbol is INamedTypeSymbol generic && generic.IsGenericType)
             {
-                var genericName = generic.OriginalDefinition.ToDisplayString();
+                string genericName = generic.OriginalDefinition.ToDisplayString();
                 if (genericName == "System.Collections.Generic.List<T>")
                 {
-                    var item = BuildType(generic.TypeArguments[0], default, null, 0, 0, member, enclosingNamespace);
+                    TypeModel? item = BuildType(generic.TypeArguments[0], default, null, 0, 0, member, enclosingNamespace);
                     if (item is not null)
                     {
                         model = TypeModel.Collection(TypeKindModel.List, display, item);
@@ -753,7 +753,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 else if (genericName == "System.Collections.Generic.Dictionary<TKey, TValue>" &&
                          generic.TypeArguments[0].SpecialType == SpecialType.System_String)
                 {
-                    var item = BuildType(generic.TypeArguments[1], default, null, 0, 0, member, enclosingNamespace);
+                    TypeModel? item = BuildType(generic.TypeArguments[1], default, null, 0, 0, member, enclosingNamespace);
                     if (item is not null)
                     {
                         model = TypeModel.Collection(TypeKindModel.Map, display, item);
@@ -763,7 +763,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             if (model is null && symbol.TypeKind == TypeKind.Enum && symbol is INamedTypeSymbol enumSymbol)
             {
-                var enumNamespace = enumSymbol.ContainingNamespace.IsGlobalNamespace
+                string enumNamespace = enumSymbol.ContainingNamespace.IsGlobalNamespace
                     ? string.Empty
                     : enumSymbol.ContainingNamespace.ToDisplayString();
                 if (!IsAvroName(enumSymbol.Name) || !IsAvroNamespace(enumNamespace))
@@ -790,9 +790,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     return null;
                 }
 
-                for (var left = 0; left < enumFields.Length; left++)
+                for (int left = 0; left < enumFields.Length; left++)
                 {
-                    for (var right = left + 1; right < enumFields.Length; right++)
+                    for (int right = left + 1; right < enumFields.Length; right++)
                     {
                         if (!Equals(enumFields[left].ConstantValue, enumFields[right].ConstantValue))
                         {
@@ -810,7 +810,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 }
 
                 var symbols = enumFields.Select(static field => field.Name).ToImmutableArray();
-                foreach (var enumValue in symbols)
+                foreach (string enumValue in symbols)
                 {
                     if (IsAvroName(enumValue))
                     {
@@ -821,7 +821,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     return null;
                 }
 
-                var fullName = GetFullName(enumSymbol);
+                string fullName = GetFullName(enumSymbol);
                 if (!TryRegisterNamedType(fullName, enumSymbol, member.Locations.FirstOrDefault()))
                 {
                     return null;
@@ -833,7 +833,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             if (model is null && symbol is INamedTypeSymbol recordSymbol &&
                 GetAttribute(recordSymbol, RecordAttribute) is not null)
             {
-                var nested = BuildRecord(recordSymbol);
+                RecordModel? nested = BuildRecord(recordSymbol);
                 if (nested is not null)
                 {
                     model = TypeModel.CreateRecord(display, nested, recordSymbol.IsValueType);
@@ -909,7 +909,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             INamedTypeSymbol symbol,
             Location? location)
         {
-            if (_namedTypesByFullName.TryGetValue(fullName, out var existingSymbol))
+            if (_namedTypesByFullName.TryGetValue(fullName, out INamedTypeSymbol existingSymbol))
             {
                 if (SymbolEqualityComparer.Default.Equals(existingSymbol, symbol))
                 {
@@ -947,7 +947,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 return true;
             }
 
-            for (var baseType = namedSource.BaseType; baseType is not null; baseType = baseType.BaseType)
+            for (INamedTypeSymbol? baseType = namedSource.BaseType; baseType is not null; baseType = baseType.BaseType)
             {
                 if (SymbolEqualityComparer.Default.Equals(baseType, target))
                 {
@@ -960,15 +960,15 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private static long GetSourceOrder(ISymbol symbol)
         {
-            var syntax = symbol.DeclaringSyntaxReferences.FirstOrDefault();
+            SyntaxReference? syntax = symbol.DeclaringSyntaxReferences.FirstOrDefault();
             if (syntax is null || symbol.ContainingType is null)
             {
                 return long.MaxValue;
             }
 
-            var declarations = symbol.ContainingType.DeclaringSyntaxReferences;
-            var treeOrder = declarations.Length;
-            for (var index = 0; index < declarations.Length; index++)
+            ImmutableArray<SyntaxReference> declarations = symbol.ContainingType.DeclaringSyntaxReferences;
+            int treeOrder = declarations.Length;
+            for (int index = 0; index < declarations.Length; index++)
             {
                 if (!ReferenceEquals(declarations[index].SyntaxTree, syntax.SyntaxTree))
                 {
@@ -989,8 +989,8 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 return true;
             }
 
-            var segments = value.Split('.');
-            for (var index = 0; index < segments.Length; index++)
+            string[] segments = value.Split('.');
+            for (int index = 0; index < segments.Length; index++)
             {
                 if (!IsAvroName(segments[index]))
                 {
@@ -1008,9 +1008,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 return false;
             }
 
-            for (var index = 1; index < value.Length; index++)
+            for (int index = 1; index < value.Length; index++)
             {
-                var character = value[index];
+                char character = value[index];
                 if (!IsAvroNameStart(character) && character is not (>= '0' and <= '9'))
                 {
                     return false;
@@ -1056,16 +1056,16 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 return TryValidateDefault(type.Branches[0], value, out error);
             }
 
-            var valid = type.Kind switch
+            bool valid = type.Kind switch
             {
                 TypeKindModel.Null => value.ValueKind == JsonValueKind.Null,
                 TypeKindModel.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                 TypeKindModel.Int => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _),
                 TypeKindModel.Long => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _),
                 TypeKindModel.Float => value.ValueKind == JsonValueKind.Number &&
-                    value.TryGetSingle(out var single) && !float.IsInfinity(single) && !float.IsNaN(single),
+                    value.TryGetSingle(out float single) && !float.IsInfinity(single) && !float.IsNaN(single),
                 TypeKindModel.Double => value.ValueKind == JsonValueKind.Number &&
-                    value.TryGetDouble(out var @double) && !double.IsInfinity(@double) && !double.IsNaN(@double),
+                    value.TryGetDouble(out double @double) && !double.IsInfinity(@double) && !double.IsNaN(@double),
                 TypeKindModel.String => value.ValueKind == JsonValueKind.String,
                 TypeKindModel.Bytes => value.ValueKind == JsonValueKind.String && IsValidBytesDefault(value.GetString()!),
                 TypeKindModel.Enum => value.ValueKind == JsonValueKind.String && value.GetString() is { } symbol &&
@@ -1080,7 +1080,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private static bool IsValidBytesDefault(string value)
         {
-            for (var index = 0; index < value.Length; index++)
+            for (int index = 0; index < value.Length; index++)
             {
                 if (value[index] > byte.MaxValue)
                 {
@@ -1093,9 +1093,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private static string GetFullName(INamedTypeSymbol symbol)
         {
-            var attribute = GetAttribute(symbol, RecordAttribute);
-            var name = GetNamedString(attribute, "Name") ?? symbol.Name;
-            var @namespace = GetNamedString(attribute, "Namespace") ??
+            AttributeData? attribute = GetAttribute(symbol, RecordAttribute);
+            string name = GetNamedString(attribute, "Name") ?? symbol.Name;
+            string @namespace = GetNamedString(attribute, "Namespace") ??
                 (symbol.ContainingNamespace.IsGlobalNamespace
                     ? string.Empty
                     : symbol.ContainingNamespace.ToDisplayString());
@@ -1115,9 +1115,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         internal string Emit()
         {
-            var schema = BuildSchema(_record);
-            var parsingCanonicalForm = BuildParsingCanonicalForm(_record);
-            var parsingFingerprint64 = ComputeParsingFingerprint64(parsingCanonicalForm);
+            string schema = BuildSchema(_record);
+            string parsingCanonicalForm = BuildParsingCanonicalForm(_record);
+            long parsingFingerprint64 = ComputeParsingFingerprint64(parsingCanonicalForm);
             var code = new StringBuilder(32_768);
             code.AppendLine("// <auto-generated />");
             code.AppendLine("#nullable enable");
@@ -1149,7 +1149,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         {
             code.AppendLine("        private static readonly global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoField[] s_fields =");
             code.AppendLine("        [");
-            foreach (var member in _record.Members)
+            foreach (MemberModel member in _record.Members)
             {
                 code.Append("            new(")
                     .Append(Literal(member.AvroName)).Append(", ")
@@ -1180,10 +1180,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 code.AppendLine("            global::System.ArgumentNullException.ThrowIfNull(value);");
             }
 
-            for (var index = 0; index < _record.Members.Length; index++)
+            for (int index = 0; index < _record.Members.Length; index++)
             {
-                var member = _record.Members[index];
-                var local = "__value" + index.ToString(CultureInfo.InvariantCulture);
+                MemberModel member = _record.Members[index];
+                string local = "__value" + index.ToString(CultureInfo.InvariantCulture);
                 code.Append("            var ").Append(local).Append(" = value.")
                     .Append(EscapeIdentifier(member.ClrName)).AppendLine(";");
                 EmitWriteValue(code, member.Type, local, "            ",
@@ -1213,7 +1213,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private void EmitRead(StringBuilder code)
         {
-            var hasVariableDecodedAllocation =
+            bool hasVariableDecodedAllocation =
                 _record.Members.Any(static member => HasVariableDecodedAllocation(member.Type));
             code.Append("        public static ").Append(_record.TypeName)
                 .AppendLine(" Read(ref global::Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader reader, global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoReaderPlan plan)");
@@ -1263,7 +1263,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             code.Append("        private static ").Append(_record.TypeName).Append(' ').Append(methodName)
                 .AppendLine("(ref global::Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader reader, global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoReaderPlan plan)");
             code.AppendLine("        {");
-            for (var index = 0; index < _record.Members.Length; index++)
+            for (int index = 0; index < _record.Members.Length; index++)
             {
                 code.Append("            ").Append(_record.Members[index].ClrType)
                     .Append(" __field").Append(index).AppendLine(" = default!;");
@@ -1278,7 +1278,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             code.AppendLine("                var __operation = plan.GetOperation(__writerIndex);");
             code.AppendLine("                switch (__operation.ReaderFieldIndex)");
             code.AppendLine("                {");
-            for (var index = 0; index < _record.Members.Length; index++)
+            for (int index = 0; index < _record.Members.Length; index++)
             {
                 code.Append("                    case ").Append(index).AppendLine(":");
                 EmitReadValue(code, _record.Members[index].Type, "__operation.WriterType", "__field" + index,
@@ -1296,9 +1296,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             code.AppendLine("                        break;");
             code.AppendLine("                }");
             code.AppendLine("            }");
-            for (var index = 0; index < _record.Members.Length; index++)
+            for (int index = 0; index < _record.Members.Length; index++)
             {
-                var member = _record.Members[index];
+                MemberModel member = _record.Members[index];
                 if (member.DefaultJson is null)
                 {
                     continue;
@@ -1311,7 +1311,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             code.Append("            return new ").Append(_record.TypeName).AppendLine();
             code.AppendLine("            {");
-            for (var index = 0; index < _record.Members.Length; index++)
+            for (int index = 0; index < _record.Members.Length; index++)
             {
                 code.Append("                ").Append(EscapeIdentifier(_record.Members[index].ClrName))
                     .Append(" = __field").Append(index).AppendLine(",");
@@ -1339,7 +1339,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private void EmitExtensions(StringBuilder code)
         {
-            var extensionName = Sanitize(_record.Symbol.ToDisplayString()) + "AvroPocoExtensions";
+            string extensionName = Sanitize(_record.Symbol.ToDisplayString()) + "AvroPocoExtensions";
             code.AppendLine();
             code.Append(GetAccessibility(_record.Symbol)).Append(" static class ")
                 .Append(extensionName).AppendLine();
@@ -1379,13 +1379,13 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     // Nullable flow analysis does not track element accesses such as
                     // items[i], so test and write one local instead of the expression.
-                    var local = "__nullableValue" + _localId++;
+                    string local = "__nullableValue" + _localId++;
                     code.Append(indent).Append("var ").Append(local).Append(" = ").Append(value).AppendLine(";");
                     value = local;
                 }
 
-                var branches = type.Branches;
-                var nullIndex = FindKind(branches, TypeKindModel.Null);
+                ImmutableArray<TypeModel> branches = type.Branches;
+                int nullIndex = FindKind(branches, TypeKindModel.Null);
                 code.Append(indent).Append("if (").Append(value).AppendLine(" is null)");
                 code.Append(indent).AppendLine("{");
                 if (nullIndex >= 0)
@@ -1403,10 +1403,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 code.Append(indent).AppendLine("{");
                 if (type.Kind == TypeKindModel.Nullable)
                 {
-                    var nonNullIndex = nullIndex == 0 ? 1 : 0;
+                    int nonNullIndex = nullIndex == 0 ? 1 : 0;
                     code.Append(indent).Append(stopOnOverflow ? "    if (!writer.TryWriteIndex(" : "    writer.WriteIndex(")
                         .Append(nonNullIndex).AppendLine(stopOnOverflow ? ")) return;" : ");");
-                    var innerValue = type.SymbolType.EndsWith("?", StringComparison.Ordinal) &&
+                    string innerValue = type.SymbolType.EndsWith("?", StringComparison.Ordinal) &&
                                      type.Branches[nonNullIndex].IsValueType
                         ? value + ".Value"
                         : value;
@@ -1414,7 +1414,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 }
                 else
                 {
-                    for (var index = 0; index < branches.Length; index++)
+                    for (int index = 0; index < branches.Length; index++)
                     {
                         if (branches[index].Kind == TypeKindModel.Null)
                         {
@@ -1533,11 +1533,11 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         {
             if (type.Kind is TypeKindModel.Nullable or TypeKindModel.Union)
             {
-                var branch = "__branch" + _localId++;
+                string branch = "__branch" + _localId++;
                 code.Append(indent).Append("var ").Append(branch).Append(" = ").Append(node).AppendLine(";");
                 code.Append(indent).Append("if (").Append(branch).AppendLine(".Kind == global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.Union)");
                 code.Append(indent).AppendLine("{");
-                var branchIndex = "__branchIndex" + _localId++;
+                string branchIndex = "__branchIndex" + _localId++;
                 code.Append(indent).Append("    var ").Append(branchIndex).Append(" = reader.ReadIndex(")
                     .Append(branch).AppendLine(".Branches.Length);");
                 code.Append(indent).Append("    ").Append(branch).Append(" = ").Append(branch)
@@ -1552,10 +1552,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 code.Append(indent).AppendLine("}");
                 code.Append(indent).AppendLine("else");
                 code.Append(indent).AppendLine("{");
-                var nonNull = type.Branches.First(static branchType => branchType.Kind != TypeKindModel.Null);
+                TypeModel nonNull = type.Branches.First(static branchType => branchType.Kind != TypeKindModel.Null);
                 if (type.Kind == TypeKindModel.Nullable)
                 {
-                    var temp = "__nullable" + _localId++;
+                    string temp = "__nullable" + _localId++;
                     code.Append(indent).Append("    ").Append(nonNull.SymbolType).Append(' ').Append(temp).AppendLine(" = default!;");
                     EmitReadValue(code, nonNull, branch, temp, indent + "    ", resolveWriterUnions,
                         trackDecodedReferences);
@@ -1563,19 +1563,19 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 }
                 else
                 {
-                    var first = true;
-                    foreach (var unionBranch in type.Branches)
+                    bool first = true;
+                    foreach (TypeModel unionBranch in type.Branches)
                     {
                         if (unionBranch.Kind == TypeKindModel.Null)
                         {
                             continue;
                         }
 
-                        var readerBranchIndex = FindBranchIndex(type.Branches, unionBranch);
+                        int readerBranchIndex = FindBranchIndex(type.Branches, unionBranch);
                         code.Append(indent).Append(first ? "    if" : "    else if").Append(" (")
                             .Append(branch).Append(".ReaderUnionBranchIndex == ").Append(readerBranchIndex).AppendLine(")");
                         code.Append(indent).AppendLine("    {");
-                        var temp = "__unionRead" + _localId++;
+                        string temp = "__unionRead" + _localId++;
                         code.Append(indent).Append("        ").Append(unionBranch.SymbolType).Append(' ')
                             .Append(temp).AppendLine(" = default!;");
                         EmitReadValue(code, unionBranch, branch, temp, indent + "        ", resolveWriterUnions,
@@ -1597,12 +1597,12 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             if (resolveWriterUnions)
             {
-                var branch = "__writerBranch" + _localId++;
+                string branch = "__writerBranch" + _localId++;
                 code.Append(indent).Append("var ").Append(branch).Append(" = ").Append(node).AppendLine(";");
                 code.Append(indent).Append("if (").Append(branch)
                     .AppendLine(".Kind == global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.Union)");
                 code.Append(indent).AppendLine("{");
-                var branchIndex = "__writerBranchIndex" + _localId++;
+                string branchIndex = "__writerBranchIndex" + _localId++;
                 code.Append(indent).Append("    var ").Append(branchIndex).Append(" = reader.ReadIndex(")
                     .Append(branch).AppendLine(".Branches.Length);");
                 code.Append(indent).Append("    ").Append(branch).Append(" = ").Append(branch)
@@ -1631,10 +1631,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     Assign(code, target, node + ".Kind switch { global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.Double => reader.ReadDouble(), global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.Float => reader.ReadSingle(), global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.Int => reader.ReadInt32(), _ => reader.ReadInt64() }", indent);
                     break;
                 case TypeKindModel.Bytes:
-                    var readStringBytes = trackDecodedReferences
+                    string readStringBytes = trackDecodedReferences
                         ? "reader.ReadStringBytesWithAllocationBudget(16)"
                         : "reader.ReadStringBytes()";
-                    var readBytes = trackDecodedReferences
+                    string readBytes = trackDecodedReferences
                         ? "reader.ReadBytesWithAllocationBudget(16)"
                         : "reader.ReadBytes()";
                     Assign(code, target, node + ".Kind is global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.String or global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoTypeKind.Uuid ? " + readStringBytes + " : " + readBytes, indent);
@@ -1648,7 +1648,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     EmitReadEnum(code, type, node, target, indent);
                     break;
                 case TypeKindModel.Record:
-                    var readMethod = trackDecodedReferences && HasVariableDecodedAllocation(type)
+                    string readMethod = trackDecodedReferences && HasVariableDecodedAllocation(type)
                         ? "ReadWithAllocationBudget"
                         : "Read";
                     Assign(code, target, type.SymbolType + ".AvroCodec." + readMethod + "(ref reader, " +
@@ -1712,9 +1712,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             string indent,
             bool stopOnOverflow)
         {
-            var ticks = "__timestampTicks" + _localId++;
-            var microseconds = "__timestampMicroseconds" + _localId++;
-            var ticksExpression = type.SymbolType == "global::System.DateTimeOffset"
+            string ticks = "__timestampTicks" + _localId++;
+            string microseconds = "__timestampMicroseconds" + _localId++;
+            string ticksExpression = type.SymbolType == "global::System.DateTimeOffset"
                 ? value + ".UtcTicks - global::System.DateTimeOffset.UnixEpoch.UtcTicks"
                 : value + ".Ticks - global::System.DateTime.UnixEpoch.Ticks";
             code.Append(indent).Append("var ").Append(ticks).Append(" = ")
@@ -1734,7 +1734,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             string indent,
             bool stopOnOverflow)
         {
-            var enumIndex = stopOnOverflow ? "__enumIndex" + _localId++ : null;
+            string? enumIndex = stopOnOverflow ? "__enumIndex" + _localId++ : null;
             code.Append(indent);
             if (enumIndex is not null)
             {
@@ -1747,7 +1747,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             code.AppendLine(value + " switch");
             code.Append(indent).AppendLine("{");
-            for (var index = 0; index < type.Symbols.Length; index++)
+            for (int index = 0; index < type.Symbols.Length; index++)
             {
                 code.Append(indent).Append("    ").Append(type.SymbolType).Append('.')
                     .Append(EscapeIdentifier(type.Symbols[index])).Append(" => ").Append(index).AppendLine(",");
@@ -1763,15 +1763,15 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private void EmitReadEnum(StringBuilder code, TypeModel type, string node, string target, string indent)
         {
-            var writerIndex = "__enumWriter" + _localId++;
-            var readerIndex = "__enumReader" + _localId++;
+            string writerIndex = "__enumWriter" + _localId++;
+            string readerIndex = "__enumReader" + _localId++;
             code.Append(indent).Append("var ").Append(writerIndex).Append(" = reader.ReadIndex(")
                 .Append(node).AppendLine(".EnumMap.Length);");
             code.Append(indent).Append("var ").Append(readerIndex).Append(" = ").Append(node)
                 .Append(".EnumMap.Span[").Append(writerIndex).AppendLine("];");
             code.Append(indent).Append(target).Append(" = ").Append(readerIndex).AppendLine(" switch");
             code.Append(indent).AppendLine("{");
-            for (var index = 0; index < type.Symbols.Length; index++)
+            for (int index = 0; index < type.Symbols.Length; index++)
             {
                 code.Append(indent).Append("    ").Append(index).Append(" => ").Append(type.SymbolType)
                     .Append('.').Append(EscapeIdentifier(type.Symbols[index])).AppendLine(",");
@@ -1783,9 +1783,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private void EmitWriteCollection(StringBuilder code, TypeModel type, string value, string indent)
         {
-            var index = "__index" + _localId++;
-            var end = "__end" + _localId++;
-            var count = type.Kind == TypeKindModel.Array ? ".Length" : ".Count";
+            string index = "__index" + _localId++;
+            string end = "__end" + _localId++;
+            string count = type.Kind == TypeKindModel.Array ? ".Length" : ".Count";
             code.Append(indent).Append("if (").Append(value).Append(count).AppendLine(" != 0)");
             code.Append(indent).AppendLine("{");
             code.Append(indent).Append("    if (!writer.TryWriteBlockCount(").Append(value).Append(count)
@@ -1817,7 +1817,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private void EmitWriteMap(StringBuilder code, TypeModel type, string value, string indent)
         {
-            var pair = "__pair" + _localId++;
+            string pair = "__pair" + _localId++;
             code.Append(indent).Append("if (").Append(value).AppendLine(".Count != 0)");
             code.Append(indent).AppendLine("{");
             code.Append(indent).Append("    if (!writer.TryWriteBlockCount(").Append(value).AppendLine(".Count)) return;");
@@ -1843,12 +1843,12 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             bool resolveWriterUnions,
             bool trackDecodedReferences)
         {
-            var count = "__count" + _localId++;
-            var result = "__collection" + _localId++;
-            var offset = "__offset" + _localId++;
-            var block = "__block" + _localId++;
-            var total = "__total" + _localId++;
-            var index = "__index" + _localId++;
+            string count = "__count" + _localId++;
+            string result = "__collection" + _localId++;
+            string offset = "__offset" + _localId++;
+            string block = "__block" + _localId++;
+            string total = "__total" + _localId++;
+            string index = "__index" + _localId++;
             code.Append(indent).Append("var ").Append(block).AppendLine(" = reader.ReadBlockCount();");
             code.Append(indent).Append("var ").Append(total).Append(" = ").Append(block).AppendLine(";");
             code.Append(indent).Append("var ").Append(count).Append(" = reader.GetCollectionCapacity(")
@@ -1871,7 +1871,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             code.Append(indent).AppendLine("{");
             if (type.Kind == TypeKindModel.Array)
             {
-                var capacity = "__capacity" + _localId++;
+                string capacity = "__capacity" + _localId++;
                 code.Append(indent).Append("    if (").Append(block).Append(" > ").Append(result)
                     .Append(".Length - ").Append(offset).AppendLine(")");
                 code.Append(indent).AppendLine("    {");
@@ -1911,8 +1911,8 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         private static string EmitArrayCreation(TypeModel type, string count)
         {
             var arrayType = (ArrayTypeSyntax)SyntaxFactory.ParseTypeName(type.SymbolType);
-            var outerRank = arrayType.RankSpecifiers[0];
-            var sizedRank = outerRank.WithSizes(SyntaxFactory.SingletonSeparatedList<ExpressionSyntax>(
+            ArrayRankSpecifierSyntax outerRank = arrayType.RankSpecifiers[0];
+            ArrayRankSpecifierSyntax sizedRank = outerRank.WithSizes(SyntaxFactory.SingletonSeparatedList<ExpressionSyntax>(
                 SyntaxFactory.IdentifierName(count)));
             return "new " + arrayType.WithRankSpecifiers(arrayType.RankSpecifiers.Replace(outerRank, sizedRank));
         }
@@ -1932,7 +1932,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             code.Append(indent).Append("for (var ").Append(index).Append(" = 0; ").Append(index)
                 .Append(" < ").Append(block).Append("; ").Append(index).AppendLine("++)");
             code.Append(indent).AppendLine("{");
-            var item = "__item" + _localId++;
+            string item = "__item" + _localId++;
             code.Append(indent).Append("    ").Append(type.Item!.SymbolType).Append(' ').Append(item)
                 .AppendLine(" = default!;");
             EmitReadValue(code, type.Item, node + ".Item!", item, indent + "    ", resolveWriterUnions,
@@ -1959,11 +1959,11 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             bool resolveWriterUnions,
             bool trackDecodedReferences)
         {
-            var count = "__count" + _localId++;
-            var result = "__map" + _localId++;
-            var block = "__block" + _localId++;
-            var total = "__total" + _localId++;
-            var index = "__index" + _localId++;
+            string count = "__count" + _localId++;
+            string result = "__map" + _localId++;
+            string block = "__block" + _localId++;
+            string total = "__total" + _localId++;
+            string index = "__index" + _localId++;
             code.Append(indent).Append("var ").Append(block).AppendLine(" = reader.ReadBlockCount();");
             code.Append(indent).Append("var ").Append(total).Append(" = ").Append(block).AppendLine(";");
             code.Append(indent).Append("var ").Append(count).Append(" = reader.GetCollectionCapacity(")
@@ -2007,12 +2007,12 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             code.Append(indent).Append("for (var ").Append(index).Append(" = 0; ").Append(index)
                 .Append(" < ").Append(block).Append("; ").Append(index).AppendLine("++)");
             code.Append(indent).AppendLine("{");
-            var key = "__key" + _localId++;
+            string key = "__key" + _localId++;
             code.Append(indent).Append("    var ").Append(key).Append(" = reader.")
                 .AppendLine(trackDecodedReferences
                     ? "ReadStringWithAllocationBudget(16);"
                     : "ReadString();");
-            var item = "__item" + _localId++;
+            string item = "__item" + _localId++;
             code.Append(indent).Append("    ").Append(type.Item!.SymbolType).Append(' ').Append(item)
                 .AppendLine(" = default!;");
             EmitReadValue(code, type.Item, node + ".Item!", item, indent + "    ", resolveWriterUnions,
@@ -2052,8 +2052,8 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             if (type.Kind == TypeKindModel.Union)
             {
-                var maximum = 0;
-                foreach (var branch in type.Branches)
+                int maximum = 0;
+                foreach (TypeModel branch in type.Branches)
                 {
                     maximum = Math.Max(maximum, GetMinimumDecodedAllocationSize(branch));
                 }
@@ -2079,10 +2079,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 return UnboundedDecodedAllocationSize;
             }
 
-            var allocation = type.IsValueType ? 0 : GetMinimumRecordObjectSize(type.Record);
-            foreach (var member in type.Record!.Members)
+            int allocation = type.IsValueType ? 0 : GetMinimumRecordObjectSize(type.Record);
+            foreach (MemberModel member in type.Record!.Members)
             {
-                var memberAllocation = Math.Max(
+                int memberAllocation = Math.Max(
                     GetMinimumDecodedAllocationSize(member.Type),
                     GetMinimumDefaultAllocationSize(member));
                 if (memberAllocation >= UnboundedDecodedAllocationSize ||
@@ -2100,8 +2100,8 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         private static int GetMinimumRecordObjectSize(RecordModel record)
         {
             const int ObjectHeaderSize = 16;
-            var size = ObjectHeaderSize;
-            foreach (var member in record.Members)
+            int size = ObjectHeaderSize;
+            foreach (MemberModel member in record.Members)
             {
                 size = checked(size + GetMinimumFieldStorageSize(member.Type));
             }
@@ -2113,8 +2113,8 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         {
             if (type.Kind is TypeKindModel.Nullable or TypeKindModel.Union)
             {
-                var maximum = 0;
-                foreach (var branch in type.Branches)
+                int maximum = 0;
+                foreach (TypeModel branch in type.Branches)
                 {
                     maximum = Math.Max(maximum, GetMinimumFieldStorageSize(branch));
                 }
@@ -2124,8 +2124,8 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
             if (type.Kind == TypeKindModel.Record && type.IsValueType)
             {
-                var size = 0;
-                foreach (var member in type.Record!.Members)
+                int size = 0;
+                foreach (MemberModel member in type.Record!.Members)
                 {
                     size = checked(size + GetMinimumFieldStorageSize(member.Type));
                 }
@@ -2176,7 +2176,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private static int FindKind(ImmutableArray<TypeModel> branches, TypeKindModel kind)
         {
-            for (var index = 0; index < branches.Length; index++)
+            for (int index = 0; index < branches.Length; index++)
             {
                 if (branches[index].Kind == kind)
                 {
@@ -2189,7 +2189,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private static int FindBranchIndex(ImmutableArray<TypeModel> branches, TypeModel branch)
         {
-            for (var index = 0; index < branches.Length; index++)
+            for (int index = 0; index < branches.Length; index++)
             {
                 if (ReferenceEquals(branches[index], branch))
                 {
@@ -2227,7 +2227,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             builder.Append("{\"name\":");
             AppendJsonString(builder, record.FullName);
             builder.Append(",\"type\":\"record\",\"fields\":[");
-            for (var index = 0; index < record.Members.Length; index++)
+            for (int index = 0; index < record.Members.Length; index++)
             {
                 if (index != 0)
                 {
@@ -2291,7 +2291,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 case TypeKindModel.Nullable:
                 case TypeKindModel.Union:
                     builder.Append('[');
-                    for (var index = 0; index < type.Branches.Length; index++)
+                    for (int index = 0; index < type.Branches.Length; index++)
                     {
                         if (index != 0)
                         {
@@ -2316,7 +2316,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     builder.Append("{\"name\":");
                     AppendJsonString(builder, type.FullName!);
                     builder.Append(",\"type\":\"enum\",\"symbols\":[");
-                    for (var index = 0; index < type.Symbols.Length; index++)
+                    for (int index = 0; index < type.Symbols.Length; index++)
                     {
                         if (index != 0)
                         {
@@ -2337,10 +2337,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         {
             const ulong empty = 0xC15D213AA4D7A795UL;
             Span<ulong> table = stackalloc ulong[256];
-            for (var index = 0; index < table.Length; index++)
+            for (int index = 0; index < table.Length; index++)
             {
-                var value = (ulong)index;
-                for (var bit = 0; bit < 8; bit++)
+                ulong value = (ulong)index;
+                for (int bit = 0; bit < 8; bit++)
                 {
                     value = (value >> 1) ^ (empty & unchecked(0UL - (value & 1)));
                 }
@@ -2348,8 +2348,8 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 table[index] = value;
             }
 
-            var fingerprint = empty;
-            foreach (var value in Encoding.UTF8.GetBytes(parsingCanonicalForm))
+            ulong fingerprint = empty;
+            foreach (byte value in Encoding.UTF8.GetBytes(parsingCanonicalForm))
             {
                 fingerprint = (fingerprint >> 8) ^ table[(byte)(fingerprint ^ value)];
             }
@@ -2374,14 +2374,14 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             }
 
             builder.Append(",\"fields\":[");
-            for (var index = 0; index < record.Members.Length; index++)
+            for (int index = 0; index < record.Members.Length; index++)
             {
                 if (index != 0)
                 {
                     builder.Append(',');
                 }
 
-                var member = record.Members[index];
+                MemberModel member = record.Members[index];
                 builder.Append("{\"name\":");
                 AppendJsonString(builder, member.AvroName);
                 builder.Append(",\"type\":");
@@ -2389,7 +2389,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 if (!member.Aliases.IsDefaultOrEmpty)
                 {
                     builder.Append(",\"aliases\":[");
-                    for (var aliasIndex = 0; aliasIndex < member.Aliases.Length; aliasIndex++)
+                    for (int aliasIndex = 0; aliasIndex < member.Aliases.Length; aliasIndex++)
                     {
                         if (aliasIndex != 0)
                         {
@@ -2455,7 +2455,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 case TypeKindModel.Nullable:
                 case TypeKindModel.Union:
                     builder.Append('[');
-                    for (var index = 0; index < type.Branches.Length; index++)
+                    for (int index = 0; index < type.Branches.Length; index++)
                     {
                         if (index != 0)
                         {
@@ -2477,9 +2477,9 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         return;
                     }
 
-                    var separator = type.FullName!.LastIndexOf('.');
-                    var enumName = separator < 0 ? type.FullName : type.FullName.Substring(separator + 1);
-                    var enumNamespace = separator < 0 ? string.Empty : type.FullName.Substring(0, separator);
+                    int separator = type.FullName!.LastIndexOf('.');
+                    string enumName = separator < 0 ? type.FullName : type.FullName.Substring(separator + 1);
+                    string enumNamespace = separator < 0 ? string.Empty : type.FullName.Substring(0, separator);
                     builder.Append("{\"type\":\"enum\",\"name\":");
                     AppendJsonString(builder, enumName!);
                     if (enumNamespace.Length != 0)
@@ -2489,7 +2489,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     }
 
                     builder.Append(",\"symbols\":[");
-                    for (var index = 0; index < type.Symbols.Length; index++)
+                    for (int index = 0; index < type.Symbols.Length; index++)
                     {
                         if (index != 0)
                         {
@@ -2535,7 +2535,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             if (!type.Branches.IsDefaultOrEmpty)
             {
                 builder.Append(", branches: new global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoType[] { ");
-                foreach (var branch in type.Branches)
+                foreach (TypeModel branch in type.Branches)
                 {
                     builder.Append(EmitTypeMetadata(branch)).Append(", ");
                 }
@@ -2569,7 +2569,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
 
         private static string KindExpression(TypeKindModel kind)
         {
-            var runtimeKind = kind switch
+            string runtimeKind = kind switch
             {
                 TypeKindModel.List => "Array",
                 TypeKindModel.Nullable => "Union",
@@ -2613,7 +2613,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         private static string EmitBytesDefault(string value)
         {
             var builder = new StringBuilder("new byte[] { ");
-            for (var index = 0; index < value.Length; index++)
+            for (int index = 0; index < value.Length; index++)
             {
                 if (value[index] > byte.MaxValue)
                 {
@@ -2634,7 +2634,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         private static void AppendJsonString(StringBuilder builder, string value)
         {
             builder.Append('"');
-            foreach (var character in value)
+            foreach (char character in value)
             {
                 switch (character)
                 {
@@ -2982,7 +2982,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             return fallback;
         }
 
-        foreach (var pair in attribute.NamedArguments)
+        foreach (KeyValuePair<string, TypedConstant> pair in attribute.NamedArguments)
         {
             if (pair.Key == name && pair.Value.Value is int value)
             {
@@ -3000,7 +3000,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             return ImmutableArray<string>.Empty;
         }
 
-        foreach (var pair in attribute.NamedArguments)
+        foreach (KeyValuePair<string, TypedConstant> pair in attribute.NamedArguments)
         {
             if (pair.Key != name || pair.Value.Kind != TypedConstantKind.Array)
             {
@@ -3020,7 +3020,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             return ImmutableArray<ITypeSymbol>.Empty;
         }
 
-        foreach (var pair in attribute.NamedArguments)
+        foreach (KeyValuePair<string, TypedConstant> pair in attribute.NamedArguments)
         {
             if (pair.Key != name || pair.Value.Kind != TypedConstantKind.Array)
             {

@@ -29,14 +29,14 @@ public sealed class AlterUserScramCredentialsRequest : IKafkaRequest<AlterUserSc
     public void Write(ref KafkaProtocolWriter writer, short version)
     {
         // Deletions: COMPACT_ARRAY
-        var deletions = Deletions ?? [];
+        IReadOnlyList<ScramCredentialDeletion> deletions = Deletions ?? [];
         writer.WriteCompactArray(
             deletions,
             static (ref KafkaProtocolWriter w, ScramCredentialDeletion d, short v) => d.Write(ref w, v),
             version);
 
         // Upsertions: COMPACT_ARRAY
-        var upsertions = Upsertions ?? [];
+        IReadOnlyList<ScramCredentialUpsertion> upsertions = Upsertions ?? [];
         writer.WriteCompactArray(
             upsertions,
             static (ref KafkaProtocolWriter w, ScramCredentialUpsertion u, short v) => u.Write(ref w, v),

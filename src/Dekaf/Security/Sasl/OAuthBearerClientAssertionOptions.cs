@@ -93,7 +93,7 @@ public sealed class OAuthBearerClientAssertionOptions
     internal OAuthBearerConfig ToOAuthBearerConfig()
     {
         Validate();
-        var options = Clone();
+        OAuthBearerClientAssertionOptions options = Clone();
         return new OAuthBearerConfig
         {
             GrantType = OAuthBearerGrantType.ClientCredentials,
@@ -146,7 +146,7 @@ public sealed class OAuthBearerClientAssertionOptions
     {
         if (additionalParameters is not null)
         {
-            foreach (var name in additionalParameters.Keys)
+            foreach (string name in additionalParameters.Keys)
             {
                 if (name is "grant_type"
                     or "client_id"

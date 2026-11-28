@@ -139,7 +139,7 @@ internal sealed class MetadataClusterIdentity
     {
         lock (_gate)
         {
-            var requested = _rebootstrapRequested;
+            bool requested = _rebootstrapRequested;
             _rebootstrapRequested = false;
             return requested;
         }

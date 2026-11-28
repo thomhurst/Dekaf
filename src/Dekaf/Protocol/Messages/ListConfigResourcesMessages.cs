@@ -52,9 +52,9 @@ public sealed class ListConfigResourcesResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var configResources = reader.ReadCompactArray(
+        ListConfigResource[] configResources = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ListConfigResource.Read(ref r),
             minElementSize: 3,
             maxCount: MaxResourceCount);
@@ -86,8 +86,8 @@ public sealed class ListConfigResource
 
     public static ListConfigResource Read(ref KafkaProtocolReader reader)
     {
-        var name = reader.ReadCompactNonNullableString();
-        var resourceType = reader.ReadInt8();
+        string name = reader.ReadCompactNonNullableString();
+        sbyte resourceType = reader.ReadInt8();
         reader.SkipTaggedFields();
 
         return new ListConfigResource

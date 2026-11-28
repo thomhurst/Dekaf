@@ -52,7 +52,7 @@ internal sealed class MemoryBudgetDispatcher
     {
         public void Dispatch()
         {
-            foreach (var producer in producers)
+            foreach (IBudgetedInstance producer in producers)
             {
                 try
                 {
@@ -64,7 +64,7 @@ internal sealed class MemoryBudgetDispatcher
                 }
             }
 
-            foreach (var consumer in consumers)
+            foreach (IBudgetedInstance consumer in consumers)
             {
                 try
                 {

@@ -50,7 +50,7 @@ public sealed class Lz4CompressionCodec : ICompressionCodecWithLevel
                 $"LZ4 compression level must be between 0 and 12, but was {compressionLevel}.");
         }
 
-        var level = compressionLevel switch
+        LZ4Level level = compressionLevel switch
         {
             0 => LZ4Level.L00_FAST,
             1 => LZ4Level.L03_HC,
@@ -76,10 +76,10 @@ public sealed class Lz4CompressionCodec : ICompressionCodecWithLevel
     /// <inheritdoc />
     public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
-        var trackedDestination = GetTrackedDestination(destination);
+        ExceptionTrackingBufferWriter trackedDestination = GetTrackedDestination(destination);
         try
         {
-            using var reader = LZ4Frame.Decode(source);
+            using K4os.Compression.LZ4.Streams.Frames.ByteSequenceLZ4FrameReader reader = LZ4Frame.Decode(source);
             reader.CopyTo(trackedDestination);
         }
         catch (ArgumentException exception) when (!trackedDestination.DestinationThrewArgumentException)
@@ -105,7 +105,7 @@ public sealed class Lz4CompressionCodec : ICompressionCodecWithLevel
 
     private static ExceptionTrackingBufferWriter GetTrackedDestination(IBufferWriter<byte> destination)
     {
-        var trackedDestination = t_decompressionDestination;
+        ExceptionTrackingBufferWriter? trackedDestination = t_decompressionDestination;
         if (trackedDestination is null)
         {
             trackedDestination = new ExceptionTrackingBufferWriter();
@@ -276,7 +276,7 @@ public static class Lz4CompressionExtensions
     /// <returns>The registry for fluent chaining.</returns>
     public static CompressionCodecRegistry AddLz4(this CompressionCodecRegistry registry, int? compressionLevel)
     {
-        var level = compressionLevel ?? registry.DefaultCompressionLevel;
+        int? level = compressionLevel ?? registry.DefaultCompressionLevel;
 
         registry.Register(level.HasValue
             ? Lz4CompressionCodec.CreateWithLevel(level.Value)

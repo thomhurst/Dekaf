@@ -32,7 +32,7 @@ internal sealed class AvroInlineRuleValidator
         List<ValidationRuleError>? violations = null;
         var path = new AvroValidationPath(t_pathBuffer ??= new char[256]);
         var reader = new AvroValidationReader(payload);
-        var valueResolutionDepth = CompiledValidationRule.ValueResolutionDepth;
+        int valueResolutionDepth = CompiledValidationRule.ValueResolutionDepth;
         try
         {
             _root.Validate(
@@ -111,7 +111,7 @@ internal sealed class AvroValueRulePlan
         AvroSchema schema,
         Dictionary<AvroSchema, AvroValueRulePlan> plans)
     {
-        if (plans.TryGetValue(schema, out var existing))
+        if (plans.TryGetValue(schema, out AvroValueRulePlan? existing))
         {
             return existing;
         }
@@ -132,10 +132,10 @@ internal sealed class AvroValueRulePlan
         {
             case global::Avro.RecordSchema record:
                 _fields = new AvroFieldRulePlan[record.Fields.Count];
-                for (var index = 0; index < record.Fields.Count; index++)
+                for (int index = 0; index < record.Fields.Count; index++)
                 {
-                    var field = record.Fields[index];
-                    var child = Create(field.Schema, plans);
+                    global::Avro.Field field = record.Fields[index];
+                    AvroValueRulePlan child = Create(field.Schema, plans);
                     _fields[index] = new AvroFieldRulePlan(
                         field,
                         AvroCompiledRuleSet.Compile(
@@ -153,7 +153,7 @@ internal sealed class AvroValueRulePlan
                 break;
             case global::Avro.UnionSchema union:
                 _children = new AvroValueRulePlan[union.Count];
-                for (var index = 0; index < union.Count; index++)
+                for (int index = 0; index < union.Count; index++)
                 {
                     _children[index] = Create(union[index], plans);
                 }
@@ -162,7 +162,7 @@ internal sealed class AvroValueRulePlan
         }
 
         HasAnyRules = !_schemaRules.IsEmpty;
-        for (var index = 0; index < _fields.Length; index++)
+        for (int index = 0; index < _fields.Length; index++)
         {
             if (_fields[index].Rules.IsEmpty)
             {
@@ -176,15 +176,15 @@ internal sealed class AvroValueRulePlan
 
     internal static void Complete(Dictionary<AvroSchema, AvroValueRulePlan> plans)
     {
-        var changed = true;
+        bool changed = true;
         while (changed)
         {
             changed = false;
-            foreach (var plan in plans.Values)
+            foreach (AvroValueRulePlan plan in plans.Values)
             {
                 if (!plan._hasNestedRules)
                 {
-                    for (var index = 0; index < plan._fields.Length; index++)
+                    for (int index = 0; index < plan._fields.Length; index++)
                     {
                         if (!plan._fields[index].Child.HasAnyRules)
                         {
@@ -195,7 +195,7 @@ internal sealed class AvroValueRulePlan
                         break;
                     }
 
-                    for (var index = 0; !plan._hasNestedRules && index < plan._children.Length; index++)
+                    for (int index = 0; !plan._hasNestedRules && index < plan._children.Length; index++)
                     {
                         plan._hasNestedRules = plan._children[index].HasAnyRules;
                     }
@@ -209,7 +209,7 @@ internal sealed class AvroValueRulePlan
             }
         }
 
-        foreach (var plan in plans.Values)
+        foreach (AvroValueRulePlan plan in plans.Values)
         {
             plan.InitializeDeferredSchemaRuleFields();
             plan._validationStrategy = plan.GetValidationStrategy();
@@ -252,16 +252,16 @@ internal sealed class AvroValueRulePlan
 
     private void InitializeDeferredSchemaRuleFields()
     {
-        var lastMemberFieldIndex = _schemaRules.LastRecordMemberIndex;
+        int lastMemberFieldIndex = _schemaRules.LastRecordMemberIndex;
         if (lastMemberFieldIndex <= 0)
         {
             return;
         }
 
         List<int>? deferred = null;
-        for (var index = 0; index < lastMemberFieldIndex; index++)
+        for (int index = 0; index < lastMemberFieldIndex; index++)
         {
-            var field = _fields[index];
+            AvroFieldRulePlan field = _fields[index];
             if (field.Rules.IsEmpty && !field.Child.HasAnyRules)
             {
                 continue;
@@ -344,11 +344,11 @@ internal sealed class AvroValueRulePlan
                 ref path);
         }
 
-        var value = ValidationCelValue.Missing;
+        ValidationCelValue value = ValidationCelValue.Missing;
         var preview = default(AvroValidationReader);
         if (!_schemaRules.IsEmpty)
         {
-            var start = reader.Position;
+            int start = reader.Position;
             preview = reader;
             if (_schemaRules.UsesRootValue)
             {
@@ -356,8 +356,8 @@ internal sealed class AvroValueRulePlan
                     ref preview,
                     path.RemainingValidationDepth,
                     _schemaRules.UsesRootSize,
-                    out var rootSize);
-                var payload = preview.Source.Slice(start, preview.Position - start);
+                    out int rootSize);
+                ReadOnlyMemory<byte> payload = preview.Source.Slice(start, preview.Position - start);
                 _schemaRules.Evaluate(
                     value,
                     payload,
@@ -436,7 +436,7 @@ internal sealed class AvroValueRulePlan
         path.EnterValidation();
         // A thrown validation exception terminates the root operation and disposes the path;
         // only successful traversal needs to restore the sibling depth.
-        var value = ValidateCore(
+        ValidationCelValue value = ValidateCore(
             ref reader,
             now,
             failFast,
@@ -493,21 +493,21 @@ internal sealed class AvroValueRulePlan
                 ref path);
         }
 
-        var value = ValidationCelValue.Missing;
+        ValidationCelValue value = ValidationCelValue.Missing;
         var preview = default(AvroValidationReader);
         if (!_schemaRules.IsEmpty)
         {
-            var start = reader.Position;
+            int start = reader.Position;
             preview = reader;
             if (_schemaRules.UsesRootValue)
             {
-                var valueDecodingDepth = CurrentValueDecodingDepth(ref path);
+                int valueDecodingDepth = CurrentValueDecodingDepth(ref path);
                 value = ReadRuleValue(
                     ref preview,
                     valueDecodingDepth,
                     _schemaRules.UsesRootSize,
-                    out var rootSize);
-                var payload = preview.Source.Slice(start, preview.Position - start);
+                    out int rootSize);
+                ReadOnlyMemory<byte> payload = preview.Source.Slice(start, preview.Position - start);
                 _schemaRules.Evaluate(
                     value,
                     payload,
@@ -583,9 +583,9 @@ internal sealed class AvroValueRulePlan
         ref List<ValidationRuleError>? violations,
         scoped ref AvroValidationPath path)
     {
-        using var resolution = _schemaRules.BeginMemberResolution();
+        using AvroMemberResolution resolution = _schemaRules.BeginMemberResolution();
         List<ValidationRuleError>? nestedViolations = null;
-        var start = reader.Position;
+        int start = reader.Position;
         switch (_schema)
         {
             case global::Avro.MapSchema:
@@ -630,9 +630,9 @@ internal sealed class AvroValueRulePlan
         ref List<ValidationRuleError>? violations,
         scoped ref AvroValidationPath path)
     {
-        using var resolution = _schemaRules.BeginMemberResolution();
+        using AvroMemberResolution resolution = _schemaRules.BeginMemberResolution();
         List<ValidationRuleError>? nestedViolations = null;
-        var start = reader.Position;
+        int start = reader.Position;
         int rootSize;
         switch (_schema)
         {
@@ -662,7 +662,7 @@ internal sealed class AvroValueRulePlan
                     "Mixed root/member validation requires a record or map schema.");
         }
 
-        var payload = reader.Source.Slice(start, reader.Position - start);
+        ReadOnlyMemory<byte> payload = reader.Source.Slice(start, reader.Position - start);
         var value = ValidationCelValue.FromCollection(ValidationCelValueKind.Object, payload, sizeIndex: 0);
         _schemaRules.EvaluateResolved(
             value,
@@ -686,11 +686,11 @@ internal sealed class AvroValueRulePlan
         ref List<ValidationRuleError>? nestedViolations,
         scoped ref AvroValidationPath path)
     {
-        for (var index = 0; index < _fields.Length; index++)
+        for (int index = 0; index < _fields.Length; index++)
         {
-            var start = reader.Position;
-            var field = _fields[index];
-            var needsSize = rules.NeedsRecordFieldSize(index);
+            int start = reader.Position;
+            AvroFieldRulePlan field = _fields[index];
+            bool needsSize = rules.NeedsRecordFieldSize(index);
             ValidationCelValue value;
             int size;
             if (failFast && nestedViolations is not null)
@@ -738,9 +738,9 @@ internal sealed class AvroValueRulePlan
         {
             if (CanFuseFieldRules(field))
             {
-                var fieldMark = path.Length;
+                int fieldMark = path.Length;
                 path.AppendField(field.Field.Name);
-                var capturedValue = EvaluateFieldRulesWithNestedTraversal(
+                ValidationCelValue capturedValue = EvaluateFieldRulesWithNestedTraversal(
                     field,
                     ref reader,
                     now,
@@ -763,9 +763,9 @@ internal sealed class AvroValueRulePlan
                 out size);
         }
 
-        var mark = path.Length;
+        int mark = path.Length;
         path.AppendField(field.Field.Name);
-        var value = field.Child.ValidateAndCapture(
+        ValidationCelValue value = field.Child.ValidateAndCapture(
             ref reader,
             now,
             failFast,
@@ -808,9 +808,9 @@ internal sealed class AvroValueRulePlan
                 out size);
         }
 
-        var start = reader.Position;
+        int start = reader.Position;
         List<ValidationRuleError>? nestedViolations = null;
-        var value = field.Child.ValidateAndCapture(
+        ValidationCelValue value = field.Child.ValidateAndCapture(
             ref reader,
             now,
             failFast,
@@ -818,7 +818,7 @@ internal sealed class AvroValueRulePlan
             ref nestedViolations,
             ref path,
             out size);
-        var payload = reader.Source.Slice(start, reader.Position - start);
+        ReadOnlyMemory<byte> payload = reader.Source.Slice(start, reader.Position - start);
         field.Rules.Evaluate(
             value,
             payload,
@@ -842,7 +842,7 @@ internal sealed class AvroValueRulePlan
     {
         if (_schemaRules.IsEmpty)
         {
-            var start = reader.Position;
+            int start = reader.Position;
             ValidationCelValueKind kind;
             switch (_schema)
             {
@@ -886,8 +886,8 @@ internal sealed class AvroValueRulePlan
                 out size);
         }
 
-        var valueStart = reader.Position;
-        var value = Validate(
+        int valueStart = reader.Position;
+        ValidationCelValue value = Validate(
             ref reader,
             now,
             failFast,
@@ -909,14 +909,14 @@ internal sealed class AvroValueRulePlan
         scoped ref AvroValidationPath path,
         out int size)
     {
-        var start = reader.Position;
-        var preview = reader;
-        var value = ReadRuleValue(
+        int start = reader.Position;
+        AvroValidationReader preview = reader;
+        ValidationCelValue value = ReadRuleValue(
             ref preview,
             CurrentValueDecodingDepth(ref path),
             needsSize: true,
             out size);
-        var payload = preview.Source.Slice(start, preview.Position - start);
+        ReadOnlyMemory<byte> payload = preview.Source.Slice(start, preview.Position - start);
         _schemaRules.Evaluate(
             value,
             payload,
@@ -962,10 +962,10 @@ internal sealed class AvroValueRulePlan
         scoped ref AvroValidationPath path,
         out int size)
     {
-        using var resolution = field.Rules.BeginIsolatedMemberResolution();
+        using AvroMemberResolution resolution = field.Rules.BeginIsolatedMemberResolution();
         List<ValidationRuleError>? nestedViolations = null;
-        var child = field.Child;
-        var start = reader.Position;
+        AvroValueRulePlan child = field.Child;
+        int start = reader.Position;
         ValidationCelValue value;
         switch (child._schema)
         {
@@ -1014,7 +1014,7 @@ internal sealed class AvroValueRulePlan
                     "Fused member field validation requires a record, map, or union schema.");
         }
 
-        var payload = reader.Source.Slice(start, reader.Position - start);
+        ReadOnlyMemory<byte> payload = reader.Source.Slice(start, reader.Position - start);
         field.Rules.EvaluateResolved(
             value,
             payload,
@@ -1039,15 +1039,15 @@ internal sealed class AvroValueRulePlan
         out int size)
     {
         var union = (global::Avro.UnionSchema)_schema;
-        var branch = reader.ReadLong();
+        long branch = reader.ReadLong();
         if ((ulong)branch >= (ulong)union.Count)
         {
             throw InvalidPayload($"invalid union index {branch}");
         }
 
-        var child = _children[(int)branch];
-        var start = reader.Position;
-        var branchResolver = memberResolver.GetUnionBranchResolver((int)branch);
+        AvroValueRulePlan child = _children[(int)branch];
+        int start = reader.Position;
+        AvroMemberResolver? branchResolver = memberResolver.GetUnionBranchResolver((int)branch);
         if (branchResolver is not null &&
             child._schemaRules.IsEmpty)
         {
@@ -1085,7 +1085,7 @@ internal sealed class AvroValueRulePlan
         }
 
     Deferred:
-        var value = child.ValidateAndCapture(
+        ValidationCelValue value = child.ValidateAndCapture(
             ref reader,
             now,
             failFast,
@@ -1110,9 +1110,9 @@ internal sealed class AvroValueRulePlan
         scoped ref AvroValidationPath path,
         out int size)
     {
-        var start = reader.Position;
+        int start = reader.Position;
         if (_schemaRules.IsEmpty &&
-            memberNode.TryGetChildResolver(_schema, out var childResolver))
+            memberNode.TryGetChildResolver(_schema, out AvroMemberResolver childResolver))
         {
             ValidationCelValue value;
             switch (_schema)
@@ -1157,14 +1157,14 @@ internal sealed class AvroValueRulePlan
 
         if (_schemaRules.IsEmpty && _schema is global::Avro.UnionSchema union)
         {
-            var branch = reader.ReadLong();
+            long branch = reader.ReadLong();
             if ((ulong)branch >= (ulong)union.Count)
             {
                 throw InvalidPayload($"invalid union index {branch}");
             }
 
-            var child = _children[(int)branch];
-            var childStart = reader.Position;
+            AvroValueRulePlan child = _children[(int)branch];
+            int childStart = reader.Position;
             if (child._schemaRules.IsEmpty &&
                 memberNode.TryGetChildResolver(child._schema, out childResolver))
             {
@@ -1209,7 +1209,7 @@ internal sealed class AvroValueRulePlan
             }
 
         DeferredBranch:
-            var branchValue = child.ValidateAndCapture(
+            ValidationCelValue branchValue = child.ValidateAndCapture(
                 ref reader,
                 now,
                 failFast,
@@ -1227,7 +1227,7 @@ internal sealed class AvroValueRulePlan
         }
 
     Deferred:
-        var capturedValue = ValidateAndCapture(
+        ValidationCelValue capturedValue = ValidateAndCapture(
             ref reader,
             now,
             failFast,
@@ -1266,11 +1266,11 @@ internal sealed class AvroValueRulePlan
             return;
         }
 
-        for (var index = 0; index < _fields.Length; index++)
+        for (int index = 0; index < _fields.Length; index++)
         {
-            var start = reader.Position;
-            var field = _fields[index];
-            var needsSize = memberResolver.NeedsRecordFieldSize(index);
+            int start = reader.Position;
+            AvroFieldRulePlan field = _fields[index];
+            bool needsSize = memberResolver.NeedsRecordFieldSize(index);
             ValidationCelValue value;
             int size;
             if (failFast && nestedViolations is not null)
@@ -1314,12 +1314,12 @@ internal sealed class AvroValueRulePlan
         ref List<ValidationRuleError>? nestedViolations,
         scoped ref AvroValidationPath path)
     {
-        for (var index = 0; index < _fields.Length; index++)
+        for (int index = 0; index < _fields.Length; index++)
         {
-            var start = reader.Position;
-            var field = _fields[index];
-            var fieldResolver = memberResolver.GetRecordFieldResolver(index);
-            var needsSize = fieldResolver.NeedsSize;
+            int start = reader.Position;
+            AvroFieldRulePlan field = _fields[index];
+            AvroMemberResolver.AvroMemberNode fieldResolver = memberResolver.GetRecordFieldResolver(index);
+            bool needsSize = fieldResolver.NeedsSize;
             ValidationCelValue value;
             int size;
             if (failFast && nestedViolations is not null)
@@ -1333,7 +1333,7 @@ internal sealed class AvroValueRulePlan
             }
             else if (field.Rules.IsEmpty && fieldResolver.HasChildren)
             {
-                var mark = path.Length;
+                int mark = path.Length;
                 path.AppendField(field.Field.Name);
                 value = field.Child.ValidateAndCaptureWithMemberNode(
                     ref reader,
@@ -1381,11 +1381,11 @@ internal sealed class AvroValueRulePlan
         ref List<ValidationRuleError>? nestedViolations,
         scoped ref AvroValidationPath path)
     {
-        var valuePlan = _children[0];
-        var itemCount = 0;
+        AvroValueRulePlan valuePlan = _children[0];
+        int itemCount = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return itemCount;
@@ -1394,9 +1394,9 @@ internal sealed class AvroValueRulePlan
             for (long index = 0; index < count; index++)
             {
                 itemCount = checked(itemCount + 1);
-                var key = reader.ReadLengthPrefixed();
-                memberResolver.TryGetMapEntryResolver(key, out var valueResolver);
-                var valueStart = reader.Position;
+                ReadOnlyMemory<byte> key = reader.ReadLengthPrefixed();
+                memberResolver.TryGetMapEntryResolver(key, out AvroMemberResolver.AvroMemberNode? valueResolver);
+                int valueStart = reader.Position;
                 if (failFast && nestedViolations is not null)
                 {
                     valuePlan.SkipValue(ref reader, path.RemainingValidationDepth);
@@ -1407,7 +1407,7 @@ internal sealed class AvroValueRulePlan
                     continue;
                 }
 
-                var mark = path.Length;
+                int mark = path.Length;
                 path.AppendMapKey(key.Span);
                 ValidationCelValue value;
                 int size;
@@ -1456,13 +1456,13 @@ internal sealed class AvroValueRulePlan
         scoped ref AvroValidationPath path)
     {
         var union = (global::Avro.UnionSchema)_schema;
-        var branch = reader.ReadLong();
+        long branch = reader.ReadLong();
         if ((ulong)branch >= (ulong)union.Count)
         {
             throw InvalidPayload($"invalid union index {branch}");
         }
 
-        var payloadStart = reader.Position;
+        int payloadStart = reader.Position;
         _ = _children[(int)branch].Validate(
             ref reader,
             now,
@@ -1506,11 +1506,11 @@ internal sealed class AvroValueRulePlan
                 ref path);
         }
 
-        var valuePlan = _children[0];
-        var itemCount = 0;
+        AvroValueRulePlan valuePlan = _children[0];
+        int itemCount = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return itemCount;
@@ -1519,18 +1519,18 @@ internal sealed class AvroValueRulePlan
             for (long index = 0; index < count; index++)
             {
                 itemCount = checked(itemCount + 1);
-                var key = reader.ReadLengthPrefixed();
-                var valueStart = reader.Position;
-                var mark = path.Length;
+                ReadOnlyMemory<byte> key = reader.ReadLengthPrefixed();
+                int valueStart = reader.Position;
+                int mark = path.Length;
                 path.AppendMapKey(key.Span);
-                var value = valuePlan.ValidateAndCapture(
+                ValidationCelValue value = valuePlan.ValidateAndCapture(
                     ref reader,
                     now,
                     failFast: false,
                     needsSize: false,
                     ref nestedViolations,
                     ref path,
-                    out var size);
+                    out int size);
                 path.Truncate(mark);
                 rules.ResolveMapEntry(
                     key,
@@ -1550,11 +1550,11 @@ internal sealed class AvroValueRulePlan
         ref List<ValidationRuleError>? nestedViolations,
         scoped ref AvroValidationPath path)
     {
-        var valuePlan = _children[0];
-        var itemCount = 0;
+        AvroValueRulePlan valuePlan = _children[0];
+        int itemCount = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return itemCount;
@@ -1563,19 +1563,19 @@ internal sealed class AvroValueRulePlan
             for (long index = 0; index < count; index++)
             {
                 itemCount = checked(itemCount + 1);
-                var key = reader.ReadLengthPrefixed();
-                rules.TryGetMapEntryResolver(key, out var memberResolver);
-                var valueStart = reader.Position;
-                var mark = path.Length;
+                ReadOnlyMemory<byte> key = reader.ReadLengthPrefixed();
+                rules.TryGetMapEntryResolver(key, out AvroMemberResolver.AvroMemberNode? memberResolver);
+                int valueStart = reader.Position;
+                int mark = path.Length;
                 path.AppendMapKey(key.Span);
-                var value = valuePlan.ValidateAndCapture(
+                ValidationCelValue value = valuePlan.ValidateAndCapture(
                     ref reader,
                     now,
                     failFast: false,
                     memberResolver?.NeedsSize ?? false,
                     ref nestedViolations,
                     ref path,
-                    out var size);
+                    out int size);
                 path.Truncate(mark);
                 memberResolver?.ResolveCaptured(
                     reader.Source.Slice(valueStart, reader.Position - valueStart),
@@ -1595,12 +1595,12 @@ internal sealed class AvroValueRulePlan
         ref List<ValidationRuleError>? nestedViolations,
         scoped ref AvroValidationPath path)
     {
-        var valuePlan = _children[0];
-        var hasSizeDemand = rules.HasMapEntrySizeDemand;
-        var itemCount = 0;
+        AvroValueRulePlan valuePlan = _children[0];
+        bool hasSizeDemand = rules.HasMapEntrySizeDemand;
+        int itemCount = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return itemCount;
@@ -1609,14 +1609,14 @@ internal sealed class AvroValueRulePlan
             for (long index = 0; index < count; index++)
             {
                 itemCount = checked(itemCount + 1);
-                var key = reader.ReadLengthPrefixed();
+                ReadOnlyMemory<byte> key = reader.ReadLengthPrefixed();
                 AvroMemberResolver.AvroMemberNode? memberResolver = null;
                 if (hasSizeDemand)
                 {
                     rules.TryGetMapEntryResolver(key, out memberResolver);
                 }
 
-                var valueStart = reader.Position;
+                int valueStart = reader.Position;
                 if (nestedViolations is not null)
                 {
                     valuePlan.SkipValue(ref reader, path.RemainingValidationDepth);
@@ -1630,18 +1630,18 @@ internal sealed class AvroValueRulePlan
                     continue;
                 }
 
-                var mark = path.Length;
+                int mark = path.Length;
                 path.AppendMapKey(key.Span);
-                var value = valuePlan.ValidateAndCapture(
+                ValidationCelValue value = valuePlan.ValidateAndCapture(
                     ref reader,
                     now,
                     failFast: true,
                     memberResolver?.NeedsSize ?? false,
                     ref nestedViolations,
                     ref path,
-                    out var size);
+                    out int size);
                 path.Truncate(mark);
-                var payload = reader.Source.Slice(valueStart, reader.Position - valueStart);
+                ReadOnlyMemory<byte> payload = reader.Source.Slice(valueStart, reader.Position - valueStart);
                 if (hasSizeDemand)
                 {
                     memberResolver?.ResolveCaptured(
@@ -1694,7 +1694,7 @@ internal sealed class AvroValueRulePlan
             return;
         }
 
-        for (var index = 0; index < nestedViolations.Count; index++)
+        for (int index = 0; index < nestedViolations.Count; index++)
         {
             violations.Add(nestedViolations[index]);
         }
@@ -1707,7 +1707,7 @@ internal sealed class AvroValueRulePlan
         ref List<ValidationRuleError>? violations,
         scoped ref AvroValidationPath path)
     {
-        var start = reader.Position;
+        int start = reader.Position;
         List<ValidationRuleError>? nestedViolations = null;
         int rootSize;
         ValidationCelValueKind valueKind;
@@ -1730,7 +1730,7 @@ internal sealed class AvroValueRulePlan
                 throw new InvalidOperationException("Root aggregate validation requires a record, array, or map schema.");
         }
 
-        var payload = reader.Source.Slice(start, reader.Position - start);
+        ReadOnlyMemory<byte> payload = reader.Source.Slice(start, reader.Position - start);
         var value = ValidationCelValue.FromCollection(valueKind, payload, sizeIndex: 0);
         _schemaRules.Evaluate(
             value,
@@ -1751,10 +1751,10 @@ internal sealed class AvroValueRulePlan
         ref List<ValidationRuleError>? violations,
         scoped ref AvroValidationPath path)
     {
-        for (var index = 0; index < _fields.Length; index++)
+        for (int index = 0; index < _fields.Length; index++)
         {
-            var field = _fields[index];
-            var mark = path.Length;
+            AvroFieldRulePlan field = _fields[index];
+            int mark = path.Length;
             path.AppendField(field.Field.Name);
             if (field.Rules.IsEmpty)
             {
@@ -1773,14 +1773,14 @@ internal sealed class AvroValueRulePlan
             }
             else
             {
-                var fieldStart = reader.Position;
-                var preview = reader;
-                var value = field.Child.ReadRuleValue(
+                int fieldStart = reader.Position;
+                AvroValidationReader preview = reader;
+                ValidationCelValue value = field.Child.ReadRuleValue(
                     ref preview,
                     path.RemainingValidationDepth,
                     field.Rules.UsesRootSize,
-                    out var rootSize);
-                var payload = preview.Source.Slice(fieldStart, preview.Position - fieldStart);
+                    out int rootSize);
+                ReadOnlyMemory<byte> payload = preview.Source.Slice(fieldStart, preview.Position - fieldStart);
                 field.Rules.Evaluate(
                     value,
                     payload,
@@ -1803,7 +1803,7 @@ internal sealed class AvroValueRulePlan
             path.Truncate(mark);
             if (failFast && violations is not null)
             {
-                for (var remaining = index + 1; remaining < _fields.Length; remaining++)
+                for (int remaining = index + 1; remaining < _fields.Length; remaining++)
                 {
                     _fields[remaining].Child.SkipValue(
                         ref reader,
@@ -1823,7 +1823,7 @@ internal sealed class AvroValueRulePlan
         scoped ref AvroValidationPath path)
     {
         var union = (global::Avro.UnionSchema)_schema;
-        var branch = reader.ReadLong();
+        long branch = reader.ReadLong();
         if ((ulong)branch >= (ulong)union.Count)
         {
             throw InvalidPayload($"invalid union index {branch}");
@@ -1844,11 +1844,11 @@ internal sealed class AvroValueRulePlan
         ref List<ValidationRuleError>? violations,
         scoped ref AvroValidationPath path)
     {
-        var item = _children[0];
-        var itemIndex = 0;
+        AvroValueRulePlan item = _children[0];
+        int itemIndex = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return itemIndex;
@@ -1856,13 +1856,13 @@ internal sealed class AvroValueRulePlan
 
             for (long index = 0; index < count; index++)
             {
-                var mark = path.Length;
+                int mark = path.Length;
                 path.AppendIndex(itemIndex++);
                 _ = item.Validate(ref reader, now, failFast, ref violations, ref path);
                 path.Truncate(mark);
                 if (failFast && violations is not null)
                 {
-                    var remainingInBlock = count - index - 1;
+                    long remainingInBlock = count - index - 1;
                     for (long remaining = 0; remaining < remainingInBlock; remaining++)
                     {
                         item.SkipValue(ref reader, path.RemainingValidationDepth);
@@ -1886,11 +1886,11 @@ internal sealed class AvroValueRulePlan
         ref List<ValidationRuleError>? violations,
         scoped ref AvroValidationPath path)
     {
-        var valuePlan = _children[0];
-        var itemCount = 0;
+        AvroValueRulePlan valuePlan = _children[0];
+        int itemCount = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return itemCount;
@@ -1899,14 +1899,14 @@ internal sealed class AvroValueRulePlan
             for (long index = 0; index < count; index++)
             {
                 itemCount = checked(itemCount + 1);
-                var key = reader.ReadLengthPrefixed();
-                var mark = path.Length;
+                ReadOnlyMemory<byte> key = reader.ReadLengthPrefixed();
+                int mark = path.Length;
                 path.AppendMapKey(key.Span);
                 _ = valuePlan.Validate(ref reader, now, failFast, ref violations, ref path);
                 path.Truncate(mark);
                 if (failFast && violations is not null)
                 {
-                    var remainingInBlock = count - index - 1;
+                    long remainingInBlock = count - index - 1;
                     for (long remaining = 0; remaining < remainingInBlock; remaining++)
                     {
                         _ = reader.ReadLengthPrefixed();
@@ -1929,10 +1929,10 @@ internal sealed class AvroValueRulePlan
         ref AvroValidationReader reader,
         int remainingValidationDepth)
     {
-        var itemCount = 0;
+        int itemCount = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return itemCount;
@@ -1951,10 +1951,10 @@ internal sealed class AvroValueRulePlan
         ref AvroValidationReader reader,
         int remainingValidationDepth)
     {
-        var itemCount = 0;
+        int itemCount = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return itemCount;
@@ -1979,11 +1979,11 @@ internal sealed class AvroValueRulePlan
         // Resolve only the prefix needed by the record rule, evaluate that rule,
         // then validate deferred fields in wire order. This preserves parent-first
         // failures without rescanning the complete record on valid payloads.
-        var lastMemberFieldIndex = _schemaRules.LastRecordMemberIndex;
+        int lastMemberFieldIndex = _schemaRules.LastRecordMemberIndex;
         if (lastMemberFieldIndex < 0)
         {
             {
-                using var resolution = _schemaRules.BeginMemberResolution();
+                using AvroMemberResolution resolution = _schemaRules.BeginMemberResolution();
                 _schemaRules.EvaluateResolvedWithoutRoot(
                     resolution,
                     payloadLength: 0,
@@ -2003,8 +2003,8 @@ internal sealed class AvroValueRulePlan
             return ValidationCelValue.Missing;
         }
 
-        var deferredIndexes = _deferredSchemaRuleFieldIndexes;
-        var offsetCount = deferredIndexes.Length * 2;
+        int[] deferredIndexes = _deferredSchemaRuleFieldIndexes;
+        int offsetCount = deferredIndexes.Length * 2;
         int[]? rentedOffsets = null;
         Span<int> offsets = offsetCount <= 128
             ? stackalloc int[offsetCount]
@@ -2013,8 +2013,8 @@ internal sealed class AvroValueRulePlan
         {
             AvroFieldPayload lastFieldPayload;
             {
-                using var resolution = _schemaRules.BeginMemberResolution();
-                var recordStart = reader.Position;
+                using AvroMemberResolution resolution = _schemaRules.BeginMemberResolution();
+                int recordStart = reader.Position;
                 lastFieldPayload = _schemaRules.ResolveRecordPrefix(
                     ref reader,
                     deferredIndexes,
@@ -2040,7 +2040,7 @@ internal sealed class AvroValueRulePlan
                 return ValidationCelValue.Missing;
             }
 
-            for (var index = 0; index < deferredIndexes.Length; index++)
+            for (int index = 0; index < deferredIndexes.Length; index++)
             {
                 var fieldReader = new AvroValidationReader(
                     reader.Source.Slice(offsets[index * 2], offsets[index * 2 + 1]));
@@ -2063,7 +2063,7 @@ internal sealed class AvroValueRulePlan
                 }
             }
 
-            var lastField = _fields[lastMemberFieldIndex];
+            AvroFieldRulePlan lastField = _fields[lastMemberFieldIndex];
             if (!lastField.Rules.IsEmpty || lastField.Child.HasAnyRules)
             {
                 var fieldReader = new AvroValidationReader(
@@ -2087,7 +2087,7 @@ internal sealed class AvroValueRulePlan
                 }
             }
 
-            for (var index = lastMemberFieldIndex + 1; index < _fields.Length; index++)
+            for (int index = lastMemberFieldIndex + 1; index < _fields.Length; index++)
             {
                 ValidateDeferredRecordField(
                     _fields[index],
@@ -2124,7 +2124,7 @@ internal sealed class AvroValueRulePlan
         int startIndex,
         int remainingValidationDepth)
     {
-        for (var index = startIndex; index < _fields.Length; index++)
+        for (int index = startIndex; index < _fields.Length; index++)
         {
             _fields[index].Child.SkipValue(ref reader, remainingValidationDepth);
         }
@@ -2140,7 +2140,7 @@ internal sealed class AvroValueRulePlan
         scoped ref AvroValidationPath path,
         out int size)
     {
-        var mark = path.Length;
+        int mark = path.Length;
         path.AppendField(field.Field.Name);
         ValidationCelValue value;
         if (field.Rules.IsEmpty)
@@ -2161,14 +2161,14 @@ internal sealed class AvroValueRulePlan
         }
         else
         {
-            var fieldStart = reader.Position;
-            var preview = reader;
+            int fieldStart = reader.Position;
+            AvroValidationReader preview = reader;
             value = field.Child.ReadRuleValue(
                 ref preview,
                 path.RemainingValidationDepth,
                 needsSize || field.Rules.UsesRootSize,
                 out size);
-            var payload = preview.Source.Slice(fieldStart, preview.Position - fieldStart);
+            ReadOnlyMemory<byte> payload = preview.Source.Slice(fieldStart, preview.Position - fieldStart);
             field.Rules.Evaluate(
                 value,
                 payload,
@@ -2183,14 +2183,14 @@ internal sealed class AvroValueRulePlan
             }
             else
             {
-                var capturedValue = field.Child.ValidateAndCapture(
+                ValidationCelValue capturedValue = field.Child.ValidateAndCapture(
                     ref reader,
                     now,
                     failFast,
                     needsSize && size < 0,
                     ref violations,
                     ref path,
-                    out var capturedSize);
+                    out int capturedSize);
                 if (capturedValue.Kind != ValidationCelValueKind.Missing)
                 {
                     value = capturedValue;
@@ -2261,7 +2261,7 @@ internal sealed class AvroValueRulePlan
     {
         if (_schema is global::Avro.UnionSchema union)
         {
-            var branch = reader.ReadLong();
+            long branch = reader.ReadLong();
             if ((ulong)branch >= (ulong)union.Count)
             {
                 throw InvalidPayload($"invalid union index {branch}");
@@ -2384,7 +2384,7 @@ internal sealed class AvroCompiledRuleSet
         }
 
         _rootUnionComparers = new AvroAggregateEqualityComparer?[union.Count];
-        for (var index = 0; index < union.Count; index++)
+        for (int index = 0; index < union.Count; index++)
         {
             _rootUnionComparers[index] = aggregateComparerFactory.Create(
                 AvroValueRulePlan.Unwrap(union[index]));
@@ -2422,12 +2422,12 @@ internal sealed class AvroCompiledRuleSet
         var usedMemberIndexes = new HashSet<int>();
         var sizedMemberIndexes = new HashSet<int>();
         var compiled = new CompiledValidationRule[rules.Count];
-        var usesSize = false;
-        var usesRootValue = false;
-        var usesRootSize = false;
-        var usesCachedEquality = false;
-        var usesRootAggregateEquality = false;
-        for (var index = 0; index < rules.Count; index++)
+        bool usesSize = false;
+        bool usesRootValue = false;
+        bool usesRootSize = false;
+        bool usesCachedEquality = false;
+        bool usesRootAggregateEquality = false;
+        for (int index = 0; index < rules.Count; index++)
         {
             var rule = CompiledValidationRule.Compile(
                 rules[index],
@@ -2444,7 +2444,7 @@ internal sealed class AvroCompiledRuleSet
         }
 
         var aggregateComparerFactory = new AvroAggregateEqualityComparerFactory();
-        var members = usedMemberIndexes.Count == 0
+        AvroMemberResolver? members = usedMemberIndexes.Count == 0
             ? null
             : AvroMemberResolver.Create(
                 valueSchema,
@@ -2474,18 +2474,18 @@ internal sealed class AvroCompiledRuleSet
         scoped ref AvroValidationPath path,
         int rootSize = -1)
     {
-        var isNested = CompiledValidationRule.HasActiveValueResolution;
-        var valueResolution = isNested
+        bool isNested = CompiledValidationRule.HasActiveValueResolution;
+        ValidationCelValueResolution valueResolution = isNested
             ? CompiledValidationRule.BeginValueResolution()
             : default;
         try
         {
-            var memberValues = _memberCount == 0
+            ValidationCelMemberValues memberValues = _memberCount == 0
                 ? default
                 : isNested
                     ? CompiledValidationRule.GetMemberValues(_memberCount, valueResolution)
                     : CompiledValidationRule.GetMemberValues(_memberCount);
-            var sizes = UsesSize || _members is not null || rootSize >= 0
+            ValidationCelSizeValues sizes = UsesSize || _members is not null || rootSize >= 0
                 ? isNested
                     ? CompiledValidationRule.GetSizeValues(_memberCount + 1, valueResolution)
                     : CompiledValidationRule.GetSizeValues(_memberCount + 1)
@@ -2496,22 +2496,22 @@ internal sealed class AvroCompiledRuleSet
             }
 
             _members?.Resolve(payload, memberValues, sizes);
-            var equalityGeneration = _usesCachedEquality
+            uint equalityGeneration = _usesCachedEquality
                 ? CompiledValidationRule.BeginEqualityResolution()
                 : 0;
-            var rootAggregateComparer = _usesRootAggregateEquality
+            AvroAggregateEqualityComparer? rootAggregateComparer = _usesRootAggregateEquality
                 ? GetRootAggregateComparer(payload)
                 : null;
 
             ValidationCelStrings.Begin(_memberCount + 1, payload.Length);
             try
             {
-                for (var index = 0; index < _rules.Length; index++)
+                for (int index = 0; index < _rules.Length; index++)
                 {
-                    var rule = _rules[index];
+                    CompiledValidationRule rule = _rules[index];
                     try
                     {
-                        var result = rule.Evaluate(
+                        ValidationResult result = rule.Evaluate(
                             value,
                             now,
                             memberValues,
@@ -2567,22 +2567,22 @@ internal sealed class AvroCompiledRuleSet
         scoped ref AvroValidationPath path)
     {
         resolution.Sizes.Set(0, rootSize);
-        var equalityGeneration = _usesCachedEquality
+        uint equalityGeneration = _usesCachedEquality
             ? CompiledValidationRule.BeginEqualityResolution()
             : 0;
-        var rootAggregateComparer = _usesRootAggregateEquality
+        AvroAggregateEqualityComparer? rootAggregateComparer = _usesRootAggregateEquality
             ? GetRootAggregateComparer(payload)
             : null;
 
         ValidationCelStrings.Begin(_memberCount + 1, payload.Length);
         try
         {
-            for (var index = 0; index < _rules.Length; index++)
+            for (int index = 0; index < _rules.Length; index++)
             {
-                var rule = _rules[index];
+                CompiledValidationRule rule = _rules[index];
                 try
                 {
-                    var result = rule.Evaluate(
+                    ValidationResult result = rule.Evaluate(
                         value,
                         now,
                         resolution.Members,
@@ -2628,8 +2628,8 @@ internal sealed class AvroCompiledRuleSet
         ref List<ValidationRuleError>? violations,
         scoped ref AvroValidationPath path)
     {
-        using var resolution = BeginMemberResolution();
-        var start = reader.Position;
+        using AvroMemberResolution resolution = BeginMemberResolution();
+        int start = reader.Position;
         if (_members is null)
         {
             valuePlan.SkipValue(ref reader, remainingValidationDepth);
@@ -2654,7 +2654,7 @@ internal sealed class AvroCompiledRuleSet
 
     internal AvroMemberResolution BeginMemberResolution()
     {
-        var valueResolution = CompiledValidationRule.BeginValueResolution();
+        ValidationCelValueResolution valueResolution = CompiledValidationRule.BeginValueResolution();
         return new AvroMemberResolution(
             _memberCount == 0
                 ? default
@@ -2667,8 +2667,8 @@ internal sealed class AvroCompiledRuleSet
 
     internal AvroMemberResolution BeginIsolatedMemberResolution()
     {
-        var index = t_isolatedMemberResolutionDepth++;
-        var frames = t_isolatedMemberResolutionFrames;
+        int index = t_isolatedMemberResolutionDepth++;
+        ValidationCelValueResolutionFrame[]? frames = t_isolatedMemberResolutionFrames;
         if (frames is null || frames.Length <= index)
         {
             Array.Resize(
@@ -2677,9 +2677,9 @@ internal sealed class AvroCompiledRuleSet
             frames = t_isolatedMemberResolutionFrames;
         }
 
-        ref var frame = ref frames[index];
-        var members = GetIsolatedMemberValues(_memberCount, ref frame);
-        var sizes = UsesSize || _members is not null
+        ref ValidationCelValueResolutionFrame frame = ref frames[index];
+        ValidationCelMemberValues members = GetIsolatedMemberValues(_memberCount, ref frame);
+        ValidationCelSizeValues sizes = UsesSize || _members is not null
             ? GetIsolatedSizeValues(_memberCount + 1, ref frame)
             : default;
         return new AvroMemberResolution(members, sizes, default, index);
@@ -2694,7 +2694,7 @@ internal sealed class AvroCompiledRuleSet
             return default;
         }
 
-        var values = frame.MemberValues;
+        ValidationCelMemberSlot[]? values = frame.MemberValues;
         if (values is null || values.Length < count)
         {
             frame.MemberValues = values = new ValidationCelMemberSlot[Math.Max(count, 8)];
@@ -2714,7 +2714,7 @@ internal sealed class AvroCompiledRuleSet
         int count,
         ref ValidationCelValueResolutionFrame frame)
     {
-        var values = frame.SizeValues;
+        ValidationCelSizeSlot[]? values = frame.SizeValues;
         if (values is null || values.Length < count)
         {
             frame.SizeValues = values = new ValidationCelSizeSlot[Math.Max(count, 8)];
@@ -2829,19 +2829,19 @@ internal sealed class AvroCompiledRuleSet
         ref List<ValidationRuleError>? violations,
         scoped ref AvroValidationPath path)
     {
-        var equalityGeneration = _usesCachedEquality
+        uint equalityGeneration = _usesCachedEquality
             ? CompiledValidationRule.BeginEqualityResolution()
             : 0;
 
         ValidationCelStrings.Begin(_memberCount + 1, payloadLength);
         try
         {
-            for (var index = 0; index < _rules.Length; index++)
+            for (int index = 0; index < _rules.Length; index++)
             {
-                var rule = _rules[index];
+                CompiledValidationRule rule = _rules[index];
                 try
                 {
-                    var result = rule.Evaluate(
+                    ValidationResult result = rule.Evaluate(
                         ValidationCelValue.Missing,
                         now,
                         resolution.Members,
@@ -2886,7 +2886,7 @@ internal sealed class AvroCompiledRuleSet
         }
 
         var reader = new AvroValidationReader(payload);
-        var branch = reader.ReadLong();
+        long branch = reader.ReadLong();
         if ((ulong)branch >= (ulong)_rootUnionComparers.Length)
         {
             throw new SchemaRegistryRuleException(
@@ -2917,7 +2917,7 @@ internal sealed class AvroMemberResolver
     {
         get
         {
-            for (var index = _fields.Length - 1; index >= 0; index--)
+            for (int index = _fields.Length - 1; index >= 0; index--)
             {
                 if (_fields[index]?.HasTargets == true)
                 {
@@ -2947,7 +2947,7 @@ internal sealed class AvroMemberResolver
         _aggregateComparerFactory = aggregateComparerFactory;
         _unionBranches = new AvroMemberResolver?[unionSchema.Count];
         _unionRequiresBoundedValueDecoding = new bool[unionSchema.Count];
-        for (var index = 0; index < unionSchema.Count; index++)
+        for (int index = 0; index < unionSchema.Count; index++)
         {
             _unionRequiresBoundedValueDecoding[index] =
                 AvroAggregateEqualityComparer.IsRecursive(unionSchema[index]);
@@ -2992,19 +2992,19 @@ internal sealed class AvroMemberResolver
         }
 
         var resolver = new AvroMemberResolver(union, aggregateComparerFactory);
-        var resolvedIndexes = new bool[paths.Count];
-        for (var branchIndex = 0; branchIndex < union.Count; branchIndex++)
+        bool[] resolvedIndexes = new bool[paths.Count];
+        for (int branchIndex = 0; branchIndex < union.Count; branchIndex++)
         {
-            var branch = AvroValueRulePlan.Unwrap(union[branchIndex]);
+            AvroSchema branch = AvroValueRulePlan.Unwrap(union[branchIndex]);
             if (branch is not (global::Avro.RecordSchema or global::Avro.MapSchema))
             {
                 continue;
             }
 
             AvroMemberResolver? branchResolver = null;
-            foreach (var memberIndex in usedIndexes)
+            foreach (int memberIndex in usedIndexes)
             {
-                var path = paths[memberIndex];
+                byte[][] path = paths[memberIndex];
                 if (!CanResolve(branch, path, depth: 0))
                 {
                     continue;
@@ -3038,7 +3038,7 @@ internal sealed class AvroMemberResolver
             resolver._unionBranches![branchIndex] = branchResolver;
         }
 
-        foreach (var memberIndex in usedIndexes)
+        foreach (int memberIndex in usedIndexes)
         {
             if (!resolvedIndexes[memberIndex])
             {
@@ -3057,8 +3057,8 @@ internal sealed class AvroMemberResolver
         IReadOnlySet<int> sizedIndexes,
         AvroAggregateEqualityComparerFactory aggregateComparerFactory)
     {
-        var resolver = CreateRecord(record, aggregateComparerFactory);
-        foreach (var memberIndex in usedIndexes)
+        AvroMemberResolver resolver = CreateRecord(record, aggregateComparerFactory);
+        foreach (int memberIndex in usedIndexes)
         {
             resolver.Add(
                 record,
@@ -3087,8 +3087,8 @@ internal sealed class AvroMemberResolver
         IReadOnlySet<int> sizedIndexes,
         AvroAggregateEqualityComparerFactory aggregateComparerFactory)
     {
-        var resolver = CreateMap(map, aggregateComparerFactory);
-        foreach (var memberIndex in usedIndexes)
+        AvroMemberResolver resolver = CreateMap(map, aggregateComparerFactory);
+        foreach (int memberIndex in usedIndexes)
         {
             resolver.Add(
                 map,
@@ -3115,11 +3115,11 @@ internal sealed class AvroMemberResolver
         bool needsSize,
         int depth)
     {
-        var name = Encoding.UTF8.GetString(path[depth]);
-        var field = FindField(schema, name)
+        string name = Encoding.UTF8.GetString(path[depth]);
+        global::Avro.Field field = FindField(schema, name)
             ?? throw new SchemaRegistryRuleException(
                 $"Avro validation rule refers to unknown field '{name}' on '{schema.Fullname}'.");
-        var node = _fields[field.Pos] ??= new AvroMemberNode(_aggregateComparerFactory);
+        AvroMemberNode node = _fields[field.Pos] ??= new AvroMemberNode(_aggregateComparerFactory);
         if (depth == path.Length - 1)
         {
             node.AddMemberIndex(memberIndex, needsSize);
@@ -3138,7 +3138,7 @@ internal sealed class AvroMemberResolver
         int depth)
     {
         var key = (ReadOnlyMemory<byte>)path[depth];
-        if (!_mapValues!.TryGetValue(key, out var node))
+        if (!_mapValues!.TryGetValue(key, out AvroMemberNode? node))
         {
             node = new AvroMemberNode(_aggregateComparerFactory) { Schema = schema.ValueSchema };
             _mapValues.Add(key, node);
@@ -3188,14 +3188,14 @@ internal sealed class AvroMemberResolver
         if (_unionBranches is not null)
         {
             var union = (global::Avro.UnionSchema)_valueSchema;
-            var branch = reader.ReadLong();
+            long branch = reader.ReadLong();
             if ((ulong)branch >= (ulong)union.Count)
             {
                 throw new SchemaRegistryRuleException(
                     $"Could not evaluate Avro validation rules: invalid union index {branch}.");
             }
 
-            var resolver = _unionBranches[(int)branch];
+            AvroMemberResolver? resolver = _unionBranches[(int)branch];
             if (resolver is null)
             {
                 SkipValue(
@@ -3218,10 +3218,10 @@ internal sealed class AvroMemberResolver
                 AvroValidationValueDecoder.ConsumeRecordDepth(remainingValidationDepth);
         }
 
-        for (var index = 0; index < _fields.Length; index++)
+        for (int index = 0; index < _fields.Length; index++)
         {
-            var node = _fields[index];
-            var schema = node?.Schema;
+            AvroMemberNode? node = _fields[index];
+            AvroSchema? schema = node?.Schema;
             if (schema is null)
             {
                 throw new InvalidOperationException("Avro validation member resolver is incomplete.");
@@ -3229,7 +3229,7 @@ internal sealed class AvroMemberResolver
 
             if (node!.HasTargets)
             {
-                var start = reader.Position;
+                int start = reader.Position;
                 node.SkipValue(ref reader, remainingValidationDepth);
                 node.Resolve(
                     reader.Source.Slice(start, reader.Position - start),
@@ -3252,7 +3252,7 @@ internal sealed class AvroMemberResolver
     {
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return;
@@ -3260,14 +3260,14 @@ internal sealed class AvroMemberResolver
 
             for (long index = 0; index < count; index++)
             {
-                var key = reader.ReadLengthPrefixed();
-                var valueStart = reader.Position;
+                ReadOnlyMemory<byte> key = reader.ReadLengthPrefixed();
+                int valueStart = reader.Position;
                 SkipValue(
                     map.ValueSchema,
                     _requiresBoundedMapValueDecoding,
                     ref reader,
                     remainingValidationDepth);
-                if (_mapValues!.TryGetValue(key, out var node))
+                if (_mapValues!.TryGetValue(key, out AvroMemberNode? node))
                 {
                     node.Resolve(
                         reader.Source.Slice(valueStart, reader.Position - valueStart),
@@ -3316,7 +3316,7 @@ internal sealed class AvroMemberResolver
         ValidationCelMemberValues values,
         ValidationCelSizeValues sizes)
     {
-        if (_mapValues!.TryGetValue(key, out var node))
+        if (_mapValues!.TryGetValue(key, out AvroMemberNode? node))
         {
             node.Resolve(payload, values, sizes);
         }
@@ -3330,7 +3330,7 @@ internal sealed class AvroMemberResolver
         ValidationCelMemberValues values,
         ValidationCelSizeValues sizes)
     {
-        if (_mapValues!.TryGetValue(key, out var node))
+        if (_mapValues!.TryGetValue(key, out AvroMemberNode? node))
         {
             node.ResolveCaptured(payload, value, size, values, sizes);
         }
@@ -3344,7 +3344,7 @@ internal sealed class AvroMemberResolver
         ValidationCelMemberValues values,
         ValidationCelSizeValues sizes)
     {
-        var node = _fields[fieldIndex]
+        AvroMemberNode node = _fields[fieldIndex]
             ?? throw new InvalidOperationException("Avro validation member resolver is incomplete.");
         if (node.HasTargets)
         {
@@ -3369,7 +3369,7 @@ internal sealed class AvroMemberResolver
         ValidationCelMemberValues values,
         ValidationCelSizeValues sizes)
     {
-        var resolver = _unionBranches![branch];
+        AvroMemberResolver? resolver = _unionBranches![branch];
         if (resolver is not null)
         {
             resolver.Resolve(payload, values, sizes);
@@ -3385,17 +3385,17 @@ internal sealed class AvroMemberResolver
         ValidationCelMemberValues values,
         ValidationCelSizeValues sizes)
     {
-        var deferredPosition = 0;
-        var lastFieldStart = 0;
-        var lastFieldLength = 0;
-        for (var index = 0; index <= lastFieldIndex; index++)
+        int deferredPosition = 0;
+        int lastFieldStart = 0;
+        int lastFieldLength = 0;
+        for (int index = 0; index <= lastFieldIndex; index++)
         {
-            var fieldStart = reader.Position;
-            var node = _fields[index]
+            int fieldStart = reader.Position;
+            AvroMemberNode node = _fields[index]
                 ?? throw new InvalidOperationException("Avro validation member resolver is incomplete.");
-            var schema = node.Schema!;
+            AvroSchema schema = node.Schema!;
             node.SkipValue(ref reader, remainingValidationDepth);
-            var fieldLength = reader.Position - fieldStart;
+            int fieldLength = reader.Position - fieldStart;
             if (index == lastFieldIndex)
             {
                 lastFieldStart = fieldStart;
@@ -3423,21 +3423,21 @@ internal sealed class AvroMemberResolver
 
     private static global::Avro.Field? FindField(global::Avro.RecordSchema schema, string name)
     {
-        for (var index = 0; index < schema.Fields.Count; index++)
+        for (int index = 0; index < schema.Fields.Count; index++)
         {
-            var field = schema.Fields[index];
+            global::Avro.Field field = schema.Fields[index];
             if (string.Equals(field.Name, name, StringComparison.Ordinal))
             {
                 return field;
             }
 
-            var aliases = field.Aliases;
+            IList<string> aliases = field.Aliases;
             if (aliases is null)
             {
                 continue;
             }
 
-            for (var aliasIndex = 0; aliasIndex < aliases.Count; aliasIndex++)
+            for (int aliasIndex = 0; aliasIndex < aliases.Count; aliasIndex++)
             {
                 if (string.Equals(aliases[aliasIndex], name, StringComparison.Ordinal))
                 {
@@ -3457,7 +3457,7 @@ internal sealed class AvroMemberResolver
         schema = AvroValueRulePlan.Unwrap(schema);
         if (schema is global::Avro.RecordSchema record)
         {
-            var field = FindField(record, Encoding.UTF8.GetString(path[depth]));
+            global::Avro.Field? field = FindField(record, Encoding.UTF8.GetString(path[depth]));
             return field is not null &&
                 (depth == path.Length - 1 || CanResolve(field.Schema, path, depth + 1));
         }
@@ -3472,7 +3472,7 @@ internal sealed class AvroMemberResolver
             return false;
         }
 
-        for (var index = 0; index < union.Count; index++)
+        for (int index = 0; index < union.Count; index++)
         {
             if (CanResolve(union[index], path, depth))
             {
@@ -3485,7 +3485,7 @@ internal sealed class AvroMemberResolver
 
     internal void SetSchemas(global::Avro.RecordSchema schema)
     {
-        for (var index = 0; index < schema.Fields.Count; index++)
+        for (int index = 0; index < schema.Fields.Count; index++)
         {
             (_fields[index] ??= new AvroMemberNode(_aggregateComparerFactory)).Schema =
                 schema.Fields[index].Schema;
@@ -3516,7 +3516,7 @@ internal sealed class AvroMemberResolver
             set
             {
                 _schema = value;
-                var schema = AvroValueRulePlan.Unwrap(value!);
+                AvroSchema schema = AvroValueRulePlan.Unwrap(value!);
                 _aggregateComparer = aggregateComparerFactory.Create(schema);
                 _enumSymbols = AvroValidationValueDecoder.EncodeEnumSymbols(schema);
                 _requiresBoundedValueDecoding = AvroAggregateEqualityComparer.IsRecursive(schema);
@@ -3528,9 +3528,9 @@ internal sealed class AvroMemberResolver
                 _unionComparers = new AvroAggregateEqualityComparer?[union.Count];
                 _unionEnumSymbols = new ReadOnlyMemory<byte>[]?[union.Count];
                 _unionRequiresBoundedValueDecoding = new bool[union.Count];
-                for (var index = 0; index < union.Count; index++)
+                for (int index = 0; index < union.Count; index++)
                 {
-                    var branch = AvroValueRulePlan.Unwrap(union[index]);
+                    AvroSchema branch = AvroValueRulePlan.Unwrap(union[index]);
                     _unionComparers[index] = aggregateComparerFactory.Create(branch);
                     _unionEnumSymbols[index] = AvroValidationValueDecoder.EncodeEnumSymbols(branch);
                     _unionRequiresBoundedValueDecoding[index] =
@@ -3582,14 +3582,14 @@ internal sealed class AvroMemberResolver
                 return;
             }
 
-            var indexes = _additionalMemberIndexes;
+            int[]? indexes = _additionalMemberIndexes;
             if (indexes is null)
             {
                 _additionalMemberIndexes = [memberIndex];
                 return;
             }
 
-            for (var index = 0; index < indexes.Length; index++)
+            for (int index = 0; index < indexes.Length; index++)
             {
                 if (indexes[index] == memberIndex)
                 {
@@ -3611,10 +3611,10 @@ internal sealed class AvroMemberResolver
             schema = AvroValueRulePlan.Unwrap(schema);
             if (schema is global::Avro.UnionSchema union)
             {
-                var found = false;
-                for (var index = 0; index < union.Count; index++)
+                bool found = false;
+                for (int index = 0; index < union.Count; index++)
                 {
-                    var branch = AvroValueRulePlan.Unwrap(union[index]);
+                    AvroSchema branch = AvroValueRulePlan.Unwrap(union[index]);
                     if (branch is not (global::Avro.RecordSchema or global::Avro.MapSchema))
                     {
                         continue;
@@ -3651,7 +3651,7 @@ internal sealed class AvroMemberResolver
             bool needsSize,
             int depth)
         {
-            if (!_children.TryGetValue(schema, out var child))
+            if (!_children.TryGetValue(schema, out AvroMemberResolver? child))
             {
                 child = schema switch
                 {
@@ -3677,20 +3677,20 @@ internal sealed class AvroMemberResolver
             ValidationCelMemberValues values,
             ValidationCelSizeValues sizes)
         {
-            var schema = Schema!;
+            AvroSchema schema = Schema!;
             if (MemberIndex >= 0)
             {
                 var valueReader = new AvroValidationReader(payload);
-                var value = ReadValue(
+                ValidationCelValue value = ReadValue(
                     schema,
                     ref valueReader,
                     _needsSize,
-                    out var size,
-                    out var aggregateComparer);
-                var additionalIndexes = _additionalMemberIndexes;
+                    out int size,
+                    out AvroAggregateEqualityComparer? aggregateComparer);
+                int[]? additionalIndexes = _additionalMemberIndexes;
                 if (additionalIndexes is null)
                 {
-                    var sizeIndex = MemberIndex + 1;
+                    int sizeIndex = MemberIndex + 1;
                     if (size >= 0)
                     {
                         sizes.Set(sizeIndex, size);
@@ -3707,7 +3707,7 @@ internal sealed class AvroMemberResolver
                 else
                 {
                     SetMemberValue(MemberIndex, value, size, values, sizes, aggregateComparer);
-                    for (var index = 0; index < additionalIndexes.Length; index++)
+                    for (int index = 0; index < additionalIndexes.Length; index++)
                     {
                         SetMemberValue(
                             additionalIndexes[index],
@@ -3729,7 +3729,7 @@ internal sealed class AvroMemberResolver
             schema = AvroValueRulePlan.Unwrap(schema);
             if (schema is global::Avro.UnionSchema union)
             {
-                var branch = childReader.ReadLong();
+                long branch = childReader.ReadLong();
                 if ((ulong)branch >= (ulong)union.Count)
                 {
                     throw new SchemaRegistryRuleException(
@@ -3739,7 +3739,7 @@ internal sealed class AvroMemberResolver
                 schema = AvroValueRulePlan.Unwrap(union[(int)branch]);
             }
 
-            if (_children.TryGetValue(schema, out var child))
+            if (_children.TryGetValue(schema, out AvroMemberResolver? child))
             {
                 child.Resolve(
                     childReader.Source.Slice(childReader.Position),
@@ -3755,18 +3755,18 @@ internal sealed class AvroMemberResolver
             ValidationCelMemberValues values,
             ValidationCelSizeValues sizes)
         {
-            var schema = AvroValueRulePlan.Unwrap(Schema!);
+            AvroSchema schema = AvroValueRulePlan.Unwrap(Schema!);
             if (value.Kind == ValidationCelValueKind.Missing)
             {
                 Resolve(payload, values, sizes);
                 return;
             }
 
-            var aggregateComparer = _aggregateComparer;
+            AvroAggregateEqualityComparer? aggregateComparer = _aggregateComparer;
             if (schema is global::Avro.UnionSchema union)
             {
                 var branchReader = new AvroValidationReader(payload);
-                var branch = branchReader.ReadLong();
+                long branch = branchReader.ReadLong();
                 if ((ulong)branch >= (ulong)union.Count)
                 {
                     throw new SchemaRegistryRuleException(
@@ -3781,10 +3781,10 @@ internal sealed class AvroMemberResolver
             if (MemberIndex >= 0)
             {
                 SetMemberValue(MemberIndex, value, size, values, sizes, aggregateComparer);
-                var additionalIndexes = _additionalMemberIndexes;
+                int[]? additionalIndexes = _additionalMemberIndexes;
                 if (additionalIndexes is not null)
                 {
-                    for (var index = 0; index < additionalIndexes.Length; index++)
+                    for (int index = 0; index < additionalIndexes.Length; index++)
                     {
                         SetMemberValue(
                             additionalIndexes[index],
@@ -3802,7 +3802,7 @@ internal sealed class AvroMemberResolver
                 return;
             }
 
-            if (_children.TryGetValue(schema, out var child))
+            if (_children.TryGetValue(schema, out AvroMemberResolver? child))
             {
                 child.Resolve(payload, values, sizes);
             }
@@ -3820,12 +3820,12 @@ internal sealed class AvroMemberResolver
                 return;
             }
 
-            var schema = AvroValueRulePlan.Unwrap(Schema!);
-            var aggregateComparer = _aggregateComparer;
+            AvroSchema schema = AvroValueRulePlan.Unwrap(Schema!);
+            AvroAggregateEqualityComparer? aggregateComparer = _aggregateComparer;
             if (schema is global::Avro.UnionSchema union)
             {
                 var branchReader = new AvroValidationReader(payload);
-                var branch = branchReader.ReadLong();
+                long branch = branchReader.ReadLong();
                 if ((ulong)branch >= (ulong)union.Count)
                 {
                     throw new SchemaRegistryRuleException(
@@ -3836,13 +3836,13 @@ internal sealed class AvroMemberResolver
             }
 
             SetMemberValue(MemberIndex, value, size, values, sizes, aggregateComparer);
-            var additionalIndexes = _additionalMemberIndexes;
+            int[]? additionalIndexes = _additionalMemberIndexes;
             if (additionalIndexes is null)
             {
                 return;
             }
 
-            for (var index = 0; index < additionalIndexes.Length; index++)
+            for (int index = 0; index < additionalIndexes.Length; index++)
             {
                 SetMemberValue(
                     additionalIndexes[index],
@@ -3862,7 +3862,7 @@ internal sealed class AvroMemberResolver
             ValidationCelSizeValues sizes,
             AvroAggregateEqualityComparer? aggregateComparer)
         {
-            var sizeIndex = memberIndex + 1;
+            int sizeIndex = memberIndex + 1;
             if (size >= 0)
             {
                 sizes.Set(sizeIndex, size);
@@ -3904,7 +3904,7 @@ internal sealed class AvroMemberResolver
                         out size);
             }
 
-            var branch = reader.ReadLong();
+            long branch = reader.ReadLong();
             if ((ulong)branch >= (ulong)union.Count)
             {
                 throw new SchemaRegistryRuleException(
@@ -3945,9 +3945,9 @@ internal sealed class AvroUtf8MemoryComparer : IEqualityComparer<ReadOnlyMemory<
 
     public int GetHashCode(ReadOnlyMemory<byte> value)
     {
-        var hash = 2166136261u;
-        var span = value.Span;
-        for (var index = 0; index < span.Length; index++)
+        uint hash = 2166136261u;
+        ReadOnlySpan<byte> span = value.Span;
+        for (int index = 0; index < span.Length; index++)
         {
             hash = (hash ^ span[index]) * 16777619u;
         }
@@ -3984,7 +3984,7 @@ internal static class AvroInlineRuleParser
             }
 
             var rules = new List<ValidationRule>();
-            foreach (var element in document.RootElement.EnumerateArray())
+            foreach (JsonElement element in document.RootElement.EnumerateArray())
             {
                 if (element.ValueKind != JsonValueKind.Object)
                 {
@@ -4012,7 +4012,7 @@ internal static class AvroInlineRuleParser
 
     private static string? GetOptionalString(JsonElement owner, string name)
     {
-        return owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+        return owner.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
     }
@@ -4042,7 +4042,7 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
             throw InvalidPayload("payload ended before the value completed");
         }
 
-        var result = Source.Slice(Position, length);
+        ReadOnlyMemory<byte> result = Source.Slice(Position, length);
         Position += length;
         return result;
     }
@@ -4050,7 +4050,7 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal bool ReadBoolean()
     {
-        var value = Read(1).Span[0];
+        byte value = Read(1).Span[0];
         if (value > 1)
         {
             ThrowInvalidBoolean(value);
@@ -4062,14 +4062,14 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
     internal long ReadLong()
     {
         ulong encoded = 0;
-        for (var shift = 0; shift < 70; shift += 7)
+        for (int shift = 0; shift < 70; shift += 7)
         {
             if (Position >= Source.Length)
             {
                 throw InvalidPayload("payload ended inside a variable-length integer");
             }
 
-            var current = Source.Span[Position++];
+            byte current = Source.Span[Position++];
             if (shift == 63 && current > 1)
             {
                 throw InvalidPayload("variable-length integer is invalid");
@@ -4087,7 +4087,7 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
 
     internal int ReadLength()
     {
-        var length = ReadLong();
+        long length = ReadLong();
         if ((ulong)length > int.MaxValue)
         {
             throw InvalidPayload($"length {length} is invalid");
@@ -4103,7 +4103,7 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
 
     internal long ReadCollectionCount()
     {
-        var count = ReadLong();
+        long count = ReadLong();
         if (count >= 0)
         {
             return count;
@@ -4115,7 +4115,7 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
         }
 
         count = -count;
-        var byteCount = ReadLong();
+        long byteCount = ReadLong();
         if (byteCount < 0 || byteCount > Source.Length - Position)
         {
             throw InvalidPayload("collection block byte count is invalid");
@@ -4147,7 +4147,7 @@ internal static class AvroValidationValueDecoder
         }
 
         var symbols = new ReadOnlyMemory<byte>[enumeration.Symbols.Count];
-        for (var index = 0; index < symbols.Length; index++)
+        for (int index = 0; index < symbols.Length; index++)
         {
             symbols[index] = Encoding.UTF8.GetBytes(enumeration.Symbols[index]);
         }
@@ -4183,7 +4183,7 @@ internal static class AvroValidationValueDecoder
                 return ValidationCelValue.FromNumber(reader.ReadLong());
             case AvroSchema.Type.Enumeration:
                 var enumeration = (global::Avro.EnumSchema)schema;
-                var symbolIndex = reader.ReadLong();
+                long symbolIndex = reader.ReadLong();
                 if ((ulong)symbolIndex >= (ulong)enumeration.Symbols.Count)
                 {
                     throw InvalidPayload($"invalid enum index {symbolIndex}");
@@ -4209,9 +4209,9 @@ internal static class AvroValidationValueDecoder
                 return ValidationCelValue.FromBytes(reader.Read(((global::Avro.FixedSchema)schema).Size));
             case AvroSchema.Type.Record:
             case AvroSchema.Type.Error:
-                var recordStart = reader.Position;
+                int recordStart = reader.Position;
                 var record = (global::Avro.RecordSchema)schema;
-                for (var index = 0; index < record.Fields.Count; index++)
+                for (int index = 0; index < record.Fields.Count; index++)
                 {
                     Skip(record.Fields[index].Schema, ref reader);
                 }
@@ -4227,8 +4227,8 @@ internal static class AvroValidationValueDecoder
                     0);
             case AvroSchema.Type.Array:
                 {
-                    var collectionStart = reader.Position;
-                    var itemSchema = ((global::Avro.ArraySchema)schema).ItemSchema;
+                    int collectionStart = reader.Position;
+                    AvroSchema itemSchema = ((global::Avro.ArraySchema)schema).ItemSchema;
                     if (needsSize)
                     {
                         size = SkipCollectionAndCount(itemSchema, isMap: false, ref reader);
@@ -4245,8 +4245,8 @@ internal static class AvroValidationValueDecoder
                 }
             case AvroSchema.Type.Map:
                 {
-                    var collectionStart = reader.Position;
-                    var valueSchema = ((global::Avro.MapSchema)schema).ValueSchema;
+                    int collectionStart = reader.Position;
+                    AvroSchema valueSchema = ((global::Avro.MapSchema)schema).ValueSchema;
                     if (needsSize)
                     {
                         size = SkipCollectionAndCount(valueSchema, isMap: true, ref reader);
@@ -4263,7 +4263,7 @@ internal static class AvroValidationValueDecoder
                 }
             case AvroSchema.Type.Union:
                 var union = (global::Avro.UnionSchema)schema;
-                var branch = reader.ReadLong();
+                long branch = reader.ReadLong();
                 if ((ulong)branch >= (ulong)union.Count)
                 {
                     throw InvalidPayload($"invalid union index {branch}");
@@ -4290,7 +4290,7 @@ internal static class AvroValidationValueDecoder
             case AvroSchema.Type.Record:
             case AvroSchema.Type.Error:
                 {
-                    var start = reader.Position;
+                    int start = reader.Position;
                     SkipBounded(schema, ref reader, remainingValidationDepth);
                     if (needsSize)
                     {
@@ -4304,8 +4304,8 @@ internal static class AvroValidationValueDecoder
                 }
             case AvroSchema.Type.Array:
                 {
-                    var start = reader.Position;
-                    var itemSchema = ((global::Avro.ArraySchema)schema).ItemSchema;
+                    int start = reader.Position;
+                    AvroSchema itemSchema = ((global::Avro.ArraySchema)schema).ItemSchema;
                     if (needsSize)
                     {
                         size = SkipBoundedCollectionAndCount(
@@ -4330,8 +4330,8 @@ internal static class AvroValidationValueDecoder
                 }
             case AvroSchema.Type.Map:
                 {
-                    var start = reader.Position;
-                    var valueSchema = ((global::Avro.MapSchema)schema).ValueSchema;
+                    int start = reader.Position;
+                    AvroSchema valueSchema = ((global::Avro.MapSchema)schema).ValueSchema;
                     if (needsSize)
                     {
                         size = SkipBoundedCollectionAndCount(
@@ -4357,7 +4357,7 @@ internal static class AvroValidationValueDecoder
             case AvroSchema.Type.Union:
                 {
                     var union = (global::Avro.UnionSchema)schema;
-                    var branch = reader.ReadLong();
+                    long branch = reader.ReadLong();
                     if ((ulong)branch >= (ulong)union.Count)
                     {
                         throw InvalidPayload($"invalid union index {branch}");
@@ -4402,7 +4402,7 @@ internal static class AvroValidationValueDecoder
                 _ = reader.ReadLong();
                 return;
             case AvroSchema.Type.Enumeration:
-                var symbolIndex = reader.ReadLong();
+                long symbolIndex = reader.ReadLong();
                 if ((ulong)symbolIndex >= (ulong)((global::Avro.EnumSchema)schema).Symbols.Count)
                 {
                     throw InvalidPayload($"invalid enum index {symbolIndex}");
@@ -4427,7 +4427,7 @@ internal static class AvroValidationValueDecoder
                 {
                     remainingValidationDepth = ConsumeRecordDepth(remainingValidationDepth);
                     var record = (global::Avro.RecordSchema)schema;
-                    for (var index = 0; index < record.Fields.Count; index++)
+                    for (int index = 0; index < record.Fields.Count; index++)
                     {
                         SkipBoundedCore(
                             record.Fields[index].Schema,
@@ -4453,7 +4453,7 @@ internal static class AvroValidationValueDecoder
                 return;
             case AvroSchema.Type.Union:
                 var union = (global::Avro.UnionSchema)schema;
-                var branch = reader.ReadLong();
+                long branch = reader.ReadLong();
                 if ((ulong)branch >= (ulong)union.Count)
                 {
                     throw InvalidPayload($"invalid union index {branch}");
@@ -4495,7 +4495,7 @@ internal static class AvroValidationValueDecoder
     {
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return;
@@ -4519,10 +4519,10 @@ internal static class AvroValidationValueDecoder
         ref AvroValidationReader reader,
         int remainingValidationDepth)
     {
-        var itemCount = 0L;
+        long itemCount = 0L;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return checked((int)itemCount);
@@ -4556,7 +4556,7 @@ internal static class AvroValidationValueDecoder
                 _ = reader.ReadLong();
                 return;
             case AvroSchema.Type.Enumeration:
-                var symbolIndex = reader.ReadLong();
+                long symbolIndex = reader.ReadLong();
                 if ((ulong)symbolIndex >= (ulong)((global::Avro.EnumSchema)schema).Symbols.Count)
                 {
                     throw InvalidPayload($"invalid enum index {symbolIndex}");
@@ -4579,7 +4579,7 @@ internal static class AvroValidationValueDecoder
             case AvroSchema.Type.Record:
             case AvroSchema.Type.Error:
                 var record = (global::Avro.RecordSchema)schema;
-                for (var index = 0; index < record.Fields.Count; index++)
+                for (int index = 0; index < record.Fields.Count; index++)
                 {
                     Skip(record.Fields[index].Schema, ref reader);
                 }
@@ -4593,7 +4593,7 @@ internal static class AvroValidationValueDecoder
                 return;
             case AvroSchema.Type.Union:
                 var union = (global::Avro.UnionSchema)schema;
-                var branch = reader.ReadLong();
+                long branch = reader.ReadLong();
                 if ((ulong)branch >= (ulong)union.Count)
                 {
                     throw InvalidPayload($"invalid union index {branch}");
@@ -4612,7 +4612,7 @@ internal static class AvroValidationValueDecoder
         var reader = new AvroValidationReader(payload);
         if (schema is global::Avro.UnionSchema union)
         {
-            var branch = reader.ReadLong();
+            long branch = reader.ReadLong();
             if ((ulong)branch >= (ulong)union.Count)
             {
                 throw InvalidPayload($"invalid union index {branch}");
@@ -4631,10 +4631,10 @@ internal static class AvroValidationValueDecoder
             return -1;
         }
 
-        var count = 0L;
+        long count = 0L;
         while (true)
         {
-            var blockCount = reader.ReadCollectionCount();
+            long blockCount = reader.ReadCollectionCount();
             if (blockCount == 0)
             {
                 return checked((int)count);
@@ -4665,7 +4665,7 @@ internal static class AvroValidationValueDecoder
         var reader = new AvroValidationReader(payload);
         if (schema is global::Avro.UnionSchema union)
         {
-            var branch = reader.ReadLong();
+            long branch = reader.ReadLong();
             if ((ulong)branch >= (ulong)union.Count)
             {
                 throw InvalidPayload($"invalid union index {branch}");
@@ -4707,7 +4707,7 @@ internal static class AvroValidationValueDecoder
     {
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return;
@@ -4730,10 +4730,10 @@ internal static class AvroValidationValueDecoder
         bool isMap,
         ref AvroValidationReader reader)
     {
-        var itemCount = 0L;
+        long itemCount = 0L;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return checked((int)itemCount);
@@ -4810,7 +4810,7 @@ internal ref struct AvroValidationPath
     internal void AppendIndex(int index)
     {
         Span<char> digits = stackalloc char[11];
-        if (!index.TryFormat(digits, out var written, provider: CultureInfo.InvariantCulture))
+        if (!index.TryFormat(digits, out int written, provider: CultureInfo.InvariantCulture))
         {
             throw new InvalidOperationException("Could not format Avro validation path index.");
         }
@@ -4824,7 +4824,7 @@ internal ref struct AvroValidationPath
 
     internal void AppendMapKey(ReadOnlySpan<byte> utf8)
     {
-        var characterCount = Encoding.UTF8.GetCharCount(utf8);
+        int characterCount = Encoding.UTF8.GetCharCount(utf8);
         if (characterCount > (int.MaxValue - 4) / 2)
         {
             throw new SchemaRegistryRuleException(
@@ -4834,10 +4834,10 @@ internal ref struct AvroValidationPath
         EnsureCapacity(characterCount * 2 + 4);
         _buffer[Length++] = '[';
         _buffer[Length++] = '"';
-        var start = Length;
-        var decoded = Encoding.UTF8.GetChars(utf8, _buffer[start..]);
-        var escapes = 0;
-        for (var index = 0; index < decoded; index++)
+        int start = Length;
+        int decoded = Encoding.UTF8.GetChars(utf8, _buffer[start..]);
+        int escapes = 0;
+        for (int index = 0; index < decoded; index++)
         {
             if (_buffer[start + index] is '"' or '\\')
             {
@@ -4845,11 +4845,11 @@ internal ref struct AvroValidationPath
             }
         }
 
-        var source = start + decoded - 1;
-        var destination = start + decoded + escapes - 1;
+        int source = start + decoded - 1;
+        int destination = start + decoded + escapes - 1;
         while (source >= start)
         {
-            var character = _buffer[source--];
+            char character = _buffer[source--];
             _buffer[destination--] = character;
             if (character is '"' or '\\')
             {
@@ -4884,13 +4884,13 @@ internal ref struct AvroValidationPath
 
     private void EnsureCapacity(int additional)
     {
-        var required = checked(Length + additional);
+        int required = checked(Length + additional);
         if (required <= _buffer.Length)
         {
             return;
         }
 
-        var replacement = ArrayPool<char>.Shared.Rent(Math.Max(required, _buffer.Length * 2));
+        char[] replacement = ArrayPool<char>.Shared.Rent(Math.Max(required, _buffer.Length * 2));
         _buffer[..Length].CopyTo(replacement);
         if (_rented is not null)
         {

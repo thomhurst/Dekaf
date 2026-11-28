@@ -14,7 +14,7 @@ public sealed partial class InMemoryKafkaCluster
                 return ErrorCode.TopicAlreadyExists;
             }
 
-            var partitions = topic.NumPartitions == -1 ? _options.DefaultPartitionCount : topic.NumPartitions;
+            int partitions = topic.NumPartitions == -1 ? _options.DefaultPartitionCount : topic.NumPartitions;
             if (topic.Assignments is { Count: > 0 } assignments)
             {
                 if (topic.NumPartitions != -1 || topic.ReplicationFactor != -1)
@@ -23,7 +23,7 @@ public sealed partial class InMemoryKafkaCluster
                 }
 
                 partitions = assignments.Count;
-                foreach (var assignment in assignments)
+                foreach (CreateTopicAssignment assignment in assignments)
                 {
                     if ((uint)assignment.PartitionIndex >= (uint)partitions ||
                         assignment.BrokerIds.Count != 1 || assignment.BrokerIds[0] != 0)
@@ -51,7 +51,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (!_topics.TryGetValue(partition.Topic, out var topic) || (uint)partition.Partition >= (uint)topic.Partitions.Count)
+            if (!_topics.TryGetValue(partition.Topic, out TopicState? topic) || (uint)partition.Partition >= (uint)topic.Partitions.Count)
             {
                 return ErrorCode.UnknownTopicOrPartition;
             }

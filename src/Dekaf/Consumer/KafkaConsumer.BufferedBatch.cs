@@ -55,7 +55,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         try
         {
             var batch = new List<ConsumeResult<TKey, TValue>>(batchSize);
-            await foreach (var record in SelectConsumeCore<BufferedBatchProofMode>(cancellationToken).ConfigureAwait(false))
+            await foreach (ConsumeResult<TKey, TValue> record in SelectConsumeCore<BufferedBatchProofMode>(cancellationToken).ConfigureAwait(false))
             {
                 batch.Add(record);
                 if (batch.Count < batchSize)
@@ -129,9 +129,9 @@ public sealed partial class KafkaConsumer<TKey, TValue>
     private void CaptureBufferedBatchPositionLocked(BufferedBatchProof proof, PendingFetchData pending)
     {
         if (ReferenceEquals(proof.Pending, pending)
-            && pending.TryGetFetchGeneration(proof.HeaderGeneration, out _, out var ownership)
+            && pending.TryGetFetchGeneration(proof.HeaderGeneration, out _, out long ownership)
             && !HasPendingFetchClear(pending.TopicPartition)
-            && TryGetConsumedPosition(pending, out var partition, out var nextOffset, out var leaderEpoch))
+            && TryGetConsumedPosition(pending, out TopicPartition partition, out long nextOffset, out int leaderEpoch))
         {
             proof.Positions[partition] = new BufferedBatchPosition(
                 nextOffset, leaderEpoch, ownership, pending, proof.HeaderGeneration);
@@ -174,7 +174,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
 
     private bool HasUnprovenCommitPosition(BufferedBatchProof proof, TopicPartition partition)
     {
-        if (!proof.CommitPositions.TryGetValue(partition, out var position))
+        if (!proof.CommitPositions.TryGetValue(partition, out BufferedBatchPosition position))
         {
             return false;
         }
@@ -190,20 +190,20 @@ public sealed partial class KafkaConsumer<TKey, TValue>
 
     private bool IsBufferedBatchPositionStored(TopicPartition partition, BufferedBatchPosition position)
     {
-        if (!_storedOffsetSlots.TryGetValue(partition, out var slot))
+        if (!_storedOffsetSlots.TryGetValue(partition, out StoredOffsetSlot? slot))
         {
             return false;
         }
 
-        slot.TryReadDirty(out var storedOwnership, out var storedOffset, out _);
-        var ownership = IsGroupManagedSubscription() ? position.Ownership : 0;
+        slot.TryReadDirty(out long storedOwnership, out long storedOffset, out _);
+        long ownership = IsGroupManagedSubscription() ? position.Ownership : 0;
         return storedOwnership == ownership && storedOffset >= position.NextOffset;
     }
 
     private void StoreBufferedBatchPositions(Dictionary<TopicPartition, BufferedBatchPosition> positions,
         bool preserveNewerOffsets = false)
     {
-        foreach (var (partition, position) in positions)
+        foreach ((TopicPartition partition, BufferedBatchPosition position) in positions)
         {
             if (HasPendingFetchClear(partition) || !IsCurrentlyAssigned(partition))
             {
@@ -244,7 +244,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
 
         public void PreserveForExplicitCommit()
         {
-            foreach (var (partition, position) in Positions)
+            foreach ((TopicPartition partition, BufferedBatchPosition position) in Positions)
             {
                 CommitPositions[partition] = position;
             }

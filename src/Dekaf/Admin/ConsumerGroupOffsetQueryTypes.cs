@@ -47,7 +47,7 @@ public sealed class ConsumerGroupOffsetsResult
     internal static ConsumerGroupOffsetsResult FromStreamsResult(StreamsGroupOffsetsResult source)
     {
         var offsets = new Dictionary<TopicPartition, ConsumerGroupOffsetResult>(source.Offsets.Count);
-        foreach (var (partition, offset) in source.Offsets)
+        foreach ((TopicPartition partition, StreamsGroupOffsetDescription? offset) in source.Offsets)
         {
             offsets.Add(partition, new ConsumerGroupOffsetResult
             {

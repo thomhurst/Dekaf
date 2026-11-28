@@ -31,7 +31,7 @@ public sealed class CreatePartitionsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         IReadOnlyList<CreatePartitionsResponseResult> results;
         results = reader.ReadCompactArray(
@@ -81,11 +81,11 @@ public sealed class CreatePartitionsResponseResult
 
     public static CreatePartitionsResponseResult Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = reader.ReadCompactString() ?? string.Empty;
+        string name = reader.ReadCompactString() ?? string.Empty;
 
         var errorCode = (ErrorCode)reader.ReadInt16();
 
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 

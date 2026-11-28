@@ -30,7 +30,7 @@ public sealed class ListGroupsRequest : IKafkaRequest<ListGroupsResponse>
     {
         if (version >= 4)
         {
-            var states = StatesFilter ?? [];
+            IReadOnlyList<string> states = StatesFilter ?? [];
             writer.WriteCompactArray(
                 states,
                 (ref KafkaProtocolWriter w, string s) => w.WriteCompactString(s));
@@ -38,7 +38,7 @@ public sealed class ListGroupsRequest : IKafkaRequest<ListGroupsResponse>
 
         if (version >= 5)
         {
-            var types = TypesFilter ?? [];
+            IReadOnlyList<string> types = TypesFilter ?? [];
             writer.WriteCompactArray(
                 types,
                 (ref KafkaProtocolWriter w, string t) => w.WriteCompactString(t));

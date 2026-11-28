@@ -99,9 +99,9 @@ internal sealed class BrokerUnackedByteBudget
         long initialRequestBytes = 0,
         long? coldStartBudgetBytes = null)
     {
-        var floor = Math.Max(1, floorBytes);
+        long floor = Math.Max(1, floorBytes);
         _floorBytes = floor;
-        var cap = Math.Max(floor, initialCapBytes);
+        long cap = Math.Max(floor, initialCapBytes);
         if (initialRequestBytes <= 0)
         {
             initialRequestBytes = Math.Clamp(64 * 1024, floor, cap);
@@ -150,7 +150,7 @@ internal sealed class BrokerUnackedByteBudget
             return targetSeconds;
         }
 
-        var linger = Math.Max(0, lingerSeconds);
+        double linger = Math.Max(0, lingerSeconds);
         return Math.Max(targetSeconds - linger, targetSeconds / 2);
     }
 
@@ -197,10 +197,10 @@ internal sealed class BrokerUnackedByteBudget
 
         while (true)
         {
-            var generationBefore = Volatile.Read(ref _generation);
-            var used = Volatile.Read(ref _unackedBytes);
-            var limit = Volatile.Read(ref _budgetBytes);
-            var oversized = bytes > limit;
+            long generationBefore = Volatile.Read(ref _generation);
+            long used = Volatile.Read(ref _unackedBytes);
+            long limit = Volatile.Read(ref _budgetBytes);
+            bool oversized = bytes > limit;
             if (oversized ? used > limit : used > limit - bytes)
             {
                 generation = 0;
@@ -218,7 +218,7 @@ internal sealed class BrokerUnackedByteBudget
                 continue;
             }
 
-            var generationAfter = Volatile.Read(ref _generation);
+            long generationAfter = Volatile.Read(ref _generation);
             generation = generationBefore == generationAfter ? generationAfter : 0;
             return true;
         }
@@ -251,7 +251,7 @@ internal sealed class BrokerUnackedByteBudget
             return;
         }
 
-        var remaining = Interlocked.Add(ref _unackedBytes, -bytes);
+        long remaining = Interlocked.Add(ref _unackedBytes, -bytes);
         if (remaining < 0)
         {
             Interlocked.Increment(ref _accountingUnderflowCount);
@@ -270,7 +270,7 @@ internal sealed class BrokerUnackedByteBudget
     {
         while (observed < 0)
         {
-            var prior = Interlocked.CompareExchange(ref _unackedBytes, 0, observed);
+            long prior = Interlocked.CompareExchange(ref _unackedBytes, 0, observed);
             if (prior == observed)
             {
                 return 0;
@@ -328,7 +328,7 @@ internal sealed class BrokerUnackedByteBudget
             return false;
         }
 
-        var requestedClaim = Interlocked.Increment(ref _nextAdmissionFlushClaim);
+        long requestedClaim = Interlocked.Increment(ref _nextAdmissionFlushClaim);
         if (requestedClaim == 0)
         {
             requestedClaim = Interlocked.Increment(ref _nextAdmissionFlushClaim);
@@ -379,7 +379,7 @@ internal sealed class BrokerUnackedByteBudget
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void RecordPipelineBatchExited()
     {
-        var remaining = Interlocked.Decrement(ref _pipelineBatchCount);
+        long remaining = Interlocked.Decrement(ref _pipelineBatchCount);
         Debug.Assert(remaining >= 0, "Broker pipeline batch count went negative.");
     }
 
@@ -396,7 +396,7 @@ internal sealed class BrokerUnackedByteBudget
     public void SetCap(long capBytes, long? coldStartBudgetBytes, long nowTicks)
     {
         _ = nowTicks;
-        var decision = _controller.SetCap(capBytes);
+        BrokerWindowDecision decision = _controller.SetCap(capBytes);
         if (_awaitingInitialAcknowledgement && coldStartBudgetBytes is { } coldStartBudget)
         {
             decision = ArmColdStartWave(coldStartBudget);
@@ -413,7 +413,7 @@ internal sealed class BrokerUnackedByteBudget
     /// </summary>
     private BrokerWindowDecision ArmColdStartWave(long coldStartBudget)
     {
-        var decision = _controller.NoteColdStartWave(coldStartBudget);
+        BrokerWindowDecision decision = _controller.NoteColdStartWave(coldStartBudget);
         _coldStartBudgetBytes = Math.Clamp(coldStartBudget, _floorBytes, decision.WindowBytes);
         return decision;
     }
@@ -438,13 +438,13 @@ internal sealed class BrokerUnackedByteBudget
     /// </summary>
     public void OnAcked(long ackedBytes, DeliverySnapshot sendSnapshot, long nowTicks)
     {
-        var rttTicks = nowTicks - sendSnapshot.SendTimestamp;
+        long rttTicks = nowTicks - sendSnapshot.SendTimestamp;
         if (ackedBytes <= 0 || rttTicks <= 0)
         {
             return;
         }
 
-        var sealToSendTicks = sendSnapshot.OldestBatchTimestamp > 0
+        long sealToSendTicks = sendSnapshot.OldestBatchTimestamp > 0
             && sendSnapshot.OldestBatchTimestamp < sendSnapshot.SendTimestamp
                 ? sendSnapshot.SendTimestamp - sendSnapshot.OldestBatchTimestamp
                 : 0;
@@ -484,10 +484,10 @@ internal sealed class BrokerUnackedByteBudget
 
     public void CompleteAckedPass(long nowTicks)
     {
-        var outstandingPeak = Math.Max(
+        long outstandingPeak = Math.Max(
             Interlocked.Exchange(ref _pendingOutstandingPeakBytes, 0),
             Volatile.Read(ref _unackedBytes));
-        var decision = _controller.CompleteInterval(
+        BrokerWindowDecision decision = _controller.CompleteInterval(
             AdmissionBlockEvents,
             outstandingPeak,
             nowTicks,
@@ -562,7 +562,7 @@ internal sealed class BrokerUnackedByteBudget
 
     internal long GetCurrentAdmissionBlockDurationMicros(long nowTicks)
     {
-        var startedAt = Volatile.Read(ref _admissionBlockedSinceTimestamp);
+        long startedAt = Volatile.Read(ref _admissionBlockedSinceTimestamp);
         return startedAt == 0 || nowTicks <= startedAt
             ? 0
             : (long)((nowTicks - startedAt) * 1_000_000.0 / Stopwatch.Frequency);
@@ -608,7 +608,7 @@ internal sealed class BrokerUnackedByteBudget
         int connectionCount,
         int batchMultiplier)
     {
-        var requestWaveBytes = (long)Math.Max(1, batchSize) * Math.Max(1, connectionCount);
+        long requestWaveBytes = (long)Math.Max(1, batchSize) * Math.Max(1, connectionCount);
         return requestWaveBytes > long.MaxValue / batchMultiplier
             ? long.MaxValue
             : requestWaveBytes * batchMultiplier;
@@ -656,22 +656,22 @@ internal sealed class BrokerUnackedByteBudget
 
     private void RecordAdmissionAvailable(long nowTicks)
     {
-        var histogram = _admissionBlockMicrosLog2Histogram;
+        long[]? histogram = _admissionBlockMicrosLog2Histogram;
         if (histogram is null)
         {
             return;
         }
 
-        var startedAt = Interlocked.Exchange(ref _admissionBlockedSinceTimestamp, 0);
+        long startedAt = Interlocked.Exchange(ref _admissionBlockedSinceTimestamp, 0);
         if (startedAt == 0 || nowTicks <= startedAt)
         {
             return;
         }
 
-        var durationMicros = (ulong)Math.Max(
+        ulong durationMicros = (ulong)Math.Max(
             1,
             (long)((nowTicks - startedAt) * 1_000_000.0 / Stopwatch.Frequency));
-        var bucket = Math.Min(
+        int bucket = Math.Min(
             BitOperations.Log2(durationMicros),
             AdmissionBlockHistogramBucketCount - 1);
         Interlocked.Increment(ref histogram[bucket]);
@@ -680,16 +680,16 @@ internal sealed class BrokerUnackedByteBudget
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void RecordRequestHistograms(long ackedBytes, long rttTicks)
     {
-        var sizeBucket = Math.Clamp(
+        int sizeBucket = Math.Clamp(
             BitOperations.Log2((ulong)ackedBytes | 1) - RequestSizeHistogramShift,
             0,
             HistogramBucketCount - 1);
         _requestSizeLog2Histogram[sizeBucket]++;
 
-        var rttMicros = (ulong)Math.Max(
+        ulong rttMicros = (ulong)Math.Max(
             1,
             rttTicks * 1_000_000.0 / Stopwatch.Frequency);
-        var rttBucket = Math.Min(
+        int rttBucket = Math.Min(
             BitOperations.Log2(rttMicros),
             HistogramBucketCount - 1);
         _requestRttMicrosLog2Histogram[rttBucket]++;
@@ -697,8 +697,8 @@ internal sealed class BrokerUnackedByteBudget
 
     private static long[] CopyHistogram(long[] source)
     {
-        var copy = new long[source.Length];
-        for (var i = 0; i < source.Length; i++)
+        long[] copy = new long[source.Length];
+        for (int i = 0; i < source.Length; i++)
         {
             copy[i] = Volatile.Read(ref source[i]);
         }
@@ -708,7 +708,7 @@ internal sealed class BrokerUnackedByteBudget
 
     private static void ClearHistogram(long[] histogram)
     {
-        for (var i = 0; i < histogram.Length; i++)
+        for (int i = 0; i < histogram.Length; i++)
         {
             Interlocked.Exchange(ref histogram[i], 0);
         }

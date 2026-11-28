@@ -44,7 +44,7 @@ internal sealed class CancelledCorrelationIdTracker
 
     private void Trim()
     {
-        while (_order.Count > _capacity && _order.TryDequeue(out var oldestCorrelationId))
+        while (_order.Count > _capacity && _order.TryDequeue(out int oldestCorrelationId))
         {
             _ids.TryRemove(oldestCorrelationId, out _);
         }

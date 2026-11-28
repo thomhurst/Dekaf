@@ -25,8 +25,8 @@ public sealed class DescribeTransactionsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
-        var transactionStates = reader.ReadCompactArray(
+        int throttleTimeMs = reader.ReadInt32();
+        DescribeTransactionsResponseState[] transactionStates = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DescribeTransactionsResponseState.Read(ref r, v),
             version,
             minElementSize: version >= 1 ? 36 : 28,
@@ -87,14 +87,14 @@ public sealed class DescribeTransactionsResponseState
     public static DescribeTransactionsResponseState Read(ref KafkaProtocolReader reader, short version)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var transactionalId = reader.ReadCompactNonNullableString();
-        var transactionState = reader.ReadCompactNonNullableString();
-        var transactionTimeoutMs = reader.ReadInt32();
-        var transactionStartTimeMs = reader.ReadInt64();
+        string transactionalId = reader.ReadCompactNonNullableString();
+        string transactionState = reader.ReadCompactNonNullableString();
+        int transactionTimeoutMs = reader.ReadInt32();
+        long transactionStartTimeMs = reader.ReadInt64();
         long? transactionLastUpdateTimeMs = version >= 1 ? reader.ReadInt64() : null;
-        var producerId = reader.ReadInt64();
-        var producerEpoch = reader.ReadInt16();
-        var topics = reader.ReadCompactArray(
+        long producerId = reader.ReadInt64();
+        short producerEpoch = reader.ReadInt16();
+        DescribeTransactionsResponseTopic[] topics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => DescribeTransactionsResponseTopic.Read(ref r),
             minElementSize: 3,
             maxCount: ResponseArrayLimits.MaxTopicCount);
@@ -132,8 +132,8 @@ public sealed class DescribeTransactionsResponseTopic
 
     public static DescribeTransactionsResponseTopic Read(ref KafkaProtocolReader reader)
     {
-        var topic = reader.ReadCompactNonNullableString();
-        var partitions = reader.ReadCompactArray(
+        string topic = reader.ReadCompactNonNullableString();
+        int[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: ResponseArrayLimits.MaxPartitionCount);

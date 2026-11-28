@@ -65,7 +65,7 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
         ArgumentNullException.ThrowIfNull(context);
         payloadChanged = false;
 
-        var rule = context.Rule;
+        SchemaRule rule = context.Rule;
         if (context.PayloadContext.PayloadFormat != SchemaRegistryPayloadFormat.Json)
         {
             throw new SchemaRegistryRuleException(
@@ -77,7 +77,7 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
         try
         {
             var input = JToken.Parse(StrictUtf8.GetString(payload.Span));
-            var compiledRule = _rules.GetValue(rule, static configuredRule => Compile(configuredRule));
+            CompiledRule compiledRule = _rules.GetValue(rule, static configuredRule => Compile(configuredRule));
             if (compiledRule.PreservesPayloadRepresentation)
             {
                 return payload;
@@ -95,7 +95,7 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
         }
         catch (JsonataException exception)
         {
-            var position = exception.Position is { } value
+            string position = exception.Position is { } value
                 ? $" at position {value.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
                 : string.Empty;
             throw Failure(rule, $"evaluation failed with {exception.Code}{position}", exception);
@@ -145,14 +145,14 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
 
         try
         {
-            var expression = rule.Expr.AsSpan().Trim();
+            ReadOnlySpan<char> expression = rule.Expr.AsSpan().Trim();
             return new CompiledRule(
                 new JsonataQuery(rule.Expr),
                 rule.Kind == SchemaRuleKind.Transform && expression is ['$']);
         }
         catch (JsonataException exception)
         {
-            var position = exception.Position is { } value
+            string position = exception.Position is { } value
                 ? $" at position {value.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
                 : string.Empty;
             throw Failure(rule, $"expression is invalid ({exception.Code}{position})", exception);
@@ -161,8 +161,8 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
 
     private static ReadOnlyMemory<byte> Encode(string json)
     {
-        var byteCount = StrictUtf8.GetByteCount(json);
-        var buffer = t_outputBuffer;
+        int byteCount = StrictUtf8.GetByteCount(json);
+        byte[]? buffer = t_outputBuffer;
         if (byteCount > MaxRetainedOutputBufferSize)
         {
             buffer = GC.AllocateUninitializedArray<byte>(byteCount);
@@ -173,7 +173,7 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
             t_outputBuffer = buffer;
         }
 
-        var length = StrictUtf8.GetBytes(json, buffer);
+        int length = StrictUtf8.GetBytes(json, buffer);
         return buffer.AsMemory(0, length);
     }
 

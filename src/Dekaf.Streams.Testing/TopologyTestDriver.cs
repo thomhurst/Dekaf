@@ -24,7 +24,7 @@ public sealed class TopologyTestDriver : IDisposable
         _topology = topology;
         var collector = new Collector(this);
         _tasks = new StreamTask[topology.Subtopologies.Count];
-        for (var i = 0; i < _tasks.Length; i++)
+        for (int i = 0; i < _tasks.Length; i++)
         {
             _tasks[i] = new StreamTask(topology, i, partition: 0, collector);
         }
@@ -36,7 +36,7 @@ public sealed class TopologyTestDriver : IDisposable
         get
         {
             long dropped = 0;
-            foreach (var task in _tasks)
+            foreach (StreamTask task in _tasks)
             {
                 dropped += task.DroppedRecords;
             }
@@ -79,7 +79,7 @@ public sealed class TopologyTestDriver : IDisposable
     /// <summary>Gets a key-value store of the topology by name.</summary>
     public IReadOnlyKeyValueStore<TKey, TValue> GetKeyValueStore<TKey, TValue>(string name)
     {
-        foreach (var task in _tasks)
+        foreach (StreamTask task in _tasks)
         {
             if (task.GetStore(name) is { } store)
             {
@@ -96,7 +96,7 @@ public sealed class TopologyTestDriver : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        foreach (var task in _tasks)
+        foreach (StreamTask task in _tasks)
         {
             task.Dispose();
         }
@@ -105,9 +105,9 @@ public sealed class TopologyTestDriver : IDisposable
     internal void Pipe(string topic, CapturedRecord record)
     {
         _pending.Enqueue((topic, record));
-        while (_pending.TryDequeue(out var next))
+        while (_pending.TryDequeue(out (string Topic, CapturedRecord Record) next))
         {
-            var offset = _nextOffsets.GetValueOrDefault(next.Topic);
+            long offset = _nextOffsets.GetValueOrDefault(next.Topic);
             _nextOffsets[next.Topic] = offset + 1;
             var raw = new RawRecord(
                 next.Record.Key,
@@ -123,7 +123,7 @@ public sealed class TopologyTestDriver : IDisposable
 
     private Queue<CapturedRecord> WrittenTo(string topic)
     {
-        if (!_written.TryGetValue(topic, out var records))
+        if (!_written.TryGetValue(topic, out Queue<CapturedRecord>? records))
         {
             records = new Queue<CapturedRecord>();
             _written.Add(topic, records);
@@ -244,18 +244,18 @@ public sealed class TestOutputTopic<TKey, TValue>
     /// </summary>
     public bool TryRead(out Record<TKey, TValue> record)
     {
-        if (!_records.TryDequeue(out var captured))
+        if (!_records.TryDequeue(out CapturedRecord? captured))
         {
             record = default;
             return false;
         }
 
-        var key = captured.Key is null
+        TKey? key = captured.Key is null
             ? default!
             : _keyDeserializer.Deserialize(
                 captured.Key,
                 new SerializationContext { Topic = _topic, Component = SerializationComponent.Key, Headers = captured.Headers });
-        var value = captured.Value is null
+        TValue? value = captured.Value is null
             ? default!
             : _valueDeserializer.Deserialize(
                 captured.Value,
@@ -275,7 +275,7 @@ public sealed class TestOutputTopic<TKey, TValue>
     public IReadOnlyList<Record<TKey, TValue>> ReadAll()
     {
         var records = new List<Record<TKey, TValue>>(_records.Count);
-        while (TryRead(out var record))
+        while (TryRead(out Record<TKey, TValue> record))
         {
             records.Add(record);
         }

@@ -128,8 +128,8 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
         var scope = new AuthScope(
             VaultTransitHttpClient.NormalizeAddress(vaultAddress),
             VaultTransitHttpClient.NormalizeNamespace(vaultNamespace));
-        var state = _tokens.GetOrAdd(scope, static _ => new TokenState());
-        return state.TryGetToken(_timeProvider.GetUtcNow(), out var token)
+        TokenState state = _tokens.GetOrAdd(scope, static _ => new TokenState());
+        return state.TryGetToken(_timeProvider.GetUtcNow(), out string token)
             ? new ValueTask<string>(token)
             : RefreshTokenAsync(scope, state, cancellationToken);
     }
@@ -142,12 +142,12 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
         await state.RefreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (state.TryGetToken(_timeProvider.GetUtcNow(), out var cachedToken))
+            if (state.TryGetToken(_timeProvider.GetUtcNow(), out string cachedToken))
             {
                 return cachedToken;
             }
 
-            var requestBytes = JsonSerializer.SerializeToUtf8Bytes(
+            byte[] requestBytes = JsonSerializer.SerializeToUtf8Bytes(
                 new AppRoleLoginRequest(_roleId, _secretId),
                 VaultJsonContext.Default.AppRoleLoginRequest);
             try
@@ -161,18 +161,18 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
                 request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
                 VaultTransitHttpClient.AddNamespaceHeader(request, scope.VaultNamespace);
 
-                var loginStartedAt = _timeProvider.GetUtcNow();
-                using var response = await _httpClient
+                DateTimeOffset loginStartedAt = _timeProvider.GetUtcNow();
+                using HttpResponseMessage response = await _httpClient
                     .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                     .ConfigureAwait(false);
                 VaultTransitHttpClient.EnsureSuccess(response);
-                var responseBytes = await VaultTransitHttpClient
+                byte[] responseBytes = await VaultTransitHttpClient
                     .ReadResponseBytesAsync(response.Content, cancellationToken)
                     .ConfigureAwait(false);
                 try
                 {
-                    var (token, leaseDurationSeconds) = ParseLoginResponse(responseBytes);
-                    var refreshAfterSeconds = leaseDurationSeconds > 60
+                    (string token, int leaseDurationSeconds) = ParseLoginResponse(responseBytes);
+                    int refreshAfterSeconds = leaseDurationSeconds > 60
                         ? leaseDurationSeconds - 30
                         : Math.Max(1, leaseDurationSeconds / 2);
                     state.SetToken(token, loginStartedAt.AddSeconds(refreshAfterSeconds));
@@ -197,13 +197,13 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
     private static (string Token, int LeaseDurationSeconds) ParseLoginResponse(ReadOnlyMemory<byte> responseBytes)
     {
         using var document = JsonDocument.Parse(responseBytes);
-        if (!document.RootElement.TryGetProperty("auth", out var auth)
-            || !auth.TryGetProperty("client_token", out var tokenElement)
+        if (!document.RootElement.TryGetProperty("auth", out JsonElement auth)
+            || !auth.TryGetProperty("client_token", out JsonElement tokenElement)
             || tokenElement.GetString() is not { Length: > 0 } token
             || token.Contains('\r')
             || token.Contains('\n')
-            || !auth.TryGetProperty("lease_duration", out var leaseElement)
-            || !leaseElement.TryGetInt32(out var leaseDurationSeconds)
+            || !auth.TryGetProperty("lease_duration", out JsonElement leaseElement)
+            || !leaseElement.TryGetInt32(out int leaseDurationSeconds)
             || leaseDurationSeconds <= 0)
         {
             throw new InvalidOperationException("Vault AppRole login returned invalid authentication data.");
@@ -226,8 +226,8 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
 
         internal bool TryGetToken(DateTimeOffset now, out string token)
         {
-            var expiresAtUtcTicks = Volatile.Read(ref _expiresAtUtcTicks);
-            var cachedToken = Volatile.Read(ref _token);
+            long expiresAtUtcTicks = Volatile.Read(ref _expiresAtUtcTicks);
+            string? cachedToken = Volatile.Read(ref _token);
             if (expiresAtUtcTicks > now.UtcTicks && cachedToken is { Length: > 0 })
             {
                 token = cachedToken;
@@ -287,7 +287,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
             throw new ArgumentException("Vault plaintext cannot be empty.", nameof(plaintext));
         }
 
-        var payload = RentBase64Payload(plaintext.Span, out var payloadLength);
+        byte[] payload = RentBase64Payload(plaintext.Span, out int payloadLength);
         try
         {
             return await SendTransitRequestAsync(
@@ -323,7 +323,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
             throw new ArgumentException("Vault ciphertext cannot be empty.", nameof(ciphertext));
         }
 
-        var payload = RentCiphertextPayload(ciphertext.Span, out var payloadLength);
+        byte[] payload = RentCiphertextPayload(ciphertext.Span, out int payloadLength);
         try
         {
             return await SendTransitRequestAsync(
@@ -352,9 +352,9 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
             throw new ArgumentException("Vault mount point cannot be null or whitespace.", nameof(mountPoint));
         }
 
-        var normalized = mountPoint.Trim('/');
-        var segments = normalized.Split('/');
-        foreach (var segment in segments)
+        string normalized = mountPoint.Trim('/');
+        string[] segments = normalized.Split('/');
+        foreach (string segment in segments)
         {
             if (segment.Length == 0 || segment is "." or "..")
             {
@@ -372,7 +372,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
             return null;
         }
 
-        var normalized = vaultNamespace.Trim('/');
+        string normalized = vaultNamespace.Trim('/');
         if (normalized.Length == 0
             || normalized.Contains('\r')
             || normalized.Contains('\n'))
@@ -403,9 +403,9 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
 
     internal static string EncodeMountPoint(string mountPoint)
     {
-        var segments = mountPoint.Split('/');
+        string[] segments = mountPoint.Split('/');
         var builder = new StringBuilder(mountPoint.Length);
-        for (var index = 0; index < segments.Length; index++)
+        for (int index = 0; index < segments.Length; index++)
         {
             if (index != 0)
             {
@@ -459,20 +459,20 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
             throw new InvalidOperationException("Vault response exceeded the maximum allowed size.");
         }
 
-        var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        await using var configuredStream = stream.ConfigureAwait(false);
-        var initialCapacity = content.Headers.ContentLength is > 0 and var contentLength
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using System.Runtime.CompilerServices.ConfiguredAsyncDisposable configuredStream = stream.ConfigureAwait(false);
+        int initialCapacity = content.Headers.ContentLength is > 0 and var contentLength
             ? (int)contentLength
             : 4096;
-        var responseBuffer = bufferPool.Rent(initialCapacity);
-        var written = 0;
+        byte[] responseBuffer = bufferPool.Rent(initialCapacity);
+        int written = 0;
         try
         {
             while (true)
             {
                 if (written == MaximumResponseBytes)
                 {
-                    var probeBuffer = bufferPool.Rent(1);
+                    byte[] probeBuffer = bufferPool.Rent(1);
                     try
                     {
                         if (await stream.ReadAsync(probeBuffer.AsMemory(0, 1), cancellationToken)
@@ -491,8 +491,8 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
 
                 if (written == responseBuffer.Length)
                 {
-                    var nextCapacity = Math.Min(MaximumResponseBytes, responseBuffer.Length * 2);
-                    var retiredBuffer = responseBuffer;
+                    int nextCapacity = Math.Min(MaximumResponseBytes, responseBuffer.Length * 2);
+                    byte[] retiredBuffer = responseBuffer;
                     responseBuffer = bufferPool.Rent(nextCapacity);
                     try
                     {
@@ -504,8 +504,8 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
                     }
                 }
 
-                var available = Math.Min(responseBuffer.Length - written, MaximumResponseBytes - written);
-                var read = await stream
+                int available = Math.Min(responseBuffer.Length - written, MaximumResponseBytes - written);
+                int read = await stream
                     .ReadAsync(responseBuffer.AsMemory(written, available), cancellationToken)
                     .ConfigureAwait(false);
                 if (read == 0)
@@ -536,7 +536,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
     {
         cancellationToken.ThrowIfCancellationRequested();
         vaultAddress = NormalizeAddress(vaultAddress);
-        var normalizedMountPoint = NormalizeMountPoint(mountPoint);
+        string normalizedMountPoint = NormalizeMountPoint(mountPoint);
         vaultNamespace = NormalizeNamespace(vaultNamespace);
         if (string.IsNullOrWhiteSpace(keyName)
             || keyName.Contains('/')
@@ -545,7 +545,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
             throw new ArgumentException("Vault Transit key name is invalid.", nameof(keyName));
         }
 
-        var token = await _tokenProvider
+        string token = await _tokenProvider
             .GetTokenAsync(vaultAddress, vaultNamespace, cancellationToken)
             .ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(token) || token.Contains('\r') || token.Contains('\n'))
@@ -553,23 +553,23 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
             throw new InvalidOperationException("Vault token provider returned an invalid token.");
         }
 
-        var path = $"v1/{EncodeMountPoint(normalizedMountPoint)}/{operation}/{Uri.EscapeDataString(keyName)}";
+        string path = $"v1/{EncodeMountPoint(normalizedMountPoint)}/{operation}/{Uri.EscapeDataString(keyName)}";
         using var request = new HttpRequestMessage(HttpMethod.Post, BuildUri(vaultAddress, path));
         request.Headers.TryAddWithoutValidation("X-Vault-Token", token);
         AddNamespaceHeader(request, vaultNamespace);
         request.Content = new ByteArrayContent(payload, 0, payloadLength);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
 
-        using var response = await _httpClient
+        using HttpResponseMessage response = await _httpClient
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
         EnsureSuccess(response);
-        var responseBytes = await ReadResponseBytesAsync(response.Content, cancellationToken).ConfigureAwait(false);
+        byte[] responseBytes = await ReadResponseBytesAsync(response.Content, cancellationToken).ConfigureAwait(false);
         try
         {
             using var document = JsonDocument.Parse(responseBytes);
-            if (!document.RootElement.TryGetProperty("data", out var data)
-                || !data.TryGetProperty(responseProperty, out var material))
+            if (!document.RootElement.TryGetProperty("data", out JsonElement data)
+                || !data.TryGetProperty(responseProperty, out JsonElement material))
             {
                 throw new InvalidOperationException("Vault Transit response did not contain key material.");
             }
@@ -591,12 +591,12 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
 
     private static byte[] RentBase64Payload(ReadOnlySpan<byte> plaintext, out int payloadLength)
     {
-        var maximumEncodedLength = Base64.GetMaxEncodedToUtf8Length(plaintext.Length);
-        var buffer = ArrayPool<byte>.Shared.Rent(
+        int maximumEncodedLength = Base64.GetMaxEncodedToUtf8Length(plaintext.Length);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(
             checked(PlaintextPrefix.Length + maximumEncodedLength + JsonStringSuffix.Length));
         PlaintextPrefix.CopyTo(buffer);
-        var destination = buffer.AsSpan(PlaintextPrefix.Length, maximumEncodedLength);
-        var status = Base64.EncodeToUtf8(plaintext, destination, out var consumed, out var written);
+        Span<byte> destination = buffer.AsSpan(PlaintextPrefix.Length, maximumEncodedLength);
+        OperationStatus status = Base64.EncodeToUtf8(plaintext, destination, out int consumed, out int written);
         if (status != OperationStatus.Done || consumed != plaintext.Length)
         {
             ReturnSensitiveBuffer(buffer);
@@ -610,7 +610,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
 
     private static byte[] RentCiphertextPayload(ReadOnlySpan<byte> ciphertext, out int payloadLength)
     {
-        foreach (var value in ciphertext)
+        foreach (byte value in ciphertext)
         {
             if (value is < 0x20 or > 0x7e or (byte)'"' or (byte)'\\')
             {
@@ -618,7 +618,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
             }
         }
 
-        var buffer = ArrayPool<byte>.Shared.Rent(
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(
             checked(CiphertextPrefix.Length + ciphertext.Length + JsonStringSuffix.Length));
         CiphertextPrefix.CopyTo(buffer);
         ciphertext.CopyTo(buffer.AsSpan(CiphertextPrefix.Length));

@@ -26,7 +26,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (!pendingOffsets.TryGetValue(groupId, out var pending))
+            if (!pendingOffsets.TryGetValue(groupId, out InMemoryPendingGroupOffsets? pending))
             {
                 pending = new InMemoryPendingGroupOffsets();
                 pendingOffsets.Add(groupId, pending);
@@ -63,7 +63,7 @@ public sealed partial class InMemoryKafkaCluster
 
             // Snapshot and stability check share the same lock, so a new stage cannot slip
             // between the check and the returned checkpoint.
-            offsets = _consumerGroupOffsets.TryGetValue(groupId, out var stored)
+            offsets = _consumerGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? stored)
                 ? new Dictionary<TopicPartition, TopicPartitionOffset>(stored)
                 : new Dictionary<TopicPartition, TopicPartitionOffset>();
             changed = null;
@@ -80,9 +80,9 @@ public sealed partial class InMemoryKafkaCluster
 
         // Only administrative stability queries scan pending offsets. Staging reuses the
         // transaction's existing state; completion removes its registration in O(1).
-        foreach (var groups in _pendingConsumerGroupOffsets.Values)
+        foreach (Dictionary<string, InMemoryPendingGroupOffsets> groups in _pendingConsumerGroupOffsets.Values)
         {
-            if (!groups.TryGetValue(groupId, out var pending))
+            if (!groups.TryGetValue(groupId, out InMemoryPendingGroupOffsets? pending))
             {
                 continue;
             }
@@ -97,12 +97,12 @@ public sealed partial class InMemoryKafkaCluster
                 continue;
             }
 
-            for (var i = 0; i < pending.Offsets.Count; i++)
+            for (int i = 0; i < pending.Offsets.Count; i++)
             {
-                var offset = pending.Offsets[i];
-                for (var j = 0; j < selectedPartitions.Length; j++)
+                TopicPartitionOffset offset = pending.Offsets[i];
+                for (int j = 0; j < selectedPartitions.Length; j++)
                 {
-                    var selected = selectedPartitions[j];
+                    TopicPartition selected = selectedPartitions[j];
                     if (selected.Partition == offset.Partition && selected.Topic == offset.Topic)
                     {
                         return true;

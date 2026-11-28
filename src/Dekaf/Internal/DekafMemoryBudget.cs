@@ -283,7 +283,7 @@ public static class DekafMemoryBudget
             return _explicitBudget.Value;
         }
 
-        var available = (ulong)GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        ulong available = (ulong)GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
         if (available == 0)
         {
             return FallbackBudgetBytes;
@@ -294,7 +294,7 @@ public static class DekafMemoryBudget
 
     private static ulong AutoBudgetUnlocked()
     {
-        var total = ComputeTotalBudgetUnlocked();
+        ulong total = ComputeTotalBudgetUnlocked();
         return total > _explicitlyReserved ? total - _explicitlyReserved : 0;
     }
 
@@ -307,10 +307,10 @@ public static class DekafMemoryBudget
     {
         lock (_lock)
         {
-            var producerCount = _producers.Count + 1;
-            var auto = AutoBudgetUnlocked();
-            var share = _consumers.Count == 0 ? auto : (ulong)(auto * ProducerShareWhenBoth);
-            var perInstance = share / (ulong)producerCount / (ulong)ProducerOverheadDivisor;
+            int producerCount = _producers.Count + 1;
+            ulong auto = AutoBudgetUnlocked();
+            ulong share = _consumers.Count == 0 ? auto : (ulong)(auto * ProducerShareWhenBoth);
+            ulong perInstance = share / (ulong)producerCount / (ulong)ProducerOverheadDivisor;
             return Math.Max(perInstance, ProducerFloorBytes);
         }
     }
@@ -322,9 +322,9 @@ public static class DekafMemoryBudget
     {
         lock (_lock)
         {
-            var consumerCount = _consumers.Count + 1;
-            var auto = AutoBudgetUnlocked();
-            var share = _producers.Count == 0 ? auto : (ulong)(auto * ConsumerShareWhenBoth);
+            int consumerCount = _consumers.Count + 1;
+            ulong auto = AutoBudgetUnlocked();
+            ulong share = _producers.Count == 0 ? auto : (ulong)(auto * ConsumerShareWhenBoth);
             return Math.Max(share / (ulong)consumerCount, ConsumerFloorBytes);
         }
     }
@@ -336,9 +336,9 @@ public static class DekafMemoryBudget
             return 0;
         }
 
-        var auto = AutoBudgetUnlocked();
-        var share = _consumers.Count == 0 ? auto : (ulong)(auto * ProducerShareWhenBoth);
-        var perInstance = share / (ulong)_producers.Count / (ulong)ProducerOverheadDivisor;
+        ulong auto = AutoBudgetUnlocked();
+        ulong share = _consumers.Count == 0 ? auto : (ulong)(auto * ProducerShareWhenBoth);
+        ulong perInstance = share / (ulong)_producers.Count / (ulong)ProducerOverheadDivisor;
         return Math.Max(perInstance, ProducerFloorBytes);
     }
 
@@ -349,9 +349,9 @@ public static class DekafMemoryBudget
             return 0;
         }
 
-        var auto = AutoBudgetUnlocked();
-        var share = _producers.Count == 0 ? auto : (ulong)(auto * ConsumerShareWhenBoth);
-        var perInstance = share / (ulong)_consumers.Count;
+        ulong auto = AutoBudgetUnlocked();
+        ulong share = _producers.Count == 0 ? auto : (ulong)(auto * ConsumerShareWhenBoth);
+        ulong perInstance = share / (ulong)_consumers.Count;
         return Math.Max(perInstance, ConsumerFloorBytes);
     }
 

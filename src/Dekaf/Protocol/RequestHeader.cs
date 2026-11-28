@@ -59,8 +59,8 @@ public readonly struct RequestHeader
     public static RequestHeader Read(ref KafkaProtocolReader reader, short headerVersion)
     {
         var apiKey = (ApiKey)reader.ReadInt16();
-        var apiVersion = reader.ReadInt16();
-        var correlationId = reader.ReadInt32();
+        short apiVersion = reader.ReadInt16();
+        int correlationId = reader.ReadInt32();
         string? clientId = null;
 
         if (headerVersion >= 1)

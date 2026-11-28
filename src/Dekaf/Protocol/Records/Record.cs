@@ -112,7 +112,7 @@ public readonly record struct Record
     public void Write(ref KafkaProtocolWriter writer)
     {
         // First calculate the record body size
-        var bodySize = CachedBodySize > 0
+        int bodySize = CachedBodySize > 0
             ? CachedBodySize
             : ComputeBodySize(TimestampDelta, OffsetDelta, IsKeyNull, Key.Length, IsValueNull, Value.Length, Headers, EffectiveHeaderCount);
 
@@ -151,12 +151,12 @@ public readonly record struct Record
         }
 
         // Write headers
-        var effectiveHeaderCount = EffectiveHeaderCount;
+        int effectiveHeaderCount = EffectiveHeaderCount;
         writer.WriteVarInt(effectiveHeaderCount);
 
         if (Headers is not null)
         {
-            for (var i = 0; i < effectiveHeaderCount; i++)
+            for (int i = 0; i < effectiveHeaderCount; i++)
             {
                 HeaderProtocol.Write(in Headers[i], ref writer);
             }
@@ -176,7 +176,7 @@ public readonly record struct Record
         ref KafkaProtocolReader reader,
         RecordHeaderRoutingPlan? headerRoutingPlan)
     {
-        var length = reader.ReadVarInt();
+        int length = reader.ReadVarInt();
         if (length < 0)
         {
             throw new MalformedProtocolDataException($"Invalid record length {length}");
@@ -186,8 +186,8 @@ public readonly record struct Record
         // per-record sub-reader sliced to the declared length. Every variable-length field
         // is bounded by the declared body end before it is sliced, so a corrupt interior
         // field still cannot consume later records or masquerade as truncation (#2065).
-        var availableBodyBytes = reader.Remaining;
-        var bodyStart = reader.Consumed;
+        long availableBodyBytes = reader.Remaining;
+        long bodyStart = reader.Consumed;
 
         try
         {
@@ -222,27 +222,27 @@ public readonly record struct Record
         long bodyStart,
         RecordHeaderRoutingPlan? headerRoutingPlan)
     {
-        var bodyEnd = bodyStart + length;
+        long bodyEnd = bodyStart + length;
 
-        var attributes = (byte)reader.ReadInt8();
-        var timestampDelta = reader.ReadVarLong();
-        var offsetDelta = reader.ReadVarInt();
+        byte attributes = (byte)reader.ReadInt8();
+        long timestampDelta = reader.ReadVarLong();
+        int offsetDelta = reader.ReadVarInt();
 
-        var keyLength = reader.ReadVarInt();
-        var isKeyNull = keyLength < 0;
-        var key = isKeyNull ? ReadOnlyMemory<byte>.Empty : reader.ReadMemorySlice(keyLength, bodyEnd);
+        int keyLength = reader.ReadVarInt();
+        bool isKeyNull = keyLength < 0;
+        ReadOnlyMemory<byte> key = isKeyNull ? ReadOnlyMemory<byte>.Empty : reader.ReadMemorySlice(keyLength, bodyEnd);
 
-        var valueLength = reader.ReadVarInt();
-        var isValueNull = valueLength < 0;
-        var value = isValueNull ? ReadOnlyMemory<byte>.Empty : reader.ReadMemorySlice(valueLength, bodyEnd);
+        int valueLength = reader.ReadVarInt();
+        bool isValueNull = valueLength < 0;
+        ReadOnlyMemory<byte> value = isValueNull ? ReadOnlyMemory<byte>.Empty : reader.ReadMemorySlice(valueLength, bodyEnd);
 
-        var headerCount = reader.ReadVarInt();
+        int headerCount = reader.ReadVarInt();
         ValidateHeaderCount(headerCount, length, reader.Consumed - bodyStart, reader.Remaining);
 
         Header[]? headers = null;
-        var routedHeaderIndex0 = 0;
-        var routedHeaderIndex1 = 0;
-        var routedHeaderTailOffset = headerRoutingPlan is null
+        int routedHeaderIndex0 = 0;
+        int routedHeaderIndex1 = 0;
+        int routedHeaderTailOffset = headerRoutingPlan is null
             ? 0
             : RecordHeaderRoutingPlan.FullyIndexedWithoutTail;
         if (headerCount > 0)
@@ -250,7 +250,7 @@ public readonly record struct Record
             // Rent from ArrayPool to avoid per-record allocation.
             // The rented array may be oversized; HeaderCount tracks the valid count.
             // The array is returned to the pool when the owning LazyRecordList is disposed.
-            var routedHeaderTailCount = headerRoutingPlan is { Count: > 2 }
+            int routedHeaderTailCount = headerRoutingPlan is { Count: > 2 }
                 ? headerRoutingPlan.GetRoutingTailCapacity(headerCount)
                 : 0;
             headers = ArrayPool<Header>.Shared.Rent(checked(headerCount + routedHeaderTailCount));
@@ -262,14 +262,14 @@ public readonly record struct Record
 
             try
             {
-                for (var i = 0; i < headerCount; i++)
+                for (int i = 0; i < headerCount; i++)
                 {
-                    var header = HeaderProtocol.Read(ref reader, bodyEnd);
+                    Header header = HeaderProtocol.Read(ref reader, bodyEnd);
                     headers[i] = header;
                     if (headerRoutingPlan is not null
-                        && headerRoutingPlan.TryGetSlot(header.Key, out var slot))
+                        && headerRoutingPlan.TryGetSlot(header.Key, out int slot))
                     {
-                        var index = i + 1;
+                        int index = i + 1;
                         switch (slot)
                         {
                             case 0:
@@ -279,8 +279,8 @@ public readonly record struct Record
                                 routedHeaderIndex1 = index;
                                 break;
                             default:
-                                var mask = routedHeaderTailCount - 1;
-                                var bucket = RecordHeaderRoutingPlan.GetRoutingTailBucket(slot, mask);
+                                int mask = routedHeaderTailCount - 1;
+                                int bucket = RecordHeaderRoutingPlan.GetRoutingTailBucket(slot, mask);
                                 while (headers[routedHeaderTailOffset + bucket].Key is { } existingKey
                                        && !string.Equals(existingKey, header.Key, StringComparison.Ordinal))
                                 {
@@ -343,16 +343,16 @@ public readonly record struct Record
             return this;
         }
 
-        var firstIndex = 0;
-        var secondIndex = 0;
-        for (var index = 0; index < HeaderCount; index++)
+        int firstIndex = 0;
+        int secondIndex = 0;
+        for (int index = 0; index < HeaderCount; index++)
         {
-            if (!headerRoutingPlan.TryGetSlot(Headers[index].Key, out var slot))
+            if (!headerRoutingPlan.TryGetSlot(Headers[index].Key, out int slot))
             {
                 continue;
             }
 
-            var encodedIndex = index + 1;
+            int encodedIndex = index + 1;
             switch (slot)
             {
                 case 0:
@@ -386,16 +386,16 @@ public readonly record struct Record
             };
         }
 
-        var headers = Headers;
-        var routedHeaderTailCount = headerRoutingPlan.Count > 2
+        Header[] headers = Headers;
+        int routedHeaderTailCount = headerRoutingPlan.Count > 2
             ? headerRoutingPlan.GetRoutingTailCapacity(HeaderCount)
             : 0;
         if (routedHeaderTailCount > 0)
         {
-            var requiredLength = checked(HeaderCount + routedHeaderTailCount);
+            int requiredLength = checked(HeaderCount + routedHeaderTailCount);
             if (headers.Length < requiredLength)
             {
-                var resizedHeaders = ArrayPool<Header>.Shared.Rent(requiredLength);
+                Header[] resizedHeaders = ArrayPool<Header>.Shared.Rent(requiredLength);
                 headers.AsSpan(0, HeaderCount).CopyTo(resizedHeaders);
                 ArrayPool<Header>.Shared.Return(headers, clearArray: true);
                 headers = resizedHeaders;
@@ -404,17 +404,17 @@ public readonly record struct Record
             headers.AsSpan(HeaderCount, routedHeaderTailCount).Clear();
         }
 
-        var firstIndex = 0;
-        var secondIndex = 0;
-        for (var index = 0; index < HeaderCount; index++)
+        int firstIndex = 0;
+        int secondIndex = 0;
+        for (int index = 0; index < HeaderCount; index++)
         {
-            var header = headers[index];
-            if (!headerRoutingPlan.TryGetSlot(header.Key, out var slot))
+            Header header = headers[index];
+            if (!headerRoutingPlan.TryGetSlot(header.Key, out int slot))
             {
                 continue;
             }
 
-            var encodedIndex = index + 1;
+            int encodedIndex = index + 1;
             switch (slot)
             {
                 case 0:
@@ -424,8 +424,8 @@ public readonly record struct Record
                     secondIndex = encodedIndex;
                     break;
                 default:
-                    var mask = routedHeaderTailCount - 1;
-                    var bucket = RecordHeaderRoutingPlan.GetRoutingTailBucket(slot, mask);
+                    int mask = routedHeaderTailCount - 1;
+                    int bucket = RecordHeaderRoutingPlan.GetRoutingTailBucket(slot, mask);
                     while (headers[HeaderCount + bucket].Key is { } existingKey
                            && !string.Equals(existingKey, header.Key, StringComparison.Ordinal))
                     {
@@ -476,7 +476,7 @@ public readonly record struct Record
 
     private static void ValidateHeaderCount(int headerCount, int recordBodyLength, long bodyBytesRead, long readerRemaining)
     {
-        var remainingInRecord = recordBodyLength - bodyBytesRead;
+        long remainingInRecord = recordBodyLength - bodyBytesRead;
         if (remainingInRecord < 0)
         {
             KafkaProtocolReader.ThrowInsufficientData();
@@ -490,7 +490,7 @@ public readonly record struct Record
         // A header needs at least one byte for key length and one byte for value length.
         // Bound the declared record body by the actual readable bytes so corrupt frames
         // cannot force a giant ArrayPool rent before the first header read fails.
-        var readableRecordBytes = Math.Min(remainingInRecord, readerRemaining);
+        long readableRecordBytes = Math.Min(remainingInRecord, readerRemaining);
         if (headerCount > readableRecordBytes / 2)
         {
             throw new MalformedProtocolDataException($"Invalid record header count {headerCount}");
@@ -515,7 +515,7 @@ public readonly record struct Record
 
     internal static int ComputeBodySize(long timestampDelta, int offsetDelta, bool isKeyNull, int keyLength, bool isValueNull, int valueLength, Header[]? headers, int headerCount)
     {
-        var size = 1; // attributes
+        int size = 1; // attributes
 
         size += VarLongSize(timestampDelta);
         size += VarIntSize(offsetDelta);
@@ -544,7 +544,7 @@ public readonly record struct Record
 
         if (headers is not null)
         {
-            for (var i = 0; i < headerCount; i++)
+            for (int i = 0; i < headerCount; i++)
             {
                 size += HeaderProtocol.CalculateSize(in headers[i]);
             }
@@ -572,7 +572,7 @@ public readonly record struct Record
         Header[]? headers,
         int headerCount)
     {
-        var offset = 0;
+        int offset = 0;
 
         WriteVarInt(destination, ref offset, bodySize);
         destination[offset++] = 0; // record attributes
@@ -604,7 +604,7 @@ public readonly record struct Record
         WriteVarInt(destination, ref offset, headerCount);
         if (headers is not null)
         {
-            for (var i = 0; i < headerCount; i++)
+            for (int i = 0; i < headerCount; i++)
             {
                 HeaderProtocol.Encode(in headers[i], destination, ref offset);
             }
@@ -627,7 +627,7 @@ public readonly record struct Record
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void WriteVarInt(Span<byte> destination, ref int offset, int value)
     {
-        var zigzag = (uint)((value << 1) ^ (value >> 31));
+        uint zigzag = (uint)((value << 1) ^ (value >> 31));
         while (zigzag >= 0x80)
         {
             destination[offset++] = (byte)(zigzag | 0x80);
@@ -640,7 +640,7 @@ public readonly record struct Record
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void WriteVarLong(Span<byte> destination, ref int offset, long value)
     {
-        var zigzag = (ulong)((value << 1) ^ (value >> 63));
+        ulong zigzag = (ulong)((value << 1) ^ (value >> 63));
         while (zigzag >= 0x80)
         {
             destination[offset++] = (byte)(zigzag | 0x80);
@@ -652,13 +652,13 @@ public readonly record struct Record
 
     internal static int VarIntSize(int value)
     {
-        var zigzag = (uint)((value << 1) ^ (value >> 31));
+        uint zigzag = (uint)((value << 1) ^ (value >> 31));
         return VarUIntSize(zigzag);
     }
 
     internal static int VarLongSize(long value)
     {
-        var zigzag = (ulong)((value << 1) ^ (value >> 63));
+        ulong zigzag = (ulong)((value << 1) ^ (value >> 63));
         return VarULongSize(zigzag);
     }
 

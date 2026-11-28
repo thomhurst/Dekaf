@@ -22,9 +22,9 @@ internal sealed class RecordHeaderRoutingPlan
         bool valueRequiresMaterializedHeaders)
     {
         _slots = new Dictionary<string, int>(names.Count, StringComparer.Ordinal);
-        for (var index = 0; index < names.Count; index++)
+        for (int index = 0; index < names.Count; index++)
         {
-            var name = names[index];
+            string name = names[index];
             if (!string.Equals(name, MaterializedHeadersSentinel, StringComparison.Ordinal))
             {
                 _slots.Add(name, _slots.Count);
@@ -56,13 +56,13 @@ internal sealed class RecordHeaderRoutingPlan
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal int GetRoutingTailCapacity(int headerCount)
     {
-        var indexedHeaderCount = Math.Min(Count - 2, headerCount);
+        int indexedHeaderCount = Math.Min(Count - 2, headerCount);
         if (indexedHeaderCount <= 0)
         {
             return 0;
         }
 
-        var capacity = (uint)indexedHeaderCount * 2 - 1;
+        uint capacity = (uint)indexedHeaderCount * 2 - 1;
         capacity |= capacity >> 1;
         capacity |= capacity >> 2;
         capacity |= capacity >> 4;
@@ -112,7 +112,7 @@ internal sealed class RecordHeaderRoutingPlan
 
         List<string> names = [];
         provider.CollectHeaderNames(names);
-        for (var index = 0; index < names.Count; index++)
+        for (int index = 0; index < names.Count; index++)
         {
             if (string.Equals(names[index], MaterializedHeadersSentinel, StringComparison.Ordinal))
             {
@@ -143,7 +143,7 @@ internal readonly struct RecordHeaderRoutingLookup(
             return;
         }
 
-        for (var index = 0; index < headerCount; index++)
+        for (int index = 0; index < headerCount; index++)
         {
             destination.Add(headers[index]);
         }
@@ -151,9 +151,9 @@ internal readonly struct RecordHeaderRoutingLookup(
 
     internal bool TryGetLast(string headerName, out Header header)
     {
-        if (plan is not null && plan.TryGetSlot(headerName, out var slot))
+        if (plan is not null && plan.TryGetSlot(headerName, out int slot))
         {
-            var index = slot switch
+            int index = slot switch
             {
                 0 => firstIndex,
                 1 => secondIndex,
@@ -167,10 +167,10 @@ internal readonly struct RecordHeaderRoutingLookup(
 
             if (slot >= 2 && routedHeaderTailOffset > 0 && headers is not null)
             {
-                var capacity = plan.GetRoutingTailCapacity(headerCount);
-                var mask = capacity - 1;
-                var bucket = RecordHeaderRoutingPlan.GetRoutingTailBucket(slot, mask);
-                for (var probe = 0; probe < capacity; probe++)
+                int capacity = plan.GetRoutingTailCapacity(headerCount);
+                int mask = capacity - 1;
+                int bucket = RecordHeaderRoutingPlan.GetRoutingTailBucket(slot, mask);
+                for (int probe = 0; probe < capacity; probe++)
                 {
                     header = headers[routedHeaderTailOffset + bucket];
                     if (header.Key is null)
@@ -213,7 +213,7 @@ internal readonly struct RecordHeaderRoutingLookup(
         // network receive paths configure the plan before parsing and use the O(1) tail.
         if (headers is not null)
         {
-            for (var index = headerCount - 1; index >= 0; index--)
+            for (int index = headerCount - 1; index >= 0; index--)
             {
                 if (string.Equals(headers[index].Key, headerName, StringComparison.Ordinal))
                 {
@@ -400,7 +400,7 @@ internal static class RecordHeaderMaterializer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Headers GetCallerOwnedHeaders(in RecordHeaderRoutingLookup headers)
     {
-        var callerOwnedHeaders = t_callerOwnedHeaders ??= new Headers();
+        Headers callerOwnedHeaders = t_callerOwnedHeaders ??= new Headers();
         headers.CopyTo(callerOwnedHeaders);
         return callerOwnedHeaders;
     }
@@ -510,7 +510,7 @@ internal sealed class RecordHeaderDeserializerAdapter<T>(IDeserializer<T> inner)
             provider.CollectHeaderNames(names);
         }
 
-        for (var index = 0; index < names.Count; index++)
+        for (int index = 0; index < names.Count; index++)
         {
             if (string.Equals(
                     names[index],

@@ -131,7 +131,7 @@ public sealed class ProduceResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var topicCount = ProduceRequest.IsFlexibleVersion(version)
+        int topicCount = ProduceRequest.IsFlexibleVersion(version)
             ? reader.ReadUnsignedVarInt() - 1
             : reader.ReadInt32();
 
@@ -141,14 +141,14 @@ public sealed class ProduceResponse : IKafkaResponse
         // the absolute cap, is malformed and must fail before the array allocation.
         if (topicCount > 0)
         {
-            var minTopicSize = version >= ProduceRequest.TopicIdVersion
+            int minTopicSize = version >= ProduceRequest.TopicIdVersion
                 ? 18
                 : ProduceRequest.IsFlexibleVersion(version) ? 3 : 6;
             reader.ValidateReadableLength(topicCount, minTopicSize, MaxTopicCount);
         }
 
-        var response = Volatile.Read(ref s_pool).Rent();
-        var parsedTopics = 0;
+        ProduceResponse response = Volatile.Read(ref s_pool).Rent();
+        int parsedTopics = 0;
         try
         {
             if (topicCount > 0)
@@ -187,12 +187,12 @@ public sealed class ProduceResponse : IKafkaResponse
     private static NodeEndpoint[] ReadResponseTaggedFields(ref KafkaProtocolReader reader, short version)
     {
         NodeEndpoint[]? nodeEndpoints = null;
-        var numFields = reader.ReadUnsignedVarInt();
-        for (var i = 0; i < numFields; i++)
+        int numFields = reader.ReadUnsignedVarInt();
+        for (int i = 0; i < numFields; i++)
         {
-            var tag = reader.ReadUnsignedVarInt();
-            var size = reader.ReadUnsignedVarInt();
-            var start = reader.Consumed;
+            int tag = reader.ReadUnsignedVarInt();
+            int size = reader.ReadUnsignedVarInt();
+            long start = reader.Consumed;
 
             if (tag == 0 && version >= 10)
             {
@@ -244,9 +244,9 @@ public sealed class ProduceResponse : IKafkaResponse
         // Only entries this response touched can have grown or hold references; earlier
         // returns already vetted the rest, so the scan is O(this response's content) —
         // which the caller has just iterated anyway — not O(retained capacity).
-        for (var i = 0; i < TopicCount; i++)
+        for (int i = 0; i < TopicCount; i++)
         {
-            ref var topic = ref Responses[i];
+            ref ProduceResponseTopicData topic = ref Responses[i];
             topic.Name = string.Empty;
 
             if (topic.PartitionResponses is not { } partitions)
@@ -400,7 +400,7 @@ public struct ProduceResponseTopicData
             TopicId = Guid.Empty;
         }
 
-        var partitionCount = ProduceRequest.IsFlexibleVersion(version)
+        int partitionCount = ProduceRequest.IsFlexibleVersion(version)
             ? reader.ReadUnsignedVarInt() - 1
             : reader.ReadInt32();
 
@@ -413,7 +413,7 @@ public struct ProduceResponseTopicData
             // record-errors array, error message, and tagged fields. A count that cannot
             // fit in the remaining payload at that minimum size, or that exceeds the
             // absolute cap, is malformed and must fail before the array allocation.
-            var minPartitionSize = ProduceRequest.IsFlexibleVersion(version)
+            int minPartitionSize = ProduceRequest.IsFlexibleVersion(version)
                 ? 33
                 : version >= 8 ? 36 : version >= 5 ? 30 : 22;
             reader.ValidateReadableLength(
@@ -429,9 +429,9 @@ public struct ProduceResponseTopicData
             // Conservative until the loop completes so a mid-parse failure still gets
             // its partially-written entries cleared on pool return.
             HasNestedReferences = true;
-            var hasNestedReferences = false;
+            bool hasNestedReferences = false;
 
-            for (var i = 0; i < PartitionCount; i++)
+            for (int i = 0; i < PartitionCount; i++)
             {
                 var partition = ProduceResponsePartitionData.Read(ref reader, version);
                 // RecordErrors is the shared empty singleton (never null) on the happy
@@ -535,11 +535,11 @@ public readonly struct ProduceResponsePartitionData
 
     public static ProduceResponsePartitionData Read(ref KafkaProtocolReader reader, short version)
     {
-        var index = reader.ReadInt32();
+        int index = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var baseOffset = reader.ReadInt64();
-        var logAppendTimeMs = reader.ReadInt64();
-        var logStartOffset = version >= 5 ? reader.ReadInt64() : -1;
+        long baseOffset = reader.ReadInt64();
+        long logAppendTimeMs = reader.ReadInt64();
+        long logStartOffset = version >= 5 ? reader.ReadInt64() : -1;
 
         BatchIndexAndErrorMessage[]? recordErrors = null;
         string? errorMessage = null;
@@ -563,7 +563,7 @@ public readonly struct ProduceResponsePartitionData
                 : reader.ReadString();
         }
 
-        var currentLeader = ProduceRequest.IsFlexibleVersion(version)
+        LeaderIdAndEpoch? currentLeader = ProduceRequest.IsFlexibleVersion(version)
             ? ReadPartitionTaggedFields(ref reader, version)
             : null;
 
@@ -583,12 +583,12 @@ public readonly struct ProduceResponsePartitionData
     private static LeaderIdAndEpoch? ReadPartitionTaggedFields(ref KafkaProtocolReader reader, short version)
     {
         LeaderIdAndEpoch? currentLeader = null;
-        var numFields = reader.ReadUnsignedVarInt();
-        for (var i = 0; i < numFields; i++)
+        int numFields = reader.ReadUnsignedVarInt();
+        for (int i = 0; i < numFields; i++)
         {
-            var tag = reader.ReadUnsignedVarInt();
-            var size = reader.ReadUnsignedVarInt();
-            var start = reader.Consumed;
+            int tag = reader.ReadUnsignedVarInt();
+            int size = reader.ReadUnsignedVarInt();
+            long start = reader.Consumed;
 
             if (tag == 0 && version >= 10)
             {
@@ -630,8 +630,8 @@ public readonly struct BatchIndexAndErrorMessage
 
     public static BatchIndexAndErrorMessage Read(ref KafkaProtocolReader reader, short version)
     {
-        var batchIndex = reader.ReadInt32();
-        var errorMessage = ProduceRequest.IsFlexibleVersion(version)
+        int batchIndex = reader.ReadInt32();
+        string? errorMessage = ProduceRequest.IsFlexibleVersion(version)
             ? reader.ReadCompactString()
             : reader.ReadString();
 

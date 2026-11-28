@@ -118,8 +118,8 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     // during joining, fencing, disposal, or an observed epoch/identity transition.
     internal string? CaptureTelemetryMemberId()
     {
-        var epoch = _memberEpoch;
-        var memberId = _memberId;
+        int epoch = _memberEpoch;
+        string? memberId = _memberId;
         return epoch > 0 && _state == CoordinatorState.Stable &&
             Volatile.Read(ref _disposed) == 0 && _memberEpoch == epoch &&
             ReferenceEquals(memberId, _memberId)
@@ -141,7 +141,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             return Task.CompletedTask;
         }
 
-        var pending = Volatile.Read(ref _assignmentChanged);
+        TaskCompletionSource<bool>? pending = Volatile.Read(ref _assignmentChanged);
         if (pending is not null)
         {
             return pending.Task;
@@ -173,8 +173,8 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
 
     internal ConsumerGroupStatus CaptureGroupStatus()
     {
-        var assignment = _assignedPartitions;
-        var lastHeartbeatTimestamp = Volatile.Read(ref _lastSuccessfulHeartbeatTimestamp);
+        HashSet<TopicPartition> assignment = _assignedPartitions;
+        long lastHeartbeatTimestamp = Volatile.Read(ref _lastSuccessfulHeartbeatTimestamp);
         return new ConsumerGroupStatus
         {
             HasConsumerGroup = true,
@@ -269,7 +269,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
 
     private async ValueTask FindCoordinatorAsync(CancellationToken cancellationToken)
     {
-        var brokers = _metadataManager.Metadata.GetBrokers();
+        IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
         if (brokers.Count == 0)
         {
             // A graceful broker shutdown can publish an empty broker list. Refresh from
@@ -295,26 +295,26 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         };
 
         const int maxRetries = 5;
-        var cursor = Volatile.Read(ref _coordinatorLookupCursor);
+        int cursor = Volatile.Read(ref _coordinatorLookupCursor);
 
-        for (var attempt = 0; attempt < maxRetries; attempt++)
+        for (int attempt = 0; attempt < maxRetries; attempt++)
         {
             // The cursor outlives this call: a lookup that fails against a dead broker advances
             // it, so the join loop's next lookup asks a different broker instead of the same one.
-            var broker = brokers[(int)((uint)(cursor + attempt) % (uint)brokers.Count)];
+            BrokerNode broker = brokers[(int)((uint)(cursor + attempt) % (uint)brokers.Count)];
             Volatile.Write(ref _coordinatorLookupCursor, cursor + attempt + 1);
-            using var connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
                 broker.NodeId, _getCoordinationConnectionIndex(), cancellationToken)
                 .ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            IKafkaConnection connection = connectionLease.Connection;
 
-            var findCoordinatorVersion = _metadataManager.GetNegotiatedApiVersion(
+            short findCoordinatorVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 ApiKey.FindCoordinator,
                 FindCoordinatorRequest.LowestSupportedVersion,
                 FindCoordinatorRequest.HighestSupportedVersion);
 
-            var response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
+            FindCoordinatorResponse response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 request,
                 findCoordinatorVersion,
                 cancellationToken).ConfigureAwait(false);
@@ -326,11 +326,11 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
                 { GroupId = _options.GroupId };
             }
 
-            var coordinator = response.Coordinators[0];
-            var errorCode = coordinator.ErrorCode;
-            var nodeId = coordinator.NodeId;
-            var host = coordinator.Host;
-            var port = coordinator.Port;
+            Coordinator coordinator = response.Coordinators[0];
+            ErrorCode errorCode = coordinator.ErrorCode;
+            int nodeId = coordinator.NodeId;
+            string host = coordinator.Host;
+            int port = coordinator.Port;
 
             if (errorCode == ErrorCode.CoordinatorNotAvailable ||
                 errorCode == ErrorCode.CoordinatorLoadInProgress)
@@ -340,7 +340,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
                     break;
                 }
 
-                var retryDelayMs = CalculateRequestRetryBackoff(attempt + 1);
+                int retryDelayMs = CalculateRequestRetryBackoff(attempt + 1);
                 LogCoordinatorNotAvailableRetry(attempt + 1, maxRetries, retryDelayMs);
 
                 await Task.Delay(retryDelayMs, cancellationToken).ConfigureAwait(false);
@@ -386,7 +386,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         TimeSpan elapsed,
         TimeSpan joinTimeout)
     {
-        var remaining = joinTimeout - elapsed;
+        TimeSpan remaining = joinTimeout - elapsed;
         return remaining <= TimeSpan.Zero
             ? TimeSpan.Zero
             : TimeSpan.FromMilliseconds(Math.Min(retryDelayMs, remaining.TotalMilliseconds));
@@ -477,15 +477,15 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         int coordinatorId,
         CancellationToken cancellationToken)
     {
-        using var connectionLease = await LeaseHeartbeatConnectionAsync(coordinatorId, cancellationToken)
+        using KafkaConnectionLease connectionLease = await LeaseHeartbeatConnectionAsync(coordinatorId, cancellationToken)
             .ConfigureAwait(false);
-        var connection = connectionLease.Connection;
+        IKafkaConnection connection = connectionLease.Connection;
 
-        var memberEpoch = _memberEpoch;
+        int memberEpoch = _memberEpoch;
         // Capture the version before the immutable snapshot. Replacements during this
         // request remain pending, and failures never acknowledge their version.
-        var subscriptionVersion = Volatile.Read(ref _subscriptionVersion);
-        var subscription = _subscribedTopics;
+        int subscriptionVersion = Volatile.Read(ref _subscriptionVersion);
+        HashSet<string>? subscription = _subscribedTopics;
         // Unsubscribe may race coordinator discovery or an in-flight join. Kafka rejects
         // an empty epoch-zero subscription, so let the polling loop observe unsubscribe.
         if (memberEpoch == 0 && subscription is not { Count: > 0 })
@@ -498,7 +498,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         _memberId ??= Guid.NewGuid().ToString();
         _leftGroup = false;
 
-        var subscribedTopics = (memberEpoch == 0 || subscriptionVersion != Volatile.Read(ref _acknowledgedSubscriptionVersion))
+        List<string>? subscribedTopics = (memberEpoch == 0 || subscriptionVersion != Volatile.Read(ref _acknowledgedSubscriptionVersion))
             ? subscription?.ToList() : null;
 
         var request = new ShareGroupHeartbeatRequest
@@ -513,12 +513,12 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         ShareGroupHeartbeatResponse response;
         try
         {
-            var version = _metadataManager.GetNegotiatedApiVersion(
+            short version = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 ApiKey.ShareGroupHeartbeat,
                 ShareGroupHeartbeatRequest.LowestSupportedVersion,
                 ShareGroupHeartbeatRequest.HighestSupportedVersion);
-            var heartbeatStarted = _telemetryMetrics?.HeartbeatStarted() ?? -1;
+            long heartbeatStarted = _telemetryMetrics?.HeartbeatStarted() ?? -1;
             response = await connection.SendAsync<ShareGroupHeartbeatRequest, ShareGroupHeartbeatResponse>(
                 request, version, cancellationToken).ConfigureAwait(false);
             _telemetryMetrics?.HeartbeatCompleted(heartbeatStarted);
@@ -568,7 +568,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         // without that topic and stays pending; a background metadata refresh runs meanwhile, and
         // a later heartbeat processes it again once metadata resolves more of its topics.
         // A heartbeat without an assignment, and nothing pending, reads one field more than before.
-        var assignment = response.Assignment;
+        ShareGroupHeartbeatAssignment? assignment = response.Assignment;
         if (assignment is null)
         {
             if (_unresolvedAssignment is null)
@@ -594,7 +594,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     /// </summary>
     private ShareGroupHeartbeatAssignment? GetPendingAssignmentToRetry()
     {
-        var pending = _unresolvedAssignment;
+        ShareGroupHeartbeatAssignment? pending = _unresolvedAssignment;
         if (pending is null)
         {
             return null;
@@ -619,9 +619,9 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         IReadOnlyList<ShareGroupHeartbeatTopicPartitions> topics)
     {
         var names = new Dictionary<Guid, string>(topics.Count);
-        for (var i = 0; i < topics.Count; i++)
+        for (int i = 0; i < topics.Count; i++)
         {
-            if (PendingAssignmentTopics.TryResolve(snapshot, resolvedNames, topics[i].TopicId, out var name))
+            if (PendingAssignmentTopics.TryResolve(snapshot, resolvedNames, topics[i].TopicId, out string? name))
             {
                 names[topics[i].TopicId] = name;
             }
@@ -733,18 +733,18 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     private void ProcessShareGroupAssignmentCore(ShareGroupHeartbeatAssignment assignment)
     {
         var newAssignment = new HashSet<TopicPartition>();
-        var retry = ReferenceEquals(assignment, _unresolvedAssignment);
-        var counted = retry && _unresolvedAssignmentCounted;
+        bool retry = ReferenceEquals(assignment, _unresolvedAssignment);
+        bool counted = retry && _unresolvedAssignmentCounted;
         // Resolve against one snapshot, recorded below: an update during processing makes the next
         // heartbeat process the assignment again.
-        var snapshot = _metadataManager.Metadata.CaptureSnapshot();
+        ClusterMetadataSnapshot snapshot = _metadataManager.Metadata.CaptureSnapshot();
         // A topic this pending assignment already resolved keeps its name if the snapshot drops it.
-        var resolvedNames = retry ? _unresolvedResolvedNames : null;
-        var unknownTopics = 0;
+        IReadOnlyDictionary<Guid, string>? resolvedNames = retry ? _unresolvedResolvedNames : null;
+        int unknownTopics = 0;
 
-        foreach (var tp in assignment.TopicPartitions)
+        foreach (ShareGroupHeartbeatTopicPartitions tp in assignment.TopicPartitions)
         {
-            if (!PendingAssignmentTopics.TryResolve(snapshot, resolvedNames, tp.TopicId, out var topicName))
+            if (!PendingAssignmentTopics.TryResolve(snapshot, resolvedNames, tp.TopicId, out string? topicName))
             {
                 // Warn once per assignment; the retries on later heartbeats stay quiet.
                 if (!retry)
@@ -756,7 +756,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
                 continue;
             }
 
-            foreach (var partition in tp.Partitions)
+            foreach (int partition in tp.Partitions)
             {
                 newAssignment.Add(new TopicPartition(topicName, partition));
             }
@@ -782,7 +782,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             _unresolvedRefresher.Request();
         }
 
-        var oldAssignment = _assignedPartitions;
+        HashSet<TopicPartition> oldAssignment = _assignedPartitions;
 
         if (newAssignment.Count == oldAssignment.Count && newAssignment.SetEquals(oldAssignment))
         {
@@ -854,12 +854,12 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             }
 
             LogEnsureActiveGroupStarted(_options.GroupId, _state);
-            var startedAt = Stopwatch.GetTimestamp();
+            long startedAt = Stopwatch.GetTimestamp();
             // Reuse SessionTimeoutMs as the client-side join deadline. This is the broker's
             // inactivity timeout (default 45s), not a dedicated join timeout — but it provides
             // a reasonable upper bound for how long a join may go without a successful heartbeat.
             var timeout = TimeSpan.FromMilliseconds(_options.SessionTimeoutMs);
-            var retryFailureCount = 0;
+            int retryFailureCount = 0;
             _joinRebalanceRecorded = false;
             Exception? lastJoinFailure = null;
 
@@ -872,7 +872,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
 
                 if (Stopwatch.GetElapsedTime(startedAt) > timeout)
                 {
-                    var message =
+                    string message =
                         $"Failed to join share group '{_options.GroupId}' within timeout ({_options.SessionTimeoutMs}ms)";
                     throw lastJoinFailure is null
                         ? new KafkaTimeoutException(
@@ -890,7 +890,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
 
                     // A heartbeat loop from the previous membership can still fail and invalidate
                     // the field after the lookup; join against the coordinator that was found.
-                    var coordinatorId = _coordinatorId;
+                    int coordinatorId = _coordinatorId;
                     if (coordinatorId < 0)
                     {
                         throw new GroupException(
@@ -1022,8 +1022,8 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     {
         // Consecutive transient failures (coordinator unreachable or moving). While nonzero the
         // loop re-discovers the coordinator itself and beats on the retry backoff.
-        var transientFailureCount = 0;
-        var heartbeatCoordinatorId = -1;
+        int transientFailureCount = 0;
+        int heartbeatCoordinatorId = -1;
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -1132,7 +1132,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     /// </summary>
     private bool TryKeepHeartbeating(Exception exception, int heartbeatCoordinatorId)
     {
-        var transient = exception is GroupException groupException
+        bool transient = exception is GroupException groupException
             ? IsRetriableCoordinatorError(groupException.ErrorCode)
             : IsRetriableJoinFailure(exception);
         if (!transient || _state != CoordinatorState.Stable)
@@ -1140,7 +1140,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             return false;
         }
 
-        var sinceLastSuccess = Stopwatch.GetElapsedTime(Volatile.Read(ref _lastSuccessfulHeartbeatTimestamp));
+        TimeSpan sinceLastSuccess = Stopwatch.GetElapsedTime(Volatile.Read(ref _lastSuccessfulHeartbeatTimestamp));
         if (sinceLastSuccess >= TimeSpan.FromMilliseconds(_options.SessionTimeoutMs))
         {
             return false;
@@ -1157,7 +1157,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
 
     private int GetHeartbeatDelayMs(int transientFailureCount)
     {
-        var heartbeatDelayMs = _heartbeatIntervalMs;
+        int heartbeatDelayMs = _heartbeatIntervalMs;
         return transientFailureCount > 0
             ? Math.Min(heartbeatDelayMs, CalculateRequestRetryBackoff(transientFailureCount))
             : heartbeatDelayMs;
@@ -1184,7 +1184,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
 
         try
         {
-            var memberId = _memberId;
+            string? memberId = _memberId;
             if (memberId is not { Length: > 0 } || _leftGroup)
             {
                 return;
@@ -1219,10 +1219,10 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
                 await FindCoordinatorAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            using var connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
                 _coordinatorId, _getCoordinationConnectionIndex(), cancellationToken)
                 .ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            IKafkaConnection connection = connectionLease.Connection;
 
             var request = new ShareGroupHeartbeatRequest
             {
@@ -1231,14 +1231,14 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
                 MemberEpoch = -1
             };
 
-            var version = _metadataManager.GetNegotiatedApiVersion(
+            short version = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 ApiKey.ShareGroupHeartbeat,
                 ShareGroupHeartbeatRequest.LowestSupportedVersion,
                 ShareGroupHeartbeatRequest.HighestSupportedVersion);
 
-            var heartbeatStarted = _telemetryMetrics?.HeartbeatStarted() ?? -1;
-            var response = await connection.SendAsync<ShareGroupHeartbeatRequest, ShareGroupHeartbeatResponse>(
+            long heartbeatStarted = _telemetryMetrics?.HeartbeatStarted() ?? -1;
+            ShareGroupHeartbeatResponse response = await connection.SendAsync<ShareGroupHeartbeatRequest, ShareGroupHeartbeatResponse>(
                 request, version, cancellationToken).ConfigureAwait(false);
             _telemetryMetrics?.HeartbeatCompleted(heartbeatStarted);
 

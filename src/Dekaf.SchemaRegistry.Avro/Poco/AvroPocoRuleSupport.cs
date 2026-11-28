@@ -19,7 +19,7 @@ internal static class AvroPocoRuleSupport
     internal const string SwitchName = "Dekaf.SchemaRegistry.Avro.Poco.RulesSupport.IsSupported";
 
     private static readonly bool s_switchEnabled =
-        !AppContext.TryGetSwitch(SwitchName, out var enabled) || enabled;
+        !AppContext.TryGetSwitch(SwitchName, out bool enabled) || enabled;
 
     /// <summary>
     /// Whether generated POCO serializers may run rules, inline validation and migrations. The trimmer

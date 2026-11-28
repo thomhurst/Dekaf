@@ -434,6 +434,7 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
                 }
             ]);
         }
+
         await KafkaContainer.WaitForTopicReadyAsync(topic);
 
         await using var producer = await Kafka.CreateProducer<string, string>()

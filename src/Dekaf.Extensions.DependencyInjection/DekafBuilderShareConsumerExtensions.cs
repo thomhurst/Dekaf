@@ -198,11 +198,11 @@ public static class DekafBuilderShareConsumerExtensions
         Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>> configure,
         Action<DeadLetterQueueBuilder>? configureDeadLetterQueue)
     {
-        var stateKey = new object();
+        object stateKey = new object();
         builder.Services.AddKeyedSingleton<Registration<TKey, TValue>>(stateKey, (provider, _) =>
         {
             var consumerBuilder = new ShareConsumerBuilder<TKey, TValue>();
-            var loggerFactory = provider.GetService<ILoggerFactory>();
+            ILoggerFactory? loggerFactory = provider.GetService<ILoggerFactory>();
             if (loggerFactory is not null)
             {
                 consumerBuilder.WithLoggerFactory(loggerFactory);

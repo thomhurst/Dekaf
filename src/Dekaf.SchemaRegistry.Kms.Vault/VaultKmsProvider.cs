@@ -87,10 +87,10 @@ public sealed class VaultKmsProvider : ISchemaRegistryKmsProvider
             throw new SchemaRegistryKmsException("Vault Transit wrap failed. Key material cannot be empty.");
         }
 
-        var key = ResolveKey(keyReference);
+        VaultKeyReference key = ResolveKey(keyReference);
         try
         {
-            var ciphertext = await _client.EncryptAsync(
+            byte[] ciphertext = await _client.EncryptAsync(
                     _vaultAddress,
                     key.MountPoint,
                     key.KeyName,
@@ -127,10 +127,10 @@ public sealed class VaultKmsProvider : ISchemaRegistryKmsProvider
                 "Vault Transit unwrap failed. Encrypted key material cannot be empty.");
         }
 
-        var key = ResolveKey(keyReference);
+        VaultKeyReference key = ResolveKey(keyReference);
         try
         {
-            var plaintext = await _client.DecryptAsync(
+            byte[] plaintext = await _client.DecryptAsync(
                     _vaultAddress,
                     key.MountPoint,
                     key.KeyName,
@@ -164,7 +164,7 @@ public sealed class VaultKmsProvider : ISchemaRegistryKmsProvider
         }
 
         if (string.IsNullOrWhiteSpace(keyReference.KmsKeyId)
-            || !Uri.TryCreate(keyReference.KmsKeyId, UriKind.Absolute, out var keyUri)
+            || !Uri.TryCreate(keyReference.KmsKeyId, UriKind.Absolute, out Uri? keyUri)
             || keyUri.Scheme is not ("http" or "https")
             || keyUri.UserInfo.Length != 0
             || keyUri.Query.Length != 0
@@ -181,7 +181,7 @@ public sealed class VaultKmsProvider : ISchemaRegistryKmsProvider
                 "Vault key identifier authority does not match the configured Vault address.");
         }
 
-        var escapedSegments = keyUri.AbsolutePath.Split('/');
+        string[] escapedSegments = keyUri.AbsolutePath.Split('/');
         if (escapedSegments.Length < 4
             || escapedSegments[0].Length != 0
             || escapedSegments.AsSpan(1).Contains(string.Empty))
@@ -190,7 +190,7 @@ public sealed class VaultKmsProvider : ISchemaRegistryKmsProvider
                 "Vault key identifier path must use '<mount>/keys/<key-name>'.");
         }
 
-        var keyName = DecodePathSegment(escapedSegments[^1]);
+        string keyName = DecodePathSegment(escapedSegments[^1]);
         if (string.IsNullOrWhiteSpace(keyName) || keyName.Contains('/'))
         {
             throw new SchemaRegistryKmsException("Vault Transit key name is invalid.");
@@ -202,14 +202,14 @@ public sealed class VaultKmsProvider : ISchemaRegistryKmsProvider
                 "Vault key identifier path must use '<mount>/keys/<key-name>'.");
         }
 
-        var mountSegmentCount = escapedSegments.Length - 3;
-        var mountSegments = new string[mountSegmentCount];
-        for (var index = 0; index < mountSegments.Length; index++)
+        int mountSegmentCount = escapedSegments.Length - 3;
+        string[] mountSegments = new string[mountSegmentCount];
+        for (int index = 0; index < mountSegments.Length; index++)
         {
             mountSegments[index] = DecodePathSegment(escapedSegments[index + 1]);
         }
 
-        var mountPoint = string.Join('/', mountSegments);
+        string mountPoint = string.Join('/', mountSegments);
         try
         {
             mountPoint = VaultTransitHttpClient.NormalizeMountPoint(mountPoint);
@@ -224,7 +224,7 @@ public sealed class VaultKmsProvider : ISchemaRegistryKmsProvider
 
     private static string DecodePathSegment(string segment)
     {
-        var decoded = Uri.UnescapeDataString(segment);
+        string decoded = Uri.UnescapeDataString(segment);
         if (decoded.Contains('/'))
         {
             throw new SchemaRegistryKmsException("Vault key identifier contains an invalid path segment.");

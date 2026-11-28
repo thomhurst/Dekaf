@@ -13,7 +13,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
         IEnumerable<NewTopic> topics, CreateTopicsOptions? options = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var items = AdminClient.SnapshotDetailedTopics(topics);
+        List<CreateTopicData> items = AdminClient.SnapshotDetailedTopics(topics);
         return ExecuteInMemoryMutationAsync(items, static item => item.Name, static item => (item.Name, null),
             item => _cluster.CreateTopicDetailed(item, options?.ValidateOnly ?? false), options?.TimeoutMs ?? 30000, cancellationToken);
     }
@@ -23,7 +23,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
         IEnumerable<string> topicNames, DeleteTopicsOptions? options = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var names = AdminClient.SnapshotMutationKeys(topicNames, nameof(topicNames), static name => ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(topicNames)));
+        List<string> names = AdminClient.SnapshotMutationKeys(topicNames, nameof(topicNames), static name => ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(topicNames)));
         return ExecuteInMemoryMutationAsync(names, static name => name, static name => (name, null),
             name => _cluster.DeleteTopic(name) ? ErrorCode.None : ErrorCode.UnknownTopicOrPartition,
             options?.TimeoutMs ?? 30000, cancellationToken);
@@ -34,7 +34,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
         IEnumerable<Guid> topicIds, DeleteTopicsOptions? options = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var ids = AdminClient.SnapshotMutationKeys(topicIds, nameof(topicIds), static id =>
+        List<Guid> ids = AdminClient.SnapshotMutationKeys(topicIds, nameof(topicIds), static id =>
         {
             if (id == Guid.Empty)
             {
@@ -52,7 +52,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
     {
         ArgumentNullException.ThrowIfNull(newPartitionCounts);
         cancellationToken.ThrowIfCancellationRequested();
-        var topics = AdminClient.BuildPartitionCountTopics(newPartitionCounts);
+        Dictionary<string, NewPartitions> topics = AdminClient.BuildPartitionCountTopics(newPartitionCounts);
         return CreatePartitionsDetailedAsync(topics, cancellationToken: cancellationToken);
     }
 
@@ -63,7 +63,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
     {
         ArgumentNullException.ThrowIfNull(newPartitions);
         cancellationToken.ThrowIfCancellationRequested();
-        var topics = AdminClient.BuildPartitionExpansionTopics(newPartitions);
+        List<CreatePartitionsTopic> topics = AdminClient.BuildPartitionExpansionTopics(newPartitions);
         return ExecuteInMemoryMutationAsync(topics, static topic => topic.Name, static topic => (topic.Name, null),
             topic =>
             {
@@ -78,7 +78,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
         AlterPartitionReassignmentsOptions? options = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var items = AdminClient.SnapshotDetailedReassignments(reassignments);
+        List<KeyValuePair<TopicPartition, int[]?>> items = AdminClient.SnapshotDetailedReassignments(reassignments);
         return ExecuteInMemoryMutationAsync(items, static item => item.Key,
             static item => (item.Key.Topic, (int?)item.Key.Partition),
             item => _cluster.AlterPartitionReassignmentDetailed(item.Key, item.Value),
@@ -109,13 +109,13 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
             deadline.CancelAfter(timeoutMs);
         }
 
-        var token = deadline.Token;
+        CancellationToken token = deadline.Token;
         if (shareGroupId is not null)
         {
-            var groupResult = await CheckShareGroupMutationAsync(shareGroupId, allowMissingShareGroup, deadline, timeoutMs, cancellationToken).ConfigureAwait(false);
+            AdminMutationResult groupResult = await CheckShareGroupMutationAsync(shareGroupId, allowMissingShareGroup, deadline, timeoutMs, cancellationToken).ConfigureAwait(false);
             if (!groupResult.IsSuccess)
             {
-                foreach (var item in items)
+                foreach (TItem item in items)
                 {
                     results.Add(key(item), groupResult);
                 }
@@ -124,10 +124,10 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
             }
         }
 
-        foreach (var item in items)
+        foreach (TItem item in items)
         {
-            var identifier = key(item);
-            for (var attempt = 0; ; attempt++)
+            TKey identifier = key(item);
+            for (int attempt = 0; ; attempt++)
             {
                 AdminMutationResult result;
                 try
@@ -139,7 +139,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
                     }
                     else
                     {
-                        var target = scope(item);
+                        (string? Topic, int? Partition) target = scope(item);
                         await ApplyAdminFaultAsync(token, target.Topic, target.Partition, getGroupId?.Invoke(item) ?? shareGroupId).ConfigureAwait(false);
                     }
 
@@ -153,7 +153,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
                 }
                 catch (Exception exception) when (AdminClient.IsDetailedMutationFailure(exception))
                 {
-                    var failure = AdminClient.MutationFailure(exception, deadline, timeoutMs, "Detailed admin mutation", cancellationToken);
+                    Exception failure = AdminClient.MutationFailure(exception, deadline, timeoutMs, "Detailed admin mutation", cancellationToken);
                     if (exception is KafkaException { ErrorCode: { } code } brokerFailure)
                     {
                         result = AdminMutationResult.FromResponse(code, brokerFailure.Message);
@@ -167,7 +167,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
                 }
 
                 results[identifier] = result;
-                var canRetry = shareGroupId is null && getGroupId is null ? AdminMutationResult.IsSafeControllerRetry(result) : AdminMutationResult.IsSafeCoordinatorRetry(result);
+                bool canRetry = shareGroupId is null && getGroupId is null ? AdminMutationResult.IsSafeControllerRetry(result) : AdminMutationResult.IsSafeCoordinatorRetry(result);
                 if (!canRetry || attempt >= RetryHelper.MaxRetries || token.IsCancellationRequested)
                 {
                     break;

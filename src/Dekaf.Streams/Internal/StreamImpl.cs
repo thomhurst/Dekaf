@@ -47,19 +47,19 @@ internal sealed class StreamImpl<TKey, TValue>(
     public IStream<TKey, TValue> Merge(IStream<TKey, TValue> other)
     {
         ArgumentNullException.ThrowIfNull(other);
-        var otherImpl = other as StreamImpl<TKey, TValue>
+        StreamImpl<TKey, TValue> otherImpl = other as StreamImpl<TKey, TValue>
             ?? throw new TopologyException("The stream was not created by a StreamsBuilder.");
         if (!ReferenceEquals(otherImpl.Builder, builder))
         {
             throw new TopologyException("The stream belongs to another StreamsBuilder. A topology is built from one builder.");
         }
 
-        var merge = builder.Add(new MergeNode<TKey, TValue>(builder.AutoName("merge")));
+        MergeNode<TKey, TValue> merge = builder.Add(new MergeNode<TKey, TValue>(builder.AutoName("merge")));
         node.AddDownstream(merge);
         otherImpl.Node.AddDownstream(merge);
 
         // The merged stream is partitioned by key only when both inputs are.
-        var mergedKeySerde = otherImpl.KeySerde is null ? null : keySerde;
+        ISerde<TKey>? mergedKeySerde = otherImpl.KeySerde is null ? null : keySerde;
         return new StreamImpl<TKey, TValue>(builder, merge, mergedKeySerde, valueSerde);
     }
 
@@ -67,7 +67,7 @@ internal sealed class StreamImpl<TKey, TValue>(
     {
         ArgumentNullException.ThrowIfNull(keySerde);
         ArgumentNullException.ThrowIfNull(valueSerde);
-        var source = ThroughRepartitionTopic(builder.RegisterName(name), keySerde, valueSerde);
+        SourceNode<TKey, TValue> source = ThroughRepartitionTopic(builder.RegisterName(name), keySerde, valueSerde);
         return new StreamImpl<TKey, TValue>(builder, source, keySerde, valueSerde);
     }
 
@@ -121,7 +121,7 @@ internal sealed class StreamImpl<TKey, TValue>(
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(stores);
         builder.RegisterName(name);
-        foreach (var store in stores)
+        foreach (StoreDefinition store in stores)
         {
             if (store.Name != name)
             {
@@ -142,7 +142,7 @@ internal sealed class StreamImpl<TKey, TValue>(
     {
         ArgumentNullException.ThrowIfNull(stateSerde);
         ArgumentNullException.ThrowIfNull(handler);
-        var store = Stores.KeyValue(name, RequireKeySerde("Process with per-key state"), stateSerde);
+        StoreDefinition store = Stores.KeyValue(name, RequireKeySerde("Process with per-key state"), stateSerde);
         return Process(name, () => new StatefulProcessor<TKey, TValue, TState, TKeyOut, TValueOut>(name, handler), store);
     }
 
@@ -160,7 +160,7 @@ internal sealed class StreamImpl<TKey, TValue>(
     /// <summary>Writes the stream to an internal repartition topic and returns the node that reads it back.</summary>
     internal SourceNode<TKey, TValue> ThroughRepartitionTopic(string name, ISerde<TKey> keySerde, ISerde<TValue> valueSerde)
     {
-        var topic = TopicNames.Repartition(builder.ApplicationId, name);
+        string topic = TopicNames.Repartition(builder.ApplicationId, name);
         node.AddDownstream(builder.Add(new SinkNode<TKey, TValue>(
             builder.AutoName("repartition-sink"), topic, keySerde, valueSerde, isRepartition: true)));
         return builder.Add(new SourceNode<TKey, TValue>(
@@ -182,7 +182,7 @@ internal sealed class StreamImpl<TKey, TValue>(
         Func<TValue, TTableValue?, bool, TResult>? leftJoiner)
     {
         ArgumentNullException.ThrowIfNull(table);
-        var tableImpl = table as TableImpl<TKey, TTableValue>
+        TableImpl<TKey, TTableValue> tableImpl = table as TableImpl<TKey, TTableValue>
             ?? throw new TopologyException("The table was not created by a StreamsBuilder.");
         if (!ReferenceEquals(tableImpl.Builder, builder))
         {
@@ -222,8 +222,8 @@ internal sealed class GroupedStreamImpl<TKey, TValue>(
         ArgumentNullException.ThrowIfNull(initializer);
         ArgumentNullException.ThrowIfNull(aggregator);
         ArgumentNullException.ThrowIfNull(aggregateSerde);
-        var input = Input(builder.RegisterName(name));
-        var node = builder.Add(new AggregateNode<TKey, TValue, TAggregate>(
+        StreamNode<TKey, TValue> input = Input(builder.RegisterName(name));
+        AggregateNode<TKey, TValue, TAggregate> node = builder.Add(new AggregateNode<TKey, TValue, TAggregate>(
             name, TopicNames.Changelog(builder.ApplicationId, name), keySerde, aggregateSerde, initializer, aggregator));
         input.AddDownstream(node);
         return new TableImpl<TKey, TAggregate>(builder, node, name, keySerde, aggregateSerde);
@@ -233,8 +233,8 @@ internal sealed class GroupedStreamImpl<TKey, TValue>(
     {
         ArgumentNullException.ThrowIfNull(reducer);
         ArgumentNullException.ThrowIfNull(valueSerde);
-        var input = Input(builder.RegisterName(name));
-        var node = builder.Add(new ReduceNode<TKey, TValue>(
+        StreamNode<TKey, TValue> input = Input(builder.RegisterName(name));
+        ReduceNode<TKey, TValue> node = builder.Add(new ReduceNode<TKey, TValue>(
             name, TopicNames.Changelog(builder.ApplicationId, name), keySerde, valueSerde, reducer));
         input.AddDownstream(node);
         return new TableImpl<TKey, TValue>(builder, node, name, keySerde, valueSerde);
@@ -275,8 +275,8 @@ internal sealed class WindowedStreamImpl<TKey, TValue>(
         ArgumentNullException.ThrowIfNull(initializer);
         ArgumentNullException.ThrowIfNull(aggregator);
         ArgumentNullException.ThrowIfNull(aggregateSerde);
-        var input = grouped.Input(builder.RegisterName(name));
-        var node = builder.Add(new WindowAggregateNode<TKey, TValue, TAggregate>(
+        StreamNode<TKey, TValue> input = grouped.Input(builder.RegisterName(name));
+        WindowAggregateNode<TKey, TValue, TAggregate> node = builder.Add(new WindowAggregateNode<TKey, TValue, TAggregate>(
             name,
             TopicNames.Changelog(builder.ApplicationId, name),
             windows,

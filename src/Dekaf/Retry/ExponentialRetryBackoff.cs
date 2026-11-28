@@ -41,11 +41,11 @@ internal static class ExponentialRetryBackoff
             return 0;
         }
 
-        var effectiveMaximumDelayMs = Math.Max(initialDelayMs, maximumDelayMs);
-        var exponent = Math.Min(Math.Max(failureCount - 1, 0), MaximumExponent);
-        var exponentialDelayMs = initialDelayMs * Math.Pow(2, exponent);
-        var cappedDelayMs = Math.Min(effectiveMaximumDelayMs, exponentialDelayMs);
-        var unitRandom = double.IsNaN(randomValue) ? 0.5 : Math.Clamp(randomValue, 0, 1);
+        double effectiveMaximumDelayMs = Math.Max(initialDelayMs, maximumDelayMs);
+        int exponent = Math.Min(Math.Max(failureCount - 1, 0), MaximumExponent);
+        double exponentialDelayMs = initialDelayMs * Math.Pow(2, exponent);
+        double cappedDelayMs = Math.Min(effectiveMaximumDelayMs, exponentialDelayMs);
+        double unitRandom = double.IsNaN(randomValue) ? 0.5 : Math.Clamp(randomValue, 0, 1);
         return cappedDelayMs * (MinimumJitterFactor + (unitRandom * JitterFactorRange));
     }
 
@@ -61,14 +61,14 @@ internal static class ExponentialRetryBackoff
             return 0;
         }
 
-        var effectiveMaximumDelayMs = Math.Max(initialDelayMs, maximumDelayMs);
-        var maximumExponent = Math.Min(
+        double effectiveMaximumDelayMs = Math.Max(initialDelayMs, maximumDelayMs);
+        double maximumExponent = Math.Min(
             Math.Log(effectiveMaximumDelayMs / initialDelayMs, 2),
             MaximumExponent);
-        var boundedExponent = Math.Min(Math.Max(exponent, 0), maximumExponent);
-        var exponentialDelayMs = initialDelayMs * Math.Pow(2, boundedExponent);
-        var unitRandom = double.IsNaN(randomValue) ? 0.5 : Math.Clamp(randomValue, 0, 1);
-        var jitteredDelayMs = exponentialDelayMs
+        double boundedExponent = Math.Min(Math.Max(exponent, 0), maximumExponent);
+        double exponentialDelayMs = initialDelayMs * Math.Pow(2, boundedExponent);
+        double unitRandom = double.IsNaN(randomValue) ? 0.5 : Math.Clamp(randomValue, 0, 1);
+        double jitteredDelayMs = exponentialDelayMs
             * (MinimumJitterFactor + (unitRandom * JitterFactorRange));
         return Math.Min(effectiveMaximumDelayMs, jitteredDelayMs);
     }

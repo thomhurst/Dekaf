@@ -141,7 +141,7 @@ public class OutboxMessage
         ArgumentOutOfRangeException.ThrowIfLessThan(bucketCount, 1);
 
         var messageId = Guid.NewGuid();
-        var traceActivity = Activity.Current is { IdFormat: ActivityIdFormat.W3C } current
+        Activity? traceActivity = Activity.Current is { IdFormat: ActivityIdFormat.W3C } current
             && headers?.GetFirst(TraceContextPropagator.TraceparentHeader) is null
                 ? current
                 : null;
@@ -154,8 +154,8 @@ public class OutboxMessage
             headers = headers is null ? new Headers() : new Headers(headers);
         }
 
-        var keyBytes = SerializeComponent(topic, key, keySerializer, headers, SerializationComponent.Key);
-        var valueBytes = SerializeComponent(topic, value, valueSerializer, headers, SerializationComponent.Value);
+        byte[]? keyBytes = SerializeComponent(topic, key, keySerializer, headers, SerializationComponent.Key);
+        byte[]? valueBytes = SerializeComponent(topic, value, valueSerializer, headers, SerializationComponent.Value);
         if (traceActivity is not null)
         {
             AddTraceContext(headers!, traceActivity);

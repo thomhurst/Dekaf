@@ -13,8 +13,8 @@ public sealed partial class InMemoryAdminClient : IClassicGroupDescriptionAdminC
         ArgumentNullException.ThrowIfNull(groupIds);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var groups = AdminClient.ValidateClassicGroupIds(groupIds, cancellationToken);
-        var opts = options ?? new DescribeClassicGroupsOptions();
+        string[] groups = AdminClient.ValidateClassicGroupIds(groupIds, cancellationToken);
+        DescribeClassicGroupsOptions opts = options ?? new DescribeClassicGroupsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         if (groups.Length == 0)
         {
@@ -24,7 +24,7 @@ public sealed partial class InMemoryAdminClient : IClassicGroupDescriptionAdminC
         return ExecuteWithTimeoutAsync<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>>(async token =>
         {
             var results = new Dictionary<string, ClassicGroupDescriptionResult>(groups.Length, StringComparer.Ordinal);
-            foreach (var group in groups)
+            foreach (string group in groups)
             {
                 try
                 {

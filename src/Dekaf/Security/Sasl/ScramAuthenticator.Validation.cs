@@ -8,18 +8,18 @@ public sealed partial class ScramAuthenticator
     {
         var result = new ParsedMessage();
         ulong seen = 0;
-        var attributeIndex = 0;
+        int attributeIndex = 0;
         while (!message.IsEmpty)
         {
-            var separator = message.IndexOf(',');
-            var part = separator < 0 ? message : message[..separator];
+            int separator = message.IndexOf(',');
+            ReadOnlySpan<char> part = separator < 0 ? message : message[..separator];
             if (part.Length < 2 || part[1] != '=')
             {
                 throw new AuthenticationException("Malformed SCRAM attribute");
             }
 
-            var name = part[0];
-            var bit = name switch
+            char name = part[0];
+            int bit = name switch
             {
                 >= 'A' and <= 'Z' => name - 'A',
                 >= 'a' and <= 'z' => name - 'a' + 26,
@@ -35,7 +35,7 @@ public sealed partial class ScramAuthenticator
                 throw new AuthenticationException("Unsupported mandatory SCRAM extension");
             }
 
-            var mask = 1UL << bit;
+            ulong mask = 1UL << bit;
             if ((seen & mask) != 0)
             {
                 throw new AuthenticationException("Duplicate SCRAM attribute");
@@ -43,8 +43,8 @@ public sealed partial class ScramAuthenticator
 
             seen |= mask;
 
-            var value = part[2..];
-            var allowsEmptyBase64 = serverFirst
+            ReadOnlySpan<char> value = part[2..];
+            bool allowsEmptyBase64 = serverFirst
                 ? attributeIndex == 1 && name == 's'
                 : attributeIndex == 0 && name == 'v';
             if (value.IndexOf('\0') >= 0 || (value.IsEmpty && !allowsEmptyBase64))
@@ -114,10 +114,10 @@ public sealed partial class ScramAuthenticator
             throw new AuthenticationException("SCRAM iteration count must be a positive decimal integer");
         }
 
-        var count = 0;
-        for (var index = 0; index < value.Length; index++)
+        int count = 0;
+        for (int index = 0; index < value.Length; index++)
         {
-            var digit = value[index] - '0';
+            int digit = value[index] - '0';
             if ((uint)digit > 9 || count > (int.MaxValue - digit) / 10)
             {
                 throw new AuthenticationException("Invalid or out-of-range SCRAM iteration count");
@@ -146,15 +146,15 @@ public sealed partial class ScramAuthenticator
             return Array.Empty<byte>();
         }
 
-        var padding = 0;
+        int padding = 0;
         if (value[^1] == '=')
         {
             padding = value[^2] == '=' ? 2 : 1;
         }
 
-        var payloadLength = value.Length - padding;
-        var last = 0;
-        for (var index = 0; index < payloadLength; index++)
+        int payloadLength = value.Length - padding;
+        int last = 0;
+        for (int index = 0; index < payloadLength; index++)
         {
             last = Base64Value(value[index]);
             if (last < 0)

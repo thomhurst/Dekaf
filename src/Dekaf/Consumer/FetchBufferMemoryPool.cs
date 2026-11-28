@@ -36,7 +36,7 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
     {
         get
         {
-            var elapsed = Stopwatch.GetTimestamp() - _createdTimestamp;
+            long elapsed = Stopwatch.GetTimestamp() - _createdTimestamp;
             return elapsed <= 0
                 ? 0
                 : Math.Min(100, GetDepletedTimestampTicks() * 100d / elapsed);
@@ -53,7 +53,7 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
 
         while (true)
         {
-            var used = Interlocked.Read(ref _usedBytes);
+            long used = Interlocked.Read(ref _usedBytes);
             // One response larger than the configured pool may proceed only when it is
             // the sole reservation. Kafka permits the first record batch to cross fetch
             // limits so consumers can always make progress.
@@ -62,7 +62,7 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
                 return false;
             }
 
-            var updated = used + bytes;
+            long updated = used + bytes;
             if (updated < used)
             {
                 throw new OverflowException("Fetch buffer memory reservation overflowed");
@@ -109,7 +109,7 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
                 await _memoryAvailable.WaitAsync(cancellationToken).ConfigureAwait(false);
 
                 ConsumePendingWake();
-                var reserved = TryReserve(bytes);
+                bool reserved = TryReserve(bytes);
                 SignalNextWaiter(currentWaiterIncluded: true);
 
                 if (reserved)
@@ -139,7 +139,7 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(bytes, 1);
 
-        var used = Interlocked.Add(ref _usedBytes, -bytes);
+        long used = Interlocked.Add(ref _usedBytes, -bytes);
         if (used < 0)
         {
             Interlocked.Add(ref _usedBytes, bytes);
@@ -167,7 +167,7 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
 
     private void EndDepletion()
     {
-        var started = Interlocked.Exchange(ref _depletedStartTimestamp, 0);
+        long started = Interlocked.Exchange(ref _depletedStartTimestamp, 0);
         if (started != 0)
         {
             Interlocked.Add(ref _depletedTimestampTicks, Stopwatch.GetTimestamp() - started);
@@ -176,8 +176,8 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
 
     private long GetDepletedTimestampTicks()
     {
-        var ticks = Interlocked.Read(ref _depletedTimestampTicks);
-        var started = Volatile.Read(ref _depletedStartTimestamp);
+        long ticks = Interlocked.Read(ref _depletedTimestampTicks);
+        long started = Volatile.Read(ref _depletedStartTimestamp);
         return started == 0 ? ticks : ticks + Stopwatch.GetTimestamp() - started;
     }
 
@@ -203,10 +203,10 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
         // A capacity change grants at most one attempt per waiter. The final waiter
         // consumes the budget without re-signaling, so insufficient capacity sleeps
         // until another Release instead of bouncing the semaphore indefinitely.
-        var pending = Volatile.Read(ref _pendingWakeCount);
+        int pending = Volatile.Read(ref _pendingWakeCount);
         while (pending < waiterCount)
         {
-            var observed = Interlocked.CompareExchange(
+            int observed = Interlocked.CompareExchange(
                 ref _pendingWakeCount,
                 waiterCount,
                 pending);
@@ -222,7 +222,7 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void WakeWaitersAfterCapacityChanged()
     {
-        var waiterCount = Volatile.Read(ref _waiterCount);
+        int waiterCount = Volatile.Read(ref _waiterCount);
         if (waiterCount <= 0)
         {
             return;
@@ -234,10 +234,10 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
 
     private void ConsumePendingWake()
     {
-        var pending = Volatile.Read(ref _pendingWakeCount);
+        int pending = Volatile.Read(ref _pendingWakeCount);
         while (pending > 0)
         {
-            var observed = Interlocked.CompareExchange(
+            int observed = Interlocked.CompareExchange(
                 ref _pendingWakeCount,
                 pending - 1,
                 pending);
@@ -252,7 +252,7 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
 
     private void SignalNextWaiter(bool currentWaiterIncluded)
     {
-        var minimumWaiterCount = currentWaiterIncluded ? 1 : 0;
+        int minimumWaiterCount = currentWaiterIncluded ? 1 : 0;
         if (Volatile.Read(ref _pendingWakeCount) > 0
             && Volatile.Read(ref _waiterCount) > minimumWaiterCount)
         {
@@ -268,7 +268,7 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
         }
 
         EndDepletion();
-        var waiterCount = Volatile.Read(ref _waiterCount);
+        int waiterCount = Volatile.Read(ref _waiterCount);
         if (waiterCount > 0)
         {
             EnsurePendingWakes(waiterCount);
@@ -297,7 +297,7 @@ internal sealed class FetchBufferMemoryReservation : IResponseMemoryReservation
         FetchBufferMemoryPool pool,
         long reservedBytes)
     {
-        var owner = s_pool.Rent();
+        FetchBufferMemoryReservation owner = s_pool.Rent();
         owner._pool = pool;
         owner._reservedBytes = reservedBytes;
         owner._disposed = 0;

@@ -18,14 +18,14 @@ public sealed partial class AdminClient
         cancellationToken.ThrowIfCancellationRequested();
 
         var requests = new Dictionary<string, IReadOnlyList<TopicPartition>?>(groupSpecs.Count, StringComparer.Ordinal);
-        foreach (var (groupId, spec) in groupSpecs)
+        foreach ((string? groupId, ListStreamsGroupOffsetsSpec? spec) in groupSpecs)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
             ArgumentNullException.ThrowIfNull(spec);
             requests.Add(groupId, ValidateDistinctPartitions(spec.TopicPartitions, nameof(groupSpecs)));
         }
 
-        var opts = options ?? new ListStreamsGroupOffsetsOptions();
+        ListStreamsGroupOffsetsOptions opts = options ?? new ListStreamsGroupOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         if (requests.Count == 0)
         {
@@ -50,9 +50,9 @@ public sealed partial class AdminClient
         ArgumentNullException.ThrowIfNull(offsets);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var offsetList = offsets.ToArray();
+        TopicPartitionOffset[] offsetList = offsets.ToArray();
         var seen = new HashSet<TopicPartition>();
-        foreach (var offset in offsetList)
+        foreach (TopicPartitionOffset offset in offsetList)
         {
             var partition = new TopicPartition(offset.Topic, offset.Partition);
             ValidateTopicPartition(partition, nameof(offsets));
@@ -63,7 +63,7 @@ public sealed partial class AdminClient
             }
         }
 
-        var opts = options ?? new AlterStreamsGroupOffsetsOptions();
+        AlterStreamsGroupOffsetsOptions opts = options ?? new AlterStreamsGroupOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         if (offsetList.Length == 0)
         {
@@ -87,8 +87,8 @@ public sealed partial class AdminClient
         ArgumentNullException.ThrowIfNull(partitions);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var partitionList = ValidateDistinctPartitions(partitions, nameof(partitions))!;
-        var opts = options ?? new DeleteStreamsGroupOffsetsOptions();
+        IReadOnlyList<TopicPartition> partitionList = ValidateDistinctPartitions(partitions, nameof(partitions))!;
+        DeleteStreamsGroupOffsetsOptions opts = options ?? new DeleteStreamsGroupOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         if (partitionList.Count == 0)
         {
@@ -110,9 +110,9 @@ public sealed partial class AdminClient
         ArgumentNullException.ThrowIfNull(groupIds);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var groupIdList = groupIds.ToArray();
+        string[] groupIdList = groupIds.ToArray();
         var uniqueGroupIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var groupId in groupIdList)
+        foreach (string groupId in groupIdList)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
             if (!uniqueGroupIds.Add(groupId))
@@ -121,7 +121,7 @@ public sealed partial class AdminClient
             }
         }
 
-        var opts = options ?? new DeleteStreamsGroupsOptions();
+        DeleteStreamsGroupsOptions opts = options ?? new DeleteStreamsGroupsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         if (groupIdList.Length == 0)
         {
@@ -147,7 +147,7 @@ public sealed partial class AdminClient
         var retryErrors = new Dictionary<string, Protocol.ErrorCode>(requests.Count, StringComparer.Ordinal);
         var retryResults = new Dictionary<string, StreamsGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
         var mappingRetryResults = new Dictionary<string, StreamsGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
-        foreach (var (groupId, partitions) in requests)
+        foreach ((string? groupId, IReadOnlyList<TopicPartition>? partitions) in requests)
         {
             if (partitions is { Count: 0 })
             {
@@ -162,7 +162,7 @@ public sealed partial class AdminClient
                 retryErrors.Clear();
                 Exception? retryFailure = null;
                 var groupsByCoordinator = new Dictionary<int, List<string>>();
-                foreach (var groupId in requests.Keys)
+                foreach (string groupId in requests.Keys)
                 {
                     if (results.ContainsKey(groupId))
                     {
@@ -189,7 +189,7 @@ public sealed partial class AdminClient
                         continue;
                     }
 
-                    if (!groupsByCoordinator.TryGetValue(coordinatorId, out var coordinatorGroups))
+                    if (!groupsByCoordinator.TryGetValue(coordinatorId, out List<string>? coordinatorGroups))
                     {
                         coordinatorGroups = [];
                         groupsByCoordinator[coordinatorId] = coordinatorGroups;
@@ -198,18 +198,18 @@ public sealed partial class AdminClient
                     coordinatorGroups.Add(groupId);
                 }
 
-                foreach (var (coordinatorId, coordinatorGroups) in groupsByCoordinator)
+                foreach ((int coordinatorId, List<string>? coordinatorGroups) in groupsByCoordinator)
                 {
                     try
                     {
-                        using var connectionLease = await _connectionPool.LeaseConnectionAsync(
+                        using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(
                             coordinatorId,
                             cancellationToken).ConfigureAwait(false);
-                        var connection = connectionLease.Connection;
-                        var highestVersion = coordinatorGroups.Any(groupId => requests[groupId] is null)
+                        IKafkaConnection connection = connectionLease.Connection;
+                        short highestVersion = coordinatorGroups.Any(groupId => requests[groupId] is null)
                             ? (short)(OffsetFetchRequest.TopicIdVersion - 1)
                             : OffsetFetchRequest.HighestSupportedVersion;
-                        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                        short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                             connection,
                             Protocol.ApiKey.OffsetFetch,
                             requireStable
@@ -219,11 +219,11 @@ public sealed partial class AdminClient
 
                         if (apiVersion < 8)
                         {
-                            foreach (var groupId in coordinatorGroups)
+                            foreach (string groupId in coordinatorGroups)
                             {
                                 try
                                 {
-                                    var failure = await ListStreamsGroupOffsetsBatchAsync(
+                                    Exception? failure = await ListStreamsGroupOffsetsBatchAsync(
                                         connection,
                                         [groupId],
                                         requests,
@@ -247,7 +247,7 @@ public sealed partial class AdminClient
                         }
                         else
                         {
-                            var failure = await ListStreamsGroupOffsetsBatchAsync(
+                            Exception? failure = await ListStreamsGroupOffsetsBatchAsync(
                                 connection,
                                 coordinatorGroups,
                                 requests,
@@ -265,8 +265,8 @@ public sealed partial class AdminClient
                     catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
                         !cancellationToken.IsCancellationRequested)
                     {
-                        var errorCode = GetRetryErrorCode(exception);
-                        foreach (var groupId in coordinatorGroups)
+                        ErrorCode errorCode = GetRetryErrorCode(exception);
+                        foreach (string groupId in coordinatorGroups)
                         {
                             if (!results.ContainsKey(groupId))
                             {
@@ -289,23 +289,23 @@ public sealed partial class AdminClient
         catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
             !cancellationToken.IsCancellationRequested)
         {
-            foreach (var (groupId, result) in mappingRetryResults)
+            foreach ((string? groupId, StreamsGroupOffsetsResult? result) in mappingRetryResults)
             {
                 results.TryAdd(groupId, result);
             }
 
-            foreach (var (groupId, result) in retryResults)
+            foreach ((string? groupId, StreamsGroupOffsetsResult? result) in retryResults)
             {
                 results.TryAdd(groupId, result);
             }
 
-            foreach (var (groupId, errorCode) in retryErrors)
+            foreach ((string? groupId, ErrorCode errorCode) in retryErrors)
             {
                 results.TryAdd(groupId, GroupOffsetsError(groupId, errorCode));
             }
 
-            var fallbackError = GetRetryErrorCode(exception);
-            foreach (var groupId in requests.Keys)
+            ErrorCode fallbackError = GetRetryErrorCode(exception);
+            foreach (string groupId in requests.Keys)
             {
                 results.TryAdd(groupId, GroupOffsetsError(groupId, fallbackError));
             }
@@ -334,15 +334,15 @@ public sealed partial class AdminClient
         var mappingFailuresByGroup = new Dictionary<string, KafkaException?>(groupIds.Count, StringComparer.Ordinal);
         var requestGroups = new List<OffsetFetchRequestGroup>(groupIds.Count);
         Exception? retryFailure = null;
-        foreach (var groupId in groupIds)
+        foreach (string groupId in groupIds)
         {
-            var topics = BuildOffsetFetchTopics(
+            IReadOnlyList<OffsetFetchRequestTopic>? topics = BuildOffsetFetchTopics(
                 requests[groupId],
                 apiVersion,
                 nameof(ListStreamsGroupOffsetsAsync),
-                out var topicMap,
-                out var mappingErrors,
-                out var mappingFailure);
+                out OffsetTopicIdRequestMap? topicMap,
+                out Dictionary<TopicPartition, ErrorCode>? mappingErrors,
+                out Errors.KafkaException? mappingFailure);
             if (mappingErrors is not null && !retryResults.ContainsKey(groupId))
             {
                 mappingRetryResults[groupId] = GroupOffsetsPartitionErrors(
@@ -379,10 +379,10 @@ public sealed partial class AdminClient
             return retryFailure;
         }
 
-        var sentGroupIds = requestGroups.Select(static group => group.GroupId).ToArray();
+        string[] sentGroupIds = requestGroups.Select(static group => group.GroupId).ToArray();
 
-        var firstGroup = requestGroups[0];
-        var response = await connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
+        OffsetFetchRequestGroup firstGroup = requestGroups[0];
+        OffsetFetchResponse response = await connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
             new OffsetFetchRequest
             {
                 GroupId = firstGroup.GroupId,
@@ -395,8 +395,8 @@ public sealed partial class AdminClient
 
         if (apiVersion < 8)
         {
-            var groupId = sentGroupIds[0];
-            var failure = CaptureListStreamsGroupResult(
+            string groupId = sentGroupIds[0];
+            Exception? failure = CaptureListStreamsGroupResult(
                 groupId,
                 response.ErrorCode,
                 response.Topics ?? [],
@@ -411,7 +411,7 @@ public sealed partial class AdminClient
             {
                 retryErrors[groupId] = GetRetryErrorCode(failure);
                 if (mappingFailuresByGroup[groupId] is not null &&
-                    retryResults.TryGetValue(groupId, out var retryResult))
+                    retryResults.TryGetValue(groupId, out StreamsGroupOffsetsResult? retryResult))
                 {
                     mappingRetryResults[groupId] = retryResult;
                 }
@@ -429,7 +429,7 @@ public sealed partial class AdminClient
 
         var requestedGroupIds = new HashSet<string>(sentGroupIds, StringComparer.Ordinal);
         var responseGroupIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var group in response.Groups ?? [])
+        foreach (OffsetFetchResponseGroup group in response.Groups ?? [])
         {
             if (!requestedGroupIds.Contains(group.GroupId))
             {
@@ -437,7 +437,7 @@ public sealed partial class AdminClient
             }
 
             responseGroupIds.Add(group.GroupId);
-            var failure = CaptureListStreamsGroupResult(
+            Exception? failure = CaptureListStreamsGroupResult(
                 group.GroupId,
                 group.ErrorCode,
                 group.Topics,
@@ -452,7 +452,7 @@ public sealed partial class AdminClient
             {
                 retryErrors[group.GroupId] = GetRetryErrorCode(failure);
                 if (mappingFailuresByGroup[group.GroupId] is not null &&
-                    retryResults.TryGetValue(group.GroupId, out var retryResult))
+                    retryResults.TryGetValue(group.GroupId, out StreamsGroupOffsetsResult? retryResult))
                 {
                     mappingRetryResults[group.GroupId] = retryResult;
                 }
@@ -467,7 +467,7 @@ public sealed partial class AdminClient
             retryFailure ??= failure;
         }
 
-        foreach (var groupId in sentGroupIds)
+        foreach (string groupId in sentGroupIds)
         {
             if (!responseGroupIds.Contains(groupId))
             {
@@ -496,12 +496,12 @@ public sealed partial class AdminClient
             return;
         }
 
-        if (retryResults.TryGetValue(groupId, out var retryResult))
+        if (retryResults.TryGetValue(groupId, out StreamsGroupOffsetsResult? retryResult))
         {
             retryResults[groupId] = GroupOffsetsError(groupId, errorCode, retryResult.Offsets);
         }
 
-        if (mappingRetryResults.TryGetValue(groupId, out var mappingRetryResult))
+        if (mappingRetryResults.TryGetValue(groupId, out StreamsGroupOffsetsResult? mappingRetryResult))
         {
             mappingRetryResults[groupId] = GroupOffsetsError(groupId, errorCode, mappingRetryResult.Offsets);
         }
@@ -546,7 +546,7 @@ public sealed partial class AdminClient
         var offsets = new Dictionary<TopicPartition, StreamsGroupOffsetDescription>();
         if (mappingErrors is not null)
         {
-            foreach (var (topicPartition, errorCode) in mappingErrors)
+            foreach ((TopicPartition topicPartition, ErrorCode errorCode) in mappingErrors)
             {
                 offsets[topicPartition] = new StreamsGroupOffsetDescription
                 {
@@ -558,10 +558,10 @@ public sealed partial class AdminClient
             }
         }
 
-        var responseSnapshot = topicMap?.CaptureResponseSnapshot();
+        ClusterMetadataSnapshot? responseSnapshot = topicMap?.CaptureResponseSnapshot();
         Exception? retryFailure = mappingFailure;
         Protocol.ErrorCode? responseMismatchError = null;
-        foreach (var topic in responseTopics)
+        foreach (OffsetFetchResponseTopic topic in responseTopics)
         {
             string topicName;
             try
@@ -585,7 +585,7 @@ public sealed partial class AdminClient
                 continue;
             }
 
-            foreach (var partition in topic.Partitions)
+            foreach (OffsetFetchResponsePartition partition in topic.Partitions)
             {
                 var topicPartition = new TopicPartition(topicName, partition.PartitionIndex);
                 if (requested is not null && !requested.Contains(topicPartition))
@@ -620,7 +620,7 @@ public sealed partial class AdminClient
 
         if (requested is not null)
         {
-            foreach (var topicPartition in requested)
+            foreach (TopicPartition topicPartition in requested)
             {
                 if (!offsets.ContainsKey(topicPartition))
                 {
@@ -657,7 +657,7 @@ public sealed partial class AdminClient
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         var results = new Dictionary<TopicPartition, StreamsGroupOffsetOperationResult>(offsets.Count);
-        var requestedPartitions = offsets
+        TopicPartition[] requestedPartitions = offsets
             .Select(static offset => new TopicPartition(offset.Topic, offset.Partition))
             .ToArray();
         var retryErrors = new Dictionary<TopicPartition, Protocol.ErrorCode>(offsets.Count);
@@ -679,27 +679,27 @@ public sealed partial class AdminClient
                     return CompletePartitionResults(requestedPartitions, results, errorCode);
                 }
 
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.OffsetCommit,
                     OffsetCommitRequest.LowestSupportedVersion,
                     OffsetCommitRequest.HighestSupportedVersion);
 
-                var pendingOffsets = offsets
+                TopicPartitionOffset[] pendingOffsets = offsets
                     .Where(offset => !results.ContainsKey(new TopicPartition(offset.Topic, offset.Partition)))
                     .ToArray();
-                var topics = BuildOffsetCommitTopics(
+                IReadOnlyList<OffsetCommitRequestTopic> topics = BuildOffsetCommitTopics(
                     pendingOffsets,
                     apiVersion,
                     nameof(AlterStreamsGroupOffsetsAsync),
-                    out var topicMap,
-                    out var mappingErrors,
-                    out var mappingFailure);
+                    out OffsetTopicIdRequestMap? topicMap,
+                    out Dictionary<TopicPartition, ErrorCode>? mappingErrors,
+                    out Errors.KafkaException? mappingFailure);
                 if (mappingErrors is not null)
                 {
-                    foreach (var (topicPartition, errorCode) in mappingErrors)
+                    foreach ((TopicPartition topicPartition, ErrorCode errorCode) in mappingErrors)
                     {
                         retryErrors[topicPartition] = errorCode;
                     }
@@ -715,7 +715,7 @@ public sealed partial class AdminClient
                     return OrderPartitionResults(requestedPartitions, results);
                 }
 
-                var response = await connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
+                OffsetCommitResponse response = await connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                     new OffsetCommitRequest
                     {
                         GroupId = groupId,
@@ -727,7 +727,7 @@ public sealed partial class AdminClient
                     cancellationToken).ConfigureAwait(false);
 
                 var pending = new HashSet<TopicPartition>();
-                foreach (var offset in pendingOffsets)
+                foreach (TopicPartitionOffset offset in pendingOffsets)
                 {
                     var partition = new TopicPartition(offset.Topic, offset.Partition);
                     if (!results.ContainsKey(partition))
@@ -736,10 +736,10 @@ public sealed partial class AdminClient
                     }
                 }
 
-                var responseSnapshot = topicMap?.CaptureResponseSnapshot();
+                ClusterMetadataSnapshot? responseSnapshot = topicMap?.CaptureResponseSnapshot();
                 Exception? retryFailure = mappingFailure;
                 Protocol.ErrorCode? responseMismatchError = null;
-                foreach (var topic in response.Topics)
+                foreach (OffsetCommitResponseTopic topic in response.Topics)
                 {
                     string topicName;
                     try
@@ -758,7 +758,7 @@ public sealed partial class AdminClient
                         continue;
                     }
 
-                    foreach (var partition in topic.Partitions)
+                    foreach (OffsetCommitResponsePartition partition in topic.Partitions)
                     {
                         var topicPartition = new TopicPartition(topicName, partition.PartitionIndex);
                         if (!pending.Remove(topicPartition))
@@ -785,7 +785,7 @@ public sealed partial class AdminClient
 
                 if (retryFailure is not null)
                 {
-                    foreach (var topicPartition in pending)
+                    foreach (TopicPartition topicPartition in pending)
                     {
                         retryErrors.TryAdd(
                             topicPartition,
@@ -795,7 +795,7 @@ public sealed partial class AdminClient
                     throw retryFailure;
                 }
 
-                foreach (var topicPartition in pending)
+                foreach (TopicPartition topicPartition in pending)
                 {
                     results[topicPartition] = PartitionResult(
                         topicPartition,
@@ -808,7 +808,7 @@ public sealed partial class AdminClient
         catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
             !cancellationToken.IsCancellationRequested)
         {
-            foreach (var (topicPartition, errorCode) in retryErrors)
+            foreach ((TopicPartition topicPartition, ErrorCode errorCode) in retryErrors)
             {
                 results.TryAdd(topicPartition, PartitionResult(topicPartition, errorCode));
             }
@@ -833,7 +833,7 @@ public sealed partial class AdminClient
             return await WithCountedRetryAsync<IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult>>(async () =>
             {
                 retryErrors.Clear();
-                var pending = partitions.Where(partition => !results.ContainsKey(partition)).ToArray();
+                TopicPartition[] pending = partitions.Where(partition => !results.ContainsKey(partition)).ToArray();
                 int coordinatorId;
                 try
                 {
@@ -846,9 +846,9 @@ public sealed partial class AdminClient
                     return CompletePartitionResults(partitions, results, errorCode);
                 }
 
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.OffsetDelete,
                     OffsetDeleteRequest.LowestSupportedVersion,
@@ -876,8 +876,8 @@ public sealed partial class AdminClient
                         ambiguousPartitions.UnionWith(pending);
                     }
 
-                    var errorCode = GetRetryErrorCode(exception);
-                    foreach (var topicPartition in pending)
+                    ErrorCode errorCode = GetRetryErrorCode(exception);
+                    foreach (TopicPartition topicPartition in pending)
                     {
                         retryErrors[topicPartition] = errorCode;
                     }
@@ -885,7 +885,7 @@ public sealed partial class AdminClient
                     throw;
                 }
 
-                var groupError = response.ErrorCode;
+                ErrorCode groupError = response.ErrorCode;
                 if (groupError.IsRetriable() || groupError.RequiresMetadataRefresh())
                 {
                     if (MayHaveAppliedDespiteError(groupError))
@@ -893,7 +893,7 @@ public sealed partial class AdminClient
                         ambiguousPartitions.UnionWith(pending);
                     }
 
-                    foreach (var topicPartition in pending)
+                    foreach (TopicPartition topicPartition in pending)
                     {
                         retryErrors[topicPartition] = groupError;
                     }
@@ -910,9 +910,9 @@ public sealed partial class AdminClient
                 Exception? retryFailure = null;
                 if (groupError != Protocol.ErrorCode.None)
                 {
-                    foreach (var topicPartition in pending)
+                    foreach (TopicPartition topicPartition in pending)
                     {
-                        var errorCode = groupError == Protocol.ErrorCode.GroupIdNotFound &&
+                        ErrorCode errorCode = groupError == Protocol.ErrorCode.GroupIdNotFound &&
                                         ambiguousPartitions.Contains(topicPartition)
                             ? Protocol.ErrorCode.None
                             : groupError;
@@ -921,10 +921,10 @@ public sealed partial class AdminClient
                 }
                 else
                 {
-                    var missing = pending.ToHashSet();
-                    foreach (var topic in response.Topics)
+                    HashSet<TopicPartition> missing = pending.ToHashSet();
+                    foreach (OffsetDeleteResponseTopic topic in response.Topics)
                     {
-                        foreach (var partition in topic.Partitions)
+                        foreach (OffsetDeleteResponsePartition partition in topic.Partitions)
                         {
                             var topicPartition = new TopicPartition(topic.Name, partition.PartitionIndex);
                             if (!missing.Remove(topicPartition))
@@ -956,7 +956,7 @@ public sealed partial class AdminClient
 
                     if (retryFailure is not null)
                     {
-                        foreach (var topicPartition in missing)
+                        foreach (TopicPartition topicPartition in missing)
                         {
                             retryErrors[topicPartition] = Protocol.ErrorCode.UnknownServerError;
                         }
@@ -964,7 +964,7 @@ public sealed partial class AdminClient
                         throw retryFailure;
                     }
 
-                    foreach (var topicPartition in missing)
+                    foreach (TopicPartition topicPartition in missing)
                     {
                         results[topicPartition] = PartitionResult(topicPartition, Protocol.ErrorCode.UnknownServerError);
                     }
@@ -976,7 +976,7 @@ public sealed partial class AdminClient
         catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
             !cancellationToken.IsCancellationRequested)
         {
-            foreach (var (topicPartition, errorCode) in retryErrors)
+            foreach ((TopicPartition topicPartition, ErrorCode errorCode) in retryErrors)
             {
                 results.TryAdd(topicPartition, PartitionResult(topicPartition, errorCode));
             }
@@ -1002,7 +1002,7 @@ public sealed partial class AdminClient
                 retryErrors.Clear();
                 Exception? retryFailure = null;
                 var groupsByCoordinator = new Dictionary<int, List<string>>();
-                foreach (var groupId in groupIds)
+                foreach (string groupId in groupIds)
                 {
                     if (results.ContainsKey(groupId))
                     {
@@ -1031,7 +1031,7 @@ public sealed partial class AdminClient
                         continue;
                     }
 
-                    if (!groupsByCoordinator.TryGetValue(coordinatorId, out var coordinatorGroups))
+                    if (!groupsByCoordinator.TryGetValue(coordinatorId, out List<string>? coordinatorGroups))
                     {
                         coordinatorGroups = [];
                         groupsByCoordinator[coordinatorId] = coordinatorGroups;
@@ -1040,24 +1040,24 @@ public sealed partial class AdminClient
                     coordinatorGroups.Add(groupId);
                 }
 
-                foreach (var (coordinatorId, coordinatorGroups) in groupsByCoordinator)
+                foreach ((int coordinatorId, List<string>? coordinatorGroups) in groupsByCoordinator)
                 {
                     // Set once the frame write starts. A failure before it sent nothing, so the
                     // batch's GROUP_ID_NOT_FOUND on a retry would not mean it was deleted.
                     writeContext.Reset();
                     try
                     {
-                        using var connectionLease = await _connectionPool.LeaseConnectionAsync(
+                        using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(
                             coordinatorId,
                             cancellationToken).ConfigureAwait(false);
-                        var connection = connectionLease.Connection;
-                        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                        IKafkaConnection connection = connectionLease.Connection;
+                        short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                             connection,
                             Protocol.ApiKey.DeleteGroups,
                             DeleteGroupsRequest.LowestSupportedVersion,
                             DeleteGroupsRequest.HighestSupportedVersion);
 
-                        var response = await SendObservingWriteAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
+                        DeleteGroupsResponse response = await SendObservingWriteAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
                             writeContext,
                             connection,
                             new DeleteGroupsRequest { GroupsNames = coordinatorGroups },
@@ -1065,14 +1065,14 @@ public sealed partial class AdminClient
                             cancellationToken).ConfigureAwait(false);
 
                         var requested = new HashSet<string>(coordinatorGroups, StringComparer.Ordinal);
-                        foreach (var groupResult in response.Results)
+                        foreach (DeleteGroupsResponseResult groupResult in response.Results)
                         {
                             if (!requested.Contains(groupResult.GroupId))
                             {
                                 continue;
                             }
 
-                            var errorCode = groupResult.ErrorCode;
+                            ErrorCode errorCode = groupResult.ErrorCode;
                             if (errorCode.IsRetriable() || errorCode.RequiresMetadataRefresh())
                             {
                                 if (MayHaveAppliedDespiteError(errorCode))
@@ -1114,8 +1114,8 @@ public sealed partial class AdminClient
                             ambiguousGroups.UnionWith(coordinatorGroups);
                         }
 
-                        var errorCode = GetRetryErrorCode(exception);
-                        foreach (var groupId in coordinatorGroups)
+                        ErrorCode errorCode = GetRetryErrorCode(exception);
+                        foreach (string groupId in coordinatorGroups)
                         {
                             retryErrors[groupId] = DeleteGroupResult(groupId, errorCode);
                         }
@@ -1135,7 +1135,7 @@ public sealed partial class AdminClient
         catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
             !cancellationToken.IsCancellationRequested)
         {
-            foreach (var (groupId, result) in retryErrors)
+            foreach ((string? groupId, DeleteStreamsGroupResult? result) in retryErrors)
             {
                 results.TryAdd(groupId, result);
             }
@@ -1160,13 +1160,13 @@ public sealed partial class AdminClient
             return null;
         }
 
-        var groups = partitions.GroupBy(static partition => partition.Topic).ToArray();
-        var requestTopicMap = apiVersion >= OffsetFetchRequest.TopicIdVersion
+        IGrouping<string, TopicPartition>[] groups = partitions.GroupBy(static partition => partition.Topic).ToArray();
+        OffsetTopicIdRequestMap? requestTopicMap = apiVersion >= OffsetFetchRequest.TopicIdVersion
             ? new OffsetTopicIdRequestMap(_metadataManager.Metadata, groups.Length)
             : null;
         topicMap = requestTopicMap;
         var topics = new List<OffsetFetchRequestTopic>(groups.Length);
-        foreach (var group in groups)
+        foreach (IGrouping<string, TopicPartition> group in groups)
         {
             Guid topicId;
             try
@@ -1177,8 +1177,8 @@ public sealed partial class AdminClient
             {
                 mappingFailure ??= exception;
                 mappingErrors ??= [];
-                var errorCode = exception.ErrorCode ?? Protocol.ErrorCode.UnknownTopicId;
-                foreach (var partition in group)
+                ErrorCode errorCode = exception.ErrorCode ?? Protocol.ErrorCode.UnknownTopicId;
+                foreach (TopicPartition partition in group)
                 {
                     mappingErrors[partition] = errorCode;
                 }
@@ -1205,15 +1205,15 @@ public sealed partial class AdminClient
         out Dictionary<TopicPartition, Protocol.ErrorCode>? mappingErrors,
         out KafkaException? mappingFailure)
     {
-        var groups = offsets.GroupBy(static offset => offset.Topic).ToArray();
-        var requestTopicMap = apiVersion >= OffsetCommitRequest.TopicIdVersion
+        IGrouping<string, TopicPartitionOffset>[] groups = offsets.GroupBy(static offset => offset.Topic).ToArray();
+        OffsetTopicIdRequestMap? requestTopicMap = apiVersion >= OffsetCommitRequest.TopicIdVersion
             ? new OffsetTopicIdRequestMap(_metadataManager.Metadata, groups.Length)
             : null;
         topicMap = requestTopicMap;
         mappingErrors = null;
         mappingFailure = null;
         var topics = new List<OffsetCommitRequestTopic>(groups.Length);
-        foreach (var group in groups)
+        foreach (IGrouping<string, TopicPartitionOffset> group in groups)
         {
             Guid topicId;
             try
@@ -1224,8 +1224,8 @@ public sealed partial class AdminClient
             {
                 mappingFailure ??= exception;
                 mappingErrors ??= [];
-                var errorCode = exception.ErrorCode ?? Protocol.ErrorCode.UnknownTopicId;
-                foreach (var offset in group)
+                ErrorCode errorCode = exception.ErrorCode ?? Protocol.ErrorCode.UnknownTopicId;
+                foreach (TopicPartitionOffset offset in group)
                 {
                     mappingErrors[new TopicPartition(offset.Topic, offset.Partition)] = errorCode;
                 }
@@ -1275,9 +1275,9 @@ public sealed partial class AdminClient
             return null;
         }
 
-        var result = partitions.ToArray();
+        TopicPartition[] result = partitions.ToArray();
         var seen = new HashSet<TopicPartition>();
-        foreach (var partition in result)
+        foreach (TopicPartition partition in result)
         {
             ValidateTopicPartition(partition, paramName);
             if (!seen.Add(partition))
@@ -1305,7 +1305,7 @@ public sealed partial class AdminClient
         IReadOnlyDictionary<string, StreamsGroupOffsetsResult> results)
     {
         var ordered = new Dictionary<string, StreamsGroupOffsetsResult>(results.Count, StringComparer.Ordinal);
-        foreach (var groupId in groupIds)
+        foreach (string groupId in groupIds)
         {
             ordered[groupId] = results[groupId];
         }
@@ -1345,7 +1345,7 @@ public sealed partial class AdminClient
         var offsets = new Dictionary<TopicPartition, StreamsGroupOffsetDescription>(partitions?.Count ?? 0);
         if (partitions is not null)
         {
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 offsets[partition] = new StreamsGroupOffsetDescription
                 {
@@ -1370,7 +1370,7 @@ public sealed partial class AdminClient
         IReadOnlyDictionary<string, DeleteStreamsGroupResult> results)
     {
         var ordered = new Dictionary<string, DeleteStreamsGroupResult>(results.Count, StringComparer.Ordinal);
-        foreach (var groupId in groupIds)
+        foreach (string groupId in groupIds)
         {
             ordered[groupId] = results[groupId];
         }
@@ -1382,7 +1382,7 @@ public sealed partial class AdminClient
         IReadOnlyList<string> groupIds,
         Dictionary<string, DeleteStreamsGroupResult> results)
     {
-        foreach (var groupId in groupIds)
+        foreach (string groupId in groupIds)
         {
             results.TryAdd(
                 groupId,
@@ -1417,7 +1417,7 @@ public sealed partial class AdminClient
         Dictionary<TopicPartition, StreamsGroupOffsetOperationResult> results,
         Protocol.ErrorCode fallbackError)
     {
-        foreach (var topicPartition in partitions)
+        foreach (TopicPartition topicPartition in partitions)
         {
             results.TryAdd(topicPartition, PartitionResult(topicPartition, fallbackError));
         }
@@ -1430,7 +1430,7 @@ public sealed partial class AdminClient
         IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> results)
     {
         var ordered = new Dictionary<TopicPartition, StreamsGroupOffsetOperationResult>(results.Count);
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             ordered[partition] = results[partition];
         }

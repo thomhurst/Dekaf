@@ -34,7 +34,7 @@ public static class HealthCheckExtensions
         IEnumerable<string>? tags = null,
         DekafConsumerHealthCheckOptions? options = null)
     {
-        var healthCheckOptions = options ?? new DekafConsumerHealthCheckOptions();
+        DekafConsumerHealthCheckOptions healthCheckOptions = options ?? new DekafConsumerHealthCheckOptions();
 
         return builder.Add(new HealthCheckRegistration(
             name,
@@ -69,7 +69,7 @@ public static class HealthCheckExtensions
         IEnumerable<string>? tags = null,
         DekafProducerHealthCheckOptions? options = null)
     {
-        var healthCheckOptions = options ?? new DekafProducerHealthCheckOptions();
+        DekafProducerHealthCheckOptions healthCheckOptions = options ?? new DekafProducerHealthCheckOptions();
 
         return builder.Add(new HealthCheckRegistration(
             name,
@@ -100,7 +100,7 @@ public static class HealthCheckExtensions
         IEnumerable<string>? tags = null,
         DekafBrokerHealthCheckOptions? options = null)
     {
-        var healthCheckOptions = options ?? new DekafBrokerHealthCheckOptions();
+        DekafBrokerHealthCheckOptions healthCheckOptions = options ?? new DekafBrokerHealthCheckOptions();
 
         return builder.Add(new HealthCheckRegistration(
             name,
@@ -133,7 +133,7 @@ public static class HealthCheckExtensions
         DekafConsumerHealthCheckOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(serviceKey);
-        var healthCheckOptions = options ?? new DekafConsumerHealthCheckOptions();
+        DekafConsumerHealthCheckOptions healthCheckOptions = options ?? new DekafConsumerHealthCheckOptions();
 
         return builder.Add(new HealthCheckRegistration(
             name,
@@ -166,7 +166,7 @@ public static class HealthCheckExtensions
         DekafProducerHealthCheckOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(serviceKey);
-        var healthCheckOptions = options ?? new DekafProducerHealthCheckOptions();
+        DekafProducerHealthCheckOptions healthCheckOptions = options ?? new DekafProducerHealthCheckOptions();
 
         return builder.Add(new HealthCheckRegistration(
             name,
@@ -197,7 +197,7 @@ public static class HealthCheckExtensions
         DekafBrokerHealthCheckOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(serviceKey);
-        var healthCheckOptions = options ?? new DekafBrokerHealthCheckOptions();
+        DekafBrokerHealthCheckOptions healthCheckOptions = options ?? new DekafBrokerHealthCheckOptions();
 
         return builder.Add(new HealthCheckRegistration(
             name,

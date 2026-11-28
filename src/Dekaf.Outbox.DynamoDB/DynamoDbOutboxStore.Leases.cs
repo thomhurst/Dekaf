@@ -28,23 +28,23 @@ public sealed partial class DynamoDbOutboxStore
     {
         // A bucket without an item was never claimed: free, like a released one.
         var leases = new DynamoDbLeaseState[request.BucketCount];
-        var seenExpiry = new long[request.BucketCount];
+        long[] seenExpiry = new long[request.BucketCount];
         var activeRelayIds = new List<string>();
         var staleRelayIds = new List<string>();
-        var activeCutoff = now - request.LeaseDuration.Ticks;
-        var staleCutoff = now - (request.LeaseDuration.Ticks * HeartbeatPruneFactor);
+        long activeCutoff = now - request.LeaseDuration.Ticks;
+        long staleCutoff = now - (request.LeaseDuration.Ticks * HeartbeatPruneFactor);
 
-        await foreach (var item in QueryCoordinationAsync(sortKeyPrefix: null, cancellationToken).ConfigureAwait(false))
+        await foreach (Dictionary<string, AttributeValue> item in QueryCoordinationAsync(sortKeyPrefix: null, cancellationToken).ConfigureAwait(false))
         {
-            var sortKey = item[_schema.SortKeyName].S;
+            string sortKey = item[_schema.SortKeyName].S;
             if (sortKey.StartsWith(DynamoDbOutboxSchema.RelaySortKeyPrefix, StringComparison.Ordinal))
             {
-                var relayId = sortKey[DynamoDbOutboxSchema.RelaySortKeyPrefix.Length..];
-                DynamoDbOutboxSchema.TryReadNumber(item, DynamoDbOutboxSchema.LastSeenUtc, out var lastSeen);
+                string relayId = sortKey[DynamoDbOutboxSchema.RelaySortKeyPrefix.Length..];
+                DynamoDbOutboxSchema.TryReadNumber(item, DynamoDbOutboxSchema.LastSeenUtc, out long lastSeen);
                 // A relay that released its buckets is gone from this moment, whatever its
                 // timestamp says: the record only stays behind to fence its own stragglers,
                 // which is why it is also pruned as soon as it could no longer count as active.
-                var stopped = item.ContainsKey(DynamoDbOutboxSchema.StoppedAtUtc);
+                bool stopped = item.ContainsKey(DynamoDbOutboxSchema.StoppedAtUtc);
                 // Strictly newer than the cutoff, as a lease is expired at its expiry tick:
                 // the last round of a dead relay stops counting when its leases free up.
                 if (!stopped && lastSeen > activeCutoff)
@@ -60,7 +60,7 @@ public sealed partial class DynamoDbOutboxStore
             // must not count towards this relay's share or come back as owned buckets.
             // A lease without an expiry is not one this store wrote; the claim condition
             // accepts it, so it is free rather than stuck with whoever it names.
-            else if (TryReadLease(item, out var bucket, out var owner, out var expiresAt) && bucket < request.BucketCount)
+            else if (TryReadLease(item, out int bucket, out string? owner, out long expiresAt) && bucket < request.BucketCount)
             {
                 leases[bucket] = new DynamoDbLeaseState(owner, expiresAt <= now);
                 seenExpiry[bucket] = expiresAt;
@@ -75,7 +75,7 @@ public sealed partial class DynamoDbOutboxStore
     {
         var names = new Dictionary<string, string> { ["#pk"] = _schema.PartitionKeyName };
         var values = new Dictionary<string, AttributeValue> { [":pk"] = new() { S = _schema.CoordinationPartition } };
-        var keyCondition = "#pk = :pk";
+        string keyCondition = "#pk = :pk";
         if (sortKeyPrefix is not null)
         {
             names["#sk"] = _schema.SortKeyName;
@@ -86,7 +86,7 @@ public sealed partial class DynamoDbOutboxStore
         Dictionary<string, AttributeValue>? startKey = null;
         do
         {
-            var response = await _client.QueryAsync(new QueryRequest
+            QueryResponse response = await _client.QueryAsync(new QueryRequest
             {
                 TableName = _schema.TableName,
                 KeyConditionExpression = keyCondition,
@@ -96,7 +96,7 @@ public sealed partial class DynamoDbOutboxStore
                 ExclusiveStartKey = startKey
             }, cancellationToken).ConfigureAwait(false);
 
-            foreach (var item in response.Items ?? [])
+            foreach (Dictionary<string, AttributeValue> item in response.Items ?? [])
             {
                 yield return item;
             }
@@ -113,7 +113,7 @@ public sealed partial class DynamoDbOutboxStore
         bucket = -1;
         owner = null;
         expiresAt = 0;
-        if (!item.TryGetValue(_schema.SortKeyName, out var sortKey)
+        if (!item.TryGetValue(_schema.SortKeyName, out AttributeValue? sortKey)
             || sortKey.S is not { } value
             || !value.StartsWith(DynamoDbOutboxSchema.LeaseSortKeyPrefix, StringComparison.Ordinal)
             || !int.TryParse(value.AsSpan(DynamoDbOutboxSchema.LeaseSortKeyPrefix.Length), NumberStyles.None,
@@ -124,7 +124,7 @@ public sealed partial class DynamoDbOutboxStore
 
         if (DynamoDbOutboxSchema.TryReadNumber(item, DynamoDbOutboxSchema.ExpiresAtUtc, out expiresAt))
         {
-            owner = item.TryGetValue(DynamoDbOutboxSchema.Owner, out var ownerValue) ? ownerValue.S : null;
+            owner = item.TryGetValue(DynamoDbOutboxSchema.Owner, out AttributeValue? ownerValue) ? ownerValue.S : null;
         }
 
         return true;
@@ -138,12 +138,12 @@ public sealed partial class DynamoDbOutboxStore
         IReadOnlyList<int> buckets, LeaseRequestFactory createRequest, Func<int, long> seenExpiry, LeaseWrite write,
         CancellationToken cancellationToken)
     {
-        var written = new bool[buckets.Count];
+        bool[] written = new bool[buckets.Count];
         await BoundedConcurrency.ForAsync(buckets.Count, _options.MaxConcurrency, async (index, token) =>
         {
             try
             {
-                var bucket = buckets[index];
+                int bucket = buckets[index];
                 await _client.UpdateItemAsync(createRequest(bucket, seenExpiry(bucket), write), token).ConfigureAwait(false);
                 written[index] = true;
             }
@@ -157,7 +157,7 @@ public sealed partial class DynamoDbOutboxStore
 
     private void Collect(IReadOnlyList<int> buckets, bool[] written, List<int> owned, string relayId, bool claimed)
     {
-        for (var index = 0; index < buckets.Count; index++)
+        for (int index = 0; index < buckets.Count; index++)
         {
             if (written[index])
             {
@@ -187,9 +187,9 @@ public sealed partial class DynamoDbOutboxStore
         IReadOnlyList<int> keep, long[] seenExpiry, long expiry, string relayId)
     {
         List<int>? forward = null;
-        for (var index = 0; index < keep.Count; index++)
+        for (int index = 0; index < keep.Count; index++)
         {
-            var bucket = keep[index];
+            int bucket = keep[index];
             if (seenExpiry[bucket] <= expiry)
             {
                 forward?.Add(bucket);
@@ -199,7 +199,7 @@ public sealed partial class DynamoDbOutboxStore
             if (forward is null)
             {
                 forward = new List<int>(keep.Count);
-                for (var earlier = 0; earlier < index; earlier++)
+                for (int earlier = 0; earlier < index; earlier++)
                 {
                     forward.Add(keep[earlier]);
                 }
@@ -341,7 +341,7 @@ public sealed partial class DynamoDbOutboxStore
             RaiseLastHeartbeatSent(now);
         }
 
-        var record = _schema.RelayKey(relayId);
+        Dictionary<string, AttributeValue> record = _schema.RelayKey(relayId);
         record[DynamoDbOutboxSchema.LastSeenUtc] = DynamoDbOutboxSchema.Number(now);
         if (stopped)
         {
@@ -381,10 +381,10 @@ public sealed partial class DynamoDbOutboxStore
     // Acquisition and renewal can run on different threads.
     private void RaiseLastHeartbeatSent(long now)
     {
-        var seen = Volatile.Read(ref _lastHeartbeatSent);
+        long seen = Volatile.Read(ref _lastHeartbeatSent);
         while (now > seen)
         {
-            var current = Interlocked.CompareExchange(ref _lastHeartbeatSent, now, seen);
+            long current = Interlocked.CompareExchange(ref _lastHeartbeatSent, now, seen);
             if (current == seen)
             {
                 return;
@@ -397,10 +397,10 @@ public sealed partial class DynamoDbOutboxStore
     private async Task PruneHeartbeatsAsync(
         List<string> staleRelayIds, long now, OutboxLeaseRequest request, CancellationToken cancellationToken)
     {
-        var dead = DynamoDbOutboxSchema.Number(now - (request.LeaseDuration.Ticks * HeartbeatPruneFactor));
+        AttributeValue dead = DynamoDbOutboxSchema.Number(now - (request.LeaseDuration.Ticks * HeartbeatPruneFactor));
         // A stopped record is only there to refuse the requests of the round its stop
         // cancelled, which are long gone by the time it could no longer count as active.
-        var stopped = DynamoDbOutboxSchema.Number(now - request.LeaseDuration.Ticks);
+        AttributeValue stopped = DynamoDbOutboxSchema.Number(now - request.LeaseDuration.Ticks);
         await BoundedConcurrency.ForAsync(staleRelayIds.Count, _options.MaxConcurrency, async (index, token) =>
         {
             try

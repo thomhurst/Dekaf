@@ -59,7 +59,7 @@ internal sealed class ControllerMetadataManager : IDisposable
     private async ValueTask RefreshAsync(bool force, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        var initializationStartedAt = Stopwatch.GetTimestamp();
+        long initializationStartedAt = Stopwatch.GetTimestamp();
         using var initializationCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (_options.InitTimeoutMs <= 0)
         {
@@ -70,7 +70,7 @@ internal sealed class ControllerMetadataManager : IDisposable
             initializationCts.CancelAfter(_options.InitTimeoutMs);
         }
 
-        var initializationToken = initializationCts.Token;
+        CancellationToken initializationToken = initializationCts.Token;
         try
         {
             await _refreshLock.WaitAsync(initializationToken).ConfigureAwait(false);
@@ -86,38 +86,38 @@ internal sealed class ControllerMetadataManager : IDisposable
 
         try
         {
-            var snapshot = Snapshot;
+            ControllerMetadataSnapshot snapshot = Snapshot;
             if (!force && !IsRefreshDue(snapshot))
             {
                 return;
             }
 
-            var endpoints = BuildRefreshEndpoints(snapshot, _bootstrapEndpoints);
-            var electionFailureCount = 0;
-            var electionPending = false;
+            IReadOnlyList<ControllerEndpoint> endpoints = BuildRefreshEndpoints(snapshot, _bootstrapEndpoints);
+            int electionFailureCount = 0;
+            bool electionPending = false;
             Exception? lastException = null;
             try
             {
                 while (true)
                 {
                     lastException = null;
-                    foreach (var endpoint in endpoints)
+                    foreach (ControllerEndpoint endpoint in endpoints)
                     {
                         try
                         {
                             initializationToken.ThrowIfCancellationRequested();
-                            using var lease = await _connectionPool.LeaseConnectionAsync(
+                            using KafkaConnectionLease lease = await _connectionPool.LeaseConnectionAsync(
                                 endpoint.Host,
                                 endpoint.Port,
                                 initializationToken).ConfigureAwait(false);
                             initializationToken.ThrowIfCancellationRequested();
-                            var connection = lease.Connection;
-                            var version = _versionManager.GetNegotiatedApiVersion(
+                            IKafkaConnection connection = lease.Connection;
+                            short version = _versionManager.GetNegotiatedApiVersion(
                                 connection,
                                 ApiKey.DescribeCluster,
                                 1,
                                 DescribeClusterRequest.HighestSupportedVersion);
-                            var response = await connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
+                            DescribeClusterResponse response = await connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
                                 new DescribeClusterRequest { EndpointType = DescribeClusterEndpointType.Controller },
                                 version,
                                 initializationToken).ConfigureAwait(false);
@@ -147,7 +147,7 @@ internal sealed class ControllerMetadataManager : IDisposable
                             }
 
                             var controllers = new Dictionary<int, ControllerEndpoint>(response.Nodes.Count);
-                            foreach (var node in response.Nodes)
+                            foreach (DescribeClusterNode node in response.Nodes)
                             {
                                 controllers[node.NodeId] = new ControllerEndpoint(node.NodeId, node.Host, node.Port, node.Rack);
                             }
@@ -200,14 +200,14 @@ internal sealed class ControllerMetadataManager : IDisposable
                         ExceptionDispatchInfo.Capture(lastException!).Throw();
                     }
 
-                    var elapsed = Stopwatch.GetElapsedTime(initializationStartedAt);
-                    var remainingMs = _options.InitTimeoutMs - elapsed.TotalMilliseconds;
+                    TimeSpan elapsed = Stopwatch.GetElapsedTime(initializationStartedAt);
+                    double remainingMs = _options.InitTimeoutMs - elapsed.TotalMilliseconds;
                     if (remainingMs <= 0)
                     {
                         throw CreateInitializationTimeout(initializationStartedAt, lastException!);
                     }
 
-                    var backoffMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                    int backoffMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                         _options.RetryBackoffMs,
                         _options.RetryBackoffMaxMs,
                         ++electionFailureCount);
@@ -237,8 +237,8 @@ internal sealed class ControllerMetadataManager : IDisposable
         CancellationToken cancellationToken)
     {
         EnsureSupported(apiKey);
-        var snapshot = Snapshot;
-        if (!snapshot.Controllers.TryGetValue(snapshot.ActiveControllerId, out var endpoint))
+        ControllerMetadataSnapshot snapshot = Snapshot;
+        if (!snapshot.Controllers.TryGetValue(snapshot.ActiveControllerId, out ControllerEndpoint? endpoint))
         {
             throw new KafkaException(ErrorCode.UnknownControllerId, "No active controller endpoint is available.");
         }
@@ -253,7 +253,7 @@ internal sealed class ControllerMetadataManager : IDisposable
         CancellationToken cancellationToken)
     {
         EnsureSupported(apiKey);
-        if (!Snapshot.Controllers.TryGetValue(controllerId, out var endpoint))
+        if (!Snapshot.Controllers.TryGetValue(controllerId, out ControllerEndpoint? endpoint))
         {
             throw new KafkaException(ErrorCode.UnknownControllerId, $"Unknown controller ID: {controllerId}.");
         }
@@ -305,23 +305,23 @@ internal sealed class ControllerMetadataManager : IDisposable
     private static IReadOnlyList<ControllerEndpoint> ParseEndpoints(IReadOnlyList<string> values)
     {
         var endpoints = new List<ControllerEndpoint>(values.Count);
-        foreach (var value in values)
+        foreach (string value in values)
         {
             if (string.IsNullOrWhiteSpace(value))
             {
                 throw InvalidEndpoint(value);
             }
 
-            var colon = value.LastIndexOf(':');
+            int colon = value.LastIndexOf(':');
             if (colon <= 0 || colon == value.Length - 1)
             {
                 throw InvalidEndpoint(value);
             }
 
 #if NETSTANDARD2_0
-            if (!int.TryParse(value.Substring(colon + 1), out var port))
+            if (!int.TryParse(value.Substring(colon + 1), out int port))
 #else
-            if (!int.TryParse(value.AsSpan(colon + 1), out var port))
+            if (!int.TryParse(value.AsSpan(colon + 1), out int port))
 #endif
             {
                 throw InvalidEndpoint(value);
@@ -332,7 +332,7 @@ internal sealed class ControllerMetadataManager : IDisposable
                 throw InvalidEndpoint(value);
             }
 
-            var host = value[..colon];
+            string host = value[..colon];
             if (host.Length > 1 && host[0] == '[' && host[^1] == ']')
             {
                 host = host[1..^1];
@@ -357,7 +357,7 @@ internal sealed class ControllerMetadataManager : IDisposable
 
     private KafkaTimeoutException CreateInitializationTimeout(long startedAt, Exception innerException)
     {
-        var elapsed = Stopwatch.GetElapsedTime(startedAt);
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(startedAt);
         return new KafkaTimeoutException(
             TimeoutKind.Metadata,
             elapsed,
@@ -377,13 +377,13 @@ internal sealed class ControllerMetadataManager : IDisposable
     {
         var result = new List<ControllerEndpoint>(snapshot.Controllers.Count + bootstrapEndpoints.Count);
         var seen = new HashSet<(string Host, int Port)>();
-        if (snapshot.Controllers.TryGetValue(snapshot.ActiveControllerId, out var active))
+        if (snapshot.Controllers.TryGetValue(snapshot.ActiveControllerId, out ControllerEndpoint? active))
         {
             result.Add(active);
             seen.Add((active.Host, active.Port));
         }
 
-        foreach (var endpoint in snapshot.Controllers.Values)
+        foreach (ControllerEndpoint endpoint in snapshot.Controllers.Values)
         {
             if (seen.Add((endpoint.Host, endpoint.Port)))
             {
@@ -391,7 +391,7 @@ internal sealed class ControllerMetadataManager : IDisposable
             }
         }
 
-        foreach (var endpoint in bootstrapEndpoints)
+        foreach (ControllerEndpoint endpoint in bootstrapEndpoints)
         {
             if (seen.Add((endpoint.Host, endpoint.Port)))
             {
@@ -407,13 +407,13 @@ internal sealed class ControllerMetadataManager : IDisposable
         IReadOnlyDictionary<int, ControllerEndpoint> controllers)
     {
         if (endpoint.NodeId >= 0
-            && controllers.TryGetValue(endpoint.NodeId, out var identifiedController)
+            && controllers.TryGetValue(endpoint.NodeId, out ControllerEndpoint? identifiedController)
             && HasSameAddress(endpoint, identifiedController))
         {
             return endpoint;
         }
 
-        foreach (var controller in controllers.Values)
+        foreach (ControllerEndpoint controller in controllers.Values)
         {
             if (HasSameAddress(endpoint, controller))
             {
@@ -437,25 +437,25 @@ internal sealed class ControllerMetadataManager : IDisposable
     {
         var result = new Dictionary<int, ConnectionStatusEndpointAlias[]>(previous.DiscoveryConnections.Count + 1);
         var statusSource = _connectionPool as IConnectionPoolStatusSource;
-        foreach (var pair in previous.DiscoveryConnections)
+        foreach (KeyValuePair<int, ConnectionStatusEndpointAlias[]> pair in previous.DiscoveryConnections)
         {
             if (!controllers.ContainsKey(pair.Key))
             {
                 continue;
             }
 
-            var liveAliases = RetainRepresentedAliases(pair.Value, statusSource);
+            ConnectionStatusEndpointAlias[] liveAliases = RetainRepresentedAliases(pair.Value, statusSource);
             if (liveAliases.Length > 0)
             {
                 result.Add(pair.Key, liveAliases);
             }
         }
 
-        var discovery = IdentifyDiscoveryConnection(endpoint, controllers);
+        ControllerEndpoint discovery = IdentifyDiscoveryConnection(endpoint, controllers);
         if (discovery.NodeId >= 0)
         {
             var alias = new ConnectionStatusEndpointAlias(discovery.Host, discovery.Port);
-            if (!result.TryGetValue(discovery.NodeId, out var aliases))
+            if (!result.TryGetValue(discovery.NodeId, out ConnectionStatusEndpointAlias[]? aliases))
             {
                 result.Add(discovery.NodeId, [alias]);
             }
@@ -480,10 +480,10 @@ internal sealed class ControllerMetadataManager : IDisposable
             return aliases;
         }
 
-        var firstMissing = -1;
-        for (var i = 0; i < aliases.Length; i++)
+        int firstMissing = -1;
+        for (int i = 0; i < aliases.Length; i++)
         {
-            var alias = aliases[i];
+            ConnectionStatusEndpointAlias alias = aliases[i];
             if (!statusSource.ContainsEndpointConnection(alias.Host, alias.Port))
             {
                 firstMissing = i;
@@ -498,10 +498,10 @@ internal sealed class ControllerMetadataManager : IDisposable
 
         var retained = new ConnectionStatusEndpointAlias[aliases.Length - 1];
         Array.Copy(aliases, retained, firstMissing);
-        var destination = firstMissing;
-        for (var i = firstMissing + 1; i < aliases.Length; i++)
+        int destination = firstMissing;
+        for (int i = firstMissing + 1; i < aliases.Length; i++)
         {
-            var alias = aliases[i];
+            ConnectionStatusEndpointAlias alias = aliases[i];
             if (statusSource.ContainsEndpointConnection(alias.Host, alias.Port))
             {
                 retained[destination++] = alias;
@@ -525,7 +525,7 @@ internal sealed class ControllerMetadataManager : IDisposable
         ConnectionStatusEndpointAlias[] aliases,
         ConnectionStatusEndpointAlias candidate)
     {
-        for (var i = 0; i < aliases.Length; i++)
+        for (int i = 0; i < aliases.Length; i++)
         {
             if (aliases[i] == candidate)
             {

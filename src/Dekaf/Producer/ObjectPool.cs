@@ -63,7 +63,7 @@ internal abstract class ObjectPool<T> where T : class
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T Rent()
     {
-        var item = Volatile.Read(ref _pool).Rent();
+        T item = Volatile.Read(ref _pool).Rent();
         Interlocked.Decrement(ref _retainedCount);
         return item;
     }
@@ -84,7 +84,7 @@ internal abstract class ObjectPool<T> where T : class
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(newSize);
         InterlockedHelper.RatchetUp(ref _maxPoolSize, newSize);
 
-        var currentPool = Volatile.Read(ref _pool);
+        Reservoir.ObjectPool<T, PoolPolicy> currentPool = Volatile.Read(ref _pool);
         if (currentPool.MaximumRetained >= newSize)
         {
             return;
@@ -98,8 +98,8 @@ internal abstract class ObjectPool<T> where T : class
                 return;
             }
 
-            var currentState = _poolState;
-            var replacementState = CreatePool(newSize);
+            PoolState currentState = _poolState;
+            PoolState replacementState = CreatePool(newSize);
             Volatile.Write(ref currentState.MigrationTarget, replacementState);
             _poolState = replacementState;
             Volatile.Write(ref _pool, replacementState.Pool);
@@ -127,8 +127,8 @@ internal abstract class ObjectPool<T> where T : class
     public void PreWarm(int count)
     {
         count = Math.Min(count, MaxPoolSize);
-        var missing = Math.Max(0, count - ApproximateCount);
-        for (var i = 0; i < missing; i++)
+        int missing = Math.Max(0, count - ApproximateCount);
+        for (int i = 0; i < missing; i++)
         {
             Volatile.Read(ref _pool).Return(Create());
             Interlocked.Increment(ref _retainedCount);
@@ -140,7 +140,7 @@ internal abstract class ObjectPool<T> where T : class
     {
         lock (_resizeLock)
         {
-            var retiredPool = _retiredPool;
+            PoolState? retiredPool = _retiredPool;
             if (retiredPool is not null)
             {
                 Volatile.Write(ref retiredPool.MigrationTarget, null);
@@ -180,9 +180,9 @@ internal abstract class ObjectPool<T> where T : class
     {
         public T Create()
         {
-            var owner = state.Owner;
+            ObjectPool<T> owner = state.Owner;
             Interlocked.Increment(ref owner._misses);
-            var item = owner.Create();
+            T item = owner.Create();
             Interlocked.Increment(ref owner._retainedCount);
             return item;
         }
@@ -194,9 +194,9 @@ internal abstract class ObjectPool<T> where T : class
 
         public void Destroy(T item)
         {
-            var owner = state.Owner;
+            ObjectPool<T> owner = state.Owner;
             Interlocked.Decrement(ref owner._retainedCount);
-            var target = Volatile.Read(ref state.MigrationTarget);
+            PoolState? target = Volatile.Read(ref state.MigrationTarget);
             if (target is null)
             {
                 owner.Destroy(item);

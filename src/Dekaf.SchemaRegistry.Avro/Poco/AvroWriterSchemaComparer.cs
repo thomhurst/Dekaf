@@ -56,7 +56,7 @@ internal static class AvroWriterSchemaComparer
 
                 try
                 {
-                    for (var index = 0; index < left.Fields.Length; index++)
+                    for (int index = 0; index < left.Fields.Length; index++)
                     {
                         if (!FieldEquals(left.Fields[index], right.Fields[index], inProgress))
                         {
@@ -97,7 +97,7 @@ internal static class AvroWriterSchemaComparer
                     return false;
                 }
 
-                for (var index = 0; index < left.Branches.Length; index++)
+                for (int index = 0; index < left.Branches.Length; index++)
                 {
                     if (!Equals(left.Branches[index], right.Branches[index], inProgress))
                     {
@@ -140,10 +140,10 @@ internal static class AvroWriterSchemaComparer
             return false;
         }
 
-        for (var index = 0; index < left.Length; index++)
+        for (int index = 0; index < left.Length; index++)
         {
-            var found = false;
-            for (var candidate = 0; candidate < right.Length; candidate++)
+            bool found = false;
+            for (int candidate = 0; candidate < right.Length; candidate++)
             {
                 if (string.Equals(left[index].Name, right[candidate].Name, StringComparison.Ordinal))
                 {
@@ -168,7 +168,7 @@ internal static class AvroWriterSchemaComparer
 
     private static bool JsonEquals(JsonElement left, JsonElement right, bool orderedObjects)
     {
-        var leftKind = Normalize(left.ValueKind);
+        JsonValueKind leftKind = Normalize(left.ValueKind);
         if (leftKind != Normalize(right.ValueKind))
         {
             return false;
@@ -188,8 +188,8 @@ internal static class AvroWriterSchemaComparer
                     return false;
                 }
 
-                var leftItems = left.EnumerateArray();
-                var rightItems = right.EnumerateArray();
+                JsonElement.ArrayEnumerator leftItems = left.EnumerateArray();
+                JsonElement.ArrayEnumerator rightItems = right.EnumerateArray();
                 while (leftItems.MoveNext() && rightItems.MoveNext())
                 {
                     if (!JsonEquals(leftItems.Current, rightItems.Current, orderedObjects))
@@ -212,11 +212,11 @@ internal static class AvroWriterSchemaComparer
 
     private static bool OrderedObjectEquals(JsonElement left, JsonElement right)
     {
-        var l = left.EnumerateObject();
-        var r = right.EnumerateObject();
+        JsonElement.ObjectEnumerator l = left.EnumerateObject();
+        JsonElement.ObjectEnumerator r = right.EnumerateObject();
         while (true)
         {
-            var hasLeft = l.MoveNext();
+            bool hasLeft = l.MoveNext();
             if (hasLeft != r.MoveNext())
             {
                 return false;
@@ -237,18 +237,18 @@ internal static class AvroWriterSchemaComparer
 
     private static bool UnorderedObjectEquals(JsonElement left, JsonElement right)
     {
-        var count = 0;
-        foreach (var property in left.EnumerateObject())
+        int count = 0;
+        foreach (JsonProperty property in left.EnumerateObject())
         {
             count++;
-            if (!right.TryGetProperty(property.Name, out var other) ||
+            if (!right.TryGetProperty(property.Name, out JsonElement other) ||
                 !JsonEquals(property.Value, other, orderedObjects: false))
             {
                 return false;
             }
         }
 
-        foreach (var _ in right.EnumerateObject())
+        foreach (JsonProperty _ in right.EnumerateObject())
         {
             count--;
         }
@@ -258,7 +258,7 @@ internal static class AvroWriterSchemaComparer
 
     private static bool NumberEquals(string left, string right)
     {
-        var leftIsFloat = IsFloat(left);
+        bool leftIsFloat = IsFloat(left);
         if (leftIsFloat != IsFloat(right))
         {
             return false;

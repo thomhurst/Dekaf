@@ -6,6 +6,11 @@ using Dekaf.Protocol.Messages;
 using Dekaf.Protocol.Records;
 using Dekaf.Serialization;
 using Dekaf.Telemetry;
+#if !NET9_0_OR_GREATER
+using TopicPartitionSet = System.Collections.Generic.IReadOnlyCollection<Dekaf.TopicPartition>;
+#else
+using TopicPartitionSet = System.Collections.Generic.IReadOnlySet<Dekaf.TopicPartition>;
+#endif
 
 namespace Dekaf.ShareConsumer;
 
@@ -25,7 +30,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     private void SelectConsumptionMode(bool batch)
     {
-        var mode = (byte)(batch ? 2 : 1);
+        byte mode = (byte)(batch ? 2 : 1);
         if (_consumptionMode != 0 && _consumptionMode != mode)
         {
             throw new InvalidOperationException("Use either PollAsync or PollBatchesAsync for a consumer instance.");
@@ -55,7 +60,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         ThrowIfDisposed();
         ThrowIfNotInitialized();
         SelectConsumptionMode(batch: true);
-        var acknowledgements = _batchAcknowledgements!;
+        ShareBatchAcknowledgements<TKey, TValue> acknowledgements = _batchAcknowledgements!;
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -71,7 +76,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             }
 
             ShareMetrics?.PollStarted();
-            var coordinationStarted = ShareMetrics?.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll) ?? -1;
+            long coordinationStarted = ShareMetrics?.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll) ?? -1;
             try
             {
                 await _coordinator.EnsureActiveGroupAsync(cancellationToken)
@@ -89,11 +94,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
             _assignmentSnapshot = _coordinator.Assignment;
 
-            var assignment = _assignmentSnapshot;
+            TopicPartitionSet assignment = _assignmentSnapshot;
             acknowledgements.RemoveOutsideAssignment(assignment);
             if (assignment.Count == 0)
             {
-                var idleStarted = ShareMetrics?.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll) ?? -1;
+                long idleStarted = ShareMetrics?.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll) ?? -1;
                 try
                 {
                     await WaitForAssignmentChangeAsync(assignment, cancellationToken).ConfigureAwait(false);
@@ -108,7 +113,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
             // Replay successful renewals before requesting more records. Fresh traffic
             // cannot consume their poll budget or indefinitely retain their payloads.
-            var replays = acknowledgements.GetReplays(_options.MaxPollRecords);
+            List<ShareConsumeBatch<TKey, TValue>>? replays = acknowledgements.GetReplays(_options.MaxPollRecords);
             if (replays is not null)
             {
                 try
@@ -120,7 +125,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                         await CommitAsync(cancellationToken).ConfigureAwait(false);
                     }
 
-                    foreach (var replay in replays)
+                    foreach (ShareConsumeBatch<TKey, TValue> replay in replays)
                     {
                         try
                         {
@@ -143,7 +148,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 }
                 finally
                 {
-                    foreach (var replay in replays)
+                    foreach (ShareConsumeBatch<TKey, TValue> replay in replays)
                     {
                         replay.Dispose();
                     }
@@ -152,13 +157,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 continue;
             }
 
-            var fetchWaitStarted = ShareMetrics?.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll) ?? -1;
+            long fetchWaitStarted = ShareMetrics?.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll) ?? -1;
             if (_detachedFetch is null)
             {
                 await RefreshMetadataForPartitionErrorsAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            var detached = TakeDetachedFetch();
+            DetachedShareFetch? detached = TakeDetachedFetch();
             List<Task<ShareFetchBrokerResult>> fetchTasks;
             Dictionary<TopicPartition, List<AcknowledgementBatchData>>? pendingAcks;
             int sentAcknowledgementPartitionCount;
@@ -219,24 +224,24 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 continue;
             }
 
-            foreach (var result in fetchResults)
+            foreach (ShareFetchBrokerResult result in fetchResults)
             {
                 _activeTelemetryFetch = ShareMetrics?.GetFetchSample(result.BrokerId);
-                var response = result.Response;
+                ShareFetchResponse? response = result.Response;
                 if (response is null || response.ErrorCode != ErrorCode.None)
                 {
                     continue;
                 }
 
-                foreach (var topic in response.Responses)
+                foreach (ShareFetchResponseTopic topic in response.Responses)
                 {
-                    var topicInfo = _metadataManager.Metadata.GetTopic(topic.TopicId);
+                    Metadata.TopicInfo? topicInfo = _metadataManager.Metadata.GetTopic(topic.TopicId);
                     if (topicInfo is null)
                     {
                         continue;
                     }
 
-                    foreach (var partition in topic.Partitions)
+                    foreach (ShareFetchResponsePartition partition in topic.Partitions)
                     {
                         // CompletePollFetch already handled partition errors once per response.
                         if (partition.ErrorCode != ErrorCode.None || partition.AcquiredRecords.Count == 0)
@@ -252,16 +257,16 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                         }
 
                         var topicPartition = new TopicPartition(topicInfo.Name, partition.PartitionIndex);
-                        var byteOffset = 0;
-                        var acquiredIndex = 0;
-                        var previousBatchOffset = long.MinValue;
+                        int byteOffset = 0;
+                        int acquiredIndex = 0;
+                        long previousBatchOffset = long.MinValue;
                         // Acquired offsets below this cursor without a delivered record are gaps.
-                        var nextGapOffset = 0L;
-                        var gapRangeIndex = 0;
+                        long nextGapOffset = 0L;
+                        int gapRangeIndex = 0;
                         // Batch-optimized acquisition and independent broker responses may
                         // exceed the request budget. Drain every acquired batch while its
                         // response frame is owned, before starting another fetch.
-                        while (TryReadBatch(partition.RecordBytes, ref byteOffset, out var source))
+                        while (TryReadBatch(partition.RecordBytes, ref byteOffset, out RecordBatch? source))
                         {
                             // Control batches (transaction markers) are never delivered.
                             if ((source!.Attributes & RecordBatchAttributes.IsControlBatch) != 0)
@@ -283,7 +288,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                                 acquiredIndex++;
                             }
 
-                            var batch = await ParseRecordBatchAsync(
+                            ShareConsumeBatch<TKey, TValue> batch = await ParseRecordBatchAsync(
                                 topicPartition, source!, partition.AcquiredRecords, source!.UnparsedLazyRecordCount,
                                 acquiredIndex, cancellationToken).ConfigureAwait(false);
                             try
@@ -332,7 +337,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                         }
                         // Every complete batch is walked; the remaining acquired offsets below a
                         // truncated last batch have no data record.
-                        var lastGap = LastTrailingGapOffset(partition.RecordBytes, byteOffset,
+                        long lastGap = LastTrailingGapOffset(partition.RecordBytes, byteOffset,
                             partition.AcquiredRecords[partition.AcquiredRecords.Count - 1].LastOffset);
                         if (nextGapOffset <= lastGap)
                         {
@@ -349,10 +354,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private long TrackBatchGaps(TopicPartition partition, IReadOnlyList<ShareFetchAcquiredRecords> acquiredRecords,
         ref int rangeIndex, ShareBatchStorage<TKey, TValue> storage, long nextGapOffset)
     {
-        var count = storage.Count;
-        var baseOffset = storage.BaseOffset;
-        var first = baseOffset + storage.Entries[0].Raw.OffsetDelta;
-        var last = baseOffset + storage.Entries[count - 1].Raw.OffsetDelta;
+        int count = storage.Count;
+        long baseOffset = storage.BaseOffset;
+        long first = baseOffset + storage.Entries[0].Raw.OffsetDelta;
+        long last = baseOffset + storage.Entries[count - 1].Raw.OffsetDelta;
         if (last < nextGapOffset)
         {
             return nextGapOffset;
@@ -368,9 +373,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             return last + 1;
         }
 
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
-            var offset = baseOffset + storage.Entries[index].Raw.OffsetDelta;
+            long offset = baseOffset + storage.Entries[index].Raw.OffsetDelta;
             if (offset < nextGapOffset)
             {
                 continue;
@@ -435,8 +440,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         CancellationToken cancellationToken)
     {
         ShareBatchStorage<TKey, TValue>? storage = null;
-        var parsingStarted = ShareMetrics?.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll) ?? -1;
-        var telemetryFetch = _activeTelemetryFetch;
+        long parsingStarted = ShareMetrics?.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll) ?? -1;
+        ShareConsumerTelemetryMetrics.FetchSample? telemetryFetch = _activeTelemetryFetch;
         var state = new BorrowedParserState
         {
             PreviousOffsetDelta = -1,
@@ -445,18 +450,18 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         };
         try
         {
-            var data = source.GetUnparsedRecordData();
-            var capacity = Math.Min(Math.Min(Math.Max(0, maxRecords), source.UnparsedLazyRecordCount),
+            ReadOnlyMemory<byte> data = source.GetUnparsedRecordData();
+            int capacity = Math.Min(Math.Min(Math.Max(0, maxRecords), source.UnparsedLazyRecordCount),
                 data.Length / Record.MinimumEncodedSize);
             storage = new ShareBatchStorage<TKey, TValue>(partition, source, capacity, _options.AcknowledgementMode);
             while (ParseBorrowedRecords(partition, source, storage, acquiredRecords, capacity,
-                cancellationToken, ref state, out var pending))
+                cancellationToken, ref state, out BorrowedRecordPreparation pending))
             {
-                var keyWasPending = pending.Context.Component == SerializationComponent.Key;
+                bool keyWasPending = pending.Context.Component == SerializationComponent.Key;
                 if (keyWasPending)
                 {
-                    var keyPreparer = _keyDeserializerPreparer!;
-                    var attempts = 0;
+                    IAsyncDeserializerPreparer<TKey> keyPreparer = _keyDeserializerPreparer!;
+                    int attempts = 0;
                     do
                     {
                         if (attempts++ == MaxDeserializerPreparationAttempts)
@@ -479,9 +484,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 {
                     if (_valueDeserializerPreparer is { } valuePreparer)
                     {
-                        var prepared = keyWasPending
+                        bool prepared = keyWasPending
                             && TryDeserializePrepared(valuePreparer, pending.Raw.Value, pending.Context, in pending.Routing, out value);
-                        var attempts = 0;
+                        int attempts = 0;
                         while (!prepared)
                         {
                             if (attempts++ == MaxDeserializerPreparationAttempts)
@@ -568,8 +573,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         out BorrowedRecordPreparation pending)
         where TRecordTelemetry : struct
     {
-        var data = source.GetUnparsedRecordData();
-        var segmentOffset = state.ByteOffset;
+        ReadOnlyMemory<byte> data = source.GetUnparsedRecordData();
+        int segmentOffset = state.ByteOffset;
         var reader = new KafkaProtocolReader(data[segmentOffset..]);
         while (!reader.End && storage.Count < capacity
             && state.ParsedCount < source.UnparsedLazyRecordCount)
@@ -578,7 +583,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             ShareBatchRecordData raw;
             try
             {
-                var startOffset = state.ByteOffset;
+                int startOffset = state.ByteOffset;
                 raw = ShareBatchRecordReader.Read(ref reader);
                 // Commit only complete records. A cold preparer resumes here with a new
                 // reader; a truncated tail is still classified from the record's start.
@@ -610,13 +615,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
             state.PreviousOffsetDelta = raw.OffsetDelta;
             state.ParsedCount++;
-            var deliveryCount = FindDeliveryCount(acquiredRecords, source.BaseOffset + raw.OffsetDelta, ref state.AcquiredIndex);
+            int deliveryCount = FindDeliveryCount(acquiredRecords, source.BaseOffset + raw.OffsetDelta, ref state.AcquiredIndex);
             if (deliveryCount < 0)
             {
                 continue;
             }
 
-            var routing = PrepareBatchHeaderRouting(raw, ref state.Headers);
+            RecordHeaderRoutingLookup routing = PrepareBatchHeaderRouting(raw, ref state.Headers);
             if (_recordHeaderDeserializationHeaders is { } materializedHeaders)
             {
                 routing.CopyTo(materializedHeaders);
@@ -729,15 +734,15 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private RecordHeaderRoutingLookup MaterializeBatchHeaderRouting(
         in ShareBatchRecordData raw, ref Header[]? headers)
     {
-        var plan = _recordHeaderRoutingPlan!;
+        RecordHeaderRoutingPlan plan = _recordHeaderRoutingPlan!;
 
-        var tailCapacity = plan.Count > 2
+        int tailCapacity = plan.Count > 2
             ? plan.GetRoutingTailCapacity(raw.HeaderCount)
             : 0;
-        var requiredCapacity = checked(raw.HeaderCount + tailCapacity);
+        int requiredCapacity = checked(raw.HeaderCount + tailCapacity);
         if (headers is null || headers.Length < requiredCapacity)
         {
-            var larger = ArrayPool<Header>.Shared.Rent(requiredCapacity);
+            Header[] larger = ArrayPool<Header>.Shared.Rent(requiredCapacity);
             if (headers is not null)
             {
                 ArrayPool<Header>.Shared.Return(headers, clearArray: true);
@@ -749,24 +754,24 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         var reader = new KafkaProtocolReader(raw.HeaderBytes);
         if (plan.Count == 0)
         {
-            for (var index = 0; index < raw.HeaderCount; index++)
+            for (int index = 0; index < raw.HeaderCount; index++)
             {
                 headers[index] = HeaderProtocol.Read(ref reader, raw.HeaderBytes.Length);
             }
         }
         else
         {
-            var keys = _batchHeaderKeys ??= new ShareBatchHeaderKeys(plan);
-            for (var index = 0; index < raw.HeaderCount; index++)
+            ShareBatchHeaderKeys keys = _batchHeaderKeys ??= new ShareBatchHeaderKeys(plan);
+            for (int index = 0; index < raw.HeaderCount; index++)
             {
-                var key = keys.Get(reader.ReadContiguousMemorySlice(reader.ReadVarInt()));
-                var valueLength = reader.ReadVarInt();
-                var value = valueLength < 0 ? ReadOnlyMemory<byte>.Empty : reader.ReadContiguousMemorySlice(valueLength);
+                string key = keys.Get(reader.ReadContiguousMemorySlice(reader.ReadVarInt()));
+                int valueLength = reader.ReadVarInt();
+                ReadOnlyMemory<byte> value = valueLength < 0 ? ReadOnlyMemory<byte>.Empty : reader.ReadContiguousMemorySlice(valueLength);
                 headers[index] = new Header(key, value, isNull: valueLength < 0);
             }
         }
 
-        var record = new Record { Headers = headers, HeaderCount = raw.HeaderCount }
+        Record record = new Record { Headers = headers, HeaderCount = raw.HeaderCount }
             .IndexPooledHeaders(plan);
         return record.CreateHeaderRoutingLookup(plan);
     }

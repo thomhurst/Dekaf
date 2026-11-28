@@ -59,8 +59,8 @@ internal ref struct PooledReadOnlyList<T>
         }
 
         // Keep the concrete CopyTo call: dispatch through ICollection<T> measured 40 B/op.
-        var count = queue.Count;
-        var rentedArray = ArrayPool<T>.Shared.Rent(count);
+        int count = queue.Count;
+        T[] rentedArray = ArrayPool<T>.Shared.Rent(count);
         try
         {
             queue.CopyTo(rentedArray, 0);
@@ -81,8 +81,8 @@ internal ref struct PooledReadOnlyList<T>
         }
 
         // Keep the concrete CopyTo call: dispatch through IEnumerable<T> boxes Stack<T>.Enumerator.
-        var count = stack.Count;
-        var rentedArray = ArrayPool<T>.Shared.Rent(count);
+        int count = stack.Count;
+        T[] rentedArray = ArrayPool<T>.Shared.Rent(count);
         try
         {
             stack.CopyTo(rentedArray, 0);
@@ -102,8 +102,8 @@ internal ref struct PooledReadOnlyList<T>
             return new PooledReadOnlyList<T>(default, null, 0);
         }
 
-        var count = linkedList.Count;
-        var rentedArray = ArrayPool<T>.Shared.Rent(count);
+        int count = linkedList.Count;
+        T[] rentedArray = ArrayPool<T>.Shared.Rent(count);
         try
         {
             linkedList.CopyTo(rentedArray, 0);
@@ -123,8 +123,8 @@ internal ref struct PooledReadOnlyList<T>
             return new PooledReadOnlyList<T>(default, null, 0);
         }
 
-        var count = hashSet.Count;
-        var rentedArray = ArrayPool<T>.Shared.Rent(count);
+        int count = hashSet.Count;
+        T[] rentedArray = ArrayPool<T>.Shared.Rent(count);
         try
         {
             hashSet.CopyTo(rentedArray, 0);
@@ -144,8 +144,8 @@ internal ref struct PooledReadOnlyList<T>
             return new PooledReadOnlyList<T>(default, null, 0);
         }
 
-        var count = sortedSet.Count;
-        var rentedArray = ArrayPool<T>.Shared.Rent(count);
+        int count = sortedSet.Count;
+        T[] rentedArray = ArrayPool<T>.Shared.Rent(count);
         try
         {
             sortedSet.CopyTo(rentedArray, 0);
@@ -163,7 +163,7 @@ internal ref struct PooledReadOnlyList<T>
     {
         T[]? rentedArray = null;
         T? firstItem = default;
-        var count = 0;
+        int count = 0;
 
         try
         {
@@ -173,7 +173,7 @@ internal ref struct PooledReadOnlyList<T>
                 count = 1;
                 while (enumerator.MoveNext())
                 {
-                    var item = enumerator.Current;
+                    T? item = enumerator.Current;
                     if (rentedArray is null)
                     {
                         rentedArray = ArrayPool<T>.Shared.Rent(InitialPooledCapacity);
@@ -181,7 +181,7 @@ internal ref struct PooledReadOnlyList<T>
                     }
                     else if (count == rentedArray.Length)
                     {
-                        var expanded = ArrayPool<T>.Shared.Rent(checked(rentedArray.Length * 2));
+                        T[] expanded = ArrayPool<T>.Shared.Rent(checked(rentedArray.Length * 2));
                         rentedArray.AsSpan(0, count).CopyTo(expanded);
                         Return(rentedArray, count);
                         rentedArray = expanded;
@@ -230,7 +230,7 @@ internal ref struct PooledReadOnlyList<T>
 
     public void Dispose()
     {
-        var buffer = _rentedArray;
+        T[]? buffer = _rentedArray;
         _firstItem = default;
         if (buffer is null)
         {

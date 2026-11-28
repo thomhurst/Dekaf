@@ -114,7 +114,7 @@ public sealed class MetadataRequest : IKafkaRequest<MetadataResponse>
     {
         // Pre-allocate array to avoid intermediate List allocation
         var topics = new MetadataRequestTopic[topicNames.Length];
-        for (var i = 0; i < topicNames.Length; i++)
+        for (int i = 0; i < topicNames.Length; i++)
         {
             topics[i] = new MetadataRequestTopic { Name = topicNames[i] };
         }
@@ -138,8 +138,8 @@ public sealed class MetadataRequest : IKafkaRequest<MetadataResponse>
         if (topicNames is ICollection<string> collection)
         {
             var topics = new MetadataRequestTopic[collection.Count];
-            var i = 0;
-            foreach (var name in collection)
+            int i = 0;
+            foreach (string name in collection)
             {
                 topics[i++] = new MetadataRequestTopic { Name = name };
             }
@@ -151,11 +151,11 @@ public sealed class MetadataRequest : IKafkaRequest<MetadataResponse>
             };
         }
 
-        var topicList = topicNames.TryGetNonEnumeratedCount(out var count)
+        List<MetadataRequestTopic> topicList = topicNames.TryGetNonEnumeratedCount(out int count)
             ? new List<MetadataRequestTopic>(count)
             : [];
 
-        foreach (var name in topicNames)
+        foreach (string name in topicNames)
         {
             topicList.Add(new MetadataRequestTopic { Name = name });
         }

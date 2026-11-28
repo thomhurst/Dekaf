@@ -86,11 +86,11 @@ internal sealed class PipeMemoryPool : MemoryPool<byte>
         int maxArrayLength = 4 * 1024 * 1024,
         int maxArraysPerBucket = 32)
     {
-        var configuration = (maxArrayLength, maxArraysPerBucket);
+        (int maxArrayLength, int maxArraysPerBucket) configuration = (maxArrayLength, maxArraysPerBucket);
 
         lock (s_sharedPoolsLock)
         {
-            if (s_sharedPools.TryGetValue(configuration, out var sharedPool))
+            if (s_sharedPools.TryGetValue(configuration, out PipeMemoryPool? sharedPool))
             {
                 return sharedPool;
             }
@@ -133,7 +133,7 @@ internal sealed class PipeMemoryPool : MemoryPool<byte>
             minBufferSize = 4096;
         }
 
-        var owner = _ownerPool.Rent();
+        PooledMemoryOwner owner = _ownerPool.Rent();
         owner.Initialize(minBufferSize);
         return owner;
     }
@@ -190,7 +190,7 @@ internal sealed class PipeMemoryPool : MemoryPool<byte>
         {
             get
             {
-                var array = _array;
+                byte[]? array = _array;
                 ObjectDisposedException.ThrowIf(array is null, this);
                 return array;
             }
@@ -198,7 +198,7 @@ internal sealed class PipeMemoryPool : MemoryPool<byte>
 
         public void Dispose()
         {
-            var array = Interlocked.Exchange(ref _array, null);
+            byte[]? array = Interlocked.Exchange(ref _array, null);
             if (array is not null)
             {
                 _parentPool._pool.Return(array);

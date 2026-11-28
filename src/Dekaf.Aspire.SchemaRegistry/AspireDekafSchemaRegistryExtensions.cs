@@ -76,7 +76,7 @@ public static class AspireDekafSchemaRegistryExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentException.ThrowIfNullOrEmpty(connectionName);
 
-        var settings = ReadSettings(builder.Configuration, connectionName);
+        DekafSchemaRegistrySettings settings = ReadSettings(builder.Configuration, connectionName);
         configureSettings?.Invoke(settings);
 
         ISchemaRegistryClient Create(IServiceProvider services)
@@ -100,8 +100,8 @@ public static class AspireDekafSchemaRegistryExtensions
             builder.Services.AddKeyedSingleton(serviceKey, (services, _) => Create(services));
         }
 
-        var healthCheckName = serviceKey is null ? "Dekaf_schema_registry" : $"Dekaf_schema_registry_{serviceKey}";
-        var propertyKey = $"Dekaf.Aspire.HealthChecks.{healthCheckName}";
+        string healthCheckName = serviceKey is null ? "Dekaf_schema_registry" : $"Dekaf_schema_registry_{serviceKey}";
+        string propertyKey = $"Dekaf.Aspire.HealthChecks.{healthCheckName}";
         if (settings.DisableHealthChecks || builder.Properties.ContainsKey(propertyKey))
         {
             return;
@@ -128,12 +128,12 @@ public static class AspireDekafSchemaRegistryExtensions
     [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
     internal static DekafSchemaRegistrySettings ReadSettings(IConfiguration configuration, string connectionName)
     {
-        var section = configuration.GetSection(SectionName);
-        var namedSection = section.GetSection(connectionName);
-        var connectionString = configuration.GetConnectionString(connectionName);
-        var replaceShared = connectionString is not null || UrlPaths.Any(path => namedSection.GetSection(path).Exists());
+        IConfigurationSection section = configuration.GetSection(SectionName);
+        IConfigurationSection namedSection = section.GetSection(connectionName);
+        string? connectionString = configuration.GetConnectionString(connectionName);
+        bool replaceShared = connectionString is not null || UrlPaths.Any(path => namedSection.GetSection(path).Exists());
 
-        var merged = new ConfigurationBuilder()
+        IConfigurationBuilder merged = new ConfigurationBuilder()
             .AddInMemoryCollection(section.AsEnumerable(makePathsRelative: true)
                 .Where(entry => !replaceShared || !IsUrlPath(entry.Key)))
             .AddInMemoryCollection(namedSection.AsEnumerable(makePathsRelative: true)

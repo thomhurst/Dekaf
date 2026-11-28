@@ -17,7 +17,7 @@ public sealed partial class AdminClient
             ArgumentOutOfRangeException.ThrowIfNegative(requestedNodeId, nameof(options));
         }
 
-        var timeoutMs = options.TimeoutMs ?? _options.RequestTimeoutMs;
+        int timeoutMs = options.TimeoutMs ?? _options.RequestTimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs, nameof(options));
         cancellationToken.ThrowIfCancellationRequested();
         if (timeoutMs == 0)
@@ -27,7 +27,7 @@ public sealed partial class AdminClient
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(timeoutMs);
-        var operationToken = timeout.Token;
+        CancellationToken operationToken = timeout.Token;
         try
         {
             if (options.NodeId is not { } nodeId)
@@ -41,16 +41,16 @@ public sealed partial class AdminClient
                 // Inside the retried operation: controller discovery on a fresh client can be
                 // refused transiently, and that is retried like the request itself.
                 await EnsureInitializedAsync(attemptToken, nameof(DescribeFeaturesAsync)).ConfigureAwait(false);
-                using var lease = await LeaseFeatureNodeAsync(nodeId, attemptToken).ConfigureAwait(false);
-                var request = CreateFeatureRequest(lease.Connection, nodeId, out var apiVersion);
-                var response = await lease.Connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
+                using KafkaConnectionLease lease = await LeaseFeatureNodeAsync(nodeId, attemptToken).ConfigureAwait(false);
+                ApiVersionsRequest request = CreateFeatureRequest(lease.Connection, nodeId, out short apiVersion);
+                ApiVersionsResponse response = await lease.Connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
                     request, apiVersion, attemptToken).ConfigureAwait(false);
                 return MapFeatureResponse(response);
             }, operationToken, Timeout.Infinite, nameof(DescribeFeaturesAsync)).ConfigureAwait(false);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {
-            var message = options.NodeId is { } nodeId
+            string message = options.NodeId is { } nodeId
                 ? $"DescribeFeatures timed out for node {nodeId} after {timeoutMs} ms."
                 : $"DescribeFeatures timed out (default) after {timeoutMs} ms.";
             throw new TimeoutException(message, ex);

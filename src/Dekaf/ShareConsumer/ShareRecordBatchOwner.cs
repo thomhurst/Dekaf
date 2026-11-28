@@ -61,7 +61,7 @@ internal sealed class ShareRecordBatchOwner
 
         // Transfer one existing parser/renewal/poll reference to a fresh token owner.
         // Always point directly at the storage root, never build a chain of owners.
-        var storage = _batchStorage as ShareRecordBatchOwner ?? this;
+        ShareRecordBatchOwner storage = _batchStorage as ShareRecordBatchOwner ?? this;
         storage.Retain();
         ShareRecordBatchOwner next;
         try
@@ -104,7 +104,7 @@ internal sealed class ShareRecordBatchOwner
             return;
         }
 
-        var storage = _batchStorage;
+        object? storage = _batchStorage;
         _batchStorage = null;
         if (storage is not null)
         {
@@ -118,8 +118,8 @@ internal sealed class ShareRecordBatchOwner
             }
         }
 
-        var payload = _payload;
-        var payloadPool = _payloadPool;
+        byte[]? payload = _payload;
+        ArrayPool<byte>? payloadPool = _payloadPool;
         _payload = null;
         _payloadPool = null;
         if (payload is not null)
@@ -181,7 +181,7 @@ internal sealed class ShareRecordBatchOwner
             }
             else
             {
-                var index = --_availableCount;
+                int index = --_availableCount;
                 owner = _available[index]!;
                 _available[index] = null;
             }

@@ -34,9 +34,9 @@ public sealed class ShareGroupDescribeResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
-        var groups = reader.ReadCompactArray(
+        ShareGroupDescribeGroup[] groups = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareGroupDescribeGroup.Read(ref r),
             minElementSize: 20,
             maxCount: MaxGroupCount);
@@ -150,19 +150,19 @@ public sealed class ShareGroupDescribeGroup
     public static ShareGroupDescribeGroup Read(ref KafkaProtocolReader reader)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
-        var groupId = reader.ReadCompactString() ?? string.Empty;
-        var groupState = reader.ReadCompactString() ?? string.Empty;
-        var groupEpoch = reader.ReadInt32();
-        var assignmentEpoch = reader.ReadInt32();
-        var assignorName = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
+        string groupId = reader.ReadCompactString() ?? string.Empty;
+        string groupState = reader.ReadCompactString() ?? string.Empty;
+        int groupEpoch = reader.ReadInt32();
+        int assignmentEpoch = reader.ReadInt32();
+        string? assignorName = reader.ReadCompactString();
 
-        var members = reader.ReadCompactArray(
+        ShareGroupDescribeMember[] members = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareGroupDescribeMember.Read(ref r),
             minElementSize: 12,
             maxCount: ShareGroupDescribeResponse.MaxMemberCount);
 
-        var authorizedOperations = reader.ReadInt32();
+        int authorizedOperations = reader.ReadInt32();
 
         reader.SkipTaggedFields();
 
@@ -261,13 +261,13 @@ public sealed class ShareGroupDescribeMember
 
     public static ShareGroupDescribeMember Read(ref KafkaProtocolReader reader)
     {
-        var memberId = reader.ReadCompactString() ?? string.Empty;
-        var rackId = reader.ReadCompactString();
-        var memberEpoch = reader.ReadInt32();
-        var clientId = reader.ReadCompactString() ?? string.Empty;
-        var clientHost = reader.ReadCompactString() ?? string.Empty;
+        string memberId = reader.ReadCompactString() ?? string.Empty;
+        string? rackId = reader.ReadCompactString();
+        int memberEpoch = reader.ReadInt32();
+        string clientId = reader.ReadCompactString() ?? string.Empty;
+        string clientHost = reader.ReadCompactString() ?? string.Empty;
 
-        var subscribedTopicNames = reader.ReadCompactArray(
+        string[] subscribedTopicNames = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadCompactString() ?? string.Empty,
             minElementSize: 1,
             maxCount: ShareGroupDescribeResponse.MaxTopicCount);
@@ -314,7 +314,7 @@ public sealed class ShareGroupDescribeAssignment
 
     public static ShareGroupDescribeAssignment Read(ref KafkaProtocolReader reader)
     {
-        var topicPartitions = reader.ReadCompactArray(
+        ShareGroupDescribeTopicPartitions[] topicPartitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareGroupDescribeTopicPartitions.Read(ref r),
             minElementSize: 19,
             maxCount: ShareGroupDescribeResponse.MaxTopicCount);
@@ -369,9 +369,9 @@ public sealed class ShareGroupDescribeTopicPartitions
 
     public static ShareGroupDescribeTopicPartitions Read(ref KafkaProtocolReader reader)
     {
-        var topicId = reader.ReadUuid();
-        var topicName = reader.ReadCompactString();
-        var partitions = reader.ReadCompactArray(
+        Guid topicId = reader.ReadUuid();
+        string? topicName = reader.ReadCompactString();
+        int[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: ShareGroupDescribeResponse.MaxPartitionCount);

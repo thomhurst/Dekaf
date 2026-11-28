@@ -40,7 +40,7 @@ public static class ConsumerOffsetStoreExtensions
         }
 
         Validate(offsets);
-        for (var index = 0; index < offsets.Length; index++)
+        for (int index = 0; index < offsets.Length; index++)
         {
             consumer.StoreOffset(offsets[index]);
         }
@@ -74,8 +74,8 @@ public static class ConsumerOffsetStoreExtensions
         }
 
         Validate(offsets);
-        var count = offsets.Count;
-        for (var index = 0; index < count; index++)
+        int count = offsets.Count;
+        for (int index = 0; index < count; index++)
         {
             consumer.StoreOffset(offsets[index]);
         }
@@ -83,7 +83,7 @@ public static class ConsumerOffsetStoreExtensions
 
     private static void Validate(ReadOnlySpan<TopicPartitionOffset> offsets)
     {
-        for (var index = 0; index < offsets.Length; index++)
+        for (int index = 0; index < offsets.Length; index++)
         {
             TopicPartitionOffsetValidator.Validate(offsets[index], nameof(offsets));
         }
@@ -92,8 +92,8 @@ public static class ConsumerOffsetStoreExtensions
     private static void Validate<TOffsets>(TOffsets offsets)
         where TOffsets : IReadOnlyList<TopicPartitionOffset>
     {
-        var count = offsets.Count;
-        for (var index = 0; index < count; index++)
+        int count = offsets.Count;
+        for (int index = 0; index < count; index++)
         {
             TopicPartitionOffsetValidator.Validate(offsets[index], nameof(offsets));
         }

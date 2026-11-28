@@ -33,9 +33,9 @@ internal static class AssociationValidation
             throw new ArgumentException("At least one association is required.", nameof(request));
         }
 
-        for (var index = 0; index < request.Associations.Count; index++)
+        for (int index = 0; index < request.Associations.Count; index++)
         {
-            var association = request.Associations[index]
+            AssociationCreateOrUpdateInfo association = request.Associations[index]
                 ?? throw new ArgumentException("Associations cannot contain null entries.", nameof(request));
             ArgumentException.ThrowIfNullOrWhiteSpace(association.Subject);
             ArgumentException.ThrowIfNullOrWhiteSpace(association.AssociationType);
@@ -60,7 +60,7 @@ internal static class AssociationValidation
             return;
         }
 
-        for (var index = 0; index < associationTypes.Count; index++)
+        for (int index = 0; index < associationTypes.Count; index++)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(associationTypes[index]);
         }

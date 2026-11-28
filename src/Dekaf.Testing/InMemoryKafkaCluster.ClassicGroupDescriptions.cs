@@ -18,7 +18,7 @@ public sealed partial class InMemoryKafkaCluster
         ArgumentException.ThrowIfNullOrWhiteSpace(description.GroupId);
         ArgumentNullException.ThrowIfNull(description.State);
         ArgumentNullException.ThrowIfNull(description.Members);
-        var snapshot = CopyClassicGroupDescription(description, true);
+        ClassicGroupDescriptionResult snapshot = CopyClassicGroupDescription(description, true);
         lock (_gate)
         {
             _classicGroupDescriptions ??= new(StringComparer.Ordinal);
@@ -30,7 +30,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (_classicGroupDescriptions?.TryGetValue(groupId, out var snapshot) == true)
+            if (_classicGroupDescriptions?.TryGetValue(groupId, out ClassicGroupDescription? snapshot) == true)
             {
                 return CopyClassicGroupDescription(snapshot, includeAuthorizedOperations);
             }
@@ -61,9 +61,9 @@ public sealed partial class InMemoryKafkaCluster
         bool includeAuthorizedOperations)
     {
         var members = new DescribeGroupsResponseMember[source.Members.Count];
-        for (var i = 0; i < members.Length; i++)
+        for (int i = 0; i < members.Length; i++)
         {
-            var member = source.Members[i];
+            ClassicGroupMemberDescription member = source.Members[i];
             ArgumentNullException.ThrowIfNull(member);
             ArgumentNullException.ThrowIfNull(member.MemberId);
             members[i] = new DescribeGroupsResponseMember

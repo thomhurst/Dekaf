@@ -45,11 +45,11 @@ public static class DekafSchemaRegistryBuilderExtensions
         ArgumentNullException.ThrowIfNull(kafka);
 
         var registry = new DekafSchemaRegistryResource(name);
-        var endpoint = registry.PrimaryEndpoint;
+        EndpointReference endpoint = registry.PrimaryEndpoint;
 
         // Confluent maps SCHEMA_REGISTRY_* variables to registry properties:
         // https://docs.confluent.io/platform/current/installation/docker/config-reference.html#sr-long-configuration
-        var resource = builder.AddResource(registry)
+        IResourceBuilder<DekafSchemaRegistryResource> resource = builder.AddResource(registry)
             .WithImage(ContainerImageTags.SchemaRegistryImage, ContainerImageTags.SchemaRegistryTag)
             .WithImageRegistry(ContainerImageTags.Registry)
             .WithHttpEndpoint(port: port, targetPort: RegistryPort, name: DekafSchemaRegistryResource.PrimaryEndpointName)
@@ -69,7 +69,7 @@ public static class DekafSchemaRegistryBuilderExtensions
             .WithHttpsCertificateConfiguration(context =>
             {
                 // Aspire supplies a certificate, such as the ASP.NET Core development certificate, when one is available.
-                var environment = context.EnvironmentVariables;
+                Dictionary<string, object> environment = context.EnvironmentVariables;
                 environment["SCHEMA_REGISTRY_INTER_INSTANCE_PROTOCOL"] = "https";
                 if (context.Password is null)
                 {

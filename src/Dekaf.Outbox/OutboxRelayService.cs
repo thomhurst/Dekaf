@@ -238,19 +238,19 @@ public sealed partial class OutboxRelayService : BackgroundService
                 else
                 {
                     // A long configured poll interval must not let idle leases expire.
-                    var untilRenewal = _options.LeaseRenewInterval - _timeProvider.GetElapsedTime(_rebalanceTimestamp);
+                    TimeSpan untilRenewal = _options.LeaseRenewInterval - _timeProvider.GetElapsedTime(_rebalanceTimestamp);
                     if (untilRenewal <= TimeSpan.Zero)
                     {
                         continue;
                     }
 
-                    var untilPoll = _options.PollInterval;
+                    TimeSpan untilPoll = _options.PollInterval;
                     if (_notifier is OutboxNotifier && !_discoveryRequired)
                     {
                         untilPoll -= _timeProvider.GetElapsedTime(_probeTimestamp);
                     }
 
-                    var delay = _ownedBuckets.Count == 0 || untilRenewal < untilPoll
+                    TimeSpan delay = _ownedBuckets.Count == 0 || untilRenewal < untilPoll
                         ? untilRenewal : untilPoll;
                     // A bucket backing off from a rejected row is retried when its own backoff
                     // ends. The wait stays the idle one, so a commit to any other bucket still
@@ -258,7 +258,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                     // bucket's slow publish does not push an earlier bucket's retry back.
                     if (cycle.RetryAfter > TimeSpan.Zero)
                     {
-                        var untilRetry = cycle.RetryAfter - _timeProvider.GetElapsedTime(cycle.Started);
+                        TimeSpan untilRetry = cycle.RetryAfter - _timeProvider.GetElapsedTime(cycle.Started);
                         if (untilRetry < delay)
                         {
                             delay = untilRetry;
@@ -301,7 +301,7 @@ public sealed partial class OutboxRelayService : BackgroundService
     /// </summary>
     private async ValueTask WaitForNotificationAsync(IOutboxNotifier notifier, TimeSpan delay, CancellationToken stoppingToken)
     {
-        var started = _timeProvider.GetTimestamp();
+        long started = _timeProvider.GetTimestamp();
         try
         {
             await notifier.WaitAsync(delay, stoppingToken).ConfigureAwait(false);
@@ -316,7 +316,7 @@ public sealed partial class OutboxRelayService : BackgroundService
             LogNotifierFailed(ex);
         }
 
-        var remaining = delay - _timeProvider.GetElapsedTime(started);
+        TimeSpan remaining = delay - _timeProvider.GetElapsedTime(started);
         if (remaining > TimeSpan.Zero)
         {
             await Task.Delay(remaining, _timeProvider, stoppingToken).ConfigureAwait(false);
@@ -334,14 +334,14 @@ public sealed partial class OutboxRelayService : BackgroundService
     /// </summary>
     private TimeSpan NextErrorBackoff(bool publishedAny)
     {
-        var floor = _options.ErrorBackoff;
+        TimeSpan floor = _options.ErrorBackoff;
         if (publishedAny)
         {
             return floor;
         }
 
-        var failures = ++_fruitlessCycles;
-        var backoff = JitteredBackoff(failures);
+        int failures = ++_fruitlessCycles;
+        TimeSpan backoff = JitteredBackoff(failures);
         if (failures <= 1 || _ownedBuckets.Count == 0)
         {
             return backoff;
@@ -350,7 +350,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         // The ceiling is a whole renew interval, but the kept leases are already part of the
         // way through theirs: with a renew interval close to the lease duration, a wait that
         // ignored their age would let them run out, and a peer claim them, before the retry.
-        var untilRenewal = _options.LeaseRenewInterval - _timeProvider.GetElapsedTime(_rebalanceTimestamp);
+        TimeSpan untilRenewal = _options.LeaseRenewInterval - _timeProvider.GetElapsedTime(_rebalanceTimestamp);
         if (untilRenewal >= backoff)
         {
             return backoff;
@@ -366,16 +366,16 @@ public sealed partial class OutboxRelayService : BackgroundService
     /// </summary>
     private TimeSpan JitteredBackoff(int failures)
     {
-        var floor = _options.ErrorBackoff;
-        var cap = _options.LeaseRenewInterval;
+        TimeSpan floor = _options.ErrorBackoff;
+        TimeSpan cap = _options.LeaseRenewInterval;
         if (failures <= 1 || cap <= floor)
         {
             return floor;
         }
 
         // The shift is bounded so the ceiling cannot overflow before it is capped.
-        var doublings = Math.Min(failures - 1, 30);
-        var ceilingTicks = floor.Ticks > (cap.Ticks >> doublings) ? cap.Ticks : floor.Ticks << doublings;
+        int doublings = Math.Min(failures - 1, 30);
+        long ceilingTicks = floor.Ticks > (cap.Ticks >> doublings) ? cap.Ticks : floor.Ticks << doublings;
         return floor + TimeSpan.FromTicks((long)((ceilingTicks - floor.Ticks) * _backoffJitter.NextDouble()));
     }
 
@@ -385,22 +385,22 @@ public sealed partial class OutboxRelayService : BackgroundService
     /// </summary>
     private bool MergeHintedBuckets(int hintCount)
     {
-        var readyCount = _pendingBucketCount;
-        for (var index = 0; index < readyCount; index++)
+        int readyCount = _pendingBucketCount;
+        for (int index = 0; index < readyCount; index++)
         {
             _readyBuckets![_pendingBuckets[index]] = true;
         }
 
-        for (var index = 0; index < hintCount; index++)
+        for (int index = 0; index < hintCount; index++)
         {
-            var bucket = _hintBuckets![index];
+            int bucket = _hintBuckets![index];
             if ((uint)bucket < (uint)_options.BucketCount && _ownedBucketFlags![bucket] && !_readyBuckets![bucket])
             {
                 _pendingBuckets[_pendingBucketCount++] = bucket;
             }
         }
         // Hints are already distinct; only the carried readiness needs clearing.
-        for (var index = 0; index < readyCount; index++)
+        for (int index = 0; index < readyCount; index++)
         {
             _readyBuckets![_pendingBuckets[index]] = false;
         }
@@ -417,17 +417,17 @@ public sealed partial class OutboxRelayService : BackgroundService
     /// </summary>
     private async ValueTask WaitWhileBackingOffAsync(OutboxNotifier hints, TimeSpan delay, CancellationToken stoppingToken)
     {
-        var waitStarted = _timeProvider.GetTimestamp();
+        long waitStarted = _timeProvider.GetTimestamp();
         while (true)
         {
             await WaitForNotificationAsync(hints, delay, stoppingToken).ConfigureAwait(false);
-            var remaining = delay - _timeProvider.GetElapsedTime(waitStarted);
+            TimeSpan remaining = delay - _timeProvider.GetElapsedTime(waitStarted);
             if (remaining <= TimeSpan.Zero)
             {
                 return;
             }
 
-            var hintCount = hints.DrainHints(_hintBuckets, out var unknown);
+            int hintCount = hints.DrainHints(_hintBuckets, out bool unknown);
             if (unknown)
             {
                 _discoveryRequired = true;
@@ -449,8 +449,8 @@ public sealed partial class OutboxRelayService : BackgroundService
         // FNV-1a: string.GetHashCode differs per process, which would make a run unrepeatable.
         unchecked
         {
-            var hash = 2166136261u;
-            foreach (var character in relayId)
+            uint hash = 2166136261u;
+            foreach (char character in relayId)
             {
                 hash = (hash ^ character) * 16777619u;
             }
@@ -463,12 +463,12 @@ public sealed partial class OutboxRelayService : BackgroundService
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     private async ValueTask<CycleResult> RunCycleAsync(CancellationToken cancellationToken)
     {
-        var measureCycleDuration = OutboxMetrics.CycleDuration.Enabled;
-        var started = _timeProvider.GetTimestamp();
+        bool measureCycleDuration = OutboxMetrics.CycleDuration.Enabled;
+        long started = _timeProvider.GetTimestamp();
         try
         {
             // The cycle boundary is also the initial lease-age observation.
-            var leaseAge = _leaseTimestamp == 0 ? TimeSpan.Zero
+            TimeSpan leaseAge = _leaseTimestamp == 0 ? TimeSpan.Zero
                 : _timeProvider.GetElapsedTime(_leaseTimestamp, started);
             if (_rebalanceTimestamp == 0 || _timeProvider.GetElapsedTime(_rebalanceTimestamp, started) >= _options.LeaseRenewInterval)
             {
@@ -494,10 +494,10 @@ public sealed partial class OutboxRelayService : BackgroundService
 
             // Keep full buckets ready between sweeps, without an extra discovery query
             // per batch. Poll periodically even while busy to discover newly active buckets.
-            var discover = _discoveryRequired || _timeProvider.GetElapsedTime(_probeTimestamp) >= _options.PollInterval;
+            bool discover = _discoveryRequired || _timeProvider.GetElapsedTime(_probeTimestamp) >= _options.PollInterval;
             if (_notifier is OutboxNotifier hints)
             {
-                var hintCount = hints.DrainHints(_hintBuckets, out var unknown);
+                int hintCount = hints.DrainHints(_hintBuckets, out bool unknown);
                 discover |= unknown;
                 if (!discover && hintCount > 0)
                 {
@@ -512,10 +512,10 @@ public sealed partial class OutboxRelayService : BackgroundService
 
             if (discover)
             {
-                var pendingBuckets = await _store.GetBucketsWithPendingAsync(_ownedBuckets, cancellationToken)
+                IReadOnlyList<int> pendingBuckets = await _store.GetBucketsWithPendingAsync(_ownedBuckets, cancellationToken)
                     .ConfigureAwait(false);
                 _pendingBucketCount = pendingBuckets.Count;
-                for (var index = 0; index < pendingBuckets.Count; index++)
+                for (int index = 0; index < pendingBuckets.Count; index++)
                 {
                     _pendingBuckets[index] = pendingBuckets[index];
                 }
@@ -524,16 +524,16 @@ public sealed partial class OutboxRelayService : BackgroundService
                 _discoveryRequired = false;
             }
 
-            var publishedAny = false;
-            var hadError = false;
+            bool publishedAny = false;
+            bool hadError = false;
             // Ready buckets kept only because they are backing off from a rejected row.
-            var backingOffCount = 0;
+            int backingOffCount = 0;
             // The earliest retry of a backing-off bucket, measured from the cycle's start.
-            var retryAfter = TimeSpan.MaxValue;
-            var generation = _leaseGeneration;
-            var pendingCount = _pendingBucketCount;
-            var retainedCount = 0;
-            for (var bucketIndex = 0; bucketIndex < pendingCount; bucketIndex++)
+            TimeSpan retryAfter = TimeSpan.MaxValue;
+            int generation = _leaseGeneration;
+            int pendingCount = _pendingBucketCount;
+            int retainedCount = 0;
+            for (int bucketIndex = 0; bucketIndex < pendingCount; bucketIndex++)
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
@@ -556,9 +556,9 @@ public sealed partial class OutboxRelayService : BackgroundService
 
                 // Keep bucket draining in the cycle state machine. A pending publisher
                 // needs one suspension instead of a second pooled async operation.
-                var bucket = _pendingBuckets[bucketIndex];
-                var recheckHead = false;
-                var headRetryDue = TimeSpan.Zero;
+                int bucket = _pendingBuckets[bucketIndex];
+                bool recheckHead = false;
+                TimeSpan headRetryDue = TimeSpan.Zero;
                 if (_headRowFailures[bucket] > 0)
                 {
                     headRetryDue = _headRowBackoff[bucket] - _timeProvider.GetElapsedTime(_headRowFailedAt[bucket], started);
@@ -588,8 +588,8 @@ public sealed partial class OutboxRelayService : BackgroundService
                     // again with every retry would deliver them again with every retry, for
                     // as long as the head row keeps failing. Only that row is retried until
                     // it goes through.
-                    var headOnly = _headRowFailures[bucket] > 0;
-                    var batch = await _store.GetNextBatchAsync(bucket, headOnly ? 1 : _options.BatchSize, cancellationToken)
+                    bool headOnly = _headRowFailures[bucket] > 0;
+                    IReadOnlyList<OutboxMessage> batch = await _store.GetNextBatchAsync(bucket, headOnly ? 1 : _options.BatchSize, cancellationToken)
                         .ConfigureAwait(false);
                     _headRowRecheck[bucket] = false;
                     if (batch.Count == 0)
@@ -622,39 +622,39 @@ public sealed partial class OutboxRelayService : BackgroundService
                         break;
                     }
 
-                    var measurePublish = OutboxMetrics.PublishEnabled;
-                    var measureDuration = measurePublish && OutboxMetrics.PublishDuration.Enabled;
-                    var publishStarted = _options.MaxPublishDuration.HasValue || measureDuration
+                    bool measurePublish = OutboxMetrics.PublishEnabled;
+                    bool measureDuration = measurePublish && OutboxMetrics.PublishDuration.Enabled;
+                    long publishStarted = _options.MaxPublishDuration.HasValue || measureDuration
                         ? _timeProvider.GetTimestamp() : 0;
                     OutboxPublishResult result;
                     long publishFinished = 0;
-                    var hadPublishMetrics = measurePublish;
-                    var completionObserved = false;
+                    bool hadPublishMetrics = measurePublish;
+                    bool completionObserved = false;
                     Exception? renewalError = null;
-                    var leaseLost = false;
+                    bool leaseLost = false;
                     long confirmedLeaseTimestamp = 0;
                     try
                     {
                         try
                         {
-                            var publish = _publisher.PublishAsync(batch, _options.MessageIdHeaderName, cancellationToken);
+                            ValueTask<OutboxPublishResult> publish = _publisher.PublishAsync(batch, _options.MessageIdHeaderName, cancellationToken);
                             if (_renewalStore is not null && !publish.IsCompletedSuccessfully)
                             {
-                                var publishTask = publish.AsTask();
+                                Task<OutboxPublishResult> publishTask = publish.AsTask();
                                 ValueTask<OutboxPublishResult> observedPublish = default;
                                 try
                                 {
                                     while (!publishTask.IsCompleted)
                                     {
                                         cancellationToken.ThrowIfCancellationRequested();
-                                        var remaining = _options.LeaseDuration - LeaseAge();
+                                        TimeSpan remaining = _options.LeaseDuration - LeaseAge();
                                         if (remaining <= TimeSpan.Zero)
                                         {
                                             leaseLost = true;
                                             throw new InvalidOperationException("The outbox lease expired during publishing.");
                                         }
 
-                                        var nextRenewal = GetRenewalDelay(remaining, cancellationToken);
+                                        Task nextRenewal = GetRenewalDelay(remaining, cancellationToken);
                                         if (await Task.WhenAny(publishTask, nextRenewal).ConfigureAwait(false) == publishTask)
                                         {
                                             break;
@@ -739,7 +739,7 @@ public sealed partial class OutboxRelayService : BackgroundService
 
                     // The lease the publish ran under: the current one, or the one a failed
                     // renewal or a stop left behind. Zero once the lease is proven lost.
-                    var leaseTimestamp = renewalError is null ? _leaseTimestamp : confirmedLeaseTimestamp;
+                    long leaseTimestamp = renewalError is null ? _leaseTimestamp : confirmedLeaseTimestamp;
                     if (cancellationToken.IsCancellationRequested)
                     {
                         // Cooperative shutdown skips the publish budget check instead of
@@ -764,7 +764,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                     }
                     // Listener callbacks and concurrent renewal can outlast publishing.
                     // They must not inflate its budget, but lease ownership still ages.
-                    var leaseChecked = hadPublishMetrics || completionObserved ? _timeProvider.GetTimestamp() : publishFinished;
+                    long leaseChecked = hadPublishMetrics || completionObserved ? _timeProvider.GetTimestamp() : publishFinished;
                     if (leaseTimestamp == 0
                         || _timeProvider.GetElapsedTime(leaseTimestamp, leaseChecked) >= _options.LeaseDuration)
                     {
@@ -781,7 +781,7 @@ public sealed partial class OutboxRelayService : BackgroundService
 
                     if (result.AckedCount > 0)
                     {
-                        var published = AckedPrefix(batch, result.AckedCount);
+                        IReadOnlyList<OutboxMessage> published = AckedPrefix(batch, result.AckedCount);
                         try
                         {
                             await _store.MarkPublishedAsync(bucket, published, cancellationToken).ConfigureAwait(false);
@@ -825,13 +825,13 @@ public sealed partial class OutboxRelayService : BackgroundService
                         // backoff grows with the row's failures as the relay's does, so a
                         // broker that rejects every bucket is still retried less and less often.
                         RecordHeadRowFailure(bucket, batch[result.AckedCount], result.FirstError, batch.Count - result.AckedCount);
-                        var backoff = JitteredBackoff(_headRowFailures[bucket]);
-                        var failedAt = _timeProvider.GetTimestamp();
+                        TimeSpan backoff = JitteredBackoff(_headRowFailures[bucket]);
+                        long failedAt = _timeProvider.GetTimestamp();
                         _headRowFailedAt[bucket] = failedAt;
                         _headRowBackoff[bucket] = backoff;
                         _pendingBuckets[retainedCount++] = bucket;
                         backingOffCount++;
-                        var retryDue = backoff + _timeProvider.GetElapsedTime(started, failedAt);
+                        TimeSpan retryDue = backoff + _timeProvider.GetElapsedTime(started, failedAt);
                         if (retryDue < retryAfter)
                         {
                             retryAfter = retryDue;
@@ -961,7 +961,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         }
 
         var prefix = new OutboxMessage[ackedCount];
-        for (var i = 0; i < ackedCount; i++)
+        for (int i = 0; i < ackedCount; i++)
         {
             prefix[i] = batch[i];
         }
@@ -980,16 +980,16 @@ public sealed partial class OutboxRelayService : BackgroundService
     /// </summary>
     private void RecheckHeadOfRegainedBuckets(IReadOnlyList<int> held, IReadOnlyList<int> acquired)
     {
-        for (var index = 0; index < acquired.Count; index++)
+        for (int index = 0; index < acquired.Count; index++)
         {
-            var bucket = acquired[index];
+            int bucket = acquired[index];
             if ((uint)bucket >= (uint)_headRowFailures.Length || _headRowFailures[bucket] == 0)
             {
                 continue;
             }
 
-            var stillHeld = false;
-            for (var heldIndex = 0; heldIndex < held.Count; heldIndex++)
+            bool stillHeld = false;
+            for (int heldIndex = 0; heldIndex < held.Count; heldIndex++)
             {
                 if (held[heldIndex] == bucket)
                 {
@@ -1030,12 +1030,12 @@ public sealed partial class OutboxRelayService : BackgroundService
         // Captured before the store call: the database computes lease expiry when the call
         // starts, so a slow acquisition must age the lease, not refresh it. Assigned only
         // after success so a failed call never counts as a renewal.
-        var acquisitionTimestamp = _timeProvider.GetTimestamp();
+        long acquisitionTimestamp = _timeProvider.GetTimestamp();
         // Set before the call: a failed acquisition can still have written a heartbeat
         // or claimed leases that a graceful stop should hand back.
         _acquisitionAttempted = true;
         _leaseCallInFlight = true;
-        var acquired = _ownershipStore is null
+        IReadOnlyList<int> acquired = _ownershipStore is null
             ? await _store.AcquireBucketLeasesAsync(_leaseRequest, cancellationToken).ConfigureAwait(false)
             : await _ownershipStore.AcquireBucketLeasesAsync(_leaseRequest, _previousBuckets, cancellationToken)
                 .ConfigureAwait(false);
@@ -1064,7 +1064,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         if (_ownedBucketFlags is not null)
         {
             Array.Clear(_ownedBucketFlags);
-            for (var index = 0; index < acquired.Count; index++)
+            for (int index = 0; index < acquired.Count; index++)
             {
                 _ownedBucketFlags[acquired[index]] = true;
             }

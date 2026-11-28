@@ -58,7 +58,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
         out bool payloadChanged)
     {
         payloadChanged = false;
-        var value = ParsedExpressions
+        CelValue value = ParsedExpressions
             .GetValue(context.Rule, static rule => ParsedCelExpression.Create(rule))
             .Evaluate(payload, context);
 
@@ -185,7 +185,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
 
         public static ParsedCelExpression Create(SchemaRule rule)
         {
-            var expression = rule.Expr;
+            string? expression = rule.Expr;
             if (string.IsNullOrWhiteSpace(expression))
             {
                 throw new SchemaRegistryRuleException($"CEL rule '{rule.Name}' has no expression.");
@@ -217,7 +217,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
     {
         public override CelValue Evaluate(CelEvaluationContext context)
         {
-            var payloadContext = context.RuleContext.PayloadContext;
+            SchemaRegistryRuleContext payloadContext = context.RuleContext.PayloadContext;
             return identifier switch
             {
                 "message" or "payload" => PayloadAsUtf8(context.Payload),
@@ -299,7 +299,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
     {
         public override CelValue Evaluate(CelEvaluationContext context)
         {
-            var equal = AreEqual(left.Evaluate(context), right.Evaluate(context));
+            bool equal = AreEqual(left.Evaluate(context), right.Evaluate(context));
             return CelValue.FromBoolean(negate ? !equal : equal);
         }
     }
@@ -311,7 +311,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
             throw Unsupported("Metadata property name cannot be empty.");
         }
 
-        return context.RuleContext.PayloadContext.Schema?.Metadata?.Properties?.TryGetValue(name, out var value) == true
+        return context.RuleContext.PayloadContext.Schema?.Metadata?.Properties?.TryGetValue(name, out string? value) == true
             ? value
             : null;
     }
@@ -323,7 +323,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
             return false;
         }
 
-        return tags.TryGetValue(path, out var pathTags) && pathTags.Contains(tag);
+        return tags.TryGetValue(path, out IReadOnlySet<string>? pathTags) && pathTags.Contains(tag);
     }
 
     private static CelValue ExpectStringArgument(
@@ -339,7 +339,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
                 $"CEL function '{functionName}' expects {expectedCount.ToString(CultureInfo.InvariantCulture)} argument(s).");
         }
 
-        var value = arguments[index].Evaluate(context);
+        CelValue value = arguments[index].Evaluate(context);
         if (value.Kind is not (CelValueKind.String or CelValueKind.Utf8String))
         {
             throw Unsupported($"CEL function '{functionName}' argument {index + 1} must be a string.");
@@ -355,7 +355,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
         int expectedCount,
         CelEvaluationContext context)
     {
-        var value = ExpectStringArgument(functionName, arguments, index, expectedCount, context);
+        CelValue value = ExpectStringArgument(functionName, arguments, index, expectedCount, context);
         if (value.Kind != CelValueKind.String)
         {
             throw Unsupported(
@@ -379,14 +379,14 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
 
         public CelNode Parse()
         {
-            var value = ParseOr();
+            CelNode value = ParseOr();
             Expect(CelTokenKind.End);
             return value;
         }
 
         private CelNode ParseOr()
         {
-            var left = ParseAnd();
+            CelNode left = ParseAnd();
             while (TryTake(CelTokenKind.Or))
             {
                 left = new OrNode(left, ParseAnd());
@@ -397,7 +397,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
 
         private CelNode ParseAnd()
         {
-            var left = ParseEquality();
+            CelNode left = ParseEquality();
             while (TryTake(CelTokenKind.And))
             {
                 left = new AndNode(left, ParseEquality());
@@ -408,10 +408,10 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
 
         private CelNode ParseEquality()
         {
-            var left = ParseUnary();
+            CelNode left = ParseUnary();
             while (_current.Kind is CelTokenKind.Equal or CelTokenKind.NotEqual)
             {
-                var negate = _current.Kind == CelTokenKind.NotEqual;
+                bool negate = _current.Kind == CelTokenKind.NotEqual;
                 Take();
                 left = new EqualityNode(left, ParseUnary(), negate);
             }
@@ -431,7 +431,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
 
         private CelNode ParsePrimary()
         {
-            var token = _current;
+            CelToken token = _current;
             switch (token.Kind)
             {
                 case CelTokenKind.True:
@@ -453,7 +453,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
                     return ParseIdentifierOrCall(token.Text);
                 case CelTokenKind.LeftParen:
                     Take();
-                    var value = ParseOr();
+                    CelNode value = ParseOr();
                     Expect(CelTokenKind.RightParen);
                     return value;
                 default:
@@ -492,7 +492,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
                 return new CelToken(CelTokenKind.End, string.Empty);
             }
 
-            var ch = _expression[_position];
+            char ch = _expression[_position];
             switch (ch)
             {
                 case '(':
@@ -542,14 +542,14 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
 
         private CelToken ReadIdentifier()
         {
-            var start = _position;
+            int start = _position;
             _position++;
             while (_position < _expression.Length && IsIdentifierPart(_expression[_position]))
             {
                 _position++;
             }
 
-            var text = _expression[start.._position];
+            string text = _expression[start.._position];
             return text switch
             {
                 "true" => new CelToken(CelTokenKind.True, text),
@@ -561,7 +561,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
 
         private CelToken ReadNumber()
         {
-            var start = _position;
+            int start = _position;
             while (_position < _expression.Length && char.IsDigit(_expression[_position]))
             {
                 _position++;
@@ -576,7 +576,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
             var builder = new StringBuilder();
             while (_position < _expression.Length)
             {
-                var ch = _expression[_position++];
+                char ch = _expression[_position++];
                 if (ch == quote)
                 {
                     return new CelToken(CelTokenKind.String, builder.ToString());
@@ -593,7 +593,7 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
                     throw Unsupported("Unterminated CEL string escape.");
                 }
 
-                var escaped = _expression[_position++];
+                char escaped = _expression[_position++];
                 builder.Append(escaped switch
                 {
                     '"' => '"',
@@ -743,9 +743,9 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
 
         public ReadOnlySpan<byte> Get(string text)
         {
-            for (var index = 0; index < _count; index++)
+            for (int index = 0; index < _count; index++)
             {
-                var cached = _texts[index];
+                string? cached = _texts[index];
                 if (ReferenceEquals(cached, text) || string.Equals(cached, text, StringComparison.Ordinal))
                 {
                     _texts[index] = text;
@@ -753,9 +753,9 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
                 }
             }
 
-            var slot = _count < Capacity ? _count++ : _next++ & (Capacity - 1);
-            var byteCount = StrictUtf8.GetByteCount(text);
-            var buffer = _buffers[slot];
+            int slot = _count < Capacity ? _count++ : _next++ & (Capacity - 1);
+            int byteCount = StrictUtf8.GetByteCount(text);
+            byte[]? buffer = _buffers[slot];
             if (buffer is null || buffer.Length < byteCount)
             {
                 buffer = GC.AllocateUninitializedArray<byte>(Math.Max(byteCount, 256));
@@ -769,9 +769,9 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
 
         public ReadOnlyMemory<byte> GetMemory(string text)
         {
-            for (var index = 0; index < _count; index++)
+            for (int index = 0; index < _count; index++)
             {
-                var cached = _texts[index];
+                string? cached = _texts[index];
                 if (ReferenceEquals(cached, text) || string.Equals(cached, text, StringComparison.Ordinal))
                 {
                     _texts[index] = text;
@@ -779,9 +779,9 @@ public sealed class CelSchemaRegistryRuleHandler : ISchemaRegistryRuleTransformR
                 }
             }
 
-            var slot = _count < Capacity ? _count++ : _next++ & (Capacity - 1);
-            var byteCount = StrictUtf8.GetByteCount(text);
-            var buffer = _buffers[slot];
+            int slot = _count < Capacity ? _count++ : _next++ & (Capacity - 1);
+            int byteCount = StrictUtf8.GetByteCount(text);
+            byte[]? buffer = _buffers[slot];
             if (buffer is null || buffer.Length < byteCount)
             {
                 buffer = GC.AllocateUninitializedArray<byte>(Math.Max(byteCount, 256));

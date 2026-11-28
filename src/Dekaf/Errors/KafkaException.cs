@@ -940,7 +940,7 @@ public sealed class RecordDeserializationException : SerializationException
         }
 
         var copy = new Header[headers.Count];
-        for (var i = 0; i < headers.Count; i++)
+        for (int i = 0; i < headers.Count; i++)
         {
             copy[i] = CopyHeader(headers[i]);
         }
@@ -956,7 +956,7 @@ public sealed class RecordDeserializationException : SerializationException
         }
 
         var copy = new Header[headerCount];
-        for (var i = 0; i < headerCount; i++)
+        for (int i = 0; i < headerCount; i++)
         {
             copy[i] = CopyHeader(headers[i]);
         }

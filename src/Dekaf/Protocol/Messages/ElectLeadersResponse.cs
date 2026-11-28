@@ -39,12 +39,12 @@ public sealed class ElectLeadersResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         // ErrorCode is only in v1+
         var errorCode = (ErrorCode)reader.ReadInt16();
 
-        var results = reader.ReadCompactArray(
+        ElectLeadersResponseTopic[] results = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => ElectLeadersResponseTopic.Read(ref r, v),
             version,
             minElementSize: 3,
@@ -83,9 +83,9 @@ public sealed class ElectLeadersResponseTopic
 
     public static ElectLeadersResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var topic = reader.ReadCompactString() ?? string.Empty;
+        string topic = reader.ReadCompactString() ?? string.Empty;
 
-        var partitions = reader.ReadCompactArray(
+        ElectLeadersResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => ElectLeadersResponsePartition.Read(ref r, v),
             version,
             minElementSize: 8,
@@ -131,7 +131,7 @@ public sealed class ElectLeadersResponsePartition
 
     public static ElectLeadersResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionId = reader.ReadInt32();
+        int partitionId = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         string? errorMessage = null;

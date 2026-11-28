@@ -50,8 +50,8 @@ internal sealed class StandardClientTelemetryMetrics
 
     internal void Subscribe(IReadOnlyList<string> prefixes, long connections)
     {
-        var now = _clock();
-        var connectionRate = Requested(_connectionRateName, prefixes);
+        long now = _clock();
+        bool connectionRate = Requested(_connectionRateName, prefixes);
         if (connectionRate && !_connectionRateRequested)
         {
             _connectionPrevious = connections;
@@ -68,7 +68,7 @@ internal sealed class StandardClientTelemetryMetrics
         SubscribeMeasurement(ref _commit, CommitPrefix, prefixes, now);
         SubscribeMeasurement(ref _fetch, FetchPrefix, prefixes, now);
         SubscribeMeasurement(ref _rebalance, RebalancePrefix, prefixes, now, includeTotal: true);
-        var rebalanceTotal = Requested(RebalancePrefix + "total", prefixes);
+        bool rebalanceTotal = Requested(RebalancePrefix + "total", prefixes);
         if (rebalanceTotal && !_rebalanceTotalRequested)
         {
             _rebalancePreviousTicks = Volatile.Read(ref _rebalanceTicks);
@@ -76,7 +76,7 @@ internal sealed class StandardClientTelemetryMetrics
 
         _rebalanceTotalRequested = rebalanceTotal;
 
-        var poll = Requested(PollIdleRatio, prefixes);
+        bool poll = Requested(PollIdleRatio, prefixes);
         if (poll && Volatile.Read(ref _pollEnabled) == 0)
         {
             _pollPreviousTicks = ReadWaitTicks(out _pollPreviousTime, out _pollStartingWaitSequence, out _pollHasSample);
@@ -93,7 +93,7 @@ internal sealed class StandardClientTelemetryMetrics
     private static void SubscribeMeasurement(ref Measurement? measurement, string prefix,
         IReadOnlyList<string> prefixes, long now, bool includeTotal = false)
     {
-        var requested = Requested(prefix + "avg", prefixes) || Requested(prefix + "max", prefixes)
+        bool requested = Requested(prefix + "avg", prefixes) || Requested(prefix + "max", prefixes)
             || (includeTotal && Requested(prefix + "total", prefixes));
         if (!requested)
         {
@@ -107,7 +107,7 @@ internal sealed class StandardClientTelemetryMetrics
 
     internal void RecordRequest(ApiKey apiKey, long started, long elapsed)
     {
-        var measurement = GetRequestMeasurement(apiKey);
+        Measurement? measurement = GetRequestMeasurement(apiKey);
         if (measurement is not null && started >= measurement.Started)
         {
             measurement.Record(elapsed);
@@ -116,7 +116,7 @@ internal sealed class StandardClientTelemetryMetrics
 
     internal void RecordRequest(ApiKey apiKey, long started)
     {
-        var measurement = GetRequestMeasurement(apiKey);
+        Measurement? measurement = GetRequestMeasurement(apiKey);
         if (measurement is not null && started >= measurement.Started)
         {
             measurement.Record(Math.Max(0, _clock() - started));
@@ -156,7 +156,7 @@ internal sealed class StandardClientTelemetryMetrics
                 return;
             }
 
-            var ticks = Math.Max(0, drained - created);
+            long ticks = Math.Max(0, drained - created);
             _total += ticks;
             _max = Math.Max(_max, ticks);
             _count++;
@@ -178,13 +178,13 @@ internal sealed class StandardClientTelemetryMetrics
 
     internal void RebalanceCompleted(long started)
     {
-        var measurement = Volatile.Read(ref _rebalance);
+        Measurement? measurement = Volatile.Read(ref _rebalance);
         if (measurement is null || started < measurement.Started)
         {
             return;
         }
 
-        var elapsed = Math.Max(0, _clock() - started);
+        long elapsed = Math.Max(0, _clock() - started);
         measurement.Record(elapsed);
         Interlocked.Add(ref _rebalanceTicks, elapsed);
     }
@@ -218,14 +218,14 @@ internal sealed class StandardClientTelemetryMetrics
     {
         while (true)
         {
-            var sequence = Volatile.Read(ref _waitSequence);
+            int sequence = Volatile.Read(ref _waitSequence);
             if ((sequence & 1) != 0)
             {
                 continue;
             }
 
-            var total = Volatile.Read(ref _waitTotal);
-            var started = Volatile.Read(ref _waitStarted);
+            long total = Volatile.Read(ref _waitTotal);
+            long started = Volatile.Read(ref _waitStarted);
             now = _clock();
             Interlocked.MemoryBarrier();
             if (sequence == Volatile.Read(ref _waitSequence))
@@ -239,8 +239,8 @@ internal sealed class StandardClientTelemetryMetrics
 
     internal void Collect(ClientTelemetrySubscription subscription, List<ClientTelemetryMetric> metrics, long connections)
     {
-        var prefixes = subscription.RequestedMetrics;
-        var now = _clock();
+        IReadOnlyList<string> prefixes = subscription.RequestedMetrics;
+        long now = _clock();
         if (_connectionRateRequested && Requested(_connectionRateName, prefixes) && now > _connectionPreviousTime)
         {
             Add(metrics, _connectionRateName,
@@ -260,8 +260,8 @@ internal sealed class StandardClientTelemetryMetrics
         CollectMeasurement(_rebalance, RebalancePrefix, prefixes, metrics);
         if (_rebalanceTotalRequested && Requested(RebalancePrefix + "total", prefixes))
         {
-            var total = Volatile.Read(ref _rebalanceTicks);
-            var ticks = subscription.DeltaTemporality ? total - _rebalancePreviousTicks : total;
+            long total = Volatile.Read(ref _rebalanceTicks);
+            long ticks = subscription.DeltaTemporality ? total - _rebalancePreviousTicks : total;
             _rebalancePreviousTicks = total;
             Add(metrics, RebalancePrefix + "total", Milliseconds(ticks), ClientTelemetryMetricUnit.Milliseconds, ClientTelemetryMetricKind.Counter);
         }
@@ -273,7 +273,7 @@ internal sealed class StandardClientTelemetryMetrics
 
         if (Volatile.Read(ref _pollEnabled) != 0 && Requested(PollIdleRatio, prefixes))
         {
-            var idle = ReadWaitTicks(out var pollTime, out var version, out _);
+            long idle = ReadWaitTicks(out long pollTime, out int version, out _);
             if (pollTime <= _pollPreviousTime)
             {
                 return;
@@ -298,7 +298,7 @@ internal sealed class StandardClientTelemetryMetrics
             return;
         }
 
-        measurement.ReadSnapshot(out var count, out var total, out var max);
+        measurement.ReadSnapshot(out long count, out long total, out long max);
         if (count == 0)
         {
             return;
@@ -328,7 +328,7 @@ internal sealed class StandardClientTelemetryMetrics
 
     private static bool Requested(string name, IReadOnlyList<string> prefixes)
     {
-        for (var index = 0; index < prefixes.Count; index++)
+        for (int index = 0; index < prefixes.Count; index++)
         {
             if (name.StartsWith(prefixes[index], StringComparison.Ordinal))
             {
@@ -356,10 +356,10 @@ internal sealed class StandardClientTelemetryMetrics
         {
             Interlocked.Add(ref _startedCount, count);
             Interlocked.Add(ref _total, total);
-            var maximum = Volatile.Read(ref _max);
+            long maximum = Volatile.Read(ref _max);
             while (max > maximum)
             {
-                var previous = Interlocked.CompareExchange(ref _max, max, maximum);
+                long previous = Interlocked.CompareExchange(ref _max, max, maximum);
                 if (previous == maximum)
                 {
                     break;
@@ -373,11 +373,11 @@ internal sealed class StandardClientTelemetryMetrics
 
         internal void ReadSnapshot(out long count, out long total, out long max)
         {
-            for (var attempt = 0; attempt < 8; attempt++)
+            for (int attempt = 0; attempt < 8; attempt++)
             {
-                var completed = Volatile.Read(ref _count);
-                var observedTotal = Volatile.Read(ref _total);
-                var observedMax = Volatile.Read(ref _max);
+                long completed = Volatile.Read(ref _count);
+                long observedTotal = Volatile.Read(ref _total);
+                long observedMax = Volatile.Read(ref _max);
                 Interlocked.MemoryBarrier();
                 // Every recording adds the same positive weight before and after
                 // its field updates. Equality rules out both unfinished writers

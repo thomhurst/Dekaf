@@ -172,7 +172,7 @@ public sealed class AvroSchemaRegistryDeserializer<
 
         if (_config.SchemaIdStrategy == SchemaIdDeserializerStrategy.Prefix)
         {
-            if (!DeserializerSubjectNameCache.TryReadSchemaId(data, out var prefixSchemaId))
+            if (!DeserializerSubjectNameCache.TryReadSchemaId(data, out int prefixSchemaId))
             {
                 return default;
             }
@@ -194,10 +194,10 @@ public sealed class AvroSchemaRegistryDeserializer<
                 : default;
         }
 
-        var identity = ReadIdentity(data, identityHeader, out _);
+        SchemaIdentity identity = ReadIdentity(data, identityHeader, out _);
         if (identity.SchemaGuid is { } schemaGuid)
         {
-            var resolution = GetGuidSchemaAsync(
+            Task<GuidResolvedSchema> resolution = GetGuidSchemaAsync(
                 new GuidTopicKey(
                     schemaGuid,
                     context.Topic,
@@ -231,7 +231,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         SerializationContext context,
         CancellationToken cancellationToken)
     {
-        var resolved = await resolution.ConfigureAwait(false);
+        GuidResolvedSchema resolved = await resolution.ConfigureAwait(false);
         await PrepareMigrationSchemasAsync(
                 resolved.SchemaId,
                 resolved.Subject!,
@@ -246,7 +246,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         SerializationContext context,
         CancellationToken cancellationToken)
     {
-        var unscopedSchema = await _schemaRegistry.GetSchemaAsync(schemaId, cancellationToken)
+        Schema unscopedSchema = await _schemaRegistry.GetSchemaAsync(schemaId, cancellationToken)
             .ConfigureAwait(false);
         if (_subjectNames is { RequiresPreparation: true } subjectNames)
         {
@@ -260,10 +260,10 @@ public sealed class AvroSchemaRegistryDeserializer<
                 .ConfigureAwait(false);
         }
 
-        var subject = GetSubjectName(schemaId, unscopedSchema, context);
-        var scopedSchema = await _schemaRegistry.GetSchemaAsync(schemaId, subject, cancellationToken)
+        string subject = GetSubjectName(schemaId, unscopedSchema, context);
+        Schema scopedSchema = await _schemaRegistry.GetSchemaAsync(schemaId, subject, cancellationToken)
             .ConfigureAwait(false);
-        var writerSchema = await AvroSchemaReferenceResolver.ParseAsync(
+        AvroSchema writerSchema = await AvroSchemaReferenceResolver.ParseAsync(
                 _schemaRegistry,
                 scopedSchema,
                 cancellationToken)
@@ -286,7 +286,7 @@ public sealed class AvroSchemaRegistryDeserializer<
     {
         _ = _taggedFieldTransformers.GetResolved(writerRegistrySchema, writerSchema);
         _inlineRuleValidators?.Register(writerRegistrySchema, writerSchema);
-        var targets = await _migrationRunner!.PrepareAsync(
+        SchemaRegistryMigrationRunner.PreparedTargetEnumerator targets = await _migrationRunner!.PrepareAsync(
                 schemaId,
                 subject,
                 writerRegistrySchema,
@@ -294,7 +294,7 @@ public sealed class AvroSchemaRegistryDeserializer<
             .ConfigureAwait(false);
         await PrepareMigrationSchemaAsync(targets.ReaderSchema.Schema, cancellationToken)
             .ConfigureAwait(false);
-        while (targets.MoveNext(out var target))
+        while (targets.MoveNext(out RegisteredSchema target))
         {
             await PrepareMigrationSchemaAsync(target.Schema, cancellationToken)
                 .ConfigureAwait(false);
@@ -305,7 +305,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         Schema registrySchema,
         CancellationToken cancellationToken)
     {
-        var resolved = await AvroSchemaReferenceResolver.ParseAsync(
+        AvroSchema resolved = await AvroSchemaReferenceResolver.ParseAsync(
                 _schemaRegistry,
                 registrySchema,
                 cancellationToken)
@@ -345,7 +345,7 @@ public sealed class AvroSchemaRegistryDeserializer<
 
         string? preparedSubject = null;
         SchemaIdentity identity = default;
-        var payloadOffset = 0;
+        int payloadOffset = 0;
         if (_config.SchemaIdStrategy != SchemaIdDeserializerStrategy.Prefix)
         {
             identity = ReadIdentity(data, identityHeader, out payloadOffset);
@@ -369,7 +369,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                         identity.SchemaId!.Value,
                         context.Topic,
                         context.Component == SerializationComponent.Key,
-                        out var prepared))
+                        out DeserializerSubjectNameCache.PreparedSubject prepared))
                 {
                     value = default!;
                     return false;
@@ -380,13 +380,13 @@ public sealed class AvroSchemaRegistryDeserializer<
         }
         else if (_ruleExecutor is not null
                  && _subjectNames is { RequiresPreparation: true } prefixSubjectNames
-                 && DeserializerSubjectNameCache.TryReadSchemaId(data, out var prefixSchemaId))
+                 && DeserializerSubjectNameCache.TryReadSchemaId(data, out int prefixSchemaId))
         {
             if (!prefixSubjectNames.TryGetPreparedSubject(
                     prefixSchemaId,
                     context.Topic,
                     context.Component == SerializationComponent.Key,
-                    out var prepared))
+                    out DeserializerSubjectNameCache.PreparedSubject prepared))
             {
                 value = default!;
                 return false;
@@ -473,7 +473,7 @@ public sealed class AvroSchemaRegistryDeserializer<
             return default!;
         }
 
-        var identity = ReadIdentity(data, identityHeader, out var payloadOffset);
+        SchemaIdentity identity = ReadIdentity(data, identityHeader, out int payloadOffset);
         return DeserializeCore(data, context, identity, payloadOffset, preparedSubject);
     }
 
@@ -484,22 +484,22 @@ public sealed class AvroSchemaRegistryDeserializer<
         int payloadOffset,
         string? preparedSubject)
     {
-        var guidSchema = identity.SchemaGuid is { } schemaGuid
+        GuidResolvedSchema? guidSchema = identity.SchemaGuid is { } schemaGuid
             ? GetGuidSchemaCached(schemaGuid, context)
             : null;
-        var schemaId = guidSchema?.SchemaId ?? identity.SchemaId!.Value;
+        int schemaId = guidSchema?.SchemaId ?? identity.SchemaId!.Value;
 
         // Get writer schema from registry (cached with lazy initialization)
-        var writerSchema = guidSchema?.WriterSchema ?? GetWriterSchemaCached(schemaId);
+        AvroSchema writerSchema = guidSchema?.WriterSchema ?? GetWriterSchemaCached(schemaId);
 
         // Extract Avro payload. Array-backed payloads decode in place; other memory falls back to a pooled copy.
-        var payloadMemory = data[payloadOffset..];
+        ReadOnlyMemory<byte> payloadMemory = data[payloadOffset..];
         AvroSchema? migrationReaderSchema = null;
         if (_ruleExecutor is null)
         {
             GetInlineValidator(schemaId, writerSchema)?.Validate(
                 payloadMemory, schemaId, _config.ValidationRulesFailFast);
-            var codecState = AvroCodecThreadStateCache.Deserialization ??= new AvroDeserializationThreadState();
+            AvroDeserializationThreadState codecState = AvroCodecThreadStateCache.Deserialization ??= new AvroDeserializationThreadState();
             return ReadAvroPayload(
                 payloadMemory,
                 writerSchema,
@@ -507,7 +507,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                 codecState);
         }
 
-        var taggedWorkspaceOperation = AvroTaggedFieldTransformerProvider.BeginOperation();
+        AvroTaggedFieldTransformer.WorkspaceOperation taggedWorkspaceOperation = AvroTaggedFieldTransformerProvider.BeginOperation();
         try
         {
             string subject;
@@ -532,7 +532,7 @@ public sealed class AvroSchemaRegistryDeserializer<
             }
             else
             {
-                var unscopedSchema = _schemaRegistry.GetSchemaSync(schemaId, SchemaRegistryTimeout);
+                Schema unscopedSchema = _schemaRegistry.GetSchemaSync(schemaId, SchemaRegistryTimeout);
                 subject = GetSubjectName(schemaId, unscopedSchema, context);
                 schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
             }
@@ -552,7 +552,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                     if (_inlineRuleValidators is not null &&
                         _ruleExecutor is SchemaRegistryRuleExecutor builtInRuleExecutor)
                     {
-                        var validator = _inlineRuleValidators.Register(schema, writerSchema);
+                        AvroInlineRuleValidator validator = _inlineRuleValidators.Register(schema, writerSchema);
                         payloadMemory = builtInRuleExecutor.TransformDeserializedEncodingPayload(
                             payloadMemory,
                             ruleContext);
@@ -588,7 +588,7 @@ public sealed class AvroSchemaRegistryDeserializer<
             else
             {
                 _inlineRuleValidators?.Register(schema, writerSchema);
-                var migration = _config.ValidationRulesExecution == ValidationRulesExecution.BeforeDomainRules
+                SchemaRegistryMigrationRunner.MigrationResult migration = _config.ValidationRulesExecution == ValidationRulesExecution.BeforeDomainRules
                     ? _migrationRunner.TransformWithBeforeDomainValidation(
                         payloadMemory,
                         schemaId,
@@ -625,7 +625,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                     ?? GetWriterSchemaCached(migration.ReaderSchema.Id);
             }
 
-            var codecState = AvroCodecThreadStateCache.Deserialization ??= new AvroDeserializationThreadState();
+            AvroDeserializationThreadState codecState = AvroCodecThreadStateCache.Deserialization ??= new AvroDeserializationThreadState();
             return ReadAvroPayload(payloadMemory, writerSchema, migrationReaderSchema, codecState);
         }
         finally
@@ -641,7 +641,7 @@ public sealed class AvroSchemaRegistryDeserializer<
             context.Topic,
             context.Component == SerializationComponent.Key,
             _subjectNames?.Generation ?? 0);
-        if (!_guidSchemaCache.TryGetValue(key, out var lazy))
+        if (!_guidSchemaCache.TryGetValue(key, out Lazy<Task<GuidResolvedSchema>>? lazy))
         {
             lazy = _guidSchemaCache.GetOrAdd(
                 key,
@@ -649,7 +649,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                 this);
         }
 
-        var task = lazy.Value;
+        Task<GuidResolvedSchema> task = lazy.Value;
         return task.IsCompletedSuccessfully
             ? task.Result
             : task.WaitAsync(SchemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
@@ -657,7 +657,7 @@ public sealed class AvroSchemaRegistryDeserializer<
 
     private bool HasResolvedGuidSchema(GuidTopicKey key)
     {
-        return _guidSchemaCache.TryGetValue(key, out var lazy)
+        return _guidSchemaCache.TryGetValue(key, out Lazy<Task<GuidResolvedSchema>>? lazy)
         && lazy.IsValueCreated
         && lazy.Value.IsCompletedSuccessfully;
     }
@@ -666,7 +666,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         GuidTopicKey key,
         CancellationToken cancellationToken)
     {
-        var lazy = _guidSchemaCache.GetOrAdd(
+        Lazy<Task<GuidResolvedSchema>> lazy = _guidSchemaCache.GetOrAdd(
             key,
             static (cacheKey, deserializer) => deserializer.CreateGuidSchemaLazy(cacheKey),
             this);
@@ -682,7 +682,7 @@ public sealed class AvroSchemaRegistryDeserializer<
     {
         try
         {
-            var resolved = await SchemaRegistryOperationTimeout.ExecuteAsync(
+            GuidResolvedSchema resolved = await SchemaRegistryOperationTimeout.ExecuteAsync(
                     cancellationToken => FetchGuidSchemaCoreAsync(key, cancellationToken),
                     SchemaRegistryTimeout,
                     $"Schema GUID {key.SchemaGuid:D} resolution timed out.")
@@ -706,7 +706,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         GuidTopicKey key,
         CancellationToken cancellationToken)
     {
-        var unscopedSchema = await _schemaRegistry.GetSchemaByGuidAsync(
+        Schema unscopedSchema = await _schemaRegistry.GetSchemaByGuidAsync(
                 key.SchemaGuid.ToString("D"),
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
@@ -718,14 +718,14 @@ public sealed class AvroSchemaRegistryDeserializer<
 
         if (_ruleExecutor is null && _migrationRunner is null)
         {
-            var unscopedNames = unscopedSchema.References is { Count: > 0 }
+            global::Avro.SchemaNames? unscopedNames = unscopedSchema.References is { Count: > 0 }
                 ? await AvroSchemaReferenceResolver.ResolveAsync(
                         _schemaRegistry,
                         unscopedSchema,
                         cancellationToken)
                     .ConfigureAwait(false)
                 : null;
-            var unscopedWriterSchema = unscopedNames is null
+            AvroSchema unscopedWriterSchema = unscopedNames is null
                 ? AvroSchema.Parse(unscopedSchema.SchemaString)
                 : AvroSchema.Parse(unscopedSchema.SchemaString, unscopedNames);
             return new GuidResolvedSchema(
@@ -735,7 +735,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                 unscopedWriterSchema);
         }
 
-        var subject = _subjectNames is null
+        string subject = _subjectNames is null
             ? SubjectNameResolver.GetTopicSubjectName(key.Topic, key.IsKey)
             : await _subjectNames.ResolveSubjectNameAsync(
                     unscopedSchema,
@@ -744,26 +744,26 @@ public sealed class AvroSchemaRegistryDeserializer<
                     FallbackRecordName,
                     cancellationToken)
                 .ConfigureAwait(false);
-        var registered = await _schemaRegistry.LookupSchemaAsync(
+        RegisteredSchema registered = await _schemaRegistry.LookupSchemaAsync(
                 subject,
                 unscopedSchema,
                 ignoreDeletedSchemas: true,
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
-        if (!Guid.TryParse(registered.Guid, out var registeredGuid) || registeredGuid != key.SchemaGuid)
+        if (!Guid.TryParse(registered.Guid, out Guid registeredGuid) || registeredGuid != key.SchemaGuid)
         {
             throw new InvalidDataException(
                 $"Schema Registry returned a conflicting GUID for subject '{subject}'.");
         }
 
-        var names = registered.Schema.References is { Count: > 0 }
+        global::Avro.SchemaNames? names = registered.Schema.References is { Count: > 0 }
             ? await AvroSchemaReferenceResolver.ResolveAsync(
                     _schemaRegistry,
                     registered.Schema,
                     cancellationToken)
                 .ConfigureAwait(false)
             : null;
-        var writerSchema = names is null
+        AvroSchema writerSchema = names is null
             ? AvroSchema.Parse(registered.Schema.SchemaString)
             : AvroSchema.Parse(registered.Schema.SchemaString, names);
         var resolved = new GuidResolvedSchema(
@@ -800,7 +800,7 @@ public sealed class AvroSchemaRegistryDeserializer<
             return null;
         }
 
-        return headers.TryGetLastSchemaIdentity(context.Component, out var header)
+        return headers.TryGetLastSchemaIdentity(context.Component, out Header header)
             ? header
             : null;
     }
@@ -810,7 +810,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         in RecordHeaderRoutingLookup headers)
     {
         return _config.SchemaIdStrategy != SchemaIdDeserializerStrategy.Prefix
-        && headers.TryGetLast(GetIdentityHeaderName(context.Component), out var header)
+        && headers.TryGetLast(GetIdentityHeaderName(context.Component), out Header header)
             ? header
             : null;
     }
@@ -820,12 +820,12 @@ public sealed class AvroSchemaRegistryDeserializer<
         Header? identityHeader,
         out int payloadOffset)
     {
-        var identity = SchemaIdentityFraming.Read(
+        SchemaIdentity identity = SchemaIdentityFraming.Read(
             data.Span,
             identityHeader,
             _config.SchemaIdStrategy,
             out payloadOffset,
-            out var trailingHeaderData);
+            out ReadOnlyMemory<byte> trailingHeaderData);
         if (!trailingHeaderData.IsEmpty)
         {
             throw new InvalidDataException("Avro schema identity headers cannot contain trailing data.");
@@ -854,14 +854,14 @@ public sealed class AvroSchemaRegistryDeserializer<
             return null;
         }
 
-        var cached = Volatile.Read(ref _lastInlineValidationDecision);
+        long cached = Volatile.Read(ref _lastInlineValidationDecision);
         if (cached >= 0 && (int)(uint)(cached >> 1) == schemaId && (cached & 1) == 0)
         {
             return null;
         }
 
-        var validator = _inlineRuleValidators.Get(writerSchema);
-        var hasRules = validator.HasAnyRules;
+        AvroInlineRuleValidator validator = _inlineRuleValidators.Get(writerSchema);
+        bool hasRules = validator.HasAnyRules;
         Volatile.Write(
             ref _lastInlineValidationDecision,
             ((long)(uint)schemaId << 1) | (hasRules ? 1L : 0L));
@@ -870,7 +870,7 @@ public sealed class AvroSchemaRegistryDeserializer<
 
     private string GetSubjectName(int schemaId, Schema schema, SerializationContext context)
     {
-        var isKey = context.Component == SerializationComponent.Key;
+        bool isKey = context.Component == SerializationComponent.Key;
         return _subjectNames?.GetSubjectName(
                 schemaId,
                 schema,
@@ -886,9 +886,9 @@ public sealed class AvroSchemaRegistryDeserializer<
         AvroSchema? migrationReaderSchema,
         AvroDeserializationThreadState codecState)
     {
-        var memoryStream = codecState.Stream;
+        PooledMemoryStream memoryStream = codecState.Stream;
 
-        if (MemoryMarshal.TryGetArray(payloadMemory, out var segment) && segment.Array is not null)
+        if (MemoryMarshal.TryGetArray(payloadMemory, out ArraySegment<byte> segment) && segment.Array is not null)
         {
             memoryStream.Reset(segment.Array, segment.Offset, segment.Count);
             try
@@ -901,8 +901,8 @@ public sealed class AvroSchemaRegistryDeserializer<
             }
         }
 
-        var payload = payloadMemory.Span;
-        var rentedBuffer = ArrayPool<byte>.Shared.Rent(payload.Length);
+        ReadOnlySpan<byte> payload = payloadMemory.Span;
+        byte[] rentedBuffer = ArrayPool<byte>.Shared.Rent(payload.Length);
         try
         {
             payload.CopyTo(rentedBuffer);
@@ -924,9 +924,9 @@ public sealed class AvroSchemaRegistryDeserializer<
     {
         if (typeof(T) == typeof(GenericRecord))
         {
-            var readerSchema = migrationReaderSchema ?? _readerSchema ?? writerSchema;
+            AvroSchema readerSchema = migrationReaderSchema ?? _readerSchema ?? writerSchema;
             var key = new AvroSchemaPair(writerSchema, readerSchema);
-            if (!_genericReaders.TryGetValue(key, out var reader))
+            if (!_genericReaders.TryGetValue(key, out GenericDatumReader<GenericRecord>? reader))
             {
                 reader = GetOrAddDatumReader(
                     _genericReaders,
@@ -936,13 +936,13 @@ public sealed class AvroSchemaRegistryDeserializer<
                     static pair => new GenericDatumReader<GenericRecord>(pair.WriterSchema, pair.ReaderSchema));
             }
 
-            var result = reader.Read(default!, decoder);
+            GenericRecord result = reader.Read(default!, decoder);
             return (T)(object)result;
         }
 
         if (typeof(ISpecificRecord).IsAssignableFrom(typeof(T)))
         {
-            var readerSchema = _readerSchema ?? throw new InvalidOperationException(
+            AvroSchema readerSchema = _readerSchema ?? throw new InvalidOperationException(
                 $"Specific Avro type {typeof(T)} does not expose a static _SCHEMA field.");
             if (migrationReaderSchema is not null &&
                 !_validatedSpecificMigrationSchemas.TryGetValue(migrationReaderSchema, out _))
@@ -957,7 +957,7 @@ public sealed class AvroSchemaRegistryDeserializer<
             }
 
             var key = new AvroSchemaPair(writerSchema, readerSchema);
-            if (!_specificReaders.TryGetValue(key, out var reader))
+            if (!_specificReaders.TryGetValue(key, out SpecificDatumReader<T>? reader))
             {
                 reader = GetOrAddDatumReader(
                     _specificReaders,
@@ -982,12 +982,12 @@ public sealed class AvroSchemaRegistryDeserializer<
         Func<AvroSchemaPair, TReader> factory)
         where TReader : class
     {
-        if (readers.TryGetValue(key, out var cached))
+        if (readers.TryGetValue(key, out TReader? cached))
         {
             return cached;
         }
 
-        var reader = factory(key);
+        TReader reader = factory(key);
         while (!readers.TryAdd(key, reader))
         {
             if (readers.TryGetValue(key, out cached))
@@ -1001,7 +1001,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         Interlocked.Increment(ref cachedCount);
         evictionQueue.Enqueue(new KeyValuePair<AvroSchemaPair, TReader>(key, reader));
         while (Volatile.Read(ref cachedCount) > MaxCachedDatumReaders
-               && evictionQueue.TryDequeue(out var oldest))
+               && evictionQueue.TryDequeue(out KeyValuePair<AvroSchemaPair, TReader> oldest))
         {
             if (((ICollection<KeyValuePair<AvroSchemaPair, TReader>>)readers).Remove(oldest))
             {
@@ -1014,12 +1014,12 @@ public sealed class AvroSchemaRegistryDeserializer<
 
     private AvroSchema GetWriterSchemaCached(int schemaId)
     {
-        var lazyTask = GetOrAddWriterSchemaLazy(schemaId);
+        Lazy<Task<AvroSchema>> lazyTask = GetOrAddWriterSchemaLazy(schemaId);
 
         // If the task is already completed, this returns immediately without blocking.
         // If this is the first access, it will block waiting for the schema fetch.
         // The Lazy ensures that only ONE thread ever blocks for a given schema ID.
-        var task = lazyTask.Value;
+        Task<AvroSchema> task = lazyTask.Value;
 
         if (task.IsCompletedSuccessfully)
         {
@@ -1037,14 +1037,14 @@ public sealed class AvroSchemaRegistryDeserializer<
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var lazyTask = GetOrAddWriterSchemaLazy(schemaId);
+        Lazy<Task<AvroSchema>> lazyTask = GetOrAddWriterSchemaLazy(schemaId);
 
         return await lazyTask.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private Lazy<Task<AvroSchema>> GetOrAddWriterSchemaLazy(int schemaId)
     {
-        if (_schemaCache.TryGetValue(schemaId, out var cached))
+        if (_schemaCache.TryGetValue(schemaId, out Lazy<Task<AvroSchema>>? cached))
         {
             return cached;
         }
@@ -1064,7 +1064,7 @@ public sealed class AvroSchemaRegistryDeserializer<
     {
         try
         {
-            var registrySchema = await _schemaRegistry.GetSchemaAsync(schemaId, CancellationToken.None)
+            Schema registrySchema = await _schemaRegistry.GetSchemaAsync(schemaId, CancellationToken.None)
                 .ConfigureAwait(false);
 
             if (registrySchema.SchemaType != SchemaType.Avro)
@@ -1101,7 +1101,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         }
 
         // Avro generated classes have a static _SCHEMA field (cached lookup)
-        var schemaField = AvroSchemaFieldCache.GetSchemaField(typeof(T));
+        System.Reflection.FieldInfo? schemaField = AvroSchemaFieldCache.GetSchemaField(typeof(T));
 
         if (schemaField?.GetValue(null) is AvroSchema schema)
         {

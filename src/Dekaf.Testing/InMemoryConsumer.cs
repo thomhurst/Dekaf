@@ -381,7 +381,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 var paused = _paused.ToHashSet();
                 if (_pendingAutoCommitAdvancements is not null)
                 {
-                    foreach (var (partition, pending) in _pendingAutoCommitAdvancements)
+                    foreach ((TopicPartition partition, PendingAutoCommitAdvancement pending) in _pendingAutoCommitAdvancements)
                     {
                         if (pending.ResumePartition)
                         {
@@ -452,7 +452,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private void SubscribeTopics(string[] topics, Func<string, bool>? topicFilter)
     {
         ThrowIfDisposed();
-        var subscription = topics
+        string[] subscription = topics
             .Where(topic => !string.IsNullOrWhiteSpace(topic))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
@@ -467,7 +467,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _subscriptionRegex = null;
             _topicFilter = topicFilter;
             _subscription.Clear();
-            foreach (var topic in subscription)
+            foreach (string topic in subscription)
             {
                 _subscription.Add(topic);
             }
@@ -523,7 +523,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         // The listener's commit includes the offsets the departing partitions held now, even when
         // the callback completes asynchronously; the next consume or close call awaits it.
         // A failed transition also keeps the started callback pending, so later calls await it.
-        var revocation = StartListenerRevocation(closing: false, CancellationToken.None);
+        ValueTask revocation = StartListenerRevocation(closing: false, CancellationToken.None);
         Task? pending = null;
         try
         {
@@ -592,7 +592,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     {
         while (!cancellationToken.IsCancellationRequested)
         {
-            var result = await ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            ConsumeResult<TKey, TValue>? result = await ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
             if (result is not { } consumed)
             {
                 await WaitForCurrentAutoCommitDeliveryAsync(cancellationToken).ConfigureAwait(false);
@@ -604,7 +604,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             // Resuming after the yield proves that the caller processed this record.
             // Do this before the loop observes cancellation, matching KafkaConsumer.
             ThrowIfDisposed();
-            var capturedProof = await ApplyInDoubtAutoCommitFaultAsync(
+            CapturedAutoCommitProof? capturedProof = await ApplyInDoubtAutoCommitFaultAsync(
                 CancellationToken.None).ConfigureAwait(false);
             ThrowIfDisposed();
             if (capturedProof is { SharedWaiter: true })
@@ -654,7 +654,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         "Only one snapshot enumeration can be active on a consumer.");
                 }
 
-                var assignment = GetCurrentAssignmentUnderLock(out consumerGroupGeneration);
+                IReadOnlySet<TopicPartition> assignment = GetCurrentAssignmentUnderLock(out consumerGroupGeneration);
                 if (_rebalanceListener is not null && !_leavingGroup &&
                     _listenerConsumerStateVersion != _consumerStateVersion)
                 {
@@ -665,8 +665,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 try
                 {
                     partitions = new SnapshotPartitionBound[assignment.Count];
-                    var partitionIndex = 0;
-                    foreach (var partition in assignment)
+                    int partitionIndex = 0;
+                    foreach (TopicPartition partition in assignment)
                     {
                         if (_paused.Contains(partition))
                         {
@@ -681,7 +681,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
                     Array.Sort(partitions, static (left, right) =>
                     {
-                        var topicComparison = StringComparer.Ordinal.Compare(
+                        int topicComparison = StringComparer.Ordinal.Compare(
                             left.Partition.Topic,
                             right.Partition.Topic);
                         return topicComparison != 0
@@ -702,12 +702,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         try
         {
-            var applyRecordFaults = HasPotentialConsumerFault();
-            var activePartitionIndex = 0;
+            bool applyRecordFaults = HasPotentialConsumerFault();
+            int activePartitionIndex = 0;
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var capturedProof = await ApplyInDoubtAutoCommitFaultAsync(
+                CapturedAutoCommitProof? capturedProof = await ApplyInDoubtAutoCommitFaultAsync(
                     cancellationToken).ConfigureAwait(false);
                 ThrowIfDisposed();
                 if (capturedProof is { SharedWaiter: true })
@@ -796,7 +796,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         consumerGroupGeneration);
                 }
 
-                var result = _requiresAsyncDeserialization
+                ConsumeResult<TKey, TValue> result = _requiresAsyncDeserialization
                     ? await ToConsumeResultAsync(
                         partition,
                         record,
@@ -829,8 +829,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         consumerStateVersion,
                         consumerGroupGeneration,
                         cancellationToken,
-                        out var hasAutoCommitReservation,
-                        out var autoCommitFaultApplication))
+                        out bool hasAutoCommitReservation,
+                        out ValueTask autoCommitFaultApplication))
                 {
                     continue;
                 }
@@ -844,7 +844,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         cancellationToken).ConfigureAwait(false);
                 }
 
-                var positionAdvanced = hasAutoCommitReservation
+                bool positionAdvanced = hasAutoCommitReservation
                     ? TryAdvanceReservedSnapshotPosition(
                         partition,
                         record,
@@ -892,7 +892,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var watermarks = _cluster.GetWatermarks(partition, _options.IsolationLevel);
+        WatermarkOffsets watermarks = _cluster.GetWatermarks(partition, _options.IsolationLevel);
         var resolved = new TopicPartitionOffset(
             partition.Topic,
             partition.Partition,
@@ -911,13 +911,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             throw new ArgumentOutOfRangeException(nameof(timeout));
         }
 
-        var deadline = timeout == Timeout.InfiniteTimeSpan ? (DateTimeOffset?)null : DateTimeOffset.UtcNow + timeout;
+        DateTimeOffset? deadline = timeout == Timeout.InfiniteTimeSpan ? (DateTimeOffset?)null : DateTimeOffset.UtcNow + timeout;
 
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             // Observe the wake signal before checking, so a change after the check is not missed.
-            var recordsChanged = _cluster.ObserveRecordsChanged();
+            Task recordsChanged = _cluster.ObserveRecordsChanged();
             if (_rebalanceListener is { } listener)
             {
                 await DeliverRebalanceEventsAsync(listener, cancellationToken).ConfigureAwait(false);
@@ -925,7 +925,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
             if (!_requiresAsyncDeserialization && !HasPotentialConsumerFault())
             {
-                if (TryConsumeOne(out var result, out var retry))
+                if (TryConsumeOne(out ConsumeResult<TKey, TValue> result, out bool retry))
                 {
                     return result;
                 }
@@ -937,7 +937,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
             else
             {
-                var attempt = await TryConsumeOneAsync(cancellationToken).ConfigureAwait(false);
+                ConsumeAttemptResult attempt = await TryConsumeOneAsync(cancellationToken).ConfigureAwait(false);
                 if (attempt.Result is { } asyncResult)
                 {
                     return asyncResult;
@@ -961,7 +961,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 continue;
             }
 
-            var remaining = deadline.Value - DateTimeOffset.UtcNow;
+            TimeSpan remaining = deadline.Value - DateTimeOffset.UtcNow;
             if (remaining <= TimeSpan.Zero)
             {
                 return null;
@@ -995,7 +995,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var groupId = GetCommitGroupId();
+        string groupId = GetCommitGroupId();
 
         TopicPartitionOffset? inDoubtRecord;
         CapturedCommitOffsets capturedCommit;
@@ -1011,7 +1011,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     _inDoubtPartition.Partition,
                     _inDoubtNextOffset)
                 : null;
-            var inDoubtCommitOffset = _options.EnableAutoOffsetStore
+            TopicPartitionOffset? inDoubtCommitOffset = _options.EnableAutoOffsetStore
                 ? inDoubtRecord
                 : null;
             capturedCommit = CaptureCommitOffsetsUnderLock(inDoubtCommitOffset);
@@ -1057,8 +1057,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         ArgumentNullException.ThrowIfNull(offsets);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var groupId = GetCommitGroupId();
-        var faultPlan = _cluster.FaultPlan;
+        string groupId = GetCommitGroupId();
+        IKafkaFaultPlan faultPlan = _cluster.FaultPlan;
         var offsetList = offsets as IReadOnlyList<TopicPartitionOffset>;
         if (faultPlan.Count == 0)
         {
@@ -1074,7 +1074,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return;
         }
 
-        var faultApplied = false;
+        bool faultApplied = false;
         if (faultPlan is KafkaFaultPlan indexedPlan &&
             offsetList is null &&
             indexedPlan.HasPotentialMatch(KafkaFaultOperation.Commit, groupId))
@@ -1083,7 +1083,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             TopicPartitionOffsetValidator.Validate(offsetList, nameof(offsets));
             if (indexedPlan.TryApplyLeadingUnconditionalCommitFault(
                     groupId,
-                    out var unconditionalApplication,
+                    out ValueTask unconditionalApplication,
                     cancellationToken))
             {
                 await unconditionalApplication.ConfigureAwait(false);
@@ -1100,7 +1100,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             emptyInputPlan.HasPotentialMatch(KafkaFaultOperation.Commit, groupId) &&
             emptyInputPlan.TryApplyUnconditionalCommitFault(
                 groupId,
-                out var emptyInputApplication,
+                out ValueTask emptyInputApplication,
                 cancellationToken))
         {
             await emptyInputApplication.ConfigureAwait(false);
@@ -1120,7 +1120,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 if (orderedPlan.TryApplyFirstMatchingCommitFault(
                         groupId,
                         offsetList,
-                        out var faultApplication,
+                        out ValueTask faultApplication,
                         cancellationToken))
                 {
                     await faultApplication.ConfigureAwait(false);
@@ -1137,9 +1137,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
             var candidateScopes = new KafkaFaultScope[offsetList.Count + 1];
             candidateScopes[0] = new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: groupId);
-            for (var index = 0; index < offsetList.Count; index++)
+            for (int index = 0; index < offsetList.Count; index++)
             {
-                var offset = offsetList[index];
+                TopicPartitionOffset offset = offsetList[index];
                 candidateScopes[index + 1] = new KafkaFaultScope(
                     KafkaFaultOperation.Commit,
                     offset.Topic,
@@ -1149,7 +1149,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
             if (faultPlan.TryApplyFirstMatchingFault(
                     candidateScopes,
-                    out var faultApplication,
+                    out ValueTask faultApplication,
                     cancellationToken))
             {
                 await faultApplication.ConfigureAwait(false);
@@ -1215,18 +1215,18 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         ThrowIfDisposed();
 
-        var count = offsets.Count;
+        int count = offsets.Count;
         var snapshot = new TopicPartitionOffset[count];
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
-            var offset = offsets[index];
+            TopicPartitionOffset offset = offsets[index];
             TopicPartitionOffsetValidator.Validate(offset, nameof(offsets));
             snapshot[index] = offset;
         }
 
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
-            var offset = snapshot[index];
+            TopicPartitionOffset offset = snapshot[index];
             ApplySynchronousFaultIfMatching(new KafkaFaultScope(
                 KafkaFaultOperation.StoreOffset,
                 offset.Topic,
@@ -1238,7 +1238,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         lock (_gate)
         {
             ThrowIfDisposed();
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 StoreOffsetUnderLock(snapshot[index]);
             }
@@ -1249,15 +1249,15 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     {
         ThrowIfDisposed();
 
-        var snapshot = offsets.ToArray();
-        for (var index = 0; index < offsets.Length; index++)
+        TopicPartitionOffset[] snapshot = offsets.ToArray();
+        for (int index = 0; index < offsets.Length; index++)
         {
             TopicPartitionOffsetValidator.Validate(snapshot[index], nameof(offsets));
         }
 
-        for (var index = 0; index < snapshot.Length; index++)
+        for (int index = 0; index < snapshot.Length; index++)
         {
-            var offset = snapshot[index];
+            TopicPartitionOffset offset = snapshot[index];
             ApplySynchronousFaultIfMatching(new KafkaFaultScope(
                 KafkaFaultOperation.StoreOffset,
                 offset.Topic,
@@ -1269,7 +1269,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         lock (_gate)
         {
             ThrowIfDisposed();
-            for (var index = 0; index < snapshot.Length; index++)
+            for (int index = 0; index < snapshot.Length; index++)
             {
                 StoreOffsetUnderLock(snapshot[index]);
             }
@@ -1355,7 +1355,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         // Match the production close's bounded, best-effort commit. The fake retries
         // immediately because it has no broker recovery or retry backoff to wait for.
         const int maxAttempts = 3;
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             try
             {
@@ -1449,7 +1449,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _autoCommitAdvancementWaiterEntered = null;
             if (_pendingAutoCommitAdvancements is not null)
             {
-                foreach (var (partition, pending) in _pendingAutoCommitAdvancements)
+                foreach ((TopicPartition partition, PendingAutoCommitAdvancement pending) in _pendingAutoCommitAdvancements)
                 {
                     _paused.Remove(partition);
                     pending.Completion.TrySetResult(new CapturedAutoCommitProof(
@@ -1480,7 +1480,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var offset = _groupId is null
+        long? offset = _groupId is null
             ? null
             : _cluster.GetCommittedOffset(_groupId, partition);
 
@@ -1495,7 +1495,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var offsets = _groupId is null
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = _groupId is null
             ? new Dictionary<TopicPartition, TopicPartitionOffset>()
             : _cluster.GetCommittedOffsets(_groupId, partitions);
 
@@ -1510,7 +1510,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         lock (_gate)
         {
             _ = GetCurrentAssignmentUnderLock();
-            return _positions.TryGetValue(partition, out var position) && position >= 0 ? position : null;
+            return _positions.TryGetValue(partition, out long position) && position >= 0 ? position : null;
         }
     }
 
@@ -1542,9 +1542,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             ThrowIfSnapshotActiveUnderLock();
             _ = GetCurrentAssignmentUnderLock();
-            foreach (var partition in SelectTargetPartitions(partitions))
+            foreach (TopicPartition partition in SelectTargetPartitions(partitions))
             {
-                var position = _cluster.GetWatermarks(partition, _options.IsolationLevel).Low;
+                long position = _cluster.GetWatermarks(partition, _options.IsolationLevel).Low;
                 DiscardInDoubtRecordUnderLock(partition);
                 MarkRepositionedUnderLock(partition);
                 _positions[partition] = position;
@@ -1565,9 +1565,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             ThrowIfSnapshotActiveUnderLock();
             _ = GetCurrentAssignmentUnderLock();
-            foreach (var partition in SelectTargetPartitions(partitions))
+            foreach (TopicPartition partition in SelectTargetPartitions(partitions))
             {
-                var position = _cluster.GetWatermarks(partition, _options.IsolationLevel).High;
+                long position = _cluster.GetWatermarks(partition, _options.IsolationLevel).High;
                 DiscardInDoubtRecordUnderLock(partition);
                 MarkRepositionedUnderLock(partition);
                 _positions[partition] = position;
@@ -1640,24 +1640,24 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _ = GetCurrentAssignmentUnderLock();
             ObserveListenerMembershipLossUnderLock();
             // The listener's revocation commit still sees the subscribed partitions' offsets.
-            foreach (var partition in _listenerAssignment)
+            foreach (TopicPartition partition in _listenerAssignment)
             {
                 PreserveDepartingOffsetUnderLock(partition);
             }
             // Manual assignment replaces any subscription, as KafkaConsumer.IncrementalAssign does,
             // even for an empty enumerable, so ending one must also reach the listener.
-            var changed = _subscriptionTopologyVersion >= 0;
+            bool changed = _subscriptionTopologyVersion >= 0;
             _subscriptionPattern = null;
             _subscriptionRegex = null;
             _topicFilter = null;
             _subscriptionTopologyVersion = -1;
             _subscriptionTopicIds.Clear();
             _subscription.Clear();
-            foreach (var offset in partitions)
+            foreach (TopicPartitionOffset offset in partitions)
             {
                 changed = true;
                 var partition = new TopicPartition(offset.Topic, offset.Partition);
-                var position = offset.Offset >= 0 ? offset.Offset : GetStartOffset(partition);
+                long position = offset.Offset >= 0 ? offset.Offset : GetStartOffset(partition);
                 DiscardInDoubtRecordUnderLock(partition);
                 MarkRepositionedUnderLock(partition);
                 _assignment.Add(partition);
@@ -1689,8 +1689,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     "while the consumer is subscribed. Call Unsubscribe to leave the group.");
             }
 
-            var changed = false;
-            foreach (var partition in partitions)
+            bool changed = false;
+            foreach (TopicPartition partition in partitions)
             {
                 changed = true;
                 _assignment.Remove(partition);
@@ -1745,14 +1745,14 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private bool SetPauseStateUnderLock(IReadOnlyList<TopicPartition> partitions, bool pause)
     {
         _ = GetCurrentAssignmentUnderLock();
-        var changed = false;
-        for (var index = 0; index < partitions.Count; index++)
+        bool changed = false;
+        for (int index = 0; index < partitions.Count; index++)
         {
-            var partition = partitions[index];
+            TopicPartition partition = partitions[index];
             if (_pendingAutoCommitAdvancements is not null &&
-                _pendingAutoCommitAdvancements.TryGetValue(partition, out var pending))
+                _pendingAutoCommitAdvancements.TryGetValue(partition, out PendingAutoCommitAdvancement pending))
             {
-                var resumePartition = !pause;
+                bool resumePartition = !pause;
                 if (pending.ResumePartition != resumePartition)
                 {
                     _pendingAutoCommitAdvancements[partition] = pending with
@@ -1798,15 +1798,15 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         lock (_gate)
         {
-            var assignment = GetCurrentAssignmentUnderLock(out var consumerGroupGeneration);
+            IReadOnlySet<TopicPartition> assignment = GetCurrentAssignmentUnderLock(out int consumerGroupGeneration);
             if (!assignment.Contains(partition)
-                || !_positions.TryGetValue(partition, out var position)
+                || !_positions.TryGetValue(partition, out long position)
                 || position < 0)
             {
                 return null;
             }
 
-            var watermarks = _cluster.GetWatermarks(partition, _options.IsolationLevel);
+            WatermarkOffsets watermarks = _cluster.GetWatermarks(partition, _options.IsolationLevel);
             AfterLagWatermarkReadForTest?.Invoke();
             if (consumerGroupGeneration >= 0
                 && _groupId is not null
@@ -1841,17 +1841,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         out bool retry)
     {
         retry = false;
-        var previousRecordProven = false;
+        bool previousRecordProven = false;
         while (true)
         {
             if (!TrySelectRecordWithVersion(
                     ref previousRecordProven,
                     capturedProof: null,
-                    out var partition,
-                    out var record,
-                    out var position,
-                    out var selectionVersion,
-                    out var rebalancePending))
+                    out TopicPartition partition,
+                    out InMemoryRecord record,
+                    out long position,
+                    out ConsumerSelectionVersion selectionVersion,
+                    out bool rebalancePending))
             {
                 retry = rebalancePending;
                 result = default;
@@ -1860,7 +1860,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
             // Run user deserializers before advancing any delivery or commit state. A failure
             // leaves the selected offset untouched so the next consume retries the record.
-            var selectedResult = ToConsumeResult(partition, record);
+            ConsumeResult<TKey, TValue> selectedResult = ToConsumeResult(partition, record);
 
             if (Volatile.Read(ref _potentialFaultPlanVersion) != GetFaultPlanVersion() &&
                 HasPotentialConsumerFault())
@@ -1899,7 +1899,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         while (activePartitionIndex < partitions.Length)
         {
-            var bound = partitions[activePartitionIndex];
+            SnapshotPartitionBound bound = partitions[activePartitionIndex];
             if (_pendingAutoCommitAdvancements is not null &&
                 _pendingAutoCommitAdvancements.ContainsKey(bound.Partition))
             {
@@ -1910,7 +1910,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 return false;
             }
 
-            var hasPosition = _positions.TryGetValue(bound.Partition, out var position);
+            bool hasPosition = _positions.TryGetValue(bound.Partition, out long position);
             // A snapshot already past its captured end does not fetch or rewind.
             if (hasPosition && position < bound.EndOffset)
             {
@@ -1924,8 +1924,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         position,
                         _options.IsolationLevel,
                         _borrowStoredRecords,
-                        out var record,
-                        out var blockedByOngoingTransaction) &&
+                        out InMemoryRecord record,
+                        out bool blockedByOngoingTransaction) &&
                     record.Offset < bound.EndOffset)
                 {
                     selectedPartition = bound.Partition;
@@ -1970,7 +1970,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         lock (_gate)
         {
             advancementChanged = _pendingAutoCommitAdvancements is not null &&
-                                 _pendingAutoCommitAdvancements.TryGetValue(partition, out var pending)
+                                 _pendingAutoCommitAdvancements.TryGetValue(partition, out PendingAutoCommitAdvancement pending)
                 ? pending.Completion.Task
                 : null;
             if (advancementChanged is not null)
@@ -2065,7 +2065,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private async ValueTask<ConsumeAttemptResult> TryConsumeOneAsync(
         CancellationToken cancellationToken)
     {
-        var capturedProof = await ApplyInDoubtAutoCommitFaultAsync(
+        CapturedAutoCommitProof? capturedProof = await ApplyInDoubtAutoCommitFaultAsync(
             cancellationToken).ConfigureAwait(false);
         ThrowIfDisposed();
         if (capturedProof is { SharedWaiter: true })
@@ -2075,17 +2075,17 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         try
         {
-            var previousRecordProven = false;
+            bool previousRecordProven = false;
             while (true)
             {
                 if (!TrySelectRecordWithVersion(
                         ref previousRecordProven,
                         capturedProof,
-                        out var partition,
-                        out var record,
-                        out var position,
-                        out var selectionVersion,
-                        out var rebalancePending))
+                        out TopicPartition partition,
+                        out InMemoryRecord record,
+                        out long position,
+                        out ConsumerSelectionVersion selectionVersion,
+                        out bool rebalancePending))
                 {
                     return new ConsumeAttemptResult(Result: null, StopPolling: false, Retry: rebalancePending);
                 }
@@ -2107,7 +2107,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     }
                 }
 
-                var selectedResult = _requiresAsyncDeserialization
+                ConsumeResult<TKey, TValue> selectedResult = _requiresAsyncDeserialization
                     ? await ToConsumeResultAsync(partition, record, cancellationToken).ConfigureAwait(false)
                     : ToConsumeResult(partition, record);
 
@@ -2140,8 +2140,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         record.Offset + 1,
                         in selectionVersion,
                         cancellationToken,
-                        out var hasAutoCommitReservation,
-                        out var autoCommitFaultApplication))
+                        out bool hasAutoCommitReservation,
+                        out ValueTask autoCommitFaultApplication))
                 {
                     continue;
                 }
@@ -2155,7 +2155,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         cancellationToken).ConfigureAwait(false);
                 }
 
-                var positionAdvanced = hasAutoCommitReservation
+                bool positionAdvanced = hasAutoCommitReservation
                     ? TryAdvanceReservedPosition(partition, record, position, in selectionVersion)
                     : TryAdvancePosition(partition, record, position, in selectionVersion);
                 if (!positionAdvanced)
@@ -2202,7 +2202,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 previousRecordProven = true;
             }
 
-            var assignment = GetOrderedCurrentAssignmentUnderLock(out var consumerGroupGeneration);
+            TopicPartition[] assignment = GetOrderedCurrentAssignmentUnderLock(out int consumerGroupGeneration);
             // Group membership can change while rebalance callbacks run. Report the change to the
             // listener before delivering a record from a regained partition.
             if (_rebalanceListener is not null && _subscriptionTopologyVersion >= 0 && !_leavingGroup &&
@@ -2221,16 +2221,16 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 consumerGroupGeneration);
             // Batch selection starts after the last batch's partition, so a skipped batch does
             // not block other partitions.
-            var startIndex = startAfter is { } previous ? Array.IndexOf(assignment, previous) + 1 : 0;
-            for (var partitionIndex = 0; partitionIndex < assignment.Length; partitionIndex++)
+            int startIndex = startAfter is { } previous ? Array.IndexOf(assignment, previous) + 1 : 0;
+            for (int partitionIndex = 0; partitionIndex < assignment.Length; partitionIndex++)
             {
-                var partition = assignment[(startIndex + partitionIndex) % assignment.Length];
+                TopicPartition partition = assignment[(startIndex + partitionIndex) % assignment.Length];
                 if (_paused.Contains(partition))
                 {
                     continue;
                 }
 
-                if (!_positions.TryGetValue(partition, out var position))
+                if (!_positions.TryGetValue(partition, out long position))
                 {
                     continue;
                 }
@@ -2241,9 +2241,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         position,
                         _options.IsolationLevel,
                         _borrowStoredRecords,
-                        out var record,
+                        out InMemoryRecord record,
                         out _,
-                        out var nextReadableOffset))
+                        out long nextReadableOffset))
                 {
                     if (nextReadableOffset > position)
                     {
@@ -2315,7 +2315,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 RefreshSubscriptionUnderLock();
                 if (_pendingAutoCommitAdvancements is null ||
-                    !_pendingAutoCommitAdvancements.TryGetValue(partition, out var pending) ||
+                    !_pendingAutoCommitAdvancements.TryGetValue(partition, out PendingAutoCommitAdvancement pending) ||
                     pending.Position != expectedPosition ||
                     pending.Invalidated)
                 {
@@ -2369,7 +2369,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return false;
         }
 
-        return _positions.TryGetValue(partition, out var currentPosition) &&
+        return _positions.TryGetValue(partition, out long currentPosition) &&
                currentPosition == expectedPosition;
     }
 
@@ -2389,7 +2389,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return false;
         }
 
-        return _positions.TryGetValue(partition, out var currentPosition) &&
+        return _positions.TryGetValue(partition, out long currentPosition) &&
                currentPosition == expectedPosition;
     }
 
@@ -2414,7 +2414,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 }
                 else
                 {
-                    var captured = capturedCommit.Value;
+                    CapturedCommitOffsets captured = capturedCommit.Value;
                     CommitCapturedOffsetsUnderLock(in captured);
                 }
             }
@@ -2459,7 +2459,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         lock (_gate)
         {
             if (_pendingAutoCommitAdvancements is null ||
-                !_pendingAutoCommitAdvancements.TryGetValue(partition, out var pending) ||
+                !_pendingAutoCommitAdvancements.TryGetValue(partition, out PendingAutoCommitAdvancement pending) ||
                 pending.Position != expectedPosition)
             {
                 return false;
@@ -2470,7 +2470,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 ThrowIfSnapshotStateChangedUnderLock(
                     consumerStateVersion,
                     consumerGroupGeneration);
-                if (!_positions.TryGetValue(partition, out var currentPosition) ||
+                if (!_positions.TryGetValue(partition, out long currentPosition) ||
                     currentPosition != expectedPosition)
                 {
                     return false;
@@ -2496,7 +2496,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         ThrowIfSnapshotStateChangedUnderLock(
             consumerStateVersion,
             consumerGroupGeneration);
-        if (!_positions.TryGetValue(partition, out var currentPosition) || currentPosition != expectedPosition)
+        if (!_positions.TryGetValue(partition, out long currentPosition) || currentPosition != expectedPosition)
         {
             return false;
         }
@@ -2544,7 +2544,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         if (capturedProof is { } captured)
         {
-            var capturedCommit = captured.Commit;
+            CapturedCommitOffsets capturedCommit = captured.Commit;
             if (!IsCapturedCommitCurrentUnderLock(in capturedCommit))
             {
                 return;
@@ -2571,7 +2571,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
             else
             {
-                var capturedCommit = capturedProof.Value.Commit;
+                CapturedCommitOffsets capturedCommit = capturedProof.Value.Commit;
                 CommitCapturedOffsetsUnderLock(in capturedCommit);
             }
         }
@@ -2581,7 +2581,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     {
         return _inDoubtNextOffset >= 0 &&
         _pendingAutoCommitAdvancements is not null &&
-        _pendingAutoCommitAdvancements.TryGetValue(_inDoubtPartition, out var pending) &&
+        _pendingAutoCommitAdvancements.TryGetValue(_inDoubtPartition, out PendingAutoCommitAdvancement pending) &&
         pending.Position == _inDoubtNextOffset;
     }
 
@@ -2651,13 +2651,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         InMemoryRecord record,
         CancellationToken cancellationToken)
     {
-        var serializationHeaders = _keyUsesRecordHeaders || _valueUsesRecordHeaders
+        Headers? serializationHeaders = _keyUsesRecordHeaders || _valueUsesRecordHeaders
             ? _asyncDeserializationHeaders!
             : null;
         if (serializationHeaders is not null)
         {
             serializationHeaders.Clear();
-            for (var index = 0; index < record.Headers.Count; index++)
+            for (int index = 0; index < record.Headers.Count; index++)
             {
                 serializationHeaders.Add(record.Headers[index]);
             }
@@ -2695,7 +2695,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             KeyData = SerializationContext.NormalizeKeyData(record.Key, record.IsKeyNull),
             IsNull = record.IsValueNull
         };
-        var valueData = record.IsValueNull ? ReadOnlyMemory<byte>.Empty : record.Value;
+        ReadOnlyMemory<byte> valueData = record.IsValueNull ? ReadOnlyMemory<byte>.Empty : record.Value;
 
         TValue value;
         try
@@ -2751,12 +2751,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private void ReplaceAssignment(IEnumerable<TopicPartition> partitions, bool initializePositions = true)
     {
         var nextPositions = new Dictionary<TopicPartition, long>();
-        foreach (var partition in partitions.Distinct())
+        foreach (TopicPartition partition in partitions.Distinct())
         {
             nextPositions[partition] = initializePositions ? GetStartOffset(partition) : 0;
         }
 
-        foreach (var partition in _listenerAssignment)
+        foreach (TopicPartition partition in _listenerAssignment)
         {
             PreserveDepartingOffsetUnderLock(partition);
         }
@@ -2770,7 +2770,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         _storedOffsetsVersion++;
         ClearInDoubtRecordUnderLock();
 
-        foreach (var (partition, position) in nextPositions)
+        foreach ((TopicPartition partition, long position) in nextPositions)
         {
             _assignment.Add(partition);
             if (initializePositions)
@@ -2797,7 +2797,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     private long GetResetOffset(TopicPartition partition)
     {
-        var timestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
+        long timestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
             _offsetResetOptions, DateTimeOffset.UtcNow, partition);
         if (timestamp == TopicPartitionTimestamp.Latest)
         {
@@ -2807,7 +2807,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 : TopicPartitionTimestamp.Latest;
         }
 
-        var offset = _cluster.GetOffsetForTimestamp(partition, timestamp, _options.IsolationLevel);
+        long offset = _cluster.GetOffsetForTimestamp(partition, timestamp, _options.IsolationLevel);
         // A missing topic returns -1 for every timestamp; retain the earliest policy sentinel.
         if (timestamp == TopicPartitionTimestamp.Earliest && offset == TopicPartitionTimestamp.Latest)
         {
@@ -2822,13 +2822,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private long ResolveFetchPositionUnderLock(TopicPartition partition, long position)
     {
         // Range validation uses the log end, not the read-committed transaction boundary.
-        var watermarks = _cluster.GetWatermarks(partition);
+        WatermarkOffsets watermarks = _cluster.GetWatermarks(partition);
         if (position >= watermarks.Low && position <= watermarks.High)
         {
             return position;
         }
 
-        var resolved = position switch
+        long resolved = position switch
         {
             TopicPartitionTimestamp.Latest => _cluster.GetWatermarks(partition, _options.IsolationLevel).High,
             TopicPartitionTimestamp.Earliest => watermarks.Low,
@@ -2851,7 +2851,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     private static bool IsFullMatch(Regex regex, string topic)
     {
-        var match = regex.Match(topic);
+        Match match = regex.Match(topic);
         return match.Success && match.Index == 0 && match.Length == topic.Length;
     }
 
@@ -2863,20 +2863,20 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private CapturedCommitOffsets CaptureCommitOffsetsUnderLock(
         TopicPartitionOffset? inDoubtOffset)
     {
-        var assignment = GetCurrentAssignmentUnderLock(out var consumerGroupGeneration);
+        IReadOnlySet<TopicPartition> assignment = GetCurrentAssignmentUnderLock(out int consumerGroupGeneration);
         // An evicted member's revoked partitions may already have newer offsets from their new owner.
         if (IsGroupMembershipLostUnderLock())
         {
             _departingOffsets.Clear();
         }
 
-        var inDoubtPartition = inDoubtOffset is { } pending
+        TopicPartition? inDoubtPartition = inDoubtOffset is { } pending
             ? new TopicPartition(pending.Topic, pending.Partition)
             : (TopicPartition?)null;
-        var includeInDoubt = inDoubtPartition is { } pendingPartition &&
+        bool includeInDoubt = inDoubtPartition is { } pendingPartition &&
                              assignment.Contains(pendingPartition);
-        var count = includeInDoubt ? 1 : 0;
-        foreach (var partition in _storedOffsets.Keys)
+        int count = includeInDoubt ? 1 : 0;
+        foreach (TopicPartition partition in _storedOffsets.Keys)
         {
             if (partition != inDoubtPartition && assignment.Contains(partition))
             {
@@ -2884,7 +2884,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
         }
 
-        foreach (var partition in _departingOffsets.Keys)
+        foreach (TopicPartition partition in _departingOffsets.Keys)
         {
             if (!HasCurrentCommitOffset(partition))
             {
@@ -2898,13 +2898,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         var offsets = new TopicPartitionOffset[count];
-        var index = 0;
+        int index = 0;
         if (includeInDoubt && inDoubtOffset is { } capturedInDoubt)
         {
             offsets[index++] = capturedInDoubt;
         }
 
-        foreach (var (partition, offset) in _storedOffsets)
+        foreach ((TopicPartition partition, TopicPartitionOffset offset) in _storedOffsets)
         {
             if (partition != inDoubtPartition && assignment.Contains(partition))
             {
@@ -2912,7 +2912,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
         }
 
-        foreach (var (partition, offset) in _departingOffsets)
+        foreach ((TopicPartition partition, TopicPartitionOffset offset) in _departingOffsets)
         {
             if (!HasCurrentCommitOffset(partition))
             {
@@ -2943,7 +2943,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return false;
         }
 
-        var faultPlan = _cluster.FaultPlan;
+        IKafkaFaultPlan faultPlan = _cluster.FaultPlan;
         if (faultPlan is KafkaFaultPlan indexedPlan)
         {
             return indexedPlan.HasPotentialMatch(KafkaFaultOperation.Commit, groupId) &&
@@ -2961,9 +2961,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         var candidateScopes = new KafkaFaultScope[offsets.Count + 1];
         candidateScopes[0] = new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: groupId);
-        for (var index = 0; index < offsets.Count; index++)
+        for (int index = 0; index < offsets.Count; index++)
         {
-            var offset = offsets[index];
+            TopicPartitionOffset offset = offsets[index];
             candidateScopes[index + 1] = new KafkaFaultScope(
                 KafkaFaultOperation.Commit,
                 offset.Topic,
@@ -2984,9 +2984,9 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return;
         }
 
-        var assignment = GetPotentialFaultAssignmentUnderLock(out _, out _);
-        var count = 0;
-        foreach (var (partition, offset) in positions)
+        IReadOnlySet<TopicPartition> assignment = GetPotentialFaultAssignmentUnderLock(out _, out _);
+        int count = 0;
+        foreach ((TopicPartition partition, TopicPartitionOffset offset) in positions)
         {
             if (!assignment.Contains(partition))
             {
@@ -3002,7 +3002,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         _cluster.CommitOffsets(_groupId, _commitOffsets, count);
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
             MarkOffsetCommittedUnderLock(_commitOffsets[index]);
         }
@@ -3010,7 +3010,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     private void MarkOffsetsCommittedUnderLock(IReadOnlyList<TopicPartitionOffset> offsets)
     {
-        for (var index = 0; index < offsets.Count; index++)
+        for (int index = 0; index < offsets.Count; index++)
         {
             MarkOffsetCommittedUnderLock(offsets[index]);
         }
@@ -3019,7 +3019,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private void MarkOffsetCommittedUnderLock(TopicPartitionOffset offset)
     {
         var partition = new TopicPartition(offset.Topic, offset.Partition);
-        if (_storedOffsets.TryGetValue(partition, out var stored) && stored == offset)
+        if (_storedOffsets.TryGetValue(partition, out TopicPartitionOffset stored) && stored == offset)
         {
             _storedOffsets.Remove(partition);
             _storedOffsetsVersion++;
@@ -3033,7 +3033,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return;
         }
 
-        var capacity = _commitOffsets.Length;
+        int capacity = _commitOffsets.Length;
         while (capacity < count)
         {
             capacity = checked(capacity * 2);
@@ -3125,7 +3125,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         ThrowIfDisposed();
         hasReservation = false;
         faultApplication = ValueTask.CompletedTask;
-        if (!_positions.TryGetValue(partition, out var currentPosition) ||
+        if (!_positions.TryGetValue(partition, out long currentPosition) ||
             currentPosition != expectedPosition)
         {
             return false;
@@ -3150,7 +3150,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return false;
         }
 
-        var pendingOffset = _options.EnableAutoOffsetStore
+        TopicPartitionOffset? pendingOffset = _options.EnableAutoOffsetStore
             ? new TopicPartitionOffset(partition.Topic, partition.Partition, nextOffset)
             : (TopicPartitionOffset?)null;
         if (TryCaptureAndApplyMatchingCommitFaultUnderLock(
@@ -3184,7 +3184,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return false;
         }
 
-        var faultPlan = _cluster.FaultPlan;
+        IKafkaFaultPlan faultPlan = _cluster.FaultPlan;
         bool hasMatchingCommitFault;
         long faultPlanVersion;
         do
@@ -3203,7 +3203,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         capturedCommit = CaptureCommitOffsetsUnderLock(pendingOffset);
-        var resumePartition = _paused.Add(reservationPartition);
+        bool resumePartition = _paused.Add(reservationPartition);
         if (resumePartition)
         {
             InvalidatePotentialFaultActiveResourcesUnderLock();
@@ -3251,8 +3251,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         IKafkaFaultPlan faultPlan,
         TopicPartitionOffset? pendingOffset)
     {
-        var groupId = _groupId!;
-        var assignment = GetPotentialFaultAssignmentUnderLock(out _, out _);
+        string groupId = _groupId!;
+        IReadOnlySet<TopicPartition> assignment = GetPotentialFaultAssignmentUnderLock(out _, out _);
         if (!faultPlan.HasPotentialFault(
                 KafkaFaultOperation.Commit,
                 groupId,
@@ -3261,7 +3261,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return false;
         }
 
-        var scopeCount = 0;
+        int scopeCount = 0;
         AddCommitFaultScopeUnderLock(
             ref scopeCount,
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: groupId));
@@ -3281,7 +3281,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
         }
 
-        foreach (var partition in _storedOffsets.Keys)
+        foreach (TopicPartition partition in _storedOffsets.Keys)
         {
             if (partition == pendingPartition || !assignment.Contains(partition))
             {
@@ -3350,7 +3350,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         bool completeWaiters = true)
     {
         if (_pendingAutoCommitAdvancements is null ||
-            !_pendingAutoCommitAdvancements.TryGetValue(partition, out var pending) ||
+            !_pendingAutoCommitAdvancements.TryGetValue(partition, out PendingAutoCommitAdvancement pending) ||
             pending.Position != expectedPosition)
         {
             return null;
@@ -3426,7 +3426,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
 
             if (_pendingAutoCommitAdvancements is not null &&
-                _pendingAutoCommitAdvancements.TryGetValue(inDoubtPartition, out var pending) &&
+                _pendingAutoCommitAdvancements.TryGetValue(inDoubtPartition, out PendingAutoCommitAdvancement pending) &&
                 pending.Position == inDoubtNextOffset)
             {
                 return AwaitPendingAutoCommitProofAsync(
@@ -3439,13 +3439,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 return default;
             }
 
-            var inDoubtOffset = _options.EnableAutoOffsetStore
+            TopicPartitionOffset? inDoubtOffset = _options.EnableAutoOffsetStore
                 ? new TopicPartitionOffset(
                     inDoubtPartition.Topic,
                     inDoubtPartition.Partition,
                     inDoubtNextOffset)
                 : (TopicPartitionOffset?)null;
-            var assignment = GetCurrentAssignmentUnderLock(out var consumerGroupGeneration);
+            IReadOnlySet<TopicPartition> assignment = GetCurrentAssignmentUnderLock(out int consumerGroupGeneration);
             if (!assignment.Contains(inDoubtPartition))
             {
                 return default;
@@ -3507,7 +3507,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             throw;
         }
 
-        var completion = ClearPendingAutoCommitAdvancement(
+        TaskCompletionSource<CapturedAutoCommitProof>? completion = ClearPendingAutoCommitAdvancement(
             partition,
             expectedPosition,
             completeWaiters: false);
@@ -3545,7 +3545,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     {
         while (true)
         {
-            var recordsChanged = _cluster.ObserveRecordsChanged();
+            Task recordsChanged = _cluster.ObserveRecordsChanged();
             lock (_gate)
             {
                 ThrowIfDisposed();
@@ -3585,7 +3585,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         while (true)
         {
-            var recordsChanged = _cluster.ObserveRecordsChanged();
+            Task recordsChanged = _cluster.ObserveRecordsChanged();
             lock (_gate)
             {
                 ThrowIfDisposed();
@@ -3613,7 +3613,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return new CapturedCommitOffsets([], -1);
         }
 
-        var capturedCommit = CaptureCommitOffsetsUnderLock(inDoubtOffset: null);
+        CapturedCommitOffsets capturedCommit = CaptureCommitOffsetsUnderLock(inDoubtOffset: null);
         _ = TryApplyMatchingCapturedCommitFault(
             _groupId,
             capturedCommit.Offsets,
@@ -3651,7 +3651,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         int expectedConsumerStateVersion,
         int expectedConsumerGroupGeneration)
     {
-        var subscriptionTopologyVersion = Volatile.Read(ref _subscriptionTopologyVersion);
+        long subscriptionTopologyVersion = Volatile.Read(ref _subscriptionTopologyVersion);
         if (subscriptionTopologyVersion >= 0 && subscriptionTopologyVersion != _cluster.TopologyVersion)
         {
             lock (_gate)
@@ -3660,23 +3660,23 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
         }
 
-        var faultPlan = _cluster.FaultPlan;
-        var indexedPlan = _indexedFaultPlan;
-        var planVersion = indexedPlan is null ? faultPlan.Version : indexedPlan.Version;
-        var consumerStateVersion = Volatile.Read(ref _consumerStateVersion);
-        var autoCommitEnabled = _groupId is not null &&
+        IKafkaFaultPlan faultPlan = _cluster.FaultPlan;
+        KafkaFaultPlan? indexedPlan = _indexedFaultPlan;
+        long planVersion = indexedPlan is null ? faultPlan.Version : indexedPlan.Version;
+        int consumerStateVersion = Volatile.Read(ref _consumerStateVersion);
+        bool autoCommitEnabled = _groupId is not null &&
                                 _options.OffsetCommitMode == OffsetCommitMode.Auto;
-        var commitFaultEligible = autoCommitEnabled &&
+        bool commitFaultEligible = autoCommitEnabled &&
                                   (indexedPlan is null ||
                                    indexedPlan.HasPotentialMatch(
                                        KafkaFaultOperation.Commit,
                                        _groupId!));
-        var requiresStoredOffset = commitFaultEligible &&
+        bool requiresStoredOffset = commitFaultEligible &&
                                    !_options.EnableAutoOffsetStore;
-        var storedOffsetsVersion = requiresStoredOffset
+        int storedOffsetsVersion = requiresStoredOffset
             ? Volatile.Read(ref _storedOffsetsVersion)
             : -1;
-        var consumerGroupGeneration = _groupId is null
+        int consumerGroupGeneration = _groupId is null
             ? -1
             : _cluster.GetConsumerGroupGeneration(_groupId);
         if (expectedConsumerStateVersion >= 0)
@@ -3701,11 +3701,11 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             consumerStateVersion = _consumerStateVersion;
             storedOffsetsVersion = requiresStoredOffset ? _storedOffsetsVersion : -1;
-            var assignment = GetPotentialFaultAssignmentUnderLock(
-                out var activeResources,
+            IReadOnlySet<TopicPartition> assignment = GetPotentialFaultAssignmentUnderLock(
+                out IReadOnlySet<TopicPartition> activeResources,
                 out consumerGroupGeneration);
 
-            var includeCommit = commitFaultEligible &&
+            bool includeCommit = commitFaultEligible &&
                                 (_options.EnableAutoOffsetStore ||
                                  HasCommittableStoredOffsetUnderLock(
                                      assignment,
@@ -3761,7 +3761,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 return _potentialFaultAssignment;
             }
 
-            var assignment = GetCurrentAssignmentUnderLock(out var assignmentGeneration);
+            IReadOnlySet<TopicPartition> assignment = GetCurrentAssignmentUnderLock(out int assignmentGeneration);
             if (_groupId is not null &&
                 assignmentGeneration >= 0 &&
                 assignmentGeneration != _cluster.GetConsumerGroupGeneration(_groupId))
@@ -3778,7 +3778,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             else
             {
                 var unpaused = new HashSet<TopicPartition>(assignment.Count);
-                foreach (var partition in assignment)
+                foreach (TopicPartition partition in assignment)
                 {
                     if (!_paused.Contains(partition))
                     {
@@ -3813,8 +3813,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return _hasCommittableStoredOffset;
         }
 
-        var hasCommittableStoredOffset = false;
-        foreach (var partition in _storedOffsets.Keys)
+        bool hasCommittableStoredOffset = false;
+        foreach (TopicPartition partition in _storedOffsets.Keys)
         {
             if (!assignment.Contains(partition))
             {
@@ -3867,7 +3867,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     private TopicPartition[] GetOrderedCurrentAssignmentUnderLock(
         out int consumerGroupGeneration)
     {
-        var assignment = GetPotentialFaultAssignmentUnderLock(
+        IReadOnlySet<TopicPartition> assignment = GetPotentialFaultAssignmentUnderLock(
             out _,
             out consumerGroupGeneration);
         if (_orderedAssignmentConsumerStateVersion == _consumerStateVersion &&
@@ -3877,15 +3877,15 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         }
 
         var orderedAssignment = new TopicPartition[assignment.Count];
-        var partitionIndex = 0;
-        foreach (var partition in assignment)
+        int partitionIndex = 0;
+        foreach (TopicPartition partition in assignment)
         {
             orderedAssignment[partitionIndex++] = partition;
         }
 
         Array.Sort(orderedAssignment, static (left, right) =>
         {
-            var topicComparison = string.CompareOrdinal(left.Topic, right.Topic);
+            int topicComparison = string.CompareOrdinal(left.Topic, right.Topic);
             return topicComparison != 0
                 ? topicComparison
                 : left.Partition.CompareTo(right.Partition);
@@ -3912,29 +3912,29 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return new HashSet<TopicPartition>();
         }
 
-        var owned = _cluster.GetConsumerGroupAssignment(
+        IReadOnlySet<TopicPartition> owned = _cluster.GetConsumerGroupAssignment(
             _groupId,
             _memberId,
             _consumerGroupRegistrationId,
             out consumerGroupGeneration,
-            out var ownership);
+            out IReadOnlyDictionary<TopicPartition, int> ownership);
         var current = owned.Where(_assignment.Contains).ToHashSet();
         var addedPositions = new Dictionary<TopicPartition, long>();
-        foreach (var partition in current)
+        foreach (TopicPartition partition in current)
         {
-            if (!_assignmentOwnership.TryGetValue(partition, out var previousOwnership) ||
+            if (!_assignmentOwnership.TryGetValue(partition, out int previousOwnership) ||
                 previousOwnership != ownership[partition] || !_positions.ContainsKey(partition))
             {
                 // Manual assignment may supply an explicit position before registration.
                 addedPositions[partition] = _subscriptionTopologyVersion < 0 &&
                                             !_assignmentOwnership.ContainsKey(partition) &&
-                                            _positions.TryGetValue(partition, out var position)
+                                            _positions.TryGetValue(partition, out long position)
                     ? position
                     : GetStartOffset(partition);
             }
         }
 
-        foreach (var partition in _positions.Keys.ToArray())
+        foreach (TopicPartition partition in _positions.Keys.ToArray())
         {
             if (!current.Contains(partition) ||
                 addedPositions.ContainsKey(partition) &&
@@ -3944,7 +3944,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
         }
 
-        foreach (var (partition, position) in addedPositions)
+        foreach ((TopicPartition partition, long position) in addedPositions)
         {
             _positions[partition] = position;
         }
@@ -3986,8 +3986,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
             leaveVersion = _listenerLeaveVersion;
 
-            var subscribed = _subscriptionTopologyVersion >= 0;
-            var current = subscribed ? GetCurrentAssignmentUnderLock() : null;
+            bool subscribed = _subscriptionTopologyVersion >= 0;
+            IReadOnlySet<TopicPartition>? current = subscribed ? GetCurrentAssignmentUnderLock() : null;
             if (_listenerConsumerStateVersion == _consumerStateVersion)
             {
                 return;
@@ -3996,14 +3996,14 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _listenerConsumerStateVersion = _consumerStateVersion;
             lost = _listenerAssignmentLost || IsGroupMembershipLostUnderLock();
             _listenerAssignmentLost = false;
-            foreach (var partition in _listenerAssignment)
+            foreach (TopicPartition partition in _listenerAssignment)
             {
                 if (current is null || !current.Contains(partition))
                 {
                     (revoked ??= []).Add(partition);
                 }
-                else if (_listenerOwnership.TryGetValue(partition, out var reportedOwnership) &&
-                         _assignmentOwnership.TryGetValue(partition, out var ownership) &&
+                else if (_listenerOwnership.TryGetValue(partition, out int reportedOwnership) &&
+                         _assignmentOwnership.TryGetValue(partition, out int ownership) &&
                          reportedOwnership != ownership)
                 {
                     // Lost and regained since the last report: its position was reset, so the
@@ -4016,7 +4016,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
             if (current is not null)
             {
-                foreach (var partition in current)
+                foreach (TopicPartition partition in current)
                 {
                     if (!_listenerAssignment.Contains(partition))
                     {
@@ -4033,16 +4033,16 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             if (assigned is not null)
             {
                 _listenerAssignment.UnionWith(assigned);
-                foreach (var partition in assigned)
+                foreach (TopicPartition partition in assigned)
                 {
-                    if (_assignmentOwnership.TryGetValue(partition, out var ownership))
+                    if (_assignmentOwnership.TryGetValue(partition, out int ownership))
                     {
                         _listenerOwnership[partition] = ownership;
                     }
                 }
             }
             // Lost partitions cannot be committed; a partition regained before this call kept its offsets.
-            foreach (var partition in _listenerAssignment)
+            foreach (TopicPartition partition in _listenerAssignment)
             {
                 _departingOffsets.Remove(partition);
             }
@@ -4056,8 +4056,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _activeRebalanceDelivery = delivery.Task;
         }
 
-        var revocationDelivered = revoked is null;
-        var assignmentStarted = false;
+        bool revocationDelivered = revoked is null;
+        bool assignmentStarted = false;
         try
         {
             if (revoked is not null)
@@ -4131,7 +4131,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 if (!revocationDelivered && regained is not null)
                 {
                     // A regained partition keeps its old token, so the retry reports it again.
-                    foreach (var (partition, ownership) in regained)
+                    foreach ((TopicPartition partition, int ownership) in regained)
                     {
                         _listenerAssignment.Add(partition);
                         _listenerOwnership[partition] = ownership;
@@ -4174,7 +4174,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     private void RemoveDepartingOffsetsUnderLock(IEnumerable<TopicPartition> partitions)
     {
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             _departingOffsets.Remove(partition);
         }
@@ -4232,7 +4232,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
         // Mirror CommitAsync: with automatic offset storage, the commit proves the batch progress
         // or the record in doubt.
-        if (_options.EnableAutoOffsetStore && TryGetDepartingBatchCheckpointUnderLock(partition, out var batchOffset))
+        if (_options.EnableAutoOffsetStore && TryGetDepartingBatchCheckpointUnderLock(partition, out long batchOffset))
         {
             _departingOffsets[partition] = new TopicPartitionOffset(partition.Topic, partition.Partition, batchOffset);
         }
@@ -4240,7 +4240,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             _departingOffsets[partition] = new TopicPartitionOffset(partition.Topic, partition.Partition, _inDoubtNextOffset);
         }
-        else if (_storedOffsets.TryGetValue(partition, out var stored))
+        else if (_storedOffsets.TryGetValue(partition, out TopicPartitionOffset stored))
         {
             _departingOffsets[partition] = stored;
         }
@@ -4269,7 +4269,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
             // Refresh membership first: after an administrative removal the partitions are lost
             // and must not stay committable from the callback.
-            var subscribed = _subscriptionTopologyVersion >= 0;
+            bool subscribed = _subscriptionTopologyVersion >= 0;
             if (subscribed)
             {
                 _ = GetCurrentAssignmentUnderLock();
@@ -4284,7 +4284,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
             else
             {
-                foreach (var partition in _listenerAssignment)
+                foreach (TopicPartition partition in _listenerAssignment)
                 {
                     PreserveDepartingOffsetUnderLock(partition);
                 }
@@ -4314,7 +4314,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 await AwaitPendingRebalanceCallbackAsync(cancellationToken).ConfigureAwait(false);
                 if (activeDelivery is { } delivery)
                 {
-                    var outcome = await delivery.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    RebalanceDeliveryOutcome outcome = await delivery.WaitAsync(cancellationToken).ConfigureAwait(false);
                     if (outcome.Restored is not null || outcome.Unreported is not null)
                     {
                         var partitions = new HashSet<TopicPartition>(revoked);
@@ -4410,7 +4410,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     {
         PreserveDepartingOffsetUnderLock(partition);
         if (_pendingAutoCommitAdvancements is not null &&
-            _pendingAutoCommitAdvancements.TryGetValue(partition, out var pending))
+            _pendingAutoCommitAdvancements.TryGetValue(partition, out PendingAutoCommitAdvancement pending))
         {
             // Keep the internal pause until the reservation completes. Revocation drops any
             // caller pause, so completion must resume a partition that has since been regained.
@@ -4443,10 +4443,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return;
         }
 
-        var (version, topics) = _cluster.GetTopologySnapshot();
+        (long version, (string Name, Guid Id, int PartitionCount)[] topics) = _cluster.GetTopologySnapshot();
         var partitions = new HashSet<TopicPartition>();
         var topicIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
-        foreach (var topic in topics)
+        foreach ((string Name, Guid Id, int PartitionCount) topic in topics)
         {
             bool matches;
             if (_subscriptionRegex is not null)
@@ -4468,7 +4468,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
 
             topicIds.Add(topic.Name, topic.Id);
-            for (var partition = 0; partition < topic.PartitionCount; partition++)
+            for (int partition = 0; partition < topic.PartitionCount; partition++)
             {
                 partitions.Add(new TopicPartition(topic.Name, partition));
             }
@@ -4482,26 +4482,26 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             // Resolve every new offset before changing state so a reset failure leaves a retryable subscription.
             var addedPositions = new Dictionary<TopicPartition, long>();
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 if (!_assignment.Contains(partition) ||
-                    !_subscriptionTopicIds.TryGetValue(partition.Topic, out var previousId) ||
+                    !_subscriptionTopicIds.TryGetValue(partition.Topic, out Guid previousId) ||
                     previousId != topicIds[partition.Topic])
                 {
                     addedPositions.Add(partition, _groupId is null ? GetStartOffset(partition) : 0);
                 }
             }
 
-            var removed = _assignment
+            TopicPartition[] removed = _assignment
                 .Where(partition => !partitions.Contains(partition) || addedPositions.ContainsKey(partition))
                 .ToArray();
-            foreach (var partition in removed)
+            foreach (TopicPartition partition in removed)
             {
                 _assignment.Remove(partition);
                 RevokePartitionUnderLock(partition);
             }
 
-            foreach (var (partition, position) in addedPositions)
+            foreach ((TopicPartition partition, long position) in addedPositions)
             {
                 _assignment.Add(partition);
                 if (_groupId is null)
@@ -4538,7 +4538,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             return;
         }
 
-        var previousRegistrationId = _consumerGroupRegistrationId;
+        long previousRegistrationId = _consumerGroupRegistrationId;
         _consumerGroupGeneration = _cluster.RegisterConsumerGroupMember(
             _groupId,
             _memberId,
@@ -4577,7 +4577,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private long GetFaultPlanVersion()
     {
-        var indexedPlan = _indexedFaultPlan;
+        KafkaFaultPlan? indexedPlan = _indexedFaultPlan;
         return indexedPlan is null
             ? _cluster.FaultPlan.Version
             : indexedPlan.Version;
@@ -4592,7 +4592,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     private void ApplySynchronousFault(KafkaFaultScope scope)
     {
-        var operation = _cluster.FaultPlan.ApplyAsync(scope);
+        ValueTask operation = _cluster.FaultPlan.ApplyAsync(scope);
         if (!operation.IsCompleted)
         {
             throw new InvalidOperationException(

@@ -50,7 +50,7 @@ internal sealed class FetchSessionHandler
     {
         _responseMetadataSnapshot = _sessionMetadataSnapshot;
         _lastBuildMetadataSnapshot = metadataSnapshot;
-        var desiredPartitions = FlattenDesiredPartitions(desiredTopics);
+        Dictionary<TopicPartition, CachedPartitionData> desiredPartitions = FlattenDesiredPartitions(desiredTopics);
         _lastDesiredPartitions = desiredPartitions;
 
         if (desiredPartitions.Count == 0 && _sessionId != 0)
@@ -70,21 +70,21 @@ internal sealed class FetchSessionHandler
         }
 
         var changed = new List<(string Topic, Guid TopicId, FetchRequestPartition Partition)>();
-        foreach (var topic in desiredTopics)
+        foreach (FetchRequestTopic topic in desiredTopics)
         {
-            var topicName = ResolveTopicName(topic, metadataSnapshot);
-            foreach (var partition in topic.Partitions)
+            string topicName = ResolveTopicName(topic, metadataSnapshot);
+            foreach (FetchRequestPartition partition in topic.Partitions)
             {
                 var tp = new TopicPartition(topicName, partition.Partition);
                 var desired = CachedPartitionData.From(partition);
-                if (!_sessionPartitions.TryGetValue(tp, out var cached) || cached != desired)
+                if (!_sessionPartitions.TryGetValue(tp, out CachedPartitionData cached) || cached != desired)
                 {
                     changed.Add((topicName, topic.TopicId, partition));
                 }
             }
         }
 
-        var forgotten = BuildForgottenTopicsData(desiredPartitions, metadataSnapshot);
+        List<ForgottenTopic> forgotten = BuildForgottenTopicsData(desiredPartitions, metadataSnapshot);
         _lastBuildWasFull = false;
 
         return new FetchSessionBuildResult(
@@ -145,7 +145,7 @@ internal sealed class FetchSessionHandler
 
     public FetchSessionBuildResult Close()
     {
-        var sessionId = _sessionId;
+        int sessionId = _sessionId;
         Reset();
         return new FetchSessionBuildResult(
             sessionId,
@@ -177,7 +177,7 @@ internal sealed class FetchSessionHandler
         ClusterMetadataSnapshot? metadataSnapshot)
     {
         Dictionary<string, List<int>>? forgottenPartitions = null;
-        foreach (var tp in _sessionPartitions.Keys)
+        foreach (TopicPartition tp in _sessionPartitions.Keys)
         {
             if (desiredPartitions.ContainsKey(tp))
             {
@@ -185,7 +185,7 @@ internal sealed class FetchSessionHandler
             }
 
             forgottenPartitions ??= [];
-            if (!forgottenPartitions.TryGetValue(tp.Topic, out var partitions))
+            if (!forgottenPartitions.TryGetValue(tp.Topic, out List<int>? partitions))
             {
                 partitions = [];
                 forgottenPartitions[tp.Topic] = partitions;
@@ -200,13 +200,13 @@ internal sealed class FetchSessionHandler
         }
 
         var result = new List<ForgottenTopic>(forgottenPartitions.Count);
-        foreach (var kvp in forgottenPartitions)
+        foreach (KeyValuePair<string, List<int>> kvp in forgottenPartitions)
         {
             result.Add(new ForgottenTopic
             {
                 Topic = kvp.Key,
                 TopicId = metadataSnapshot is not null
-                    && metadataSnapshot.Topics.TryGetValue(kvp.Key, out var topicInfo)
+                    && metadataSnapshot.Topics.TryGetValue(kvp.Key, out TopicInfo? topicInfo)
                         ? topicInfo.TopicId
                         : Guid.Empty,
                 Partitions = [.. kvp.Value]
@@ -220,10 +220,10 @@ internal sealed class FetchSessionHandler
         IReadOnlyList<FetchRequestTopic> desiredTopics)
     {
         var result = new Dictionary<TopicPartition, CachedPartitionData>();
-        foreach (var topic in desiredTopics)
+        foreach (FetchRequestTopic topic in desiredTopics)
         {
-            var topicName = topic.Topic ?? string.Empty;
-            foreach (var partition in topic.Partitions)
+            string topicName = topic.Topic ?? string.Empty;
+            foreach (FetchRequestPartition partition in topic.Partitions)
             {
                 result[new TopicPartition(topicName, partition.Partition)] = CachedPartitionData.From(partition);
             }
@@ -236,9 +236,9 @@ internal sealed class FetchSessionHandler
         List<(string Topic, Guid TopicId, FetchRequestPartition Partition)> partitions)
     {
         var byTopic = new Dictionary<string, (Guid TopicId, List<FetchRequestPartition> Partitions)>();
-        foreach (var (topic, topicId, partition) in partitions)
+        foreach ((string topic, Guid topicId, FetchRequestPartition partition) in partitions)
         {
-            if (!byTopic.TryGetValue(topic, out var entry))
+            if (!byTopic.TryGetValue(topic, out (Guid TopicId, List<FetchRequestPartition> Partitions) entry))
             {
                 entry = (topicId, []);
                 byTopic[topic] = entry;
@@ -248,7 +248,7 @@ internal sealed class FetchSessionHandler
         }
 
         var result = new List<FetchRequestTopic>(byTopic.Count);
-        foreach (var (topic, entry) in byTopic)
+        foreach ((string? topic, (Guid TopicId, List<FetchRequestPartition> Partitions) entry) in byTopic)
         {
             result.Add(new FetchRequestTopic
             {
@@ -264,7 +264,7 @@ internal sealed class FetchSessionHandler
     public bool TryResolveResponseTopicName(Guid topicId, out string topic)
     {
         if (_responseMetadataSnapshot is not null
-            && _responseMetadataSnapshot.TopicsById.TryGetValue(topicId, out var topicInfo))
+            && _responseMetadataSnapshot.TopicsById.TryGetValue(topicId, out TopicInfo? topicInfo))
         {
             topic = topicInfo.Name;
             return true;
@@ -286,7 +286,7 @@ internal sealed class FetchSessionHandler
         return topic.TopicId == Guid.Empty
             ? string.Empty
             : metadataSnapshot is not null
-                && metadataSnapshot.TopicsById.TryGetValue(topic.TopicId, out var topicInfo)
+                && metadataSnapshot.TopicsById.TryGetValue(topic.TopicId, out TopicInfo? topicInfo)
                     ? topicInfo.Name
                     : string.Empty;
     }

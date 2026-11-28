@@ -37,10 +37,10 @@ internal static class VarintEncoder
     internal static int CalculateVarintArraySize(int[] values)
     {
         // First, write the count of elements as varint
-        var size = CalculateVarintSize(values.Length);
+        int size = CalculateVarintSize(values.Length);
 
         // Then write each value as varint
-        foreach (var value in values)
+        foreach (int value in values)
         {
             size += CalculateVarintSize(value);
         }
@@ -54,13 +54,13 @@ internal static class VarintEncoder
     /// <returns>The number of bytes written.</returns>
     internal static int WriteVarintArray(Span<byte> span, int[] values)
     {
-        var written = 0;
+        int written = 0;
 
         // Write the count first
         written += WriteVarint(span.Slice(written), values.Length);
 
         // Write each value
-        foreach (var value in values)
+        foreach (int value in values)
         {
             written += WriteVarint(span.Slice(written), value);
         }
@@ -85,16 +85,16 @@ internal static class VarintEncoder
             return [0x00];
         }
 
-        var bytes = new byte[CalculateMessageIndexArraySize(values, useDeprecatedFormat)];
+        byte[] bytes = new byte[CalculateMessageIndexArraySize(values, useDeprecatedFormat)];
         WriteMessageIndexArray(bytes, values, useDeprecatedFormat);
         return bytes;
     }
 
     private static int CalculateMessageIndexArraySize(int[] values, bool useDeprecatedFormat)
     {
-        var size = CalculateMessageIndexVarintSize(values.Length, useDeprecatedFormat);
+        int size = CalculateMessageIndexVarintSize(values.Length, useDeprecatedFormat);
 
-        foreach (var value in values)
+        foreach (int value in values)
         {
             size += CalculateMessageIndexVarintSize(value, useDeprecatedFormat);
         }
@@ -104,9 +104,9 @@ internal static class VarintEncoder
 
     private static int WriteMessageIndexArray(Span<byte> span, int[] values, bool useDeprecatedFormat)
     {
-        var written = WriteMessageIndexVarint(span, values.Length, useDeprecatedFormat);
+        int written = WriteMessageIndexVarint(span, values.Length, useDeprecatedFormat);
 
-        foreach (var value in values)
+        foreach (int value in values)
         {
             written += WriteMessageIndexVarint(span.Slice(written), value, useDeprecatedFormat);
         }
@@ -132,7 +132,7 @@ internal static class VarintEncoder
 
     private static int CalculateUnsignedVarintSize(uint value)
     {
-        var size = 1;
+        int size = 1;
         while (value >= 0x80)
         {
             size++;
@@ -144,7 +144,7 @@ internal static class VarintEncoder
 
     private static int WriteUnsignedVarint(Span<byte> span, uint value)
     {
-        var written = 0;
+        int written = 0;
         while (value >= 0x80)
         {
             span[written++] = (byte)((value & 0x7F) | 0x80);

@@ -34,7 +34,7 @@ internal ref struct SequenceReader<T>
             return false;
         }
 
-        if (!TryMoveToNonEmptySpan(out var span))
+        if (!TryMoveToNonEmptySpan(out ReadOnlySpan<T> span))
         {
             value = default!;
             return false;
@@ -69,9 +69,9 @@ internal ref struct SequenceReader<T>
 
     private bool TryMoveToNonEmptySpan(out ReadOnlySpan<T> span)
     {
-        var current = _position;
-        var next = current;
-        while (_sequence.TryGet(ref next, out var memory))
+        SequencePosition current = _position;
+        SequencePosition next = current;
+        while (_sequence.TryGet(ref next, out ReadOnlyMemory<T> memory))
         {
             if (memory.Length != 0)
             {
@@ -89,7 +89,7 @@ internal ref struct SequenceReader<T>
 
     private static ReadOnlySpan<T> GetUnreadSpan(ReadOnlySequence<T> sequence, SequencePosition position)
     {
-        while (sequence.TryGet(ref position, out var memory))
+        while (sequence.TryGet(ref position, out ReadOnlyMemory<T> memory))
         {
             if (memory.Length != 0)
             {
@@ -177,9 +177,9 @@ internal static class ConcurrentCollectionCompatibilityExtensions
     {
         while (true)
         {
-            if (dictionary.TryGetValue(key, out var existing))
+            if (dictionary.TryGetValue(key, out TValue existing))
             {
-                var updated = updateValueFactory(key, existing, factoryArgument);
+                TValue? updated = updateValueFactory(key, existing, factoryArgument);
                 if (dictionary.TryUpdate(key, updated, existing))
                 {
                     return updated;
@@ -187,7 +187,7 @@ internal static class ConcurrentCollectionCompatibilityExtensions
             }
             else
             {
-                var added = addValueFactory(key, factoryArgument);
+                TValue? added = addValueFactory(key, factoryArgument);
                 if (dictionary.TryAdd(key, added))
                 {
                     return added;
@@ -204,15 +204,15 @@ internal static class SocketCompatibilityExtensions
 {
     public static async ValueTask<int> ReceiveAsync(this Socket socket, Memory<byte> buffer, SocketFlags socketFlags)
     {
-        if (MemoryMarshal.TryGetArray<byte>(buffer, out var segment))
+        if (MemoryMarshal.TryGetArray<byte>(buffer, out ArraySegment<byte> segment))
         {
             return await socket.ReceiveAsync(segment, socketFlags).ConfigureAwait(false);
         }
 
-        var rented = ArrayPool<byte>.Shared.Rent(buffer.Length);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(buffer.Length);
         try
         {
-            var read = await socket.ReceiveAsync(new ArraySegment<byte>(rented, 0, buffer.Length), socketFlags)
+            int read = await socket.ReceiveAsync(new ArraySegment<byte>(rented, 0, buffer.Length), socketFlags)
                 .ConfigureAwait(false);
             rented.AsSpan(0, read).CopyTo(buffer.Span);
             return read;
@@ -287,7 +287,7 @@ internal static class ArrayCompat
 
     public static void Fill<T>(T[] array, T value)
     {
-        for (var i = 0; i < array.Length; i++)
+        for (int i = 0; i < array.Length; i++)
         {
             array[i] = value;
         }
@@ -298,7 +298,7 @@ internal static class AsciiCompat
 {
     public static bool IsValid(string value)
     {
-        for (var i = 0; i < value.Length; i++)
+        for (int i = 0; i < value.Length; i++)
         {
             if (value[i] > 0x7F)
             {
@@ -314,7 +314,7 @@ internal static class BitOperationsCompat
 {
     public static int Log2(uint value)
     {
-        var result = 0;
+        int result = 0;
         while ((value >>= 1) != 0)
         {
             result++;
@@ -325,7 +325,7 @@ internal static class BitOperationsCompat
 
     public static int Log2(ulong value)
     {
-        var result = 0;
+        int result = 0;
         while ((value >>= 1) != 0)
         {
             result++;
@@ -341,7 +341,7 @@ internal static class BitOperationsCompat
             return 1;
         }
 
-        var current = (uint)value - 1;
+        uint current = (uint)value - 1;
         current |= current >> 1;
         current |= current >> 2;
         current |= current >> 4;
@@ -396,14 +396,14 @@ internal static class GCCompat
 
     private static Func<long>? CreateRuntimeMemoryInfoAccessor()
     {
-        var method = typeof(global::System.GC).GetMethod(
+        System.Reflection.MethodInfo method = typeof(global::System.GC).GetMethod(
             "GetGCMemoryInfo",
             global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Static,
             binder: null,
             types: Type.EmptyTypes,
             modifiers: null);
 
-        var property = method?.ReturnType.GetProperty(
+        System.Reflection.PropertyInfo? property = method?.ReturnType.GetProperty(
             "TotalAvailableMemoryBytes",
             global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance);
 
@@ -414,7 +414,7 @@ internal static class GCCompat
 
         return () =>
         {
-            var value = method.Invoke(obj: null, parameters: null);
+            object value = method.Invoke(obj: null, parameters: null);
             return value is null ? 0 : (long)property.GetValue(value)!;
         };
     }
@@ -490,32 +490,32 @@ internal static class Rfc2898DeriveBytesCompat
             throw new ArgumentOutOfRangeException(nameof(iterations));
         }
 
-        using var hmac = CreateHmac(hashAlgorithm, password);
-        var result = new byte[outputLength];
-        var block = new byte[hmac.HashSize / 8];
-        var saltAndBlock = new byte[salt.Length + 4];
+        using HMAC hmac = CreateHmac(hashAlgorithm, password);
+        byte[] result = new byte[outputLength];
+        byte[] block = new byte[hmac.HashSize / 8];
+        byte[] saltAndBlock = new byte[salt.Length + 4];
         salt.CopyTo(saltAndBlock, 0);
 
-        var offset = 0;
-        for (var blockIndex = 1; offset < outputLength; blockIndex++)
+        int offset = 0;
+        for (int blockIndex = 1; offset < outputLength; blockIndex++)
         {
             saltAndBlock[salt.Length] = (byte)(blockIndex >> 24);
             saltAndBlock[salt.Length + 1] = (byte)(blockIndex >> 16);
             saltAndBlock[salt.Length + 2] = (byte)(blockIndex >> 8);
             saltAndBlock[salt.Length + 3] = (byte)blockIndex;
 
-            var u = hmac.ComputeHash(saltAndBlock);
+            byte[] u = hmac.ComputeHash(saltAndBlock);
             u.CopyTo(block, 0);
-            for (var i = 1; i < iterations; i++)
+            for (int i = 1; i < iterations; i++)
             {
                 u = hmac.ComputeHash(u);
-                for (var j = 0; j < block.Length; j++)
+                for (int j = 0; j < block.Length; j++)
                 {
                     block[j] ^= u[j];
                 }
             }
 
-            var count = Math.Min(block.Length, outputLength - offset);
+            int count = Math.Min(block.Length, outputLength - offset);
             System.Array.Copy(block, 0, result, offset, count);
             offset += count;
         }

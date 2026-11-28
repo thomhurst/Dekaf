@@ -37,7 +37,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     {
         if (UseCompactKeys)
         {
-            var lane = Unsafe.As<KeyLane>(_freeLanes);
+            KeyLane? lane = Unsafe.As<KeyLane>(_freeLanes);
             if (lane is null)
             {
                 return new KeyLane();
@@ -48,7 +48,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             return lane;
         }
 
-        var lanes = Unsafe.As<Stack<KeyLane>>(_freeLanes!);
+        Stack<KeyLane> lanes = Unsafe.As<Stack<KeyLane>>(_freeLanes!);
         return lanes.Count != 0 ? lanes.Pop() : new KeyLane();
     }
 
@@ -73,14 +73,14 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         {
             // A displaced compact lane retains storage in the completed worker,
             // because its storage slot cannot also carry a free-pool link.
-            foreach (var worker in _freeWorkers)
+            foreach (Worker worker in _freeWorkers)
             {
                 worker.Lane?.ReleaseKey();
             }
         }
         else
         {
-            foreach (var lane in Unsafe.As<Stack<KeyLane>>(_freeLanes!))
+            foreach (KeyLane lane in Unsafe.As<Stack<KeyLane>>(_freeLanes!))
             {
                 lane.ReleaseKey();
             }
@@ -138,8 +138,8 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     {
         if (UseCompactKeys)
         {
-            var lanes = CompactLanes;
-            foreach (var lane in lanes.Values)
+            Dictionary<PartitionMessageKey<TKey>.Uncached, KeyLane> lanes = CompactLanes;
+            foreach (KeyLane lane in lanes.Values)
             {
                 lane?.ReleaseKey();
             }
@@ -148,8 +148,8 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         }
         else
         {
-            var lanes = StandardLanes;
-            foreach (var lane in lanes.Values)
+            Dictionary<PartitionMessageKey<TKey>, KeyLane> lanes = StandardLanes;
+            foreach (KeyLane lane in lanes.Values)
             {
                 lane?.ReleaseKey();
             }

@@ -17,8 +17,8 @@ internal static class ApiVersionNegotiator
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(clientMinVersion, clientMaxVersion);
 
-        var lowestUsableVersion = Math.Max(clientMinVersion, brokerMinVersion);
-        var highestUsableVersion = Math.Min(clientMaxVersion, brokerMaxVersion);
+        short lowestUsableVersion = Math.Max(clientMinVersion, brokerMinVersion);
+        short highestUsableVersion = Math.Min(clientMaxVersion, brokerMaxVersion);
         if (lowestUsableVersion > highestUsableVersion)
         {
             negotiatedVersion = default;

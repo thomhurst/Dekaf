@@ -110,7 +110,7 @@ public sealed class SchemaRegistryKmsProviderRegistry
         ArgumentNullException.ThrowIfNull(providers);
 
         var dictionary = new Dictionary<string, ISchemaRegistryKmsProvider>(StringComparer.OrdinalIgnoreCase);
-        foreach (var provider in providers)
+        foreach (ISchemaRegistryKmsProvider provider in providers)
         {
             ArgumentNullException.ThrowIfNull(provider);
             if (string.IsNullOrWhiteSpace(provider.Type))
@@ -148,7 +148,7 @@ public sealed class SchemaRegistryKmsProviderRegistry
     /// </summary>
     public ISchemaRegistryKmsProvider GetProvider(string kmsType)
     {
-        if (TryGetProvider(kmsType, out var provider))
+        if (TryGetProvider(kmsType, out ISchemaRegistryKmsProvider? provider))
         {
             return provider;
         }
@@ -213,7 +213,7 @@ public sealed class LocalKmsProvider : ISchemaRegistryKmsProvider
         }
 
         var keys = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        foreach (var entry in keysById)
+        foreach (KeyValuePair<string, byte[]> entry in keysById)
         {
             if (string.IsNullOrWhiteSpace(entry.Key))
             {
@@ -256,7 +256,7 @@ public sealed class LocalKmsProvider : ISchemaRegistryKmsProvider
             throw new SchemaRegistryKmsException("Local KMS wrap failed. Key material cannot be empty.");
         }
 
-        var kek = ResolveKey(keyReference);
+        byte[] kek = ResolveKey(keyReference);
 
         try
         {
@@ -281,7 +281,7 @@ public sealed class LocalKmsProvider : ISchemaRegistryKmsProvider
             throw new SchemaRegistryKmsException("Local KMS unwrap failed. Encrypted key material cannot be empty.");
         }
 
-        var kek = ResolveKey(keyReference);
+        byte[] kek = ResolveKey(keyReference);
 
         try
         {
@@ -303,7 +303,7 @@ public sealed class LocalKmsProvider : ISchemaRegistryKmsProvider
                 $"Local KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.");
         }
 
-        if (_keysById.TryGetValue(keyReference.KmsKeyId, out var kek))
+        if (_keysById.TryGetValue(keyReference.KmsKeyId, out byte[]? kek))
         {
             return kek;
         }

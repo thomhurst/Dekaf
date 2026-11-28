@@ -12,7 +12,7 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
         string groupId, ConsumerGroupMemberRemovalOptions options, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
-        var members = ValidateMemberRemoval(options);
+        ConsumerGroupMemberIdentity[] members = ValidateMemberRemoval(options);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfMemberRemovalDeadlineExpired(options);
         return ExecuteWithTimeoutAsync(
@@ -41,16 +41,16 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
 
         var members = new ConsumerGroupMemberIdentity[options.Members.Count];
         var identities = new HashSet<(bool Static, string Id)>();
-        for (var index = 0; index < members.Length; index++)
+        for (int index = 0; index < members.Length; index++)
         {
-            var member = options.Members[index];
+            ConsumerGroupMemberIdentity member = options.Members[index];
             ArgumentNullException.ThrowIfNull(member);
             if ((member.GroupInstanceId is null) == (member.MemberId is null))
             {
                 throw new ArgumentException("Each member requires exactly one GroupInstanceId or MemberId.", nameof(options));
             }
 
-            var id = member.GroupInstanceId ?? member.MemberId!;
+            string id = member.GroupInstanceId ?? member.MemberId!;
             ArgumentException.ThrowIfNullOrWhiteSpace(id);
             if (!identities.Add((member.GroupInstanceId is not null, id)))
             {
@@ -71,9 +71,9 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
         if (options.RemoveAll)
         {
             // Snapshot once outside mutation retries. Concurrent joins are not added to the request.
-            var groups = await DescribeConsumerGroupsCoreAsync([groupId], Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            IReadOnlyDictionary<string, GroupDescription> groups = await DescribeConsumerGroupsCoreAsync([groupId], Timeout.Infinite, cancellationToken).ConfigureAwait(false);
             // Classic DescribeGroups before v6 represents a missing group as Dead with no error.
-            if (!groups.TryGetValue(groupId, out var group) || string.Equals(group.State, "Dead", StringComparison.OrdinalIgnoreCase))
+            if (!groups.TryGetValue(groupId, out GroupDescription? group) || string.Equals(group.State, "Dead", StringComparison.OrdinalIgnoreCase))
             {
                 throw MemberRemovalError(groupId, ErrorCode.GroupIdNotFound);
             }
@@ -84,9 +84,9 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
             }
 
             members = new ConsumerGroupMemberIdentity[group.Members.Count];
-            for (var index = 0; index < members.Length; index++)
+            for (int index = 0; index < members.Length; index++)
             {
-                var member = group.Members[index];
+                MemberDescription member = group.Members[index];
                 members[index] = member.GroupInstanceId is { } instanceId
                     ? new ConsumerGroupMemberIdentity { GroupInstanceId = instanceId }
                     : new ConsumerGroupMemberIdentity { MemberId = member.MemberId };
@@ -107,13 +107,13 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
         return await WithRetryAsync(async attemptToken =>
         {
-            var coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
-            using var lease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-            var connection = lease.Connection;
-            var version = _metadataManager.GetNegotiatedApiVersion(connection, ApiKey.LeaveGroup,
+            int coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+            using KafkaConnectionLease lease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+            IKafkaConnection connection = lease.Connection;
+            short version = _metadataManager.GetNegotiatedApiVersion(connection, ApiKey.LeaveGroup,
                 LeaveGroupRequest.LowestSupportedVersion, LeaveGroupRequest.HighestSupportedVersion);
             var requestMembers = new LeaveGroupRequestMember[members.Length];
-            for (var index = 0; index < members.Length; index++)
+            for (int index = 0; index < members.Length; index++)
             {
                 requestMembers[index] = new LeaveGroupRequestMember
                 {
@@ -160,9 +160,9 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
             }
 
             var outcomes = new Dictionary<(bool Static, string Id), LeaveGroupResponseMember>();
-            foreach (var member in response.Members)
+            foreach (LeaveGroupResponseMember member in response.Members)
             {
-                var identity = (member.GroupInstanceId is not null, member.GroupInstanceId ?? member.MemberId);
+                (bool, string) identity = (member.GroupInstanceId is not null, member.GroupInstanceId ?? member.MemberId);
                 if (!outcomes.TryAdd(identity, member))
                 {
                     throw new KafkaException(ErrorCode.UnknownServerError, "LeaveGroup returned duplicate member outcomes.");
@@ -170,11 +170,11 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
             }
 
             var results = new ConsumerGroupMemberRemovalResult[members.Length];
-            for (var index = 0; index < members.Length; index++)
+            for (int index = 0; index < members.Length; index++)
             {
-                var member = members[index];
-                var identity = (member.GroupInstanceId is not null, member.GroupInstanceId ?? member.MemberId!);
-                outcomes.TryGetValue(identity, out var outcome);
+                ConsumerGroupMemberIdentity member = members[index];
+                (bool, string) identity = (member.GroupInstanceId is not null, member.GroupInstanceId ?? member.MemberId!);
+                outcomes.TryGetValue(identity, out LeaveGroupResponseMember? outcome);
                 results[index] = new ConsumerGroupMemberRemovalResult
                 {
                     GroupInstanceId = member.GroupInstanceId ?? string.Empty,

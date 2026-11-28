@@ -34,7 +34,7 @@ public sealed class StreamsBuilder
         ArgumentNullException.ThrowIfNull(keySerde);
         ArgumentNullException.ThrowIfNull(valueSerde);
         RegisterSourceTopic(topic);
-        var node = Add(new SourceNode<TKey, TValue>(AutoName("source"), topic, keySerde, valueSerde, isRepartition: false));
+        SourceNode<TKey, TValue> node = Add(new SourceNode<TKey, TValue>(AutoName("source"), topic, keySerde, valueSerde, isRepartition: false));
         return new StreamImpl<TKey, TValue>(this, node, keySerde, valueSerde);
     }
 
@@ -52,7 +52,7 @@ public sealed class StreamsBuilder
         ArgumentNullException.ThrowIfNull(valueSerde);
         RegisterSourceTopic(topic);
         RegisterName(storeName);
-        var node = Add(new TableSourceNode<TKey, TValue>(AutoName("table-source"), topic, storeName, keySerde, valueSerde));
+        TableSourceNode<TKey, TValue> node = Add(new TableSourceNode<TKey, TValue>(AutoName("table-source"), topic, storeName, keySerde, valueSerde));
         return new TableImpl<TKey, TValue>(this, node, storeName, keySerde, valueSerde);
     }
 
@@ -124,7 +124,7 @@ public sealed class StreamsBuilder
     private static void ValidateName(string name, string what)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        foreach (var c in name)
+        foreach (char c in name)
         {
             if (!char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-'))
             {

@@ -16,7 +16,7 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
 
     internal static AllocationFreeSpecificRecordWriter<T> Create(global::Avro.Schema schema)
     {
-        var recordType = typeof(T);
+        Type recordType = typeof(T);
         if (recordType.IsValueType)
         {
             throw new NotSupportedException(
@@ -30,9 +30,9 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
         }
 
         var fields = new FieldPlan[recordSchema.Fields.Count];
-        var properties = recordType.GetProperties();
+        PropertyInfo[] properties = recordType.GetProperties();
         var claimedProperties = new HashSet<PropertyInfo>();
-        for (var i = 0; i < fields.Length; i++)
+        for (int i = 0; i < fields.Length; i++)
         {
             fields[i] = CreateFieldPlan(
                 recordSchema.Fields[i],
@@ -47,10 +47,10 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void Write(T value, AllocationFreeBinaryEncoder encoder)
     {
-        var fields = _fields;
-        for (var i = 0; i < fields.Length; i++)
+        FieldPlan[] fields = _fields;
+        for (int i = 0; i < fields.Length; i++)
         {
-            ref readonly var field = ref fields[i];
+            ref readonly FieldPlan field = ref fields[i];
             switch (field.Kind)
             {
                 case FieldKind.Null:
@@ -73,7 +73,7 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
                     break;
                 case FieldKind.String:
                     {
-                        var fieldValue = ((delegate* managed<T, string>)field.Getter)(value);
+                        string fieldValue = ((delegate* managed<T, string>)field.Getter)(value);
                         if (fieldValue is null)
                         {
                             ThrowNullValue(field.Kind);
@@ -84,7 +84,7 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
                     }
                 case FieldKind.Bytes:
                     {
-                        var fieldValue = ((delegate* managed<T, byte[]>)field.Getter)(value);
+                        byte[] fieldValue = ((delegate* managed<T, byte[]>)field.Getter)(value);
                         if (fieldValue is null)
                         {
                             ThrowNullValue(field.Kind);
@@ -105,13 +105,13 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
         PropertyInfo[] properties,
         HashSet<PropertyInfo> claimedProperties)
     {
-        var kind = GetFieldKind(field, recordType);
+        FieldKind kind = GetFieldKind(field, recordType);
         if (kind == FieldKind.Null)
         {
             return new FieldPlan(kind, 0);
         }
 
-        var property = FindProperty(recordType, field, properties);
+        PropertyInfo? property = FindProperty(recordType, field, properties);
         if (property?.GetMethod is not { IsStatic: false, IsAbstract: false } getter ||
             property.GetIndexParameters().Length != 0)
         {
@@ -129,7 +129,7 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
                 $"property '{property.Name}' has an overridable getter");
         }
 
-        var expectedType = GetExpectedType(kind);
+        Type expectedType = GetExpectedType(kind);
         if (property.PropertyType != expectedType)
         {
             throw UnsupportedField(
@@ -155,7 +155,7 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
         PropertyInfo[] properties)
     {
         PropertyInfo? match = null;
-        for (var i = 0; i < properties.Length; i++)
+        for (int i = 0; i < properties.Length; i++)
         {
             if (!string.Equals(properties[i].Name, field.Name, StringComparison.Ordinal))
             {
@@ -178,7 +178,7 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
             return match;
         }
 
-        for (var i = 0; i < properties.Length; i++)
+        for (int i = 0; i < properties.Length; i++)
         {
             if (!string.Equals(properties[i].Name, field.Name, StringComparison.OrdinalIgnoreCase))
             {

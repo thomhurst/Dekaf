@@ -86,7 +86,7 @@ internal static partial class DekafOptionsBinding
 
         builder.WithMetricsPush(options.EnableMetricsPush);
 
-        foreach (var metric in options.ApplicationMetrics)
+        foreach (Telemetry.ApplicationTelemetryMetric metric in options.ApplicationMetrics)
         {
             builder.RegisterMetricForSubscription(metric);
         }

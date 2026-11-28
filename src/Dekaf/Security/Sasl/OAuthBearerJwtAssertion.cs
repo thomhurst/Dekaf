@@ -22,7 +22,7 @@ internal static class OAuthBearerJwtAssertion
 
     internal static string Create(OAuthBearerConfig config, DateTimeOffset now)
     {
-        var options = config.JwtBearer
+        OAuthBearerJwtBearerOptions options = config.JwtBearer
             ?? throw new InvalidOperationException("JWT-bearer OAuth config requires JwtBearer options");
 
         return Create(
@@ -68,11 +68,11 @@ internal static class OAuthBearerJwtAssertion
         OAuthBearerJwtSigningAlgorithm? signingAlgorithm,
         DateTimeOffset now)
     {
-        var clientId = Required(clientIdValue, "OAuth client ID is required");
-        var audience = Required(audienceValue, "JWT-bearer OAuth audience is required");
-        var issuer = string.IsNullOrWhiteSpace(issuerValue) ? clientId : issuerValue!;
-        var subject = string.IsNullOrWhiteSpace(subjectValue) ? clientId : subjectValue!;
-        var privateKey = privateKeyValue
+        string clientId = Required(clientIdValue, "OAuth client ID is required");
+        string audience = Required(audienceValue, "JWT-bearer OAuth audience is required");
+        string issuer = string.IsNullOrWhiteSpace(issuerValue) ? clientId : issuerValue!;
+        string subject = string.IsNullOrWhiteSpace(subjectValue) ? clientId : subjectValue!;
+        AsymmetricAlgorithm privateKey = privateKeyValue
             ?? throw new InvalidOperationException("JWT-bearer OAuth private key is required");
         if (assertionLifetime <= TimeSpan.Zero)
         {
@@ -81,8 +81,8 @@ internal static class OAuthBearerJwtAssertion
 
         ValidateAdditionalClaims(additionalClaims);
 
-        var algorithm = ResolveAlgorithm(privateKey, signingAlgorithm);
-        var header = Base64UrlJson(writer =>
+        OAuthBearerJwtSigningAlgorithm algorithm = ResolveAlgorithm(privateKey, signingAlgorithm);
+        string header = Base64UrlJson(writer =>
         {
             writer.WriteString("alg", AlgorithmName(algorithm));
             writer.WriteString("typ", "JWT");
@@ -92,8 +92,8 @@ internal static class OAuthBearerJwtAssertion
             }
         });
 
-        var expiresAt = now.Add(assertionLifetime);
-        var payload = Base64UrlJson(writer =>
+        DateTimeOffset expiresAt = now.Add(assertionLifetime);
+        string payload = Base64UrlJson(writer =>
         {
             writer.WriteString("iss", issuer);
             writer.WriteString("sub", subject);
@@ -104,15 +104,15 @@ internal static class OAuthBearerJwtAssertion
 
             if (additionalClaims is not null)
             {
-                foreach (var (name, value) in additionalClaims)
+                foreach ((string? name, object? value) in additionalClaims)
                 {
                     WriteAdditionalClaim(writer, name, value);
                 }
             }
         });
 
-        var signingInput = $"{header}.{payload}";
-        var signature = Sign(privateKey, algorithm, Encoding.ASCII.GetBytes(signingInput));
+        string signingInput = $"{header}.{payload}";
+        byte[] signature = Sign(privateKey, algorithm, Encoding.ASCII.GetBytes(signingInput));
         return $"{signingInput}.{Base64Url.EncodeToString(signature)}";
     }
 
@@ -133,7 +133,7 @@ internal static class OAuthBearerJwtAssertion
             return;
         }
 
-        foreach (var name in claims.Keys)
+        foreach (string name in claims.Keys)
         {
             if (ReservedClaims.Contains(name))
             {
@@ -217,7 +217,7 @@ internal static class OAuthBearerJwtAssertion
                 break;
             case IEnumerable enumerable:
                 writer.WriteStartArray();
-                foreach (var item in enumerable)
+                foreach (object item in enumerable)
                 {
                     WriteAdditionalClaimValue(writer, claimName, item);
                 }
@@ -262,7 +262,7 @@ internal static class OAuthBearerJwtAssertion
         IReadOnlyDictionary<string, object?> value)
     {
         writer.WriteStartObject();
-        foreach (var (propertyName, propertyValue) in value)
+        foreach ((string? propertyName, object? propertyValue) in value)
         {
             writer.WritePropertyName(propertyName);
             WriteAdditionalClaimValue(writer, claimName, propertyValue);
@@ -365,7 +365,7 @@ internal static class OAuthBearerJwtAssertion
         }
 
 #if NETSTANDARD2_0
-        var derSignature = ecdsa.SignData(signingInput, hashAlgorithm);
+        byte[] derSignature = ecdsa.SignData(signingInput, hashAlgorithm);
         return DerEcdsaSignatureToIeeeP1363(derSignature, checked((ecdsa.KeySize + 7) / 8));
 #else
         return ecdsa.SignData(signingInput, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
@@ -380,26 +380,26 @@ internal static class OAuthBearerJwtAssertion
             return signature.ToArray();
         }
 
-        var offset = 0;
+        int offset = 0;
         if (ReadDerByte(signature, ref offset) != 0x30)
         {
             throw new CryptographicException("Invalid ECDSA signature sequence.");
         }
 
-        var sequenceLength = ReadDerLength(signature, ref offset);
+        int sequenceLength = ReadDerLength(signature, ref offset);
         if (sequenceLength != signature.Length - offset)
         {
             throw new CryptographicException("Invalid ECDSA signature sequence length.");
         }
 
-        var r = ReadDerInteger(signature, ref offset);
-        var s = ReadDerInteger(signature, ref offset);
+        ReadOnlySpan<byte> r = ReadDerInteger(signature, ref offset);
+        ReadOnlySpan<byte> s = ReadDerInteger(signature, ref offset);
         if (offset != signature.Length)
         {
             throw new CryptographicException("Invalid trailing ECDSA signature data.");
         }
 
-        var result = new byte[checked(componentLength * 2)];
+        byte[] result = new byte[checked(componentLength * 2)];
         CopyDerIntegerToFixedWidth(r, result.AsSpan(0, componentLength));
         CopyDerIntegerToFixedWidth(s, result.AsSpan(componentLength, componentLength));
         return result;
@@ -412,33 +412,33 @@ internal static class OAuthBearerJwtAssertion
             throw new CryptographicException("Invalid ECDSA signature integer.");
         }
 
-        var length = ReadDerLength(source, ref offset);
+        int length = ReadDerLength(source, ref offset);
         if (length <= 0 || source.Length - offset < length)
         {
             throw new CryptographicException("Invalid ECDSA signature integer length.");
         }
 
-        var value = source.Slice(offset, length);
+        ReadOnlySpan<byte> value = source.Slice(offset, length);
         offset += length;
         return value;
     }
 
     private static int ReadDerLength(ReadOnlySpan<byte> source, ref int offset)
     {
-        var first = ReadDerByte(source, ref offset);
+        int first = ReadDerByte(source, ref offset);
         if ((first & 0x80) == 0)
         {
             return first;
         }
 
-        var byteCount = first & 0x7F;
+        int byteCount = first & 0x7F;
         if (byteCount is 0 or > 2 || source.Length - offset < byteCount)
         {
             throw new CryptographicException("Invalid ECDSA signature length.");
         }
 
-        var length = 0;
-        for (var index = 0; index < byteCount; index++)
+        int length = 0;
+        for (int index = 0; index < byteCount; index++)
         {
             length = (length << 8) | ReadDerByte(source, ref offset);
         }

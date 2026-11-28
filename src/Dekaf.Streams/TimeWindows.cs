@@ -54,8 +54,8 @@ public sealed class TimeWindows
     /// <summary>Creates windows of <paramref name="size"/> that start every <paramref name="advance"/>.</summary>
     public static TimeWindows Hopping(TimeSpan size, TimeSpan advance)
     {
-        var sizeMs = (long)size.TotalMilliseconds;
-        var advanceMs = (long)advance.TotalMilliseconds;
+        long sizeMs = (long)size.TotalMilliseconds;
+        long advanceMs = (long)advance.TotalMilliseconds;
         ArgumentOutOfRangeException.ThrowIfLessThan(sizeMs, 1, nameof(size));
         ArgumentOutOfRangeException.ThrowIfLessThan(advanceMs, 1, nameof(advance));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(advanceMs, sizeMs, nameof(advance));
@@ -65,7 +65,7 @@ public sealed class TimeWindows
     /// <summary>Accepts out-of-order records for <paramref name="grace"/> after a window ends.</summary>
     public TimeWindows WithGrace(TimeSpan grace)
     {
-        var graceMs = (long)grace.TotalMilliseconds;
+        long graceMs = (long)grace.TotalMilliseconds;
         ArgumentOutOfRangeException.ThrowIfNegative(graceMs, nameof(grace));
         return new TimeWindows(SizeMs, AdvanceMs, graceMs, IsEmitOnClose);
     }
@@ -112,8 +112,8 @@ public static class WindowedSerde
                 throw new StreamsException("A windowed key must end with an 8-byte window start.");
             }
 
-            var keyLength = data.Length - sizeof(long);
-            var start = BinaryPrimitives.ReadInt64BigEndian(data.Span[keyLength..]);
+            int keyLength = data.Length - sizeof(long);
+            long start = BinaryPrimitives.ReadInt64BigEndian(data.Span[keyLength..]);
             return new Windowed<TKey>(inner.Deserialize(data[..keyLength], context), start, start + sizeMs);
         }
     }

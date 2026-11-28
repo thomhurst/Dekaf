@@ -45,7 +45,7 @@ internal sealed class ReusableBufferWriter : IBufferWriter<byte>
 
     private void EnsureCapacity(int sizeHint)
     {
-        var needed = _written + Math.Max(sizeHint, 1);
+        int needed = _written + Math.Max(sizeHint, 1);
         if (needed > _buffer.Length)
         {
             Array.Resize(ref _buffer, Math.Max(needed, _buffer.Length * 2));

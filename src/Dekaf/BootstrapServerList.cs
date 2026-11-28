@@ -23,10 +23,10 @@ internal static class BootstrapServerList
             throw new ArgumentException("At least one bootstrap server must be specified.", nameof(servers));
         }
 
-        var normalized = new string[servers.Length];
-        for (var i = 0; i < servers.Length; i++)
+        string[] normalized = new string[servers.Length];
+        for (int i = 0; i < servers.Length; i++)
         {
-            var server = servers[i];
+            string server = servers[i];
             if (server is null)
             {
                 throw new ArgumentException("Bootstrap server entries cannot be null.", nameof(servers));
@@ -42,13 +42,13 @@ internal static class BootstrapServerList
     {
         ArgumentNullException.ThrowIfNull(server);
 
-        var value = server.Trim();
+        string value = server.Trim();
         if (value.Length == 0)
         {
             throw new ArgumentException("Bootstrap server entries cannot be empty.", paramName);
         }
 
-        var schemeSeparator = value.IndexOf("://", StringComparison.Ordinal);
+        int schemeSeparator = value.IndexOf("://", StringComparison.Ordinal);
         if (schemeSeparator >= 0)
         {
             if (!IsValidScheme(value.AsSpan(0, schemeSeparator)))
@@ -68,10 +68,10 @@ internal static class BootstrapServerList
 
         string host;
         string portText;
-        var isIpv6 = value[0] == '[';
+        bool isIpv6 = value[0] == '[';
         if (isIpv6)
         {
-            var closingBracket = value.IndexOf(']');
+            int closingBracket = value.IndexOf(']');
             if (closingBracket <= 1
                 || closingBracket + 2 >= value.Length
                 || value[closingBracket + 1] != ':')
@@ -80,7 +80,7 @@ internal static class BootstrapServerList
             }
 
             host = value.Substring(1, closingBracket - 1);
-            if (!IPAddress.TryParse(host, out var address)
+            if (!IPAddress.TryParse(host, out IPAddress? address)
                 || address.AddressFamily != AddressFamily.InterNetworkV6)
             {
                 throw InvalidEntry(server, paramName);
@@ -90,7 +90,7 @@ internal static class BootstrapServerList
         }
         else
         {
-            var colonIndex = value.LastIndexOf(':');
+            int colonIndex = value.LastIndexOf(':');
             if (colonIndex <= 0 || colonIndex != value.IndexOf(':'))
             {
                 throw InvalidEntry(server, paramName);
@@ -105,13 +105,13 @@ internal static class BootstrapServerList
             portText = value[(colonIndex + 1)..];
         }
 
-        if (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+        if (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out int port)
             || port is < 1 or > 65_535)
         {
             throw InvalidEntry(server, paramName);
         }
 
-        var normalized = isIpv6 ? $"[{host}]:{port}" : $"{host}:{port}";
+        string normalized = isIpv6 ? $"[{host}]:{port}" : $"{host}:{port}";
         return new Endpoint(normalized, host, port);
     }
 
@@ -122,9 +122,9 @@ internal static class BootstrapServerList
             return false;
         }
 
-        for (var i = 1; i < scheme.Length; i++)
+        for (int i = 1; i < scheme.Length; i++)
         {
-            var character = scheme[i];
+            char character = scheme[i];
             if (!char.IsLetterOrDigit(character)
                 && character is not ('+' or '-' or '.' or '_'))
             {

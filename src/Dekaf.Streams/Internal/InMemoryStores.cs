@@ -69,8 +69,8 @@ internal static class BytesDictionary
     /// </summary>
     public static bool Put(Dictionary<byte[], byte[]> entries, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
     {
-        var lookup = entries.GetAlternateLookup<ReadOnlySpan<byte>>();
-        if (lookup.TryGetValue(key, out var existing))
+        Dictionary<byte[], byte[]>.AlternateLookup<ReadOnlySpan<byte>> lookup = entries.GetAlternateLookup<ReadOnlySpan<byte>>();
+        if (lookup.TryGetValue(key, out byte[]? existing))
         {
             if (existing.Length == value.Length)
             {
@@ -97,7 +97,7 @@ internal sealed class InMemoryKeyValueBytesStore : IKeyValueBytesStore
 
     public bool TryGet(ReadOnlySpan<byte> key, out ReadOnlyMemory<byte> value)
     {
-        if (_entries.GetAlternateLookup<ReadOnlySpan<byte>>().TryGetValue(key, out var bytes))
+        if (_entries.GetAlternateLookup<ReadOnlySpan<byte>>().TryGetValue(key, out byte[]? bytes))
         {
             value = bytes;
             return true;
@@ -133,8 +133,8 @@ internal sealed class InMemoryWindowBytesStore : IWindowBytesStore
 
     public bool TryGet(ReadOnlySpan<byte> key, long windowStart, out ReadOnlyMemory<byte> value)
     {
-        if (_windows.TryGetValue(windowStart, out var entries)
-            && entries.GetAlternateLookup<ReadOnlySpan<byte>>().TryGetValue(key, out var bytes))
+        if (_windows.TryGetValue(windowStart, out Dictionary<byte[], byte[]>? entries)
+            && entries.GetAlternateLookup<ReadOnlySpan<byte>>().TryGetValue(key, out byte[]? bytes))
         {
             value = bytes;
             return true;
@@ -146,7 +146,7 @@ internal sealed class InMemoryWindowBytesStore : IWindowBytesStore
 
     public void Put(ReadOnlySpan<byte> key, long windowStart, ReadOnlySpan<byte> value)
     {
-        if (!_windows.TryGetValue(windowStart, out var entries))
+        if (!_windows.TryGetValue(windowStart, out Dictionary<byte[], byte[]>? entries))
         {
             entries = BytesDictionary.Create();
             _windows.Add(windowStart, entries);
@@ -160,7 +160,7 @@ internal sealed class InMemoryWindowBytesStore : IWindowBytesStore
 
     public bool Delete(ReadOnlySpan<byte> key, long windowStart)
     {
-        if (!_windows.TryGetValue(windowStart, out var entries)
+        if (!_windows.TryGetValue(windowStart, out Dictionary<byte[], byte[]>? entries)
             || !entries.GetAlternateLookup<ReadOnlySpan<byte>>().Remove(key))
         {
             return false;
@@ -179,13 +179,13 @@ internal sealed class InMemoryWindowBytesStore : IWindowBytesStore
     {
         while (_windows.Count > 0 && _windows.GetKeyAtIndex(0) <= windowStart)
         {
-            var start = _windows.GetKeyAtIndex(0);
-            var entries = _windows.GetValueAtIndex(0);
+            long start = _windows.GetKeyAtIndex(0);
+            Dictionary<byte[], byte[]> entries = _windows.GetValueAtIndex(0);
 
             // One pass, each entry removed before it is visited: if the visitor throws, that entry is gone
             // like any other failed record, and the entries not reached yet are still here for the next
             // call. Removing from a Dictionary does not invalidate its enumerator.
-            foreach (var entry in entries)
+            foreach (KeyValuePair<byte[], byte[]> entry in entries)
             {
                 entries.Remove(entry.Key);
                 _count--;

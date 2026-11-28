@@ -87,18 +87,18 @@ public sealed class GetTelemetrySubscriptionsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var clientInstanceId = reader.ReadUuid();
-        var subscriptionId = reader.ReadInt32();
-        var acceptedCompressionTypes = reader.ReadCompactArray(
+        Guid clientInstanceId = reader.ReadUuid();
+        int subscriptionId = reader.ReadInt32();
+        sbyte[] acceptedCompressionTypes = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt8(),
             minElementSize: 1,
             maxCount: MaxCompressionTypeCount);
-        var pushIntervalMs = reader.ReadInt32();
-        var telemetryMaxBytes = reader.ReadInt32();
-        var deltaTemporality = reader.ReadBoolean();
-        var requestedMetrics = reader.ReadCompactArray(
+        int pushIntervalMs = reader.ReadInt32();
+        int telemetryMaxBytes = reader.ReadInt32();
+        bool deltaTemporality = reader.ReadBoolean();
+        string[] requestedMetrics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadCompactNonNullableString(),
             minElementSize: 1,
             maxCount: MaxRequestedMetricCount);

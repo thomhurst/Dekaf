@@ -41,7 +41,7 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         CancellationToken cancellationToken = default)
     {
         ValidateMessage(message);
-        var last = await ReserveSequencesAsync(message.Bucket, 1, cancellationToken).ConfigureAwait(false);
+        long last = await ReserveSequencesAsync(message.Bucket, 1, cancellationToken).ConfigureAwait(false);
         return CreatePut(message, last);
     }
 
@@ -57,26 +57,26 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         }
 
         var perBucket = new Dictionary<int, int>();
-        for (var index = 0; index < messages.Count; index++)
+        for (int index = 0; index < messages.Count; index++)
         {
             ValidateMessage(messages[index]);
             perBucket[messages[index].Bucket] = perBucket.GetValueOrDefault(messages[index].Bucket) + 1;
         }
 
         // One atomic reservation per bucket covers all of that bucket's messages.
-        var buckets = new int[perBucket.Count];
+        int[] buckets = new int[perBucket.Count];
         perBucket.Keys.CopyTo(buckets, 0);
-        var next = new long[buckets.Length];
+        long[] next = new long[buckets.Length];
         await BoundedConcurrency.ForAsync(buckets.Length, _options.MaxConcurrency, async (index, token) =>
         {
-            var count = perBucket[buckets[index]];
+            int count = perBucket[buckets[index]];
             next[index] = await ReserveSequencesAsync(buckets[index], count, token).ConfigureAwait(false) - count + 1;
         }, cancellationToken).ConfigureAwait(false);
 
         var items = new TransactWriteItem[messages.Count];
-        for (var index = 0; index < messages.Count; index++)
+        for (int index = 0; index < messages.Count; index++)
         {
-            var slot = Array.IndexOf(buckets, messages[index].Bucket);
+            int slot = Array.IndexOf(buckets, messages[index].Bucket);
             items[index] = CreatePut(messages[index], next[slot]++);
         }
 
@@ -120,7 +120,7 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
 
         // A HashSet keeps the exact bucket ids on the cross-process notification transport.
         var buckets = new HashSet<int>();
-        for (var index = 0; index < messages.Count; index++)
+        for (int index = 0; index < messages.Count; index++)
         {
             buckets.Add(messages[index].Bucket);
         }
@@ -131,7 +131,7 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
     /// <inheritdoc />
     public async ValueTask EnqueueAsync(OutboxMessage message, CancellationToken cancellationToken = default)
     {
-        var item = await CreateTransactWriteItemAsync(message, cancellationToken).ConfigureAwait(false);
+        TransactWriteItem item = await CreateTransactWriteItemAsync(message, cancellationToken).ConfigureAwait(false);
         try
         {
             await _client.PutItemAsync(new PutItemRequest
@@ -168,7 +168,7 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
                 nameof(messages));
         }
 
-        var items = await CreateTransactWriteItemsAsync(messages, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<TransactWriteItem> items = await CreateTransactWriteItemsAsync(messages, cancellationToken).ConfigureAwait(false);
         try
         {
             await _client.TransactWriteItemsAsync(new TransactWriteItemsRequest
@@ -198,7 +198,7 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
             return false;
         }
 
-        for (var index = 0; index < messages.Count; index++)
+        for (int index = 0; index < messages.Count; index++)
         {
             if (reasons[index].Code != "ConditionalCheckFailed" || !IsSameMessage(reasons[index].Item, messages[index]))
             {
@@ -212,8 +212,8 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
     private static bool IsSameMessage(Dictionary<string, AttributeValue>? stored, OutboxMessage message)
     {
         return stored is not null
-        && stored.TryGetValue(DynamoDbOutboxSchema.MessageId, out var messageId)
-        && Guid.TryParse(messageId.S, out var storedId)
+        && stored.TryGetValue(DynamoDbOutboxSchema.MessageId, out AttributeValue? messageId)
+        && Guid.TryParse(messageId.S, out Guid storedId)
         && storedId == message.MessageId;
     }
 
@@ -231,7 +231,7 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
     /// <returns>The last reserved sequence number.</returns>
     private async Task<long> ReserveSequencesAsync(int bucket, int count, CancellationToken cancellationToken)
     {
-        var response = await _client.UpdateItemAsync(new UpdateItemRequest
+        UpdateItemResponse response = await _client.UpdateItemAsync(new UpdateItemRequest
         {
             TableName = _schema.TableName,
             Key = _schema.SequenceKey(bucket),

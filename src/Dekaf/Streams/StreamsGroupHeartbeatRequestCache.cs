@@ -13,7 +13,7 @@ internal sealed class StreamsGroupHeartbeatRequestCache
         int endpointInformationEpoch,
         string? instanceId)
     {
-        var request = _request;
+        StreamsGroupHeartbeatRequest? request = _request;
         if (request is not null
             && request.MemberEpoch == memberEpoch
             && request.EndpointInformationEpoch == endpointInformationEpoch

@@ -27,9 +27,9 @@ public sealed class TxnOffsetCommitResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
-        var topics = reader.ReadCompactArray(
+        TxnOffsetCommitResponseTopic[] topics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => TxnOffsetCommitResponseTopic.Read(ref r, v),
             version,
             minElementSize: version >= TxnOffsetCommitRequest.TopicIdVersion ? 18 : 3,
@@ -65,14 +65,14 @@ public sealed class TxnOffsetCommitResponseTopic
 
     public static TxnOffsetCommitResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = version >= TxnOffsetCommitRequest.TopicIdVersion
+        string name = version >= TxnOffsetCommitRequest.TopicIdVersion
             ? string.Empty
             : reader.ReadCompactNonNullableString();
-        var topicId = version >= TxnOffsetCommitRequest.TopicIdVersion
+        Guid topicId = version >= TxnOffsetCommitRequest.TopicIdVersion
             ? reader.ReadUuid()
             : Guid.Empty;
 
-        var partitions = reader.ReadCompactArray(
+        TxnOffsetCommitResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => TxnOffsetCommitResponsePartition.Read(ref r, v),
             version,
             minElementSize: 7,
@@ -105,7 +105,7 @@ public sealed class TxnOffsetCommitResponsePartition
 
     public static TxnOffsetCommitResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         reader.SkipTaggedFields();

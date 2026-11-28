@@ -64,7 +64,7 @@ public static class OutboxServiceCollectionExtensions
         Action<ProducerBuilder<byte[]?, byte[]?>> configureProducer,
         ILoggerFactory? loggerFactory)
     {
-        var builder = Kafka.CreateProducer<byte[]?, byte[]?>()
+        ProducerBuilder<byte[]?, byte[]?> builder = Kafka.CreateProducer<byte[]?, byte[]?>()
             .WithClientId("dekaf-outbox-relay");
         if (loggerFactory is not null)
         {

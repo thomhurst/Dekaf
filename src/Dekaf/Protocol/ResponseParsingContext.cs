@@ -36,7 +36,7 @@ internal static class ResponseParsingContext
     /// </summary>
     public static ParsingScope SetPooledMemory(IPooledMemory memory, bool checkCrcs = false)
     {
-        var state = t_state ??= new ParsingContextState();
+        ParsingContextState state = t_state ??= new ParsingContextState();
 
         // Unconditionally overwrite: handles both fresh state and stale state
         // left behind by a previous call that did not reset (e.g., an exception
@@ -60,7 +60,7 @@ internal static class ResponseParsingContext
     /// </summary>
     public static void MarkMemoryUsed()
     {
-        var state = t_state;
+        ParsingContextState? state = t_state;
         if (state?.PooledMemory is not null)
         {
             state.MemoryUsed = true;
@@ -74,13 +74,13 @@ internal static class ResponseParsingContext
     /// </summary>
     public static IPooledMemory? TakePooledMemory()
     {
-        var state = t_state;
+        ParsingContextState? state = t_state;
         if (state is null || !state.MemoryUsed || state.PooledMemory is null)
         {
             return null;
         }
 
-        var memory = state.PooledMemory;
+        IPooledMemory memory = state.PooledMemory;
         state.PooledMemory = null; // Prevent double-take
         return memory;
     }
@@ -98,7 +98,7 @@ internal static class ResponseParsingContext
     /// </summary>
     public static void Reset()
     {
-        var state = t_state;
+        ParsingContextState? state = t_state;
         if (state is not null)
         {
             state.PooledMemory = null;

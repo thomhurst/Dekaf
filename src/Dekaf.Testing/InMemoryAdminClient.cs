@@ -87,21 +87,21 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var topicList = AdminClient.SnapshotDetailedTopics(topics);
+        List<Protocol.Messages.CreateTopicData> topicList = AdminClient.SnapshotDetailedTopics(topics);
         if (topicList.Count == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         KafkaException? failure = null;
-        for (var index = 0; index < topicList.Count; index++)
+        for (int index = 0; index < topicList.Count; index++)
         {
-            var topic = topicList[index];
+            Protocol.Messages.CreateTopicData topic = topicList[index];
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 topic: topic.Name).ConfigureAwait(false);
 
-            var error = _cluster.CreateTopicDetailed(topic, options?.ValidateOnly == true);
+            ErrorCode error = _cluster.CreateTopicDetailed(topic, options?.ValidateOnly == true);
             if (error != ErrorCode.None)
             {
                 failure ??= new KafkaException(error, $"Topic '{topic.Name}' could not be created: {error}.");
@@ -123,7 +123,7 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var names = topicNames.Distinct(StringComparer.Ordinal).ToArray();
+        string[] names = topicNames.Distinct(StringComparer.Ordinal).ToArray();
         ValidateNames(names, nameof(topicNames), requireDistinct: false);
         if (names.Length == 0)
         {
@@ -131,9 +131,9 @@ public sealed partial class InMemoryAdminClient :
         }
 
         KafkaException? failure = null;
-        for (var index = 0; index < names.Length; index++)
+        for (int index = 0; index < names.Length; index++)
         {
-            var topicName = names[index];
+            string topicName = names[index];
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 topic: topicName).ConfigureAwait(false);
@@ -158,8 +158,8 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var ids = topicIds.Distinct().ToArray();
-        foreach (var topicId in ids)
+        Guid[] ids = topicIds.Distinct().ToArray();
+        foreach (Guid topicId in ids)
         {
             if (topicId == Guid.Empty)
             {
@@ -172,7 +172,7 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var topicId in ids)
+        foreach (Guid topicId in ids)
         {
             await ApplyAdminFaultAsync(
                 cancellationToken,
@@ -222,14 +222,14 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(topicNames);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var names = topicNames.ToArray();
+        string[] names = topicNames.ToArray();
         ValidateNames(names, nameof(topicNames), requireDistinct: true);
         if (names.Length == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        for (var index = 0; index < names.Length; index++)
+        for (int index = 0; index < names.Length; index++)
         {
             await ApplyAdminFaultAsync(cancellationToken, topic: names[index]).ConfigureAwait(false);
         }
@@ -244,8 +244,8 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(topicIds);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var ids = topicIds.Distinct().ToArray();
-        for (var index = 0; index < ids.Length; index++)
+        Guid[] ids = topicIds.Distinct().ToArray();
+        for (int index = 0; index < ids.Length; index++)
         {
             if (ids[index] == Guid.Empty)
             {
@@ -258,7 +258,7 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        for (var index = 0; index < ids.Length; index++)
+        for (int index = 0; index < ids.Length; index++)
         {
             await ApplyAdminFaultAsync(
                 cancellationToken,
@@ -285,14 +285,14 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var names = topicNames.ToArray();
+        string[] names = topicNames.ToArray();
         ValidateNames(names, nameof(topicNames), requireDistinct: true);
         if (names.Length == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        for (var index = 0; index < names.Length; index++)
+        for (int index = 0; index < names.Length; index++)
         {
             await ApplyAdminFaultAsync(cancellationToken, topic: names[index]).ConfigureAwait(false);
         }
@@ -356,14 +356,14 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(updates);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var updateList = updates.ToArray();
+        KeyValuePair<string, FeatureUpdate>[] updateList = updates.ToArray();
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
         if (options?.ValidateOnly != true)
         {
             lock (_featureGate)
             {
-                foreach (var update in updateList)
+                foreach (KeyValuePair<string, FeatureUpdate> update in updateList)
                 {
                     _finalizedFeatures[update.Key] = new FeatureVersionRange(
                         update.Value.MaxVersionLevel,
@@ -388,19 +388,19 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var groups = groupIds.ToArray();
+        string[] groups = groupIds.ToArray();
         ValidateNames(groups, nameof(groupIds), requireDistinct: true);
         if (groups.Length == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        for (var index = 0; index < groups.Length; index++)
+        for (int index = 0; index < groups.Length; index++)
         {
             await ApplyAdminFaultAsync(cancellationToken, groupId: groups[index]).ConfigureAwait(false);
         }
 
-        var result = groups.ToDictionary(
+        Dictionary<string, GroupDescription> result = groups.ToDictionary(
             static groupId => groupId,
             _cluster.DescribeConsumerGroup,
             StringComparer.Ordinal);
@@ -423,7 +423,7 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var groups = groupIds.ToArray();
+        string[] groups = groupIds.ToArray();
         ValidateNames(groups, nameof(groupIds), requireDistinct: false);
         if (groups.Length == 0)
         {
@@ -432,16 +432,16 @@ public sealed partial class InMemoryAdminClient :
 
         var processedGroups = new HashSet<string>(StringComparer.Ordinal);
         GroupException? firstError = null;
-        for (var index = 0; index < groups.Length; index++)
+        for (int index = 0; index < groups.Length; index++)
         {
-            var groupId = groups[index];
+            string groupId = groups[index];
             if (!processedGroups.Add(groupId))
             {
                 continue;
             }
 
             await ApplyAdminFaultAsync(cancellationToken, groupId: groupId).ConfigureAwait(false);
-            var errorCode = _cluster.DeleteGroup(groupId);
+            ErrorCode errorCode = _cluster.DeleteGroup(groupId);
             if (errorCode != ErrorCode.None && firstError is null)
             {
                 firstError = new GroupException(
@@ -469,26 +469,26 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(members);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var memberList = members.ToArray();
+        ConsumerGroupMemberToRemove[] memberList = members.ToArray();
         if (memberList.Length == 0)
         {
             throw new ArgumentException("At least one static member is required.", nameof(members));
         }
         // Match the production overload: validate every original member before
         // duplicate detection, so a later null cannot be hidden by an earlier duplicate.
-        foreach (var member in memberList)
+        foreach (ConsumerGroupMemberToRemove member in memberList)
         {
             ArgumentNullException.ThrowIfNull(member);
             ArgumentException.ThrowIfNullOrWhiteSpace(member.GroupInstanceId);
         }
 
         var identities = new ConsumerGroupMemberIdentity[memberList.Length];
-        var instanceIds = memberList.Length > 1
+        HashSet<string>? instanceIds = memberList.Length > 1
             ? new HashSet<string>(memberList.Length, StringComparer.Ordinal)
             : null;
-        for (var index = 0; index < memberList.Length; index++)
+        for (int index = 0; index < memberList.Length; index++)
         {
-            var instanceId = memberList[index].GroupInstanceId;
+            string instanceId = memberList[index].GroupInstanceId;
             if (instanceIds is not null && !instanceIds.Add(instanceId))
             {
                 throw new ArgumentException("Static member group.instance.id values must be unique.", nameof(members));
@@ -523,8 +523,8 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var offsetList = offsets.ToArray();
-        foreach (var offset in offsetList)
+        TopicPartitionOffset[] offsetList = offsets.ToArray();
+        foreach (TopicPartitionOffset offset in offsetList)
         {
             ValidateTopicPartition(new TopicPartition(offset.Topic, offset.Partition));
         }
@@ -535,15 +535,15 @@ public sealed partial class InMemoryAdminClient :
         }
 
         GroupException? firstError = null;
-        for (var index = 0; index < offsetList.Length; index++)
+        for (int index = 0; index < offsetList.Length; index++)
         {
-            var offset = offsetList[index];
+            TopicPartitionOffset offset = offsetList[index];
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 offset.Topic,
                 offset.Partition,
                 groupId).ConfigureAwait(false);
-            var errorCode = _cluster.AlterConsumerGroupOffsetDetailed(groupId, offset);
+            ErrorCode errorCode = _cluster.AlterConsumerGroupOffsetDetailed(groupId, offset);
             if (errorCode != ErrorCode.None && firstError is null)
             {
                 firstError = new GroupException(errorCode,
@@ -568,7 +568,7 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         var offsetSnapshot = new Dictionary<TopicPartition, long>(offsets);
-        foreach (var partition in offsetSnapshot.Keys)
+        foreach (TopicPartition partition in offsetSnapshot.Keys)
         {
             ValidateTopicPartition(partition);
         }
@@ -579,13 +579,13 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var (partition, offset) in offsetSnapshot)
+        foreach ((TopicPartition partition, long offset) in offsetSnapshot)
         {
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 partition.Topic,
                 partition.Partition).ConfigureAwait(false);
-            var deleted = _cluster.DeleteRecords(
+            IReadOnlyDictionary<TopicPartition, long> deleted = _cluster.DeleteRecords(
                 new Dictionary<TopicPartition, long>(1) { [partition] = offset });
             result[partition] = deleted[partition];
         }
@@ -601,19 +601,19 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var partitionCounts = newPartitionCounts.ToArray();
+        KeyValuePair<string, int>[] partitionCounts = newPartitionCounts.ToArray();
         if (partitionCounts.Length == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var (topicName, partitionCount) in partitionCounts)
+        foreach ((string? topicName, int partitionCount) in partitionCounts)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(topicName);
             ArgumentOutOfRangeException.ThrowIfLessThan(partitionCount, 1);
         }
 
-        foreach (var (topicName, partitionCount) in partitionCounts)
+        foreach ((string? topicName, int partitionCount) in partitionCounts)
         {
             await ApplyAdminFaultAsync(cancellationToken, topic: topicName).ConfigureAwait(false);
             _cluster.CreatePartitions(topicName, partitionCount);
@@ -629,25 +629,25 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var reassignmentList = reassignments.ToArray();
+        KeyValuePair<TopicPartition, Optional<NewPartitionReassignment>>[] reassignmentList = reassignments.ToArray();
         if (reassignmentList.Length == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var (topicPartition, reassignment) in reassignmentList)
+        foreach ((TopicPartition topicPartition, Optional<NewPartitionReassignment> reassignment) in reassignmentList)
         {
             ValidateTopicPartition(topicPartition);
             if (reassignment.HasValue)
             {
-                foreach (var replica in reassignment.Value.TargetReplicas)
+                foreach (int replica in reassignment.Value.TargetReplicas)
                 {
                     ArgumentOutOfRangeException.ThrowIfNegative(replica);
                 }
             }
         }
 
-        foreach (var (topicPartition, _) in reassignmentList)
+        foreach ((TopicPartition topicPartition, _) in reassignmentList)
         {
             await ApplyAdminFaultAsync(
                 cancellationToken,
@@ -664,7 +664,7 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var partitionList = partitions?.ToArray();
+        TopicPartition[]? partitionList = partitions?.ToArray();
         if (partitionList is not null)
         {
             if (partitionList.Length == 0)
@@ -672,12 +672,12 @@ public sealed partial class InMemoryAdminClient :
                 await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            foreach (var partition in partitionList)
+            foreach (TopicPartition partition in partitionList)
             {
                 ValidateTopicPartition(partition);
             }
 
-            foreach (var partition in partitionList)
+            foreach (TopicPartition partition in partitionList)
             {
                 await ApplyAdminFaultAsync(
                     cancellationToken,
@@ -700,11 +700,11 @@ public sealed partial class InMemoryAdminClient :
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var userList = users?.ToArray() ?? [];
+        string[] userList = users?.ToArray() ?? [];
         ValidateNames(userList, nameof(users), requireDistinct: true);
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        var result = userList.ToDictionary(
+        Dictionary<string, IReadOnlyList<ScramCredentialInfo>> result = userList.ToDictionary(
             user => user,
             _ => (IReadOnlyList<ScramCredentialInfo>)Array.Empty<ScramCredentialInfo>(),
             StringComparer.Ordinal);
@@ -732,16 +732,16 @@ public sealed partial class InMemoryAdminClient :
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var lifetime = ValidateDelegationTokenDuration(
+        TimeSpan lifetime = ValidateDelegationTokenDuration(
             maxLifetime,
             nameof(maxLifetime),
             DefaultDelegationTokenLifetime);
-        var renewerList = renewers?.ToArray() ?? [];
+        DelegationTokenPrincipal[] renewerList = renewers?.ToArray() ?? [];
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        var now = DateTimeOffset.UtcNow;
-        var maxTimestamp = now + lifetime;
-        var hmac = Guid.NewGuid().ToByteArray();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset maxTimestamp = now + lifetime;
+        byte[] hmac = Guid.NewGuid().ToByteArray();
         var token = new DelegationToken
         {
             Owner = owner ?? new DelegationTokenPrincipal("User", "in-memory"),
@@ -770,13 +770,13 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(hmac);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var period = ValidateDelegationTokenDuration(
+        TimeSpan period = ValidateDelegationTokenDuration(
             renewPeriod,
             nameof(renewPeriod),
             DefaultDelegationTokenLifetime);
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        var key = DelegationTokenKey(hmac);
+        string key = DelegationTokenKey(hmac);
 
         return UpdateDelegationTokenExpiry(key, period);
     }
@@ -789,13 +789,13 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(hmac);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var period = ValidateDelegationTokenDuration(
+        TimeSpan period = ValidateDelegationTokenDuration(
             expiryTimePeriod,
             nameof(expiryTimePeriod),
             TimeSpan.Zero);
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        var key = DelegationTokenKey(hmac);
+        string key = DelegationTokenKey(hmac);
 
         return UpdateDelegationTokenExpiry(key, period);
     }
@@ -829,7 +829,7 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var resourceList = resources.ToArray();
+        ConfigResource[] resourceList = resources.ToArray();
         ValidateConfigResources(resourceList, nameof(resources), requireDistinct: true);
         if (resourceList.Length == 0)
         {
@@ -837,7 +837,7 @@ public sealed partial class InMemoryAdminClient :
         }
 
         var result = new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>>(resourceList.Length);
-        foreach (var resource in resourceList)
+        foreach (ConfigResource resource in resourceList)
         {
             await ApplyAdminResourceFaultAsync(resource, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -855,18 +855,18 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(configs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var items = AdminClient.SnapshotDetailedConfigs(configs, static entry => ConfigAlter.Set(entry.Name, entry.Value));
+        List<AdminClient.ConfigMutation> items = AdminClient.SnapshotDetailedConfigs(configs, static entry => ConfigAlter.Set(entry.Name, entry.Value));
         if (items.Count == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         KafkaException? failure = null;
-        foreach (var item in items)
+        foreach (AdminClient.ConfigMutation item in items)
         {
             await ApplyAdminResourceFaultAsync(item.Resource, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var error = _cluster.ReplaceConfigs(item.Resource, item.Changes, options?.ValidateOnly ?? false);
+            ErrorCode error = _cluster.ReplaceConfigs(item.Resource, item.Changes, options?.ValidateOnly ?? false);
             if (error != ErrorCode.None)
             {
                 failure ??= KafkaException.FromErrorCode(error, $"Failed to alter configs for {item.Resource}.");
@@ -887,7 +887,7 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(configs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var items = AdminClient.SnapshotDetailedConfigs(configs, static change => new ConfigAlter
+        List<AdminClient.ConfigMutation> items = AdminClient.SnapshotDetailedConfigs(configs, static change => new ConfigAlter
         { Name = change.Name, Value = change.Value, Operation = change.Operation });
         if (items.Count == 0)
         {
@@ -895,11 +895,11 @@ public sealed partial class InMemoryAdminClient :
         }
 
         KafkaException? failure = null;
-        foreach (var item in items)
+        foreach (AdminClient.ConfigMutation item in items)
         {
             await ApplyAdminResourceFaultAsync(item.Resource, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var error = _cluster.IncrementallyAlterConfigs(item.Resource, item.Changes, options?.ValidateOnly ?? false);
+            ErrorCode error = _cluster.IncrementallyAlterConfigs(item.Resource, item.Changes, options?.ValidateOnly ?? false);
             if (error != ErrorCode.None)
             {
                 failure ??= KafkaException.FromErrorCode(error, $"Failed to incrementally alter configs for {item.Resource}.");
@@ -920,13 +920,13 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(aclBindings);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var bindings = aclBindings.ToArray();
+        AclBinding[] bindings = aclBindings.ToArray();
         if (bindings.Length == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var binding in bindings)
+        foreach (AclBinding binding in bindings)
         {
             await ApplyAdminAclResourceFaultAsync(
                 binding.Pattern.Type,
@@ -943,13 +943,13 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(filters);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var filterList = filters.ToArray();
+        AclBindingFilter[] filterList = filters.ToArray();
         if (filterList.Length == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var filter in filterList)
+        foreach (AclBindingFilter filter in filterList)
         {
             await ApplyAdminAclResourceFaultAsync(
                 filter.ResourceType,
@@ -986,8 +986,8 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var partitionList = partitions.ToArray();
-        foreach (var partition in partitionList)
+        TopicPartition[] partitionList = partitions.ToArray();
+        foreach (TopicPartition partition in partitionList)
         {
             ValidateTopicPartition(partition);
         }
@@ -997,9 +997,9 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken, groupId: groupId).ConfigureAwait(false);
         }
 
-        for (var index = 0; index < partitionList.Length; index++)
+        for (int index = 0; index < partitionList.Length; index++)
         {
-            var partition = partitionList[index];
+            TopicPartition partition = partitionList[index];
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 partition.Topic,
@@ -1026,9 +1026,9 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var specList = specs.ToArray();
+        TopicPartitionOffsetSpec[] specList = specs.ToArray();
         HashSet<TopicPartition>? seenPartitions = specList.Length > 1 ? [] : null;
-        foreach (var spec in specList)
+        foreach (TopicPartitionOffsetSpec spec in specList)
         {
             ValidateTopicPartition(spec.TopicPartition);
             if (seenPartitions is not null && !seenPartitions.Add(spec.TopicPartition))
@@ -1042,20 +1042,20 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        for (var index = 0; index < specList.Length; index++)
+        for (int index = 0; index < specList.Length; index++)
         {
-            var partition = specList[index].TopicPartition;
+            TopicPartition partition = specList[index].TopicPartition;
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 partition.Topic,
                 partition.Partition).ConfigureAwait(false);
         }
 
-        var result = specList.ToDictionary(
+        Dictionary<TopicPartition, ListOffsetsResultInfo> result = specList.ToDictionary(
             spec => spec.TopicPartition,
             spec =>
             {
-                var offset = spec.Spec switch
+                long offset = spec.Spec switch
                 {
                     OffsetSpec.Earliest => _cluster.GetWatermarks(spec.TopicPartition).Low,
                     OffsetSpec.Latest or OffsetSpec.MaxTimestamp => _cluster.GetWatermarks(spec.TopicPartition).High,
@@ -1083,8 +1083,8 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var partitionList = partitions?.ToArray() ?? [];
-        foreach (var partition in partitionList)
+        TopicPartition[] partitionList = partitions?.ToArray() ?? [];
+        foreach (TopicPartition partition in partitionList)
         {
             ValidateTopicPartition(partition);
         }
@@ -1096,16 +1096,16 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        for (var index = 0; index < partitionList.Length; index++)
+        for (int index = 0; index < partitionList.Length; index++)
         {
-            var partition = partitionList[index];
+            TopicPartition partition = partitionList[index];
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 partition.Topic,
                 partition.Partition).ConfigureAwait(false);
         }
 
-        var result = partitionList.ToDictionary(
+        Dictionary<TopicPartition, ElectLeadersResultInfo> result = partitionList.ToDictionary(
             partition => partition,
             partition => new ElectLeadersResultInfo
             {
@@ -1213,7 +1213,7 @@ public sealed partial class InMemoryAdminClient :
             throw new ArgumentException("Client quota filter components must not be null.", nameof(filter));
         }
 
-        foreach (var component in filter.Components)
+        foreach (ClientQuotaFilterComponent component in filter.Components)
         {
             ArgumentNullException.ThrowIfNull(component);
             component.Validate();
@@ -1243,7 +1243,7 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var materialized = alterations.Select(alteration =>
+        ClientQuotaAlteration[] materialized = alterations.Select(alteration =>
         {
             ArgumentNullException.ThrowIfNull(alteration);
             alteration.Validate();
@@ -1263,7 +1263,7 @@ public sealed partial class InMemoryAdminClient :
 
         lock (_clientQuotas)
         {
-            foreach (var alteration in materialized)
+            foreach (ClientQuotaAlteration alteration in materialized)
             {
                 ApplyClientQuotaAlteration(alteration);
             }
@@ -1292,11 +1292,11 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(transactionalIds);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var ids = transactionalIds.ToArray();
+        string[] ids = transactionalIds.ToArray();
         ValidateNames(ids, nameof(transactionalIds), requireDistinct: true);
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        var result = ids.ToDictionary(
+        Dictionary<string, TransactionDescription> result = ids.ToDictionary(
             transactionalId => transactionalId,
             transactionalId => new TransactionDescription
             {
@@ -1323,8 +1323,8 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var partitionList = partitions.ToArray();
-        for (var index = 0; index < partitionList.Length; index++)
+        TopicPartition[] partitionList = partitions.ToArray();
+        for (int index = 0; index < partitionList.Length; index++)
         {
             ValidateTopicPartition(partitionList[index]);
         }
@@ -1336,16 +1336,16 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        for (var index = 0; index < partitionList.Length; index++)
+        for (int index = 0; index < partitionList.Length; index++)
         {
-            var partition = partitionList[index];
+            TopicPartition partition = partitionList[index];
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 partition.Topic,
                 partition.Partition).ConfigureAwait(false);
         }
 
-        var result = partitionList.ToDictionary(
+        Dictionary<TopicPartition, DescribeProducersResultInfo> result = partitionList.ToDictionary(
                 partition => partition,
                 partition => new DescribeProducersResultInfo
                 {
@@ -1365,11 +1365,11 @@ public sealed partial class InMemoryAdminClient :
         ArgumentNullException.ThrowIfNull(transactionalIds);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var ids = transactionalIds.ToArray();
+        string[] ids = transactionalIds.ToArray();
         ValidateNames(ids, nameof(transactionalIds), requireDistinct: true);
         await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
 
-        var result = ids.ToDictionary(
+        Dictionary<string, FenceProducersResultInfo> result = ids.ToDictionary(
             transactionalId => transactionalId,
             transactionalId => new FenceProducersResultInfo
             {
@@ -1436,20 +1436,20 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var targetPartitions = partitions?.Distinct().ToArray() ??
+        TopicPartition[] targetPartitions = partitions?.Distinct().ToArray() ??
             _cluster.ListTopics().SelectMany(_cluster.GetTopicPartitions).ToArray();
-        var targetBrokerIds = brokerIds.Distinct().Order().ToArray();
-        for (var index = 0; index < targetBrokerIds.Length; index++)
+        int[] targetBrokerIds = brokerIds.Distinct().Order().ToArray();
+        for (int index = 0; index < targetBrokerIds.Length; index++)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(targetBrokerIds[index]);
         }
 
-        foreach (var partition in targetPartitions)
+        foreach (TopicPartition partition in targetPartitions)
         {
             ValidateTopicPartition(partition);
         }
 
-        foreach (var partition in targetPartitions)
+        foreach (TopicPartition partition in targetPartitions)
         {
             await ApplyAdminFaultAsync(
                 cancellationToken,
@@ -1468,7 +1468,7 @@ public sealed partial class InMemoryAdminClient :
         }
 
         var result = new Dictionary<int, IReadOnlyDictionary<string, LogDirDescription>>();
-        foreach (var brokerId in targetBrokerIds)
+        foreach (int brokerId in targetBrokerIds)
         {
             if (brokerId != 0)
             {
@@ -1476,11 +1476,11 @@ public sealed partial class InMemoryAdminClient :
                 continue;
             }
 
-            var replicas = targetPartitions.ToDictionary(
+            Dictionary<TopicPartition, ReplicaLogDirInfo> replicas = targetPartitions.ToDictionary(
                 partition => partition,
                 partition =>
                 {
-                    var watermarks = _cluster.GetWatermarks(partition);
+                    WatermarkOffsets watermarks = _cluster.GetWatermarks(partition);
                     return new ReplicaLogDirInfo
                     {
                         Size = Math.Max(0, watermarks.High - watermarks.Low),
@@ -1510,8 +1510,8 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var assignments = replicaAssignments.ToArray();
-        foreach (var (replica, logDir) in assignments)
+        KeyValuePair<TopicPartitionReplica, string>[] assignments = replicaAssignments.ToArray();
+        foreach ((TopicPartitionReplica replica, string? logDir) in assignments)
         {
             ValidateTopicPartition(replica.TopicPartition);
             ArgumentOutOfRangeException.ThrowIfNegative(replica.BrokerId);
@@ -1524,7 +1524,7 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var (replica, _) in assignments)
+        foreach ((TopicPartitionReplica replica, _) in assignments)
         {
             await ApplyAdminFaultAsync(
                 cancellationToken,
@@ -1549,8 +1549,8 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var replicaList = replicas.ToArray();
-        foreach (var replica in replicaList)
+        TopicPartitionReplica[] replicaList = replicas.ToArray();
+        foreach (TopicPartitionReplica replica in replicaList)
         {
             ValidateTopicPartition(replica.TopicPartition);
             ArgumentOutOfRangeException.ThrowIfNegative(replica.BrokerId);
@@ -1562,14 +1562,14 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var replica in replicaList)
+        foreach (TopicPartitionReplica replica in replicaList)
         {
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 replica.TopicPartition.Topic,
                 replica.TopicPartition.Partition).ConfigureAwait(false);
 
-            var exists = replica.BrokerId == 0 && _cluster.ContainsTopicPartition(replica.TopicPartition);
+            bool exists = replica.BrokerId == 0 && _cluster.ContainsTopicPartition(replica.TopicPartition);
             result[replica] = new DescribeReplicaLogDirResultInfo
             {
                 TopicPartitionReplica = replica,
@@ -1604,22 +1604,22 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var groups = groupIds.ToArray();
+        string[] groups = groupIds.ToArray();
         ValidateNames(groups, nameof(groupIds), requireDistinct: true);
         if (groups.Length == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        for (var index = 0; index < groups.Length; index++)
+        for (int index = 0; index < groups.Length; index++)
         {
             await ApplyAdminFaultAsync(cancellationToken, groupId: groups[index]).ConfigureAwait(false);
         }
 
-        var topologyDescriptionStatus = options?.IncludeTopologyDescription == true
+        StreamsGroupTopologyDescriptionStatus topologyDescriptionStatus = options?.IncludeTopologyDescription == true
             ? StreamsGroupTopologyDescriptionStatus.NotStored
             : StreamsGroupTopologyDescriptionStatus.NotRequested;
-        var result = groups.ToDictionary(
+        Dictionary<string, StreamsGroupDescription> result = groups.ToDictionary(
             groupId => groupId,
             groupId => new StreamsGroupDescription
             {
@@ -1648,14 +1648,14 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var groups = groupIds.ToArray();
+        string[] groups = groupIds.ToArray();
         ValidateNames(groups, nameof(groupIds), requireDistinct: true);
         if (groups.Length == 0)
         {
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        for (var index = 0; index < groups.Length; index++)
+        for (int index = 0; index < groups.Length; index++)
         {
             await ApplyAdminFaultAsync(cancellationToken, groupId: groups[index]).ConfigureAwait(false);
         }
@@ -1664,12 +1664,12 @@ public sealed partial class InMemoryAdminClient :
             static group => group.GroupId,
             static group => group.HasActiveMembers,
             StringComparer.Ordinal);
-        var result = groups.ToDictionary(
+        Dictionary<string, ShareGroupDescription> result = groups.ToDictionary(
             groupId => groupId,
             groupId => new ShareGroupDescription
             {
                 GroupId = groupId,
-                GroupState = listedGroups.TryGetValue(groupId, out var hasActiveMembers) && !hasActiveMembers
+                GroupState = listedGroups.TryGetValue(groupId, out bool hasActiveMembers) && !hasActiveMembers
                     ? "Empty"
                     : "Stable",
                 Members = []
@@ -1694,9 +1694,9 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var groupIdList = groupIds.ToArray();
+        string[] groupIdList = groupIds.ToArray();
         var uniqueGroupIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var groupId in groupIdList)
+        foreach (string groupId in groupIdList)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
             if (!uniqueGroupIds.Add(groupId))
@@ -1711,7 +1711,7 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var groupId in groupIdList)
+        foreach (string groupId in groupIdList)
         {
             await ApplyAdminFaultAsync(cancellationToken, groupId: groupId).ConfigureAwait(false);
             results[groupId] = new DeleteShareGroupResult
@@ -1733,9 +1733,9 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var groupOffsets = _cluster.GetShareGroupOffsets(groupId);
-        var targetPartitions = partitions?.ToArray() ?? groupOffsets.Keys.ToArray();
-        foreach (var partition in targetPartitions)
+        IReadOnlyDictionary<TopicPartition, long> groupOffsets = _cluster.GetShareGroupOffsets(groupId);
+        TopicPartition[] targetPartitions = partitions?.ToArray() ?? groupOffsets.Keys.ToArray();
+        foreach (TopicPartition partition in targetPartitions)
         {
             ValidateTopicPartition(partition);
         }
@@ -1745,9 +1745,9 @@ public sealed partial class InMemoryAdminClient :
             await ApplyAdminFaultAsync(cancellationToken, groupId: groupId).ConfigureAwait(false);
         }
 
-        for (var index = 0; index < targetPartitions.Length; index++)
+        for (int index = 0; index < targetPartitions.Length; index++)
         {
-            var partition = targetPartitions[index];
+            TopicPartition partition = targetPartitions[index];
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 partition.Topic,
@@ -1755,14 +1755,14 @@ public sealed partial class InMemoryAdminClient :
                 groupId).ConfigureAwait(false);
         }
 
-        var result = targetPartitions.Length == 0
+        ShareGroupOffsetDescription[] result = targetPartitions.Length == 0
             ? Array.Empty<ShareGroupOffsetDescription>()
             : new ShareGroupOffsetDescription[targetPartitions.Length];
-        for (var index = 0; index < targetPartitions.Length; index++)
+        for (int index = 0; index < targetPartitions.Length; index++)
         {
-            var partition = targetPartitions[index];
-            var offset = groupOffsets.GetValueOrDefault(partition);
-            var high = _cluster.GetWatermarks(partition).High;
+            TopicPartition partition = targetPartitions[index];
+            long offset = groupOffsets.GetValueOrDefault(partition);
+            long high = _cluster.GetWatermarks(partition).High;
             result[index] = new ShareGroupOffsetDescription
             {
                 TopicPartition = partition,
@@ -1786,8 +1786,8 @@ public sealed partial class InMemoryAdminClient :
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var offsetList = offsets.ToArray();
-        foreach (var offset in offsetList)
+        ShareGroupOffsetAlteration[] offsetList = offsets.ToArray();
+        foreach (ShareGroupOffsetAlteration offset in offsetList)
         {
             ValidateTopicPartition(offset.TopicPartition);
         }
@@ -1798,16 +1798,16 @@ public sealed partial class InMemoryAdminClient :
         }
 
         GroupException? firstError = null;
-        for (var index = 0; index < offsetList.Length; index++)
+        for (int index = 0; index < offsetList.Length; index++)
         {
-            var offset = offsetList[index];
-            var partition = offset.TopicPartition;
+            ShareGroupOffsetAlteration offset = offsetList[index];
+            TopicPartition partition = offset.TopicPartition;
             await ApplyAdminFaultAsync(
                 cancellationToken,
                 partition.Topic,
                 partition.Partition,
                 groupId).ConfigureAwait(false);
-            var errorCode = _cluster.AlterShareGroupOffsetDetailed(groupId, offset);
+            ErrorCode errorCode = _cluster.AlterShareGroupOffsetDetailed(groupId, offset);
             if (errorCode != ErrorCode.None && firstError is null)
             {
                 firstError = new GroupException(errorCode,
@@ -1835,7 +1835,7 @@ public sealed partial class InMemoryAdminClient :
         ThrowIfDisposed();
 
         var topicSet = topics.ToHashSet(StringComparer.Ordinal);
-        foreach (var topic in topicSet)
+        foreach (string topic in topicSet)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(topic);
         }
@@ -1846,10 +1846,10 @@ public sealed partial class InMemoryAdminClient :
         }
 
         GroupException? firstError = null;
-        foreach (var topic in topicSet)
+        foreach (string topic in topicSet)
         {
             await ApplyAdminFaultAsync(cancellationToken, topic, groupId: groupId).ConfigureAwait(false);
-            var errorCode = _cluster.DeleteShareGroupOffsetsDetailed(groupId, topic);
+            ErrorCode errorCode = _cluster.DeleteShareGroupOffsetsDetailed(groupId, topic);
             if (errorCode != ErrorCode.None && firstError is null)
             {
                 firstError = new GroupException(errorCode,
@@ -1919,7 +1919,7 @@ public sealed partial class InMemoryAdminClient :
 
     private void ApplyClientQuotaAlteration(ClientQuotaAlteration alteration)
     {
-        if (!_clientQuotas.TryGetValue(alteration.Entity, out var quotas))
+        if (!_clientQuotas.TryGetValue(alteration.Entity, out Dictionary<string, double>? quotas))
         {
             if (alteration.Operations.All(operation => operation.Remove))
             {
@@ -1930,7 +1930,7 @@ public sealed partial class InMemoryAdminClient :
             _clientQuotas[CloneClientQuotaEntity(alteration.Entity)] = quotas;
         }
 
-        foreach (var operation in alteration.Operations)
+        foreach (ClientQuotaOperation operation in alteration.Operations)
         {
             if (operation.Remove)
             {
@@ -1993,7 +1993,7 @@ public sealed partial class InMemoryAdminClient :
         HashSet<string>? seen = requireDistinct && names.Count > 1
             ? new(StringComparer.Ordinal)
             : null;
-        for (var index = 0; index < names.Count; index++)
+        for (int index = 0; index < names.Count; index++)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(names[index], parameterName);
             if (seen is not null && !seen.Add(names[index]))
@@ -2012,7 +2012,7 @@ public sealed partial class InMemoryAdminClient :
         }
 
         var seen = new HashSet<T>();
-        for (var index = 0; index < values.Count; index++)
+        for (int index = 0; index < values.Count; index++)
         {
             ArgumentNullException.ThrowIfNull(values[index], parameterName);
             if (!seen.Add(values[index]))
@@ -2028,9 +2028,9 @@ public sealed partial class InMemoryAdminClient :
         bool requireDistinct)
     {
         HashSet<ConfigResource>? seen = requireDistinct && resources.Count > 1 ? [] : null;
-        for (var index = 0; index < resources.Count; index++)
+        for (int index = 0; index < resources.Count; index++)
         {
-            var resource = resources[index];
+            ConfigResource resource = resources[index];
             ArgumentNullException.ThrowIfNull(resource, parameterName);
             ArgumentNullException.ThrowIfNull(resource.Name, parameterName);
             if (resource.Type is ConfigResourceType.Topic or ConfigResourceType.Group)
@@ -2055,8 +2055,8 @@ public sealed partial class InMemoryAdminClient :
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var count = 0;
-        foreach (var endpoint in endpoints)
+        int count = 0;
+        foreach (RaftVoterEndpoint endpoint in endpoints)
         {
             count++;
             ArgumentNullException.ThrowIfNull(endpoint);
@@ -2096,14 +2096,14 @@ public sealed partial class InMemoryAdminClient :
     {
         lock (_delegationTokenGate)
         {
-            if (!_delegationTokens.TryGetValue(key, out var token))
+            if (!_delegationTokens.TryGetValue(key, out DelegationToken? token))
             {
                 throw KafkaException.FromErrorCode(
                     ErrorCode.DelegationTokenNotFound,
                     "Delegation token was not found.");
             }
 
-            var expiry = DateTimeOffset.UtcNow + period;
+            DateTimeOffset expiry = DateTimeOffset.UtcNow + period;
             if (expiry > token.MaxTimestamp)
             {
                 expiry = token.MaxTimestamp;

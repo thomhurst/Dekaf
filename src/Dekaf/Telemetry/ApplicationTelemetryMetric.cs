@@ -101,10 +101,10 @@ public sealed class ApplicationTelemetryMetric
         }
 
         var copy = new Dictionary<string, string>(attributes.Count, StringComparer.Ordinal);
-        foreach (var attribute in attributes)
+        foreach (KeyValuePair<string, string> attribute in attributes)
         {
-            var name = attribute.Key;
-            var value = attribute.Value;
+            string name = attribute.Key;
+            string value = attribute.Value;
             if (string.IsNullOrWhiteSpace(name))
             {
                 throw new ArgumentException("Attribute names must not be null or whitespace.", nameof(attributes));

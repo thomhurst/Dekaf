@@ -14,9 +14,9 @@ public sealed class NoneCompressionCodec : ICompressionCodec
 
     public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
-        foreach (var segment in source)
+        foreach (ReadOnlyMemory<byte> segment in source)
         {
-            var span = destination.GetSpan(segment.Length);
+            Span<byte> span = destination.GetSpan(segment.Length);
             segment.Span.CopyTo(span);
             destination.Advance(segment.Length);
         }
@@ -24,9 +24,9 @@ public sealed class NoneCompressionCodec : ICompressionCodec
 
     public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
-        foreach (var segment in source)
+        foreach (ReadOnlyMemory<byte> segment in source)
         {
-            var span = destination.GetSpan(segment.Length);
+            Span<byte> span = destination.GetSpan(segment.Length);
             segment.Span.CopyTo(span);
             destination.Advance(segment.Length);
         }
@@ -90,7 +90,7 @@ public sealed class GzipCompressionCodec : ICompressionCodecWithLevel
         using var outputStream = new BufferWriterStream(destination);
         using var gzipStream = new GZipStream(outputStream, _compressionLevel, leaveOpen: true);
 
-        foreach (var segment in source)
+        foreach (ReadOnlyMemory<byte> segment in source)
         {
 #if NETSTANDARD2_0
             WriteSegment(gzipStream, segment);
@@ -111,14 +111,14 @@ public sealed class GzipCompressionCodec : ICompressionCodecWithLevel
 #if NETSTANDARD2_0
     private static void WriteSegment(Stream stream, ReadOnlyMemory<byte> segment)
     {
-        if (MemoryMarshal.TryGetArray(segment, out var arraySegment) &&
+        if (MemoryMarshal.TryGetArray(segment, out ArraySegment<byte> arraySegment) &&
             arraySegment.Array is not null)
         {
             stream.Write(arraySegment.Array, arraySegment.Offset, arraySegment.Count);
             return;
         }
 
-        var rented = ArrayPool<byte>.Shared.Rent(segment.Length);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(segment.Length);
         try
         {
             segment.Span.CopyTo(rented);
@@ -142,12 +142,12 @@ internal static class CompressionStreamCopy
         string? invalidDataMessage = null)
     {
 #if NETSTANDARD2_0
-        var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         try
         {
             while (true)
             {
-                var bytesRead = Read(source, buffer, invalidDataMessage);
+                int bytesRead = Read(source, buffer, invalidDataMessage);
                 if (bytesRead == 0)
                 {
                     break;
@@ -164,8 +164,8 @@ internal static class CompressionStreamCopy
 #else
         while (true)
         {
-            var span = destination.GetSpan(BufferSize);
-            var bytesRead = Read(source, span, invalidDataMessage);
+            Span<byte> span = destination.GetSpan(BufferSize);
+            int bytesRead = Read(source, span, invalidDataMessage);
             if (bytesRead == 0)
             {
                 break;
@@ -252,7 +252,7 @@ internal sealed class BufferWriterStream : Stream
 
     public override void Write(byte[] buffer, int offset, int count)
     {
-        var span = _writer.GetSpan(count);
+        Span<byte> span = _writer.GetSpan(count);
         buffer.AsSpan(offset, count).CopyTo(span);
         _writer.Advance(count);
     }
@@ -260,7 +260,7 @@ internal sealed class BufferWriterStream : Stream
 #if !NETSTANDARD2_0
     public override void Write(ReadOnlySpan<byte> buffer)
     {
-        var span = _writer.GetSpan(buffer.Length);
+        Span<byte> span = _writer.GetSpan(buffer.Length);
         buffer.CopyTo(span);
         _writer.Advance(buffer.Length);
     }
@@ -303,13 +303,13 @@ internal sealed class ReadOnlySequenceStream : Stream
 
     public override int Read(byte[] buffer, int offset, int count)
     {
-        var remaining = _sequence.Slice(_position);
+        ReadOnlySequence<byte> remaining = _sequence.Slice(_position);
         if (remaining.IsEmpty)
         {
             return 0;
         }
 
-        var toRead = (int)Math.Min(count, remaining.Length);
+        int toRead = (int)Math.Min(count, remaining.Length);
         remaining.Slice(0, toRead).CopyTo(buffer.AsSpan(offset));
         _position = _sequence.GetPosition(toRead, _position);
         return toRead;

@@ -14,14 +14,14 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            if (!_topics.TryGetValue(resource.Name, out var topic))
+            if (!_topics.TryGetValue(resource.Name, out TopicState? topic))
             {
                 return ErrorCode.UnknownTopicOrPartition;
             }
 
             // No list types or broker defaults are modeled. Reject unsupported operations before
             // applying any changes to this resource, including during validation-only requests.
-            foreach (var change in changes)
+            foreach (ConfigAlter change in changes)
             {
                 if (change.Operation != ConfigAlterOperation.Delete
                     && (change.Operation != ConfigAlterOperation.Set || change.Value is null))
@@ -35,7 +35,7 @@ public sealed partial class InMemoryKafkaCluster
                 return ErrorCode.None;
             }
 
-            foreach (var change in changes)
+            foreach (ConfigAlter change in changes)
             {
                 if (change.Operation == ConfigAlterOperation.Delete)
                 {

@@ -119,7 +119,7 @@ public sealed partial class OutboxRelayService
                     Interlocked.Exchange(ref _metricsLeaseGained, leaseGained);
                 }
 
-                var lease = Volatile.Read(ref _metricsLease);
+                MetricsLease? lease = Volatile.Read(ref _metricsLease);
                 if (OutboxMetrics.PendingEnabled && CanSample(lease))
                 {
                     leaseGained = null;
@@ -127,7 +127,7 @@ public sealed partial class OutboxRelayService
                     using var queryCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token);
                     try
                     {
-                        var snapshot = await store.GetPendingMetricsAsync(queryCancellation.Token).ConfigureAwait(false);
+                        OutboxPendingMetrics? snapshot = await store.GetPendingMetricsAsync(queryCancellation.Token).ConfigureAwait(false);
                         queryCancellation.Token.ThrowIfCancellationRequested();
                         if (!_options.CollectMetricsOnBucketZeroOwnerOnly)
                         {

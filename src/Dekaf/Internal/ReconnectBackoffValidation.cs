@@ -32,7 +32,7 @@ internal static class ReconnectBackoffValidation
         bool reconnectBackoffConfigured,
         bool reconnectBackoffMaxConfigured)
     {
-        var effectiveMaximum = reconnectBackoffConfigured && !reconnectBackoffMaxConfigured
+        int effectiveMaximum = reconnectBackoffConfigured && !reconnectBackoffMaxConfigured
             ? reconnectBackoffMs
             : reconnectBackoffMaxMs;
 

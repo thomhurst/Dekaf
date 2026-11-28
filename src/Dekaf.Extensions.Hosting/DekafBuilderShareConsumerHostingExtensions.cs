@@ -213,7 +213,7 @@ public static class DekafBuilderShareConsumerHostingExtensions
         IConfiguration configuration,
         Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>> configure)
     {
-        var bound = DekafBuilderShareConsumerExtensions.ConfigureFrom(configuration, configure);
+        Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>> bound = DekafBuilderShareConsumerExtensions.ConfigureFrom(configuration, configure);
         return (provider, consumer) =>
         {
             consumer.WithAcknowledgementMode(ShareAcknowledgementMode.Explicit);
@@ -250,8 +250,8 @@ public static class DekafBuilderShareConsumerHostingExtensions
 
         builder.Services.AddSingleton<IHostedService>(provider =>
         {
-            var consumer = provider.GetRequiredKeyedService<IKafkaShareConsumer<TKey, TValue>>(registrationKey);
-            var options = deadLetterConfigured
+            IKafkaShareConsumer<TKey, TValue> consumer = provider.GetRequiredKeyedService<IKafkaShareConsumer<TKey, TValue>>(registrationKey);
+            DeadLetterOptions? options = deadLetterConfigured
                 ? provider.GetRequiredKeyedService<DeadLetterOptions>(
                     DekafBuilderShareConsumerExtensions.DeadLetterOptionsKey<TKey, TValue>(registrationKey))
                 : null;
@@ -262,7 +262,7 @@ public static class DekafBuilderShareConsumerHostingExtensions
             }
 
             object[] arguments = options is null ? [consumer] : [consumer, options];
-            var service = ActivatorUtilities.CreateInstance<TService>(provider, arguments);
+            TService service = ActivatorUtilities.CreateInstance<TService>(provider, arguments);
             if (!ReferenceEquals(service.ConfiguredDeadLetterOptions, options))
             {
                 throw new InvalidOperationException("The hosted service must forward the matching DeadLetterOptions to base(...).");

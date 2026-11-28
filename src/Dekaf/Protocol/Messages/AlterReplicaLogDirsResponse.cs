@@ -30,8 +30,8 @@ public sealed class AlterReplicaLogDirsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
-        var results = version >= 2
+        int throttleTimeMs = reader.ReadInt32();
+        AlterReplicaLogDirsResponseTopic[] results = version >= 2
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => AlterReplicaLogDirsResponseTopic.Read(ref r, v),
                 version,
@@ -72,11 +72,11 @@ public sealed class AlterReplicaLogDirsResponseTopic
 
     public static AlterReplicaLogDirsResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var topicName = version >= 2
+        string topicName = version >= 2
             ? reader.ReadCompactString() ?? string.Empty
             : reader.ReadString() ?? string.Empty;
 
-        var partitions = version >= 2
+        AlterReplicaLogDirsResponsePartition[] partitions = version >= 2
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => AlterReplicaLogDirsResponsePartition.Read(ref r, v),
                 version,
@@ -117,7 +117,7 @@ public sealed class AlterReplicaLogDirsResponsePartition
 
     public static AlterReplicaLogDirsResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         if (version >= 2)

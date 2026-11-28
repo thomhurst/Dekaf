@@ -26,7 +26,7 @@ internal sealed class AutomaticPartitionProgress(TopicPartition partition, Trans
     {
         get
         {
-            var offset = Volatile.Read(ref _lastProcessedOffset);
+            long offset = Volatile.Read(ref _lastProcessedOffset);
             return offset >= 0 ? offset : null;
         }
     }
@@ -64,14 +64,14 @@ internal sealed class AutomaticPartitionProgress(TopicPartition partition, Trans
     {
         while (true)
         {
-            var sequence = Volatile.Read(ref _sequence);
+            int sequence = Volatile.Read(ref _sequence);
             if ((sequence & 1) != 0)
             {
                 continue;
             }
 
-            var offset = Volatile.Read(ref _offset);
-            var epoch = Volatile.Read(ref _leaderEpoch);
+            long offset = Volatile.Read(ref _offset);
+            int epoch = Volatile.Read(ref _leaderEpoch);
             completedRecords = Volatile.Read(ref _completedRecords);
             // Prevent the second sequence read from moving ahead of the snapshot reads.
             if (Interlocked.CompareExchange(ref _sequence, 0, 0) != sequence)
