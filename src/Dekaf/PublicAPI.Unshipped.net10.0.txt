@@ -962,3 +962,13 @@ Dekaf.Streams.IStreamsGroupAssignmentListener.OnTasksLostAsync(Dekaf.Streams.Str
 Dekaf.Streams.IStreamsGroupAssignmentListener.OnTasksRevokedAsync(Dekaf.Streams.StreamsGroupAssignment! tasks, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
 Dekaf.Streams.StreamsGroupMemberOptions.AssignmentListener.get -> Dekaf.Streams.IStreamsGroupAssignmentListener?
 Dekaf.Streams.StreamsGroupMemberOptions.AssignmentListener.init -> void
+Dekaf.Admin.AdminClient.WaitForTopicsAsync(System.Collections.Generic.IEnumerable<string!>! topicNames, Dekaf.Admin.WaitForTopicsOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Dekaf.Admin.AdminClientTopicReadinessExtensions
+Dekaf.Admin.ITopicReadinessAdminClient
+Dekaf.Admin.ITopicReadinessAdminClient.WaitForTopicsAsync(System.Collections.Generic.IEnumerable<string!>! topicNames, Dekaf.Admin.WaitForTopicsOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Dekaf.Admin.WaitForTopicsOptions
+Dekaf.Admin.WaitForTopicsOptions.TimeoutMs.get -> int
+Dekaf.Admin.WaitForTopicsOptions.TimeoutMs.init -> void
+Dekaf.Admin.WaitForTopicsOptions.WaitForTopicsOptions() -> void
+const Dekaf.Admin.WaitForTopicsOptions.DefaultTimeoutMs = 30000 -> int
+static Dekaf.Admin.AdminClientTopicReadinessExtensions.WaitForTopicsAsync(this Dekaf.Admin.IAdminClient! adminClient, System.Collections.Generic.IEnumerable<string!>! topicNames, Dekaf.Admin.WaitForTopicsOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask

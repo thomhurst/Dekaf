@@ -27,6 +27,7 @@ public sealed partial class AdminClient :
     INodeFeatureAdminClient,
     ITopicIdAdminClient,
     ITopicDescriptionAdminClient,
+    ITopicReadinessAdminClient,
     IStreamsGroupManagementAdminClient,
     IStreamsGroupDescriptionAdminClient,
     ITransactionRemediationAdminClient,
@@ -503,39 +504,13 @@ public sealed partial class AdminClient :
         // WithRetryAsync (which handles transient RPC errors) to give the cluster time.
         const int leaderWaitRetries = 5;
 
+        KafkaException? notReady = null;
         for (var attempt = 0; attempt < leaderWaitRetries; attempt++)
         {
-            await _metadataManager.RefreshMetadataAsync(topicNames, forceRefresh: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+            await _metadataManager.RefreshTopicMetadataAsync(topicNames, allowAutoTopicCreation: false, cancellationToken).ConfigureAwait(false);
 
-            var allReady = true;
-            foreach (var topicName in topicNames)
-            {
-                var topic = _metadataManager.Metadata.GetTopic(topicName);
-                if (topic is null || topic.PartitionCount == 0 ||
-                    topic.ErrorCode is Protocol.ErrorCode.LeaderNotAvailable or Protocol.ErrorCode.UnknownTopicOrPartition)
-                {
-                    allReady = false;
-                    break;
-                }
-
-                // Check that every partition has a leader assigned
-                foreach (var partition in topic.Partitions)
-                {
-                    if (partition.LeaderId < 0 ||
-                        partition.ErrorCode is Protocol.ErrorCode.LeaderNotAvailable)
-                    {
-                        allReady = false;
-                        break;
-                    }
-                }
-
-                if (!allReady)
-                {
-                    break;
-                }
-            }
-
-            if (allReady)
+            notReady = FindUnreadyTopic(topicNames);
+            if (notReady is null)
             {
                 return;
             }
@@ -551,7 +526,168 @@ public sealed partial class AdminClient :
         }
 
         throw new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
-            $"Topic(s) {string.Join(", ", topicNames)} did not have all partition leaders elected after {leaderWaitRetries} attempts");
+            $"Topic(s) {string.Join(", ", topicNames)} did not have all partition leaders elected after {leaderWaitRetries} attempts: {notReady!.Message}",
+            notReady);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask WaitForTopicsAsync(
+        IEnumerable<string> topicNames,
+        WaitForTopicsOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(topicNames);
+        var timeoutMs = options?.TimeoutMs ?? WaitForTopicsOptions.DefaultTimeoutMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs, nameof(options));
+        cancellationToken.ThrowIfCancellationRequested();
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            throw new ObjectDisposedException(nameof(AdminClient));
+        }
+
+        var names = SnapshotTopicNamesToWaitFor(topicNames);
+        if (names.Count == 0)
+        {
+            return;
+        }
+
+        var budget = TimeSpan.FromMilliseconds(timeoutMs);
+        if (timeoutMs == 0)
+        {
+            // Zero is an already-expired deadline, as for every other admin TimeoutMs.
+            throw new Errors.KafkaTimeoutException(Errors.TimeoutKind.Api, TimeSpan.Zero, budget,
+                $"{nameof(WaitForTopicsAsync)} timed out after 0 ms.");
+        }
+
+        // Polls until every topic is ready or the deadline passes. A missing topic or a partition
+        // without a leader keeps waiting, as do retriable transport failures; a non-retriable topic
+        // error (for example TOPIC_AUTHORIZATION_FAILED) ends the wait at once. Every refresh asks
+        // the broker not to auto-create a missing topic, so the wait never creates one.
+        var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(budget);
+        Exception? lastFailure = null;
+        try
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    await EnsureInitializedAsync(deadline.Token).ConfigureAwait(false);
+                    await _metadataManager.RefreshTopicMetadataAsync(names, allowAutoTopicCreation: false, deadline.Token).ConfigureAwait(false);
+                    lastFailure = FindUnreadyTopic(names);
+                    if (lastFailure is null)
+                    {
+                        return;
+                    }
+                }
+                catch (Exception ex) when (IsRetriableTopicWaitFailure(ex))
+                {
+                    lastFailure = ex;
+                }
+
+                var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                    _options.RetryBackoffMs,
+                    _options.RetryBackoffMaxMs,
+                    attempt);
+                await Task.Delay(delayMs, deadline.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException ex) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new Errors.KafkaTimeoutException(
+                Errors.TimeoutKind.Api,
+                System.Diagnostics.Stopwatch.GetElapsedTime(startedAt),
+                budget,
+                $"{nameof(WaitForTopicsAsync)} did not complete within {timeoutMs}ms: {lastFailure?.Message ?? "no metadata response was received."}",
+                lastFailure ?? ex);
+        }
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested && ex.CancellationToken != cancellationToken)
+        {
+            throw CallerCancellation(ex, cancellationToken);
+        }
+    }
+
+    // A refresh that failed against every broker wraps its last transport failure; it keeps the
+    // wait polling unless that cause is a non-retriable Kafka error such as an authentication failure.
+    private static bool IsRetriableTopicWaitFailure(Exception exception) => exception switch
+    {
+        OperationCanceledException => false,
+        MetadataRefreshFailedException refreshFailed =>
+            refreshFailed.InnerException is not KafkaException { IsRetriable: false },
+        _ => RetryHelper.IsRetriableBrokerFailure(exception),
+    };
+
+    private static List<string> SnapshotTopicNamesToWaitFor(IEnumerable<string> topicNames)
+    {
+        var names = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in topicNames)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(topicNames));
+            if (seen.Add(name))
+            {
+                names.Add(name);
+            }
+        }
+
+        return names;
+    }
+
+    // Null when cached metadata shows every topic with a leader for every partition. The first
+    // topic that is missing, still electing leaders or reporting a retriable error is returned as
+    // the reason to keep waiting. Every topic is checked first, so a non-retriable topic error
+    // (for example TOPIC_AUTHORIZATION_FAILED) is thrown even when an earlier topic is not ready.
+    private KafkaException? FindUnreadyTopic(List<string> topicNames)
+    {
+        var metadata = _metadataManager.Metadata;
+        KafkaException? firstUnready = null;
+        foreach (var topicName in topicNames)
+        {
+            var topic = metadata.GetTopic(topicName);
+            if (topic is not null && topic.ErrorCode != Protocol.ErrorCode.None && !topic.ErrorCode.IsRetriable())
+            {
+                throw new KafkaException(topic.ErrorCode,
+                    $"Metadata for topic '{topicName}' reported {topic.ErrorCode}.");
+            }
+
+            firstUnready ??= DescribeUnreadyTopic(topicName, topic);
+        }
+
+        return firstUnready;
+    }
+
+    private static KafkaException? DescribeUnreadyTopic(string topicName, TopicInfo? topic)
+    {
+        if (topic is null)
+        {
+            return new KafkaException(Protocol.ErrorCode.UnknownTopicOrPartition,
+                $"Topic '{topicName}' is not in cluster metadata yet.");
+        }
+
+        if (topic.ErrorCode != Protocol.ErrorCode.None)
+        {
+            return new KafkaException(topic.ErrorCode,
+                $"Metadata for topic '{topicName}' reported {topic.ErrorCode}.");
+        }
+
+        if (topic.PartitionCount == 0)
+        {
+            return new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
+                $"Topic '{topicName}' has no partitions in cluster metadata yet.");
+        }
+
+        foreach (var partition in topic.Partitions)
+        {
+            if (partition.LeaderId < 0 ||
+                partition.ErrorCode is Protocol.ErrorCode.LeaderNotAvailable)
+            {
+                return new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
+                    $"Partition {partition.PartitionIndex} of topic '{topicName}' has no leader yet.");
+            }
+        }
+
+        return null;
     }
 
     private async ValueTask<bool> TopicMatchesPartitionExpansionAsync(
@@ -845,8 +981,10 @@ public sealed partial class AdminClient :
         var topics = _metadataManager.Metadata.GetTopics();
         var listInternal = options?.ListInternal ?? false;
 
+        // The cache also keeps entries for names a describe or readiness wait asked about that do
+        // not exist (UNKNOWN_TOPIC_OR_PARTITION); those are not topics to list.
         return topics
-            .Where(t => listInternal || !t.IsInternal)
+            .Where(t => (listInternal || !t.IsInternal) && t.ErrorCode != Protocol.ErrorCode.UnknownTopicOrPartition)
             .Select(t => new TopicListing
             {
                 Name = t.Name,

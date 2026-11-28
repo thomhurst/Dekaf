@@ -165,3 +165,4 @@ Dekaf.Testing.InMemoryStreamsGroupMember.CommittedOffsets.get -> System.Collecti
 Dekaf.Testing.InMemoryConsumerOptions.RebalanceListener.get -> Dekaf.Consumer.IRebalanceListener?
 Dekaf.Testing.InMemoryConsumerOptions.RebalanceListener.init -> void
 Dekaf.Testing.InMemoryAdminClient.DescribeTopicsAsync(System.Collections.Generic.IEnumerable<string!>! topicNames, Dekaf.Admin.DescribeTopicsOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.TopicDescription!>!>
+Dekaf.Testing.InMemoryAdminClient.WaitForTopicsAsync(System.Collections.Generic.IEnumerable<string!>! topicNames, Dekaf.Admin.WaitForTopicsOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
