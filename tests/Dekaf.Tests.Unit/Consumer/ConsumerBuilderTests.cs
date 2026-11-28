@@ -229,5 +229,4 @@ public sealed class ConsumerBuilderTests
         var act = () => builder.WithConnectionsPerBroker(6);
         await Assert.That(act).ThrowsNothing();
     }
-
 }

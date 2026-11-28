@@ -67,7 +67,10 @@ public sealed partial class InMemoryAdminClient : IDetailedShareGroupOffsetAdmin
             {
                 await Task.Delay(1, token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { return last; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return last;
+            }
         }
     }
 }

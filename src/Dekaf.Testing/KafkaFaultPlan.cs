@@ -1506,7 +1506,6 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             }
             return ruleScope.Partition is null || ruleScope.Partition == candidate.Partition;
         }
-
     }
 
     private readonly record struct OperationGroupKey(

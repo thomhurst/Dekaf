@@ -286,5 +286,4 @@ public sealed partial class KafkaConsumerServiceTests
         public ValueTask CloseAsync(ConsumerCloseOptions options, CancellationToken cancellationToken = default) => Inner.CloseAsync(options, cancellationToken);
         public ValueTask DisposeAsync() => Inner.DisposeAsync();
     }
-
 }

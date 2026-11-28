@@ -398,5 +398,4 @@ public class ProtobufSchemaRegistryDeserializerTests
         // Assert
         schemaRegistry.DidNotReceive().Dispose();
     }
-
 }

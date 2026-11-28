@@ -279,7 +279,6 @@ internal sealed class ConsumerGroupCrashClientProcess : IAsyncDisposable
         startInfo.Environment[ReadyPipeVariable] = pipeName;
         return startInfo;
     }
-
 }
 
 /// <summary>

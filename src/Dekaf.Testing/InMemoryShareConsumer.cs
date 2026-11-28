@@ -235,7 +235,6 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     public int? AcquisitionLockTimeoutMs => null;
     ShareAcknowledgementMode IShareConsumerConfiguration.AcknowledgementMode => _options.AcknowledgementMode;
 
-
     public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

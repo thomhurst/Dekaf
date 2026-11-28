@@ -77,7 +77,6 @@ public sealed class SchemaRegistryKmsTests
         await Assert.That(exception!.Message).Contains("invalid");
     }
 
-
     [Test]
     public async Task ProviderRegistry_WrapUnwrap_RoutesByKmsType()
     {

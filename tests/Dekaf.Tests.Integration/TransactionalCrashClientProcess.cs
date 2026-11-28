@@ -299,7 +299,6 @@ internal sealed class TransactionalCrashClientProcess : IAsyncDisposable
             }
         }
     }
-
 }
 
 /// <summary>

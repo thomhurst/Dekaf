@@ -1842,7 +1842,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     errorCode, topicPartition.Topic, topicPartition.Partition, fatal.TransactionalId);
             }
         }
-        catch (Exception reportEx) { LogBatchCleanupStepFailed(reportEx); }
+        catch (Exception reportEx)
+        {
+            LogBatchCleanupStepFailed(reportEx);
+        }
 
         return exception;
     }
@@ -4210,12 +4213,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 {
                     ReleaseBatchMemory(batch);
                 }
-                catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx); }
+                catch (Exception cleanupEx)
+                {
+                    LogBatchCleanupStepFailed(cleanupEx);
+                }
                 try
                 {
                     OnBatchExitsPipeline(batch);
                 }
-                catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx); }
+                catch (Exception cleanupEx)
+                {
+                    LogBatchCleanupStepFailed(cleanupEx);
+                }
             }
         }
         finally
@@ -6867,7 +6876,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 _batchPool.Return(currentBatch);
             }
-            catch (Exception returnEx) { LogBatchCleanupStepFailed(returnEx); }
+            catch (Exception returnEx)
+            {
+                LogBatchCleanupStepFailed(returnEx);
+            }
             if (releaseMemoryOnFailure)
             {
                 ReleaseDetachedBatchBytes(ref bytesToRelease);
@@ -9531,7 +9543,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 {
                     ReturnReadyBatch(orphanedBatch);
                 }
-                catch (Exception returnEx) { LogBatchCleanupStepFailed(returnEx); }
+                catch (Exception returnEx)
+                {
+                    LogBatchCleanupStepFailed(returnEx);
+                }
             }
         }
     }
@@ -9871,24 +9886,36 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             beforeFailure?.Invoke(batch);
         }
-        catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx); }
+        catch (Exception cleanupEx)
+        {
+            LogBatchCleanupStepFailed(cleanupEx);
+        }
         try
         {
             batch.Fail(exception);
         }
-        catch (Exception failEx) { LogBatchCleanupStepFailed(failEx); }
+        catch (Exception failEx)
+        {
+            LogBatchCleanupStepFailed(failEx);
+        }
         try
         {
             ReleaseBatchMemory(batch);
         }
-        catch (Exception memEx) { LogBatchCleanupStepFailed(memEx); }
+        catch (Exception memEx)
+        {
+            LogBatchCleanupStepFailed(memEx);
+        }
         if (removeFromPipeline)
         {
             try
             {
                 OnBatchExitsPipeline(batch);
             }
-            catch (Exception exitEx) { LogBatchCleanupStepFailed(exitEx); }
+            catch (Exception exitEx)
+            {
+                LogBatchCleanupStepFailed(exitEx);
+            }
         }
         if (returnToPool)
         {
@@ -9896,7 +9923,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 ReturnReadyBatch(batch);
             }
-            catch (Exception returnEx) { LogBatchCleanupStepFailed(returnEx); }
+            catch (Exception returnEx)
+            {
+                LogBatchCleanupStepFailed(returnEx);
+            }
         }
     }
 
@@ -9914,12 +9944,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             batch.Fail(exception);
         }
-        catch (Exception failEx) { LogBatchCleanupStepFailed(failEx); }
+        catch (Exception failEx)
+        {
+            LogBatchCleanupStepFailed(failEx);
+        }
         try
         {
             ReleaseBatchMemory(batch);
         }
-        catch (Exception memEx) { LogBatchCleanupStepFailed(memEx); }
+        catch (Exception memEx)
+        {
+            LogBatchCleanupStepFailed(memEx);
+        }
     }
 
     /// <summary>

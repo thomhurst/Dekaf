@@ -239,5 +239,4 @@ public sealed class ApiVersionsTaggedFieldsTests
         await Assert.That(response.FinalizedFeatures).IsNull();
         await Assert.That(response.ZkMigrationReady).IsFalse();
     }
-
 }

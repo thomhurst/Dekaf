@@ -200,7 +200,6 @@ public static class ProtocolReaderFuzzTarget
     {
         return reader.ReadUInt8();
     }
-
 }
 
 internal enum ProtocolReaderOperation : byte

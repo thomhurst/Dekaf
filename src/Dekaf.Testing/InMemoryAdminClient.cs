@@ -1212,7 +1212,6 @@ public sealed partial class InMemoryAdminClient :
                 ApplyClientQuotaAlteration(alteration);
             }
         }
-
     }
 
     public async ValueTask<ListTransactionsResult> ListTransactionsAsync(

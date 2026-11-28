@@ -283,7 +283,10 @@ public sealed class OutboxNotificationTransportTests
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             }
-            finally { SendCancelled = cancellationToken.IsCancellationRequested; }
+            finally
+            {
+                SendCancelled = cancellationToken.IsCancellationRequested;
+            }
         }
 
         public async Task ListenAsync(Action<int> notifyCommitted, CancellationToken cancellationToken = default)
@@ -298,7 +301,10 @@ public sealed class OutboxNotificationTransportTests
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             }
-            finally { Stopped = true; }
+            finally
+            {
+                Stopped = true;
+            }
         }
     }
 }

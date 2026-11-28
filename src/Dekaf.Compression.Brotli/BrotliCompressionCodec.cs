@@ -131,5 +131,4 @@ public static class BrotliCompressionExtensions
         registry.Register(new BrotliCompressionCodec(compressionLevel));
         return registry;
     }
-
 }
