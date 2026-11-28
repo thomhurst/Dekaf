@@ -231,6 +231,37 @@ public sealed class ShareConsumeBatchTests
     }
 
     [Test]
+    public async Task Parser_CreateTimeRejectsUnrepresentableTimestamp()
+    {
+        await using var consumer = CreateConsumer(ShareAcknowledgementMode.Explicit);
+        await Assert.That(async () => await consumer.ParseRecordBatchAsync(
+            new TopicPartition("batch", 0), CreateSource(3, baseTimestamp: long.MaxValue - 1),
+            Acquired(100, 102), 3, default))
+            .Throws<MalformedProtocolDataException>();
+    }
+
+    [Test]
+    public async Task Parser_LogAppendTimeIgnoresDeltaAndGivesEveryRecordMaxTimestamp()
+    {
+        // BaseTimestamp + delta overflows for the third record, but a LogAppendTime record never adds
+        // its delta: every record takes the broker's append time in MaxTimestamp (#4209).
+        const long appendTime = 1_795_880_559_800;
+        await using var consumer = CreateConsumer(ShareAcknowledgementMode.Explicit);
+        using var batch = await consumer.ParseRecordBatchAsync(
+            new TopicPartition("batch", 0),
+            CreateSource(3, attributes: RecordBatchAttributes.TimestampTypeLogAppendTime,
+                baseTimestamp: long.MaxValue - 1, maxTimestamp: appendTime),
+            Acquired(100, 102), 3, default);
+        await Assert.That(batch.Count).IsEqualTo(3);
+        var iterator = batch.GetEnumerator();
+        for (var index = 0; index < 3; index++)
+        {
+            await Assert.That(iterator.MoveNext()).IsTrue();
+            await Assert.That(iterator.Current.TimestampMs).IsEqualTo(appendTime);
+        }
+    }
+
+    [Test]
     [Arguments(ShareAcknowledgementMode.Implicit)]
     [Arguments(ShareAcknowledgementMode.Explicit)]
     public async Task PartialEnumeration_TracksOnlyDeliveredRecords(ShareAcknowledgementMode mode)
@@ -951,7 +982,9 @@ public sealed class ShareConsumeBatchTests
         return [new ShareFetchAcquiredRecords { FirstOffset = first, LastOffset = last, DeliveryCount = 4 }];
     }
 
-    private static RecordBatch CreateSource(int count, int[]? offsets = null)
+    private static RecordBatch CreateSource(int count, int[]? offsets = null,
+        RecordBatchAttributes attributes = RecordBatchAttributes.None, long baseTimestamp = 1000,
+        long maxTimestamp = 0)
     {
         var records = new Record[count];
         for (var index = 0; index < count; index++)
@@ -971,7 +1004,14 @@ public sealed class ShareConsumeBatchTests
             };
         }
 
-        using var source = new RecordBatch { BaseOffset = 100, BaseTimestamp = 1000, Records = records };
+        using var source = new RecordBatch
+        {
+            BaseOffset = 100,
+            Attributes = attributes,
+            BaseTimestamp = baseTimestamp,
+            MaxTimestamp = maxTimestamp,
+            Records = records
+        };
         var output = new ArrayBufferWriter<byte>();
         source.Write(output);
         var reader = new KafkaProtocolReader(output.WrittenMemory);

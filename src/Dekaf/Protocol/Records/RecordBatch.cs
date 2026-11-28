@@ -515,6 +515,16 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     {
         get; internal set;
     }
+
+    /// <summary>
+    /// Gets the timestamp of a record of this batch from its timestamp delta. Per KIP-32, every record
+    /// of a LogAppendTime batch carries the batch's <see cref="MaxTimestamp"/> (the broker's append time).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal long GetRecordTimestamp(long timestampDelta)
+        => (Attributes & RecordBatchAttributes.TimestampTypeLogAppendTime) != 0
+            ? MaxTimestamp
+            : BaseTimestamp + timestampDelta;
     public long ProducerId
     {
         get; set;

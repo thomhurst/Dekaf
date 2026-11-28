@@ -77,6 +77,45 @@ public class RecordBatchTests
     }
 
     [Test]
+    public async Task PendingFetchData_LogAppendTimeBatchGivesEveryRecordMaxTimestamp()
+    {
+        // KIP-32: the broker stamps a LogAppendTime batch's max timestamp with the append time and
+        // leaves the producer's base timestamp and deltas in place; every record takes the max (#4209).
+        var logAppend = ReadWrittenBatch(new RecordBatch
+        {
+            BaseOffset = 0,
+            Attributes = RecordBatchAttributes.TimestampTypeLogAppendTime,
+            BaseTimestamp = 1000,
+            MaxTimestamp = 1_795_880_559_800,
+            Records =
+            [
+                new Record { OffsetDelta = 0, TimestampDelta = 0, Value = "a"u8.ToArray() },
+                new Record { OffsetDelta = 1, TimestampDelta = 5, Value = "b"u8.ToArray() }
+            ]
+        });
+        var createTime = ReadWrittenBatch(new RecordBatch
+        {
+            BaseOffset = 2,
+            BaseTimestamp = 2000,
+            MaxTimestamp = 2007,
+            Records = [new Record { OffsetDelta = 0, TimestampDelta = 7, Value = "c"u8.ToArray() }]
+        });
+        using var pending = PendingFetchData.Create("topic", 0, [logAppend, createTime]);
+
+        await Assert.That(logAppend.GetRecordTimestamp(5)).IsEqualTo(1_795_880_559_800L);
+        await Assert.That(createTime.GetRecordTimestamp(7)).IsEqualTo(2007L);
+
+        long[] expectedTimestamps = [1_795_880_559_800L, 1_795_880_559_800L, 2007L];
+        TimestampType[] expectedTypes = [TimestampType.LogAppendTime, TimestampType.LogAppendTime, TimestampType.CreateTime];
+        for (var i = 0; i < expectedTimestamps.Length; i++)
+        {
+            await Assert.That(pending.MoveNext()).IsTrue();
+            await Assert.That(pending.GetRecordTimestamp(pending.CurrentRecord.TimestampDelta)).IsEqualTo(expectedTimestamps[i]);
+            await Assert.That(pending.CurrentTimestampType).IsEqualTo(expectedTypes[i]);
+        }
+    }
+
+    [Test]
     public async Task PendingFetchData_TruncatedBatchDoesNotOverwriteNextSlabSlice()
     {
         var truncated = ReadWrittenBatchWithDeclaredRecordCount(new RecordBatch

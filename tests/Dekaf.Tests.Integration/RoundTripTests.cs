@@ -416,6 +416,59 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
     }
 
     [Test]
+    public async Task RoundTrip_LogAppendTimeTopic_RecordCarriesBrokerAppendTime()
+    {
+        var topic = $"log-append-time-{Guid.NewGuid():N}";
+        await using (var adminClient = Kafka.CreateAdminClient()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .Build())
+        {
+            await adminClient.CreateTopicsAsync([
+                new Dekaf.Admin.NewTopic
+                {
+                    Name = topic,
+                    NumPartitions = 1,
+                    ReplicationFactor = 1,
+                    Configs = new Dictionary<string, string> { ["message.timestamp.type"] = "LogAppendTime" }
+                }
+            ]);
+        }
+        await KafkaContainer.WaitForTopicReadyAsync(topic);
+
+        await using var producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        await using var consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"test-group-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        consumer.Subscribe(topic);
+
+        var beforeProduce = DateTimeOffset.UtcNow.AddMinutes(-5);
+        await producer.ProduceAsync(new ProducerMessage<string, string>
+        {
+            Topic = topic,
+            Key = "key",
+            Value = "value",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1000)
+        }, CancellationToken.None);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+
+        // The broker replaces the producer's CreateTime with its append time.
+        await Assert.That(consumed).IsNotNull();
+        await Assert.That(consumed!.Value.TimestampType).IsEqualTo(TimestampType.LogAppendTime);
+        await Assert.That(consumed.Value.Timestamp).IsGreaterThan(beforeProduce);
+    }
+
+    [Test]
     public async Task RoundTrip_ConcurrentProducers_AllMessagesConsumed()
     {
         // Arrange
