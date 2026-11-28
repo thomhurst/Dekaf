@@ -25,11 +25,11 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
     {
         // A lease this long cannot lapse on a slow build agent, so the quiet check below
         // measures the protocol and not the machine.
-        await using var cluster = await OutboxDynamoDbCluster.CreateAsync(
+        await using OutboxDynamoDbCluster cluster = await OutboxDynamoDbCluster.CreateAsync(
             dynamoDb, bucketCount: 48, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(500));
-        var pods = Enumerable.Range(0, 12).Select(index => $"pod-{index:D2}").ToArray();
+        string[] pods = Enumerable.Range(0, 12).Select(index => $"pod-{index:D2}").ToArray();
 
-        var writers = cluster.RunWritersAsync(writers: 4, keysPerWriter: 8, CancellationToken.None, messagesPerKey: 20);
+        Task writers = cluster.RunWritersAsync(writers: 4, keysPerWriter: 8, CancellationToken.None, messagesPerKey: 20);
         await cluster.StartPodsAsync(pods);
         await writers;
 
@@ -41,8 +41,8 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         // The cold start is the one legitimate race. From here on the fleet is settled:
         // ten renewal rounds of twelve pods, all running at once, must refuse nothing and
         // must not move a single bucket.
-        var settledOwners = Describe(await cluster.ReadOwnersAsync());
-        var settledRefusals = cluster.RefusedWrites;
+        string settledOwners = Describe(await cluster.ReadOwnersAsync());
+        int settledRefusals = cluster.RefusedWrites;
         await Task.Delay(TimeSpan.FromSeconds(5));
 
         await Assert.That(cluster.RefusedWrites).IsEqualTo(settledRefusals);
@@ -55,10 +55,10 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
     public async Task RollingUpdate_UnderLoad_HandsBucketsOverWithoutWaitingForExpiry_AndLosesNothing()
     {
         var leaseDuration = TimeSpan.FromSeconds(20);
-        await using var cluster = await OutboxDynamoDbCluster.CreateAsync(
+        await using OutboxDynamoDbCluster cluster = await OutboxDynamoDbCluster.CreateAsync(
             dynamoDb, bucketCount: 16, leaseDuration, TimeSpan.FromMilliseconds(300));
         var running = new List<OutboxDynamoDbCluster.Pod>();
-        foreach (var name in new[] { "v1-a", "v1-b", "v1-c", "v1-d" })
+        foreach (string name in new[] { "v1-a", "v1-b", "v1-c", "v1-d" })
         {
             running.Add(await cluster.StartPodAsync(name));
         }
@@ -66,18 +66,18 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         await cluster.WaitForFairSplitAsync(Patience);
 
         using var stopWriters = new CancellationTokenSource();
-        var writers = cluster.RunWritersAsync(writers: 3, keysPerWriter: 6, stopWriters.Token);
+        Task writers = cluster.RunWritersAsync(writers: 3, keysPerWriter: 6, stopWriters.Token);
 
-        for (var index = 0; index < 4; index++)
+        for (int index = 0; index < 4; index++)
         {
             // Surge one, then stop one: the default Kubernetes rolling update.
-            var replacement = await cluster.StartPodAsync($"v2-{(char)('a' + index)}");
+            OutboxDynamoDbCluster.Pod replacement = await cluster.StartPodAsync($"v2-{(char)('a' + index)}");
             await running[index].StopGracefullyAsync();
             running[index] = replacement;
 
             // The old pod released its leases, so its buckets move within a few renewal
             // rounds. Waiting for them to expire would take the whole lease duration.
-            var handover = await cluster.WaitForFairSplitAsync(Patience);
+            TimeSpan handover = await cluster.WaitForFairSplitAsync(Patience);
             await Assert.That(handover).IsLessThan(leaseDuration);
         }
 
@@ -94,16 +94,16 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task ScalingOutAndIn_UnderLoad_RebalancesEveryTime_AndLosesNothing()
     {
-        await using var cluster = await OutboxDynamoDbCluster.CreateAsync(
+        await using OutboxDynamoDbCluster cluster = await OutboxDynamoDbCluster.CreateAsync(
             dynamoDb, bucketCount: 24, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(300));
-        var first = await cluster.StartPodAsync("pod-00");
+        OutboxDynamoDbCluster.Pod first = await cluster.StartPodAsync("pod-00");
         using var stopWriters = new CancellationTokenSource();
-        var writers = cluster.RunWritersAsync(writers: 3, keysPerWriter: 6, stopWriters.Token);
+        Task writers = cluster.RunWritersAsync(writers: 3, keysPerWriter: 6, stopWriters.Token);
         await cluster.WaitForFairSplitAsync(Patience);
 
         // The autoscaler adds seven pods at once.
         var added = new List<OutboxDynamoDbCluster.Pod>();
-        foreach (var name in Enumerable.Range(1, 7).Select(index => $"pod-{index:D2}"))
+        foreach (string name in Enumerable.Range(1, 7).Select(index => $"pod-{index:D2}"))
         {
             added.Add(await cluster.StartPodAsync(name));
         }
@@ -127,10 +127,10 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
     public async Task KilledAndFrozenPods_UnderLoad_NeverLoseOrReorderAMessage_AndNeverPublishAPeersBucket()
     {
         var leaseDuration = TimeSpan.FromSeconds(3);
-        await using var cluster = await OutboxDynamoDbCluster.CreateAsync(
+        await using OutboxDynamoDbCluster cluster = await OutboxDynamoDbCluster.CreateAsync(
             dynamoDb, bucketCount: 20, leaseDuration, TimeSpan.FromMilliseconds(300));
         var pods = new Dictionary<string, OutboxDynamoDbCluster.Pod>();
-        foreach (var name in new[] { "pod-a", "pod-b", "pod-c", "pod-d", "pod-e" })
+        foreach (string name in new[] { "pod-a", "pod-b", "pod-c", "pod-d", "pod-e" })
         {
             pods[name] = await cluster.StartPodAsync(name);
         }
@@ -138,12 +138,12 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         await cluster.WaitForFairSplitAsync(Patience);
 
         using var stopWriters = new CancellationTokenSource();
-        var writers = cluster.RunWritersAsync(writers: 4, keysPerWriter: 5, stopWriters.Token);
+        Task writers = cluster.RunWritersAsync(writers: 4, keysPerWriter: 5, stopWriters.Token);
 
         // An out-of-memory kill, mid-publish for all the pod knows.
         await pods["pod-a"].KillAsync();
         // A pod frozen past its lease while its peers carry on, and a replacement arriving.
-        var frozen = pods["pod-b"].FreezeAsync(leaseDuration + TimeSpan.FromSeconds(4));
+        Task frozen = pods["pod-b"].FreezeAsync(leaseDuration + TimeSpan.FromSeconds(4));
         pods["pod-f"] = await cluster.StartPodAsync("pod-f");
         // Its peers must take its buckets while it is still frozen. Once it thaws it renews
         // again, so a takeover that has not happened by then never would.
@@ -170,20 +170,20 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task MorePodsThanBuckets_TheIdlePodsStepIn_WhenOwnersAreKilled()
     {
-        await using var cluster = await OutboxDynamoDbCluster.CreateAsync(
+        await using OutboxDynamoDbCluster cluster = await OutboxDynamoDbCluster.CreateAsync(
             dynamoDb, bucketCount: 4, TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(300));
         var pods = new Dictionary<string, OutboxDynamoDbCluster.Pod>();
-        foreach (var name in Enumerable.Range(0, 6).Select(index => $"pod-{index}"))
+        foreach (string name in Enumerable.Range(0, 6).Select(index => $"pod-{index}"))
         {
             pods[name] = await cluster.StartPodAsync(name);
         }
 
         await cluster.WaitForFairSplitAsync(Patience);
-        var owners = (await cluster.ReadOwnersAsync()).Values.Distinct().ToArray();
+        string[] owners = (await cluster.ReadOwnersAsync()).Values.Distinct().ToArray();
         await Assert.That(owners.Length).IsEqualTo(4);
 
         using var stopWriters = new CancellationTokenSource();
-        var writers = cluster.RunWritersAsync(writers: 2, keysPerWriter: 8, stopWriters.Token);
+        Task writers = cluster.RunWritersAsync(writers: 2, keysPerWriter: 8, stopWriters.Token);
 
         // Two of the four owners die. Only the two idle pods can restore a fair split.
         await Task.WhenAll(owners.Take(2).Select(owner => pods[owner].KillAsync()));
@@ -200,15 +200,15 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
     public async Task PodFrozenInsideAPublish_LosesItsBuckets_AndTheOnlyDamageIsDuplicates()
     {
         var leaseDuration = TimeSpan.FromSeconds(3);
-        await using var cluster = await OutboxDynamoDbCluster.CreateAsync(
+        await using OutboxDynamoDbCluster cluster = await OutboxDynamoDbCluster.CreateAsync(
             dynamoDb, bucketCount: 8, leaseDuration, TimeSpan.FromMilliseconds(300),
             publishLatency: TimeSpan.FromMilliseconds(200));
-        var victim = await cluster.StartPodAsync("pod-a");
+        OutboxDynamoDbCluster.Pod victim = await cluster.StartPodAsync("pod-a");
         await cluster.StartPodsAsync("pod-b", "pod-c");
         await cluster.WaitForFairSplitAsync(Patience);
 
         using var stopWriters = new CancellationTokenSource();
-        var writers = cluster.RunWritersAsync(writers: 3, keysPerWriter: 8, stopWriters.Token);
+        Task writers = cluster.RunWritersAsync(writers: 3, keysPerWriter: 8, stopWriters.Token);
 
         // The broker has the batch, the pod has not marked it, and the pod stops dead for
         // longer than its lease: the documented at-least-once window, at its widest.
@@ -233,21 +233,21 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         // applied, while the fleet goes through a rolling update under load. A lease this long
         // does not lapse over a burst, so every takeover below is a handover, not an expiry.
         var faults = new OutboxDynamoDbStoreFaults(seed: 20260920);
-        await using var cluster = await OutboxDynamoDbCluster.CreateAsync(
+        await using OutboxDynamoDbCluster cluster = await OutboxDynamoDbCluster.CreateAsync(
             dynamoDb, bucketCount: 12, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(300), storeFaults: faults);
         var running = new List<OutboxDynamoDbCluster.Pod>();
-        foreach (var name in new[] { "v1-a", "v1-b", "v1-c" })
+        foreach (string name in new[] { "v1-a", "v1-b", "v1-c" })
         {
             running.Add(await cluster.StartPodAsync(name));
         }
 
         using var stopWriters = new CancellationTokenSource();
-        var writers = cluster.RunWritersAsync(writers: 3, keysPerWriter: 6, stopWriters.Token);
+        Task writers = cluster.RunWritersAsync(writers: 3, keysPerWriter: 6, stopWriters.Token);
         await Task.Delay(TimeSpan.FromSeconds(3));
 
-        for (var index = 0; index < running.Count; index++)
+        for (int index = 0; index < running.Count; index++)
         {
-            var replacement = await cluster.StartPodAsync($"v2-{(char)('a' + index)}");
+            OutboxDynamoDbCluster.Pod replacement = await cluster.StartPodAsync($"v2-{(char)('a' + index)}");
             // A release can be throttled too. The pod still stops; its leases then lapse.
             await running[index].StopGracefullyAsync();
             running[index] = replacement;
@@ -279,7 +279,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
 
     private static async Task WaitUntilAsync(Func<Task<bool>> condition)
     {
-        var started = TimeProvider.System.GetTimestamp();
+        long started = TimeProvider.System.GetTimestamp();
         while (!await condition())
         {
             if (TimeProvider.System.GetElapsedTime(started) > Patience)

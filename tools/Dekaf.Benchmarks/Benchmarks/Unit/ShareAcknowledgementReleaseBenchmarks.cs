@@ -38,7 +38,7 @@ public class ShareAcknowledgementReleaseBenchmarks
     {
         _tracker = new();
         _partitions = new TopicPartition[PartitionCount];
-        for (var index = 0; index < _partitions.Length; index++)
+        for (int index = 0; index < _partitions.Length; index++)
         {
             _partitions[index] = new TopicPartition("topic", index);
         }
@@ -46,7 +46,7 @@ public class ShareAcknowledgementReleaseBenchmarks
         // Older revisions can express the same release through provisional ranges and
         // Flush(releaseImplicit: true). Bind either direct method outside measurement.
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var track = typeof(AcknowledgementTracker).GetMethod("ReleaseUndeliveredRecords", flags)
+        MethodInfo track = typeof(AcknowledgementTracker).GetMethod("ReleaseUndeliveredRecords", flags)
             ?? typeof(AcknowledgementTracker).GetMethod("TrackDeliveredRecords", flags)!;
         _release = track.CreateDelegate<Action<TopicPartition, long, long>>(_tracker);
         var result = (Dictionary<TopicPartition, List<AcknowledgementBatchData>>)ReleaseAndFlush();
@@ -55,17 +55,17 @@ public class ShareAcknowledgementReleaseBenchmarks
             throw new InvalidOperationException("Every partition must be flushed and detached from the tracker.");
         }
 
-        foreach (var batches in result.Values)
+        foreach (List<AcknowledgementBatchData> batches in result.Values)
         {
             if (batches.Count != 1 || batches[0].FirstOffset != 0 || batches[0].LastOffset != RecordCount - 1)
             {
                 throw new InvalidOperationException("The complete released range must remain represented.");
             }
 
-            var types = batches[0].AcknowledgeTypes;
-            for (var index = 0; index < RecordCount; index++)
+            byte[] types = batches[0].AcknowledgeTypes;
+            for (int index = 0; index < RecordCount; index++)
             {
-                var expected = ExplicitOverrides && index == 0 ? AcknowledgeType.Accept
+                AcknowledgeType expected = ExplicitOverrides && index == 0 ? AcknowledgeType.Accept
                     : ExplicitOverrides && index == RecordCount - 1 ? AcknowledgeType.Reject
                     : AcknowledgeType.Release;
                 if (types[types.Length == 1 ? 0 : index] != (byte)expected)
@@ -79,7 +79,7 @@ public class ShareAcknowledgementReleaseBenchmarks
     [Benchmark]
     public object ReleaseAndFlush()
     {
-        foreach (var partition in _partitions)
+        foreach (TopicPartition partition in _partitions)
         {
             _release(partition, 0, RecordCount - 1);
             if (ExplicitOverrides)

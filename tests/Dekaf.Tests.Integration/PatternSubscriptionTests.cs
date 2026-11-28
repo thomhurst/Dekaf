@@ -11,17 +11,17 @@ public class PatternSubscriptionTests(KafkaTestContainer kafka) : KafkaIntegrati
     [Test]
     public async Task PatternSubscription_MatchesExistingTopics()
     {
-        var prefix = $"pattern-test-{Guid.NewGuid():N}";
-        var topic1 = $"{prefix}-alpha";
-        var topic2 = $"{prefix}-beta";
-        var unrelatedTopic = $"other-{Guid.NewGuid():N}";
+        string prefix = $"pattern-test-{Guid.NewGuid():N}";
+        string topic1 = $"{prefix}-alpha";
+        string topic2 = $"{prefix}-beta";
+        string unrelatedTopic = $"other-{Guid.NewGuid():N}";
 
         await KafkaContainer.CreateTopicAsync(topic1);
         await KafkaContainer.CreateTopicAsync(topic2);
         await KafkaContainer.CreateTopicAsync(unrelatedTopic);
 
         // Produce a message to each matching topic
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -43,7 +43,7 @@ public class PatternSubscriptionTests(KafkaTestContainer kafka) : KafkaIntegrati
         await producer.FlushWithTimeoutAsync();
 
         // Subscribe with a filter matching the prefix
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"pattern-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -54,7 +54,7 @@ public class PatternSubscriptionTests(KafkaTestContainer kafka) : KafkaIntegrati
         var messages = new List<string>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var record in consumer.ConsumeAsync(cts.Token))
+        await foreach (Consumer.ConsumeResult<string, string> record in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(record.Value);
             if (messages.Count >= 2)
@@ -71,14 +71,14 @@ public class PatternSubscriptionTests(KafkaTestContainer kafka) : KafkaIntegrati
     [Test]
     public async Task PatternSubscription_ExcludesNonMatchingTopics()
     {
-        var prefix = $"include-{Guid.NewGuid():N}";
-        var matchingTopic = $"{prefix}-match";
-        var excludedTopic = $"exclude-{Guid.NewGuid():N}";
+        string prefix = $"include-{Guid.NewGuid():N}";
+        string matchingTopic = $"{prefix}-match";
+        string excludedTopic = $"exclude-{Guid.NewGuid():N}";
 
         await KafkaContainer.CreateTopicAsync(matchingTopic);
         await KafkaContainer.CreateTopicAsync(excludedTopic);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -99,7 +99,7 @@ public class PatternSubscriptionTests(KafkaTestContainer kafka) : KafkaIntegrati
 
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"pattern-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -108,7 +108,7 @@ public class PatternSubscriptionTests(KafkaTestContainer kafka) : KafkaIntegrati
         consumer.Subscribe(topic => topic.StartsWith(prefix, StringComparison.Ordinal));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        Consumer.ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(consumed).IsNotNull();
         await Assert.That(consumed!.Value.Value).IsEqualTo("included");
@@ -117,9 +117,9 @@ public class PatternSubscriptionTests(KafkaTestContainer kafka) : KafkaIntegrati
     [Test]
     public async Task PatternSubscription_SwitchToExplicitTopics_Works()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -133,7 +133,7 @@ public class PatternSubscriptionTests(KafkaTestContainer kafka) : KafkaIntegrati
 
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"pattern-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -148,7 +148,7 @@ public class PatternSubscriptionTests(KafkaTestContainer kafka) : KafkaIntegrati
         await Assert.That(consumer.Subscription).Contains(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        Consumer.ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(consumed).IsNotNull();
         await Assert.That(consumed!.Value.Value).IsEqualTo("explicit-value");
@@ -157,9 +157,9 @@ public class PatternSubscriptionTests(KafkaTestContainer kafka) : KafkaIntegrati
     [Test]
     public async Task PatternSubscription_Unsubscribe_StopsConsuming()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"pattern-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)

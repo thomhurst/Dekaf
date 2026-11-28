@@ -24,9 +24,9 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
     [Test]
     public async Task Producer_WithOAuthBearer_SuccessfullyProduces()
     {
-        var topic = await oauthKafka.CreateTestTopicAsync();
+        string topic = await oauthKafka.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(oauthKafka.BootstrapServers)
             .WithClientId("oauth-producer")
             .WithOAuthBearer(OAuthBearerKafkaContainer.GetTokenAsync)
@@ -34,7 +34,7 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "oauth-key",
@@ -49,12 +49,12 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
     [Test]
     public async Task Producer_WithOAuthBearerJwtBearer_SuccessfullyProduces()
     {
-        var topic = await oauthKafka.CreateTestTopicAsync();
+        string topic = await oauthKafka.CreateTestTopicAsync();
         using var rsa = RSA.Create(2048);
         await using var tokenEndpoint = JwtBearerTokenEndpoint.Start(
             OAuthBearerKafkaContainer.CreateToken(OAuthBearerKafkaContainer.Principal));
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(oauthKafka.BootstrapServers)
             .WithClientId("oauth-jwt-bearer-producer")
             .WithOAuthBearerJwtBearer(options =>
@@ -69,7 +69,7 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "oauth-jwt-key",
@@ -85,10 +85,10 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
     [Test]
     public async Task Consumer_WithOAuthBearer_SuccessfullyConsumes()
     {
-        var topic = await oauthKafka.CreateTestTopicAsync();
-        var groupId = $"oauth-consumer-group-{Guid.NewGuid():N}";
+        string topic = await oauthKafka.CreateTestTopicAsync();
+        string groupId = $"oauth-consumer-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(oauthKafka.BootstrapServers)
             .WithClientId("oauth-producer-for-consumer")
             .WithOAuthBearer(OAuthBearerKafkaContainer.GetTokenAsync)
@@ -102,7 +102,7 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
             Value = "oauth-consumer-value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(oauthKafka.BootstrapServers)
             .WithClientId("oauth-consumer")
             .WithGroupId(groupId)
@@ -113,10 +113,10 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
-        var record = result!.Value;
+        ConsumeResult<string, string> record = result!.Value;
         await Assert.That(record.Topic).IsEqualTo(topic);
         await Assert.That(record.Key).IsEqualTo("oauth-consumer-key");
         await Assert.That(record.Value).IsEqualTo("oauth-consumer-value");
@@ -125,16 +125,16 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
     [Test]
     public async Task AdminClient_WithOAuthBearer_SuccessfullyListsTopics()
     {
-        var topic = await oauthKafka.CreateTestTopicAsync();
+        string topic = await oauthKafka.CreateTestTopicAsync();
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(oauthKafka.BootstrapServers)
             .WithClientId("oauth-admin-client")
             .WithOAuthBearer(OAuthBearerKafkaContainer.GetTokenAsync)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
 
-        var topics = await adminClient.ListTopicsAsync();
+        IReadOnlyList<Admin.TopicListing> topics = await adminClient.ListTopicsAsync();
 
         await Assert.That(topics.Count).IsGreaterThan(0);
         await Assert.That(topics.Select(t => t.Name)).Contains(topic);
@@ -143,12 +143,12 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
     [Test]
     public async Task ProduceAndConsume_OverOAuthBearer_RoundTripsSuccessfully()
     {
-        var topic = await oauthKafka.CreateTestTopicAsync();
-        var groupId = $"oauth-roundtrip-group-{Guid.NewGuid():N}";
+        string topic = await oauthKafka.CreateTestTopicAsync();
+        string groupId = $"oauth-roundtrip-group-{Guid.NewGuid():N}";
         const string expectedKey = "oauth-roundtrip-key";
         const string expectedValue = "oauth-roundtrip-value";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(oauthKafka.BootstrapServers)
             .WithClientId("oauth-roundtrip-producer")
             .WithOAuthBearer(OAuthBearerKafkaContainer.GetTokenAsync)
@@ -156,14 +156,14 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var produceResult = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata produceResult = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = expectedKey,
             Value = expectedValue
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(oauthKafka.BootstrapServers)
             .WithClientId("oauth-roundtrip-consumer")
             .WithGroupId(groupId)
@@ -174,13 +174,13 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumeResult = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? consumeResult = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(produceResult.Topic).IsEqualTo(topic);
         await Assert.That(produceResult.Offset).IsGreaterThanOrEqualTo(0);
 
         await Assert.That(consumeResult).IsNotNull();
-        var record = consumeResult!.Value;
+        ConsumeResult<string, string> record = consumeResult!.Value;
         await Assert.That(record.Key).IsEqualTo(expectedKey);
         await Assert.That(record.Value).IsEqualTo(expectedValue);
     }
@@ -192,7 +192,7 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         // transmitted), but its JWS exp claim is in the past, so the broker rejects it.
         await Assert.ThrowsAsync<Dekaf.Errors.AuthenticationException>(async () =>
         {
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(oauthKafka.BootstrapServers)
                 .WithClientId("oauth-invalid-producer")
                 .WithOAuthBearer(_ => new ValueTask<OAuthBearerToken>(
@@ -243,7 +243,7 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         {
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
             return new JwtBearerTokenEndpoint(listener, $"http://127.0.0.1:{port}/token", token);
         }
 
@@ -292,14 +292,14 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         {
             using (client)
             {
-                var stream = client.GetStream();
-                var request = await ReadHttpRequestAsync(stream, cancellationToken);
+                NetworkStream stream = client.GetStream();
+                HttpRequest request = await ReadHttpRequestAsync(stream, cancellationToken);
                 _lastForm = ParseForm(request.Body);
                 Interlocked.Increment(ref _requestCount);
 
-                var body = $$"""{"access_token":"{{_token.TokenValue}}","expires_in":3600,"sub":"{{_token.PrincipalName}}"}""";
-                var bodyBytes = Encoding.UTF8.GetBytes(body);
-                var headers = Encoding.ASCII.GetBytes(
+                string body = $$"""{"access_token":"{{_token.TokenValue}}","expires_in":3600,"sub":"{{_token.PrincipalName}}"}""";
+                byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
+                byte[] headers = Encoding.ASCII.GetBytes(
                     "HTTP/1.1 200 OK\r\n" +
                     "Content-Type: application/json\r\n" +
                     $"Content-Length: {bodyBytes.Length}\r\n" +
@@ -313,12 +313,12 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         private static async Task<HttpRequest> ReadHttpRequestAsync(NetworkStream stream, CancellationToken cancellationToken)
         {
             using var buffer = new MemoryStream();
-            var readBuffer = new byte[1024];
-            var headerEnd = -1;
+            byte[] readBuffer = new byte[1024];
+            int headerEnd = -1;
 
             while (headerEnd < 0)
             {
-                var read = await stream.ReadAsync(readBuffer, cancellationToken);
+                int read = await stream.ReadAsync(readBuffer, cancellationToken);
                 if (read == 0)
                 {
                     throw new InvalidOperationException("Token endpoint request ended before headers");
@@ -328,22 +328,22 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
                 headerEnd = IndexOf(buffer.GetBuffer(), (int)buffer.Length, "\r\n\r\n"u8.ToArray());
             }
 
-            var requestBytes = buffer.ToArray();
-            var headerText = Encoding.ASCII.GetString(requestBytes, 0, headerEnd);
-            var contentLength = ParseContentLength(headerText);
-            var bodyStart = headerEnd + 4;
-            var bodyBytes = new byte[contentLength];
-            var bufferedBodyLength = Math.Min(contentLength, requestBytes.Length - bodyStart);
+            byte[] requestBytes = buffer.ToArray();
+            string headerText = Encoding.ASCII.GetString(requestBytes, 0, headerEnd);
+            int contentLength = ParseContentLength(headerText);
+            int bodyStart = headerEnd + 4;
+            byte[] bodyBytes = new byte[contentLength];
+            int bufferedBodyLength = Math.Min(contentLength, requestBytes.Length - bodyStart);
             if (bufferedBodyLength > 0)
             {
                 Array.Copy(requestBytes, bodyStart, bodyBytes, 0, bufferedBodyLength);
             }
 
-            var remaining = contentLength - bufferedBodyLength;
+            int remaining = contentLength - bufferedBodyLength;
             while (remaining > 0)
             {
-                var offset = contentLength - remaining;
-                var read = await stream.ReadAsync(bodyBytes.AsMemory(offset, remaining), cancellationToken);
+                int offset = contentLength - remaining;
+                int read = await stream.ReadAsync(bodyBytes.AsMemory(offset, remaining), cancellationToken);
                 if (read == 0)
                 {
                     throw new InvalidOperationException("Token endpoint request ended before body");
@@ -357,7 +357,7 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
 
         private static int ParseContentLength(string headerText)
         {
-            foreach (var line in headerText.Split("\r\n"))
+            foreach (string line in headerText.Split("\r\n"))
             {
                 if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
                 {
@@ -370,10 +370,10 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
 
         private static int IndexOf(byte[] buffer, int length, byte[] marker)
         {
-            for (var i = 0; i <= length - marker.Length; i++)
+            for (int i = 0; i <= length - marker.Length; i++)
             {
-                var found = true;
-                for (var j = 0; j < marker.Length; j++)
+                bool found = true;
+                for (int j = 0; j < marker.Length; j++)
                 {
                     if (buffer[i + j] != marker[j])
                     {
@@ -394,11 +394,11 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
         private static IReadOnlyDictionary<string, string> ParseForm(string body)
         {
             var result = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var pair in body.Split('&', StringSplitOptions.RemoveEmptyEntries))
+            foreach (string pair in body.Split('&', StringSplitOptions.RemoveEmptyEntries))
             {
-                var parts = pair.Split('=', 2);
-                var key = DecodeFormValue(parts[0]);
-                var value = parts.Length == 2 ? DecodeFormValue(parts[1]) : string.Empty;
+                string[] parts = pair.Split('=', 2);
+                string key = DecodeFormValue(parts[0]);
+                string value = parts.Length == 2 ? DecodeFormValue(parts[1]) : string.Empty;
                 result[key] = value;
             }
 

@@ -26,11 +26,11 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task AutoCommit_WhileHostRunning_CommitsEachWaveBeforeShutdown(
         bool keyed, int queuedMinMessages)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"hosted-auto-commit-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"hosted-auto-commit-{Guid.NewGuid():N}";
         var receivedMessages = new ConcurrentBag<string>();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -41,9 +41,9 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
 
         // Read fresh broker offsets without advancing the hosted consumer or triggering
         // an explicit or shutdown commit. GetCommittedOffsetAsync on a consumer caches results.
-        await using var admin = KafkaContainer.CreateAdminClient();
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
 
-        var builder = Host.CreateApplicationBuilder();
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton(receivedMessages);
         builder.Services.AddSingleton(new TestTopicHolder(topic));
         builder.Services.AddDekaf(dekaf =>
@@ -68,28 +68,28 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             }
         });
 
-        using var host = builder.Build();
+        using IHost host = builder.Build();
         try
         {
             await host.StartAsync();
 
-            for (var wave = 0; wave < 2; wave++)
+            for (int wave = 0; wave < 2; wave++)
             {
                 const int messagesPerWave = 5;
-                for (var i = 0; i < messagesPerWave; i++)
+                for (int i = 0; i < messagesPerWave; i++)
                 {
                     await producer.ProduceAsync(topic, $"key-{wave}-{i}", $"value-{wave}-{i}", CancellationToken.None);
                 }
 
-                var expectedOffset = 1 + (wave + 1) * messagesPerWave;
+                int expectedOffset = 1 + (wave + 1) * messagesPerWave;
                 await WaitForConditionAsync(
                     () => receivedMessages.Count == expectedOffset,
                     TimeSpan.FromSeconds(30),
                     description: "hosted consumer processed the wave");
 
-                var committed = await WaitForConditionAsync(
+                IReadOnlyDictionary<TopicPartition, long> committed = await WaitForConditionAsync(
                     () => admin.ListConsumerGroupOffsetsAsync(groupId).AsTask(),
-                    offsets => offsets.TryGetValue(new TopicPartition(topic, 0), out var offset)
+                    offsets => offsets.TryGetValue(new TopicPartition(topic, 0), out long offset)
                                && offset == expectedOffset,
                     description: "automatic broker commit while the host remains running");
                 await Assert.That(committed[new TopicPartition(topic, 0)]).IsEqualTo((long)expectedOffset);
@@ -105,8 +105,8 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task ProcessesMessages_ViaHostedService_MessagesReceived()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"hosted-service-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"hosted-service-{Guid.NewGuid():N}";
         var receivedMessages = new ConcurrentBag<string>();
         const int messageCount = 5;
 
@@ -114,7 +114,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         // This ensures the producer's connection and metadata are established
         // before the consumer's background polling starts competing for
         // thread pool and connection resources on resource-constrained CI runners.
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -125,7 +125,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         { Topic = topic, Key = "warmup", Value = "warmup" });
 
         // Build host with consumer service
-        var builder = Host.CreateApplicationBuilder();
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
 
         builder.Services.AddDekaf(dekaf =>
         {
@@ -139,16 +139,16 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         builder.Services.AddSingleton<TestTopicHolder>(new TestTopicHolder(topic));
         builder.Services.AddHostedService<TestConsumerService>();
 
-        using var host = builder.Build();
+        using IHost host = builder.Build();
         await host.StartAsync().ConfigureAwait(false);
 
-        var consumer = host.Services.GetRequiredService<IKafkaConsumer<string, string>>();
+        IKafkaConsumer<string, string> consumer = host.Services.GetRequiredService<IKafkaConsumer<string, string>>();
         await WaitForConditionAsync(
             () => consumer.Assignment.Any(partition => partition.Topic == topic),
             TimeSpan.FromSeconds(30),
             description: "hosted consumer partition assignment");
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -172,18 +172,18 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task ServiceProviderConfiguredHostedService_ReceivesMessages()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var receivedMessages = new ConcurrentBag<string>();
         var settings = new HostedConsumerSettings(
             KafkaContainer.BootstrapServers,
             $"hosted-service-provider-{Guid.NewGuid():N}");
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var builder = Host.CreateApplicationBuilder();
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(receivedMessages);
         builder.Services.AddSingleton(new TestTopicHolder(topic));
@@ -191,7 +191,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         {
             dekaf.AddConsumerService<TestConsumerService, string, string>((serviceProvider, consumer) =>
             {
-                var consumerSettings = serviceProvider.GetRequiredService<HostedConsumerSettings>();
+                HostedConsumerSettings consumerSettings = serviceProvider.GetRequiredService<HostedConsumerSettings>();
                 consumer
                     .WithBootstrapServers(consumerSettings.BootstrapServers)
                     .WithGroupId(consumerSettings.GroupId)
@@ -199,10 +199,10 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             });
         });
 
-        using var host = builder.Build();
+        using IHost host = builder.Build();
         await host.StartAsync().ConfigureAwait(false);
 
-        var consumer = host.Services.GetRequiredService<IKafkaConsumer<string, string>>();
+        IKafkaConsumer<string, string> consumer = host.Services.GetRequiredService<IKafkaConsumer<string, string>>();
         await WaitForConditionAsync(
             () => consumer.Assignment.Any(partition => partition.Topic == topic),
             TimeSpan.FromSeconds(30),
@@ -230,16 +230,16 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         const int partitionCount = 10;
         const string firstServiceKey = "orders-1";
         const string secondServiceKey = "orders-2";
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
-        var groupId = $"hosted-scale-out-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        string groupId = $"hosted-scale-out-{Guid.NewGuid():N}";
         var tracker = new ScaleOutTracker();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var builder = Host.CreateApplicationBuilder();
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton(tracker);
         builder.Services.AddSingleton<TestTopicHolder>(new TestTopicHolder(topic));
         builder.Services.AddDekaf(dekaf =>
@@ -256,9 +256,9 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             dekaf.AddConsumerService<ScaleOutConsumerService, string, string>(secondServiceKey, Configure);
         });
 
-        var host = builder.Build();
-        var firstConsumer = host.Services.GetRequiredKeyedService<IKafkaConsumer<string, string>>(firstServiceKey);
-        var secondConsumer = host.Services.GetRequiredKeyedService<IKafkaConsumer<string, string>>(secondServiceKey);
+        IHost host = builder.Build();
+        IKafkaConsumer<string, string> firstConsumer = host.Services.GetRequiredKeyedService<IKafkaConsumer<string, string>>(firstServiceKey);
+        IKafkaConsumer<string, string> secondConsumer = host.Services.GetRequiredKeyedService<IKafkaConsumer<string, string>>(secondServiceKey);
 
         try
         {
@@ -268,10 +268,10 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
                 () => HasEvenNonOverlappingAssignment(firstConsumer, secondConsumer, topic, partitionCount),
                 TimeSpan.FromSeconds(30));
 
-            var expectedValues = new string[partitionCount];
-            for (var partition = 0; partition < partitionCount; partition++)
+            string[] expectedValues = new string[partitionCount];
+            for (int partition = 0; partition < partitionCount; partition++)
             {
-                var value = $"partition-{partition}";
+                string value = $"partition-{partition}";
                 expectedValues[partition] = value;
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -286,13 +286,13 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
                 () => tracker.Processed.Count >= partitionCount,
                 TimeSpan.FromSeconds(30));
 
-            var processed = tracker.Processed.ToArray();
+            ScaleOutProcessedMessage[] processed = tracker.Processed.ToArray();
             await Assert.That(processed.Select(message => message.Value))
                 .IsEquivalentTo(expectedValues);
             await Assert.That(processed.Select(message => message.ServiceId).Distinct().Count())
                 .IsEqualTo(2);
 
-            foreach (var serviceRecords in processed.GroupBy(message => message.ServiceId))
+            foreach (IGrouping<int, ScaleOutProcessedMessage> serviceRecords in processed.GroupBy(message => message.ServiceId))
             {
                 await Assert.That(serviceRecords.Select(message => message.Partition).Distinct().Count())
                     .IsEqualTo(partitionCount / 2);
@@ -321,8 +321,8 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             string topicName,
             int expectedPartitionCount)
         {
-            var firstAssignment = first.Assignment.Where(partition => partition.Topic == topicName).ToArray();
-            var secondAssignment = second.Assignment.Where(partition => partition.Topic == topicName).ToArray();
+            TopicPartition[] firstAssignment = first.Assignment.Where(partition => partition.Topic == topicName).ToArray();
+            TopicPartition[] secondAssignment = second.Assignment.Where(partition => partition.Topic == topicName).ToArray();
             return firstAssignment.Length == expectedPartitionCount / 2
                 && secondAssignment.Length == expectedPartitionCount / 2
                 && firstAssignment.Concat(secondAssignment).Distinct().Count() == expectedPartitionCount;
@@ -332,21 +332,21 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test, NotInParallel]
     public async Task RetryTopicMessages_NotDue_ResumeAndProcessAcrossPartitions()
     {
-        var sourceTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string sourceTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
         var retryDelay = TimeSpan.FromMilliseconds(250);
         var retryOptions = new RetryTopicOptions { Delays = [retryDelay] };
-        var retryTopic = retryOptions.GetRetryTopic(sourceTopic, retryDelay);
+        string retryTopic = retryOptions.GetRetryTopic(sourceTopic, retryDelay);
         await KafkaContainer.CreateTopicAsync(retryTopic, partitions: 2);
 
-        var groupId = $"hosted-retry-{Guid.NewGuid():N}";
+        string groupId = $"hosted-retry-{Guid.NewGuid():N}";
         var receivedMessages = new ConcurrentBag<RetryTopicProcessedMessage>();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var builder = Host.CreateApplicationBuilder();
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton(receivedMessages);
         builder.Services.AddSingleton<TestTopicHolder>(new TestTopicHolder(sourceTopic));
         builder.Services.AddDekaf(dekaf =>
@@ -359,14 +359,14 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
                 dlq => dlq.WithRetryTopics(retryDelay));
         });
 
-        var host = builder.Build();
-        var consumer = host.Services.GetRequiredService<IKafkaConsumer<string, string>>();
+        IHost host = builder.Build();
+        IKafkaConsumer<string, string> consumer = host.Services.GetRequiredService<IKafkaConsumer<string, string>>();
         using var cts = new CancellationTokenSource();
-        var hostTask = host.RunAsync(cts.Token);
+        Task hostTask = host.RunAsync(cts.Token);
 
         try
         {
-            var retryPartitions = new[]
+            TopicPartition[] retryPartitions = new[]
             {
                 new TopicPartition(retryTopic, 0),
                 new TopicPartition(retryTopic, 1)
@@ -378,8 +378,8 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             // Derive the due time only after assignment. On constrained NativeAOT runners,
             // producer and host startup can otherwise consume the entire delay before the
             // retry records are fetched, so the test never exercises pause/resume at all.
-            var dueAt = DateTimeOffset.UtcNow.AddSeconds(10);
-            var inputs = new[]
+            DateTimeOffset dueAt = DateTimeOffset.UtcNow.AddSeconds(10);
+            RetryTopicInput[] inputs = new[]
             {
                 new RetryTopicInput("retry-p0-a", 0, 0, dueAt),
                 new RetryTopicInput("retry-p0-b", 0, 1, dueAt),
@@ -387,7 +387,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
                 new RetryTopicInput("retry-p1-b", 1, 1, dueAt)
             };
 
-            foreach (var input in inputs)
+            foreach (RetryTopicInput input in inputs)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -414,7 +414,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             await Assert.That(receivedMessages.Select(m => m.Partition).Distinct().Count())
                 .IsEqualTo(2);
 
-            foreach (var message in receivedMessages)
+            foreach (RetryTopicProcessedMessage message in receivedMessages)
             {
                 await Assert.That(message.ProcessedAt).IsGreaterThanOrEqualTo(message.DueAt);
             }
@@ -445,19 +445,19 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task FailedMessages_RouteToDeadLetterTopic_WithAwaitedDelivery()
     {
-        var sourceTopic = await KafkaContainer.CreateTestTopicAsync();
-        var dlqTopic = sourceTopic + ".DLQ";
+        string sourceTopic = await KafkaContainer.CreateTestTopicAsync();
+        string dlqTopic = sourceTopic + ".DLQ";
         await KafkaContainer.CreateTopicAsync(dlqTopic, partitions: 1);
 
-        var groupId = $"hosted-dlq-{Guid.NewGuid():N}";
+        string groupId = $"hosted-dlq-{Guid.NewGuid():N}";
         var receivedMessages = new ConcurrentBag<string>();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var builder = Host.CreateApplicationBuilder();
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton(receivedMessages);
         builder.Services.AddSingleton<TestTopicHolder>(new TestTopicHolder(sourceTopic));
         builder.Services.AddDekaf(dekaf =>
@@ -473,9 +473,9 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
                 });
         });
 
-        var host = builder.Build();
+        IHost host = builder.Build();
         using var cts = new CancellationTokenSource();
-        var hostTask = host.RunAsync(cts.Token);
+        Task hostTask = host.RunAsync(cts.Token);
 
         try
         {
@@ -489,7 +489,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
                 () => receivedMessages.Count >= 2,
                 TimeSpan.FromSeconds(45));
 
-            await using var dlqConsumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> dlqConsumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithGroupId($"dlq-reader-{Guid.NewGuid():N}")
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -498,7 +498,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
 
             using var readCts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
             ConsumeResult<string, string>? dlqRecord = null;
-            await foreach (var record in dlqConsumer.ConsumeAsync(readCts.Token))
+            await foreach (ConsumeResult<string, string> record in dlqConsumer.ConsumeAsync(readCts.Token))
             {
                 dlqRecord = record;
                 break;
@@ -506,9 +506,9 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
 
             await Assert.That(dlqRecord).IsNotNull();
             await Assert.That(dlqRecord!.Value.Value).IsEqualTo("fail-1");
-            var sourceTopicHeader = dlqRecord.Value.Headers!.First(h => h.Key == DeadLetterHeaders.SourceTopicKey);
+            Header sourceTopicHeader = dlqRecord.Value.Headers!.First(h => h.Key == DeadLetterHeaders.SourceTopicKey);
             await Assert.That(sourceTopicHeader.GetValueAsString()).IsEqualTo(sourceTopic);
-            var errorTypeHeader = dlqRecord.Value.Headers!.First(h => h.Key == DeadLetterHeaders.ErrorTypeKey);
+            Header errorTypeHeader = dlqRecord.Value.Headers!.First(h => h.Key == DeadLetterHeaders.ErrorTypeKey);
             await Assert.That(errorTypeHeader.GetValueAsString()).IsEqualTo(nameof(InvalidOperationException));
         }
         finally
@@ -536,12 +536,12 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task InterruptedRecord_NotCommitted_RedeliveredOnRestart()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"hosted-indoubt-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"hosted-indoubt-{Guid.NewGuid():N}";
         var processed = new ConcurrentBag<string>();
         var hang = new HangOnceHolder();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -575,18 +575,18 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task StopWaitExpiresWhileHandlerRuns_UnfinishedRecordRedeliveredToReplacement(
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"hosted-stop-expired-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"hosted-stop-expired-{Guid.NewGuid():N}";
         var processed = new ConcurrentBag<string>();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
         await producer.ProduceAsync(topic, "k1", "ok-1", cancellationToken);
         await producer.ProduceAsync(topic, "k2", "hang-1", cancellationToken);
 
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -617,13 +617,13 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         await Assert.That(processed).IsEquivalentTo(["ok-1"]);
 
         // ok-1 was proven and committed on close; the unfinished hang-1 must come back.
-        await using var replacement = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> replacement = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .BuildAsync(cancellationToken);
         replacement.Subscribe(topic);
-        var next = await replacement.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        ConsumeResult<string, string>? next = await replacement.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
         await Assert.That(next).IsNotNull();
         await Assert.That(next!.Value.Value).IsEqualTo("hang-1");
     }
@@ -631,12 +631,12 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task UnhandledFailure_RetryDisposition_RedeliveredOnRestart()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"hosted-failure-retry-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"hosted-failure-retry-{Guid.NewGuid():N}";
         var processed = new ConcurrentBag<string>();
         var failure = new FailureDispositionHolder(failOnce: true, disposition: MessageFailureDisposition.Retry);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -645,7 +645,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         await producer.ProduceAsync(topic, "k2", "fail-1", CancellationToken.None);
         await producer.ProduceAsync(topic, "k3", "ok-2", CancellationToken.None);
 
-        var firstConsumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> firstConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -668,17 +668,17 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             await firstService.DisposeAsync();
         }
 
-        await using (var offsetProbe = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> offsetProbe = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .BuildAsync())
         {
-            var committed = await offsetProbe.GetCommittedOffsetAsync(
+            long? committed = await offsetProbe.GetCommittedOffsetAsync(
                 new TopicPartition(topic, 0), CancellationToken.None);
             await Assert.That(committed).IsEqualTo(1);
         }
 
-        var secondConsumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> secondConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -713,21 +713,21 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task UnhandledFailure_ExplicitDiscard_StrictManualModeNotRedeliveredOnRestart()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"hosted-failure-discard-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"hosted-failure-discard-{Guid.NewGuid():N}";
         var processed = new ConcurrentBag<string>();
         var failure = new FailureDispositionHolder(
             failOnce: false,
             disposition: MessageFailureDisposition.Discard);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         await producer.ProduceAsync(topic, "k1", "fail-1", CancellationToken.None);
 
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -752,11 +752,11 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             await service.DisposeAsync();
         }
 
-        await using var offsetProbe = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> offsetProbe = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .BuildAsync();
-        var committed = await offsetProbe.GetCommittedOffsetAsync(
+        long? committed = await offsetProbe.GetCommittedOffsetAsync(
             new TopicPartition(topic, 0), CancellationToken.None);
 
         await Assert.That(committed).IsEqualTo(1);
@@ -769,7 +769,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         var restartFailure = new FailureDispositionHolder(
             failOnce: false,
             disposition: MessageFailureDisposition.Discard);
-        var restartConsumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> restartConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -802,11 +802,11 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Arguments(true)]
     public async Task RoutedFailure_StrictManualModeNotRedeliveredOnRestart(bool useRetryTopic)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"hosted-failure-route-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"hosted-failure-route-{Guid.NewGuid():N}";
         var attempts = new ConcurrentBag<string>();
         var retryDelay = TimeSpan.FromHours(1);
-        var retryTopics = useRetryTopic
+        RetryTopicOptions? retryTopics = useRetryTopic
             ? new RetryTopicOptions { Delays = [retryDelay] }
             : null;
         var deadLetterOptions = new DeadLetterOptions
@@ -815,10 +815,10 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             MaxFailures = useRetryTopic ? 2 : 1,
             RetryTopics = retryTopics
         };
-        var routedTopic = retryTopics?.GetRetryTopic(topic, retryDelay) ?? topic + ".DLQ";
+        string routedTopic = retryTopics?.GetRetryTopic(topic, retryDelay) ?? topic + ".DLQ";
         await KafkaContainer.CreateTopicAsync(routedTopic, partitions: 1);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -833,12 +833,12 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             deadLetterOptions,
             stopWhen: () => attempts.Contains("ok-1"));
 
-        await using (var offsetProbe = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> offsetProbe = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .BuildAsync())
         {
-            var committed = await offsetProbe.GetCommittedOffsetAsync(
+            long? committed = await offsetProbe.GetCommittedOffsetAsync(
                 new TopicPartition(topic, 0), CancellationToken.None);
             await Assert.That(committed).IsEqualTo(1);
         }
@@ -858,12 +858,12 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task ManualCommitMode_StoredOffsetsCommitted_DespiteInterruptedRecord()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"hosted-manual-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"hosted-manual-{Guid.NewGuid():N}";
         var processed = new ConcurrentBag<string>();
         var hang = new HangOnceHolder();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -883,12 +883,12 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         // The final commit must have committed exactly the explicitly stored ok-1 offset (1) —
         // not the interrupted hang-1 record's offset (2), which auto offset storage would have
         // staged and vouched for.
-        await using (var offsetProbe = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> offsetProbe = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .BuildAsync())
         {
-            var committed = await offsetProbe.GetCommittedOffsetAsync(
+            long? committed = await offsetProbe.GetCommittedOffsetAsync(
                 new TopicPartition(topic, 0), CancellationToken.None);
             await Assert.That(committed).IsEqualTo(1);
         }
@@ -916,7 +916,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         bool manualCommitMode = false)
         where TService : KafkaConsumerService<string, string>
     {
-        var builder = Host.CreateApplicationBuilder();
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton(processed);
         builder.Services.AddSingleton(hang);
         builder.Services.AddSingleton<TestTopicHolder>(new TestTopicHolder(topic));
@@ -936,9 +936,9 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             });
         });
 
-        var host = builder.Build();
+        IHost host = builder.Build();
         using var cts = new CancellationTokenSource();
-        var hostTask = host.RunAsync(cts.Token);
+        Task hostTask = host.RunAsync(cts.Token);
 
         try
         {
@@ -973,7 +973,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         DeadLetterOptions deadLetterOptions,
         Func<bool> stopWhen)
     {
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -1002,11 +1002,11 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task StopsGracefully_NoExceptions()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"hosted-stop-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"hosted-stop-{Guid.NewGuid():N}";
         var receivedMessages = new ConcurrentBag<string>();
 
-        var builder = Host.CreateApplicationBuilder();
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
 
         builder.Services.AddDekaf(dekaf =>
         {
@@ -1020,10 +1020,10 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         builder.Services.AddSingleton<TestTopicHolder>(new TestTopicHolder(topic));
         builder.Services.AddHostedService<TestConsumerService>();
 
-        var host = builder.Build();
+        IHost host = builder.Build();
 
         using var cts = new CancellationTokenSource();
-        var hostTask = host.RunAsync(cts.Token);
+        Task hostTask = host.RunAsync(cts.Token);
 
         // Let it start
         await Task.Delay(1000).ConfigureAwait(false);
@@ -1429,7 +1429,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
 
         protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken)
         {
-            if (!RetryTopicHeaders.TryGetDueAt(result.Headers, out var dueAt))
+            if (!RetryTopicHeaders.TryGetDueAt(result.Headers, out DateTimeOffset dueAt))
             {
                 throw new InvalidOperationException("Retry due-at header missing.");
             }

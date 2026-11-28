@@ -14,7 +14,7 @@ public class ConsumeResultEpochBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        for (var index = 0; index < Records; index++)
+        for (int index = 0; index < Records; index++)
         {
             _epochs[index] = index % 4 == 0 ? null : index - 512;
         }
@@ -26,7 +26,7 @@ public class ConsumeResultEpochBenchmarks
     [Benchmark(OperationsPerInvoke = Records)]
     public void ConstructBatch()
     {
-        for (var index = 0; index < Records; index++)
+        for (int index = 0; index < Records; index++)
         {
             _records[index] = new ConsumeResult<string, string>("epoch", 0, index,
                 "key", "value", null, 0, TimestampType.CreateTime, _epochs[index])
@@ -38,9 +38,9 @@ public class ConsumeResultEpochBenchmarks
     public long ReadRetainedBatch()
     {
         long total = 0;
-        for (var index = 0; index < Records; index++)
+        for (int index = 0; index < Records; index++)
         {
-            ref readonly var record = ref _records[index];
+            ref readonly ConsumeResult<string, string> record = ref _records[index];
             total += record.LeaderEpoch.GetValueOrDefault() + record.ProcessingIndex;
         }
 
@@ -50,7 +50,7 @@ public class ConsumeResultEpochBenchmarks
     [GlobalCleanup]
     public void Validate()
     {
-        for (var index = 0; index < Records; index++)
+        for (int index = 0; index < Records; index++)
         {
             if (_records[index].LeaderEpoch != _epochs[index] || _records[index].ProcessingIndex != index)
             {

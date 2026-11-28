@@ -37,13 +37,13 @@ public class CachingStringDeserializerBenchmarks
     public void Setup()
     {
         _uniqueKeys = new ReadOnlyMemory<byte>[UniqueKeyCount];
-        for (var i = 0; i < _uniqueKeys.Length; i++)
+        for (int i = 0; i < _uniqueKeys.Length; i++)
         {
             _uniqueKeys[i] = Encoding.UTF8.GetBytes($"unique-key-{i}");
         }
 
         _boundedKeys = new ReadOnlyMemory<byte>[BoundedKeyCount];
-        for (var i = 0; i < _boundedKeys.Length; i++)
+        for (int i = 0; i < _boundedKeys.Length; i++)
         {
             _boundedKeys[i] = Encoding.UTF8.GetBytes($"bounded-key-{i}");
         }
@@ -51,7 +51,7 @@ public class CachingStringDeserializerBenchmarks
         // Promote the cache, then one more pass so every key is admitted and the
         // benchmark measures pure hits.
         CachingDeserializerWarmup.PromoteOrThrow(_boundedDeserializer, _context, _boundedKeys);
-        for (var i = 0; i < _boundedKeys.Length; i++)
+        for (int i = 0; i < _boundedKeys.Length; i++)
         {
             _boundedDeserializer.Deserialize(_boundedKeys[i], _context);
         }
@@ -63,14 +63,14 @@ public class CachingStringDeserializerBenchmarks
     [Benchmark(OperationsPerInvoke = UniqueKeyCount * UniquePassCount)]
     public int UniqueKeys()
     {
-        var characters = 0;
-        for (var pass = 0; pass < UniquePassCount; pass++)
+        int characters = 0;
+        for (int pass = 0; pass < UniquePassCount; pass++)
         {
             var deserializer = new CachingStringDeserializer(
                 Serializers.String,
                 CachingStringDeserializer.DefaultKeyCacheMaxBytes,
                 CachingStringDeserializer.DefaultKeyCacheMaxEntries);
-            for (var i = 0; i < _uniqueKeys.Length; i++)
+            for (int i = 0; i < _uniqueKeys.Length; i++)
             {
                 characters += deserializer.Deserialize(_uniqueKeys[i], _context).Length;
             }
@@ -82,8 +82,8 @@ public class CachingStringDeserializerBenchmarks
     [Benchmark(OperationsPerInvoke = BoundedKeyCount)]
     public int BoundedReusableKeys()
     {
-        var characters = 0;
-        for (var i = 0; i < _boundedKeys.Length; i++)
+        int characters = 0;
+        for (int i = 0; i < _boundedKeys.Length; i++)
         {
             characters += _boundedDeserializer.Deserialize(_boundedKeys[i], _context).Length;
         }

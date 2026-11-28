@@ -35,7 +35,7 @@ internal static class ProducerTestExtensions
     public static async Task WarmUpAllPartitionsAsync(
         this IKafkaProducer<string, string> producer, string topic, int partitions)
     {
-        for (var p = 0; p < partitions; p++)
+        for (int p = 0; p < partitions; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {

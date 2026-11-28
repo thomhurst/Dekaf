@@ -62,7 +62,7 @@ public class ProtobufSchemaRegistrySerializerBenchmarks
             Headers = new Headers(1)
         };
 
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _serializer.Serialize(_value, ref destination, _context);
         destination.Clear();
         _headerSerializer.Serialize(_value, ref destination, _headerContext);
@@ -90,7 +90,7 @@ public class ProtobufSchemaRegistrySerializerBenchmarks
     public void SerializeCached()
     {
         _destination.Clear();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _serializer.Serialize(_value, ref destination, _context);
     }
 
@@ -99,7 +99,7 @@ public class ProtobufSchemaRegistrySerializerBenchmarks
     {
         _destination.Clear();
         _headerContext.Headers!.Clear();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _headerSerializer.Serialize(_value, ref destination, _headerContext);
     }
 
@@ -107,7 +107,7 @@ public class ProtobufSchemaRegistrySerializerBenchmarks
     public void SerializeCachedLatestVersion()
     {
         _destination.Clear();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _latestSerializer.Serialize(_value, ref destination, _context);
     }
 
@@ -115,7 +115,7 @@ public class ProtobufSchemaRegistrySerializerBenchmarks
     public void SerializeCachedWithInlineValidation()
     {
         _destination.Clear();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _validatedSerializer.Serialize(_validatedValue, ref destination, _context);
     }
 
@@ -123,7 +123,7 @@ public class ProtobufSchemaRegistrySerializerBenchmarks
     public void SerializeCachedWithoutInlineValidation()
     {
         _destination.Clear();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _validationBaselineSerializer.Serialize(_validatedValue, ref destination, _context);
     }
 

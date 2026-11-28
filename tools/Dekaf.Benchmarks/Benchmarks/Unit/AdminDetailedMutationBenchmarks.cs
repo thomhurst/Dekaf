@@ -29,9 +29,9 @@ public class AdminDetailedMutationBenchmarks
     [GlobalSetup]
     public async Task Setup()
     {
-        var parts = Scenario.Split(':');
+        string[] parts = Scenario.Split(':');
         _operation = parts[0];
-        var count = int.Parse(parts[1]);
+        int count = int.Parse(parts[1]);
         _names = Enumerable.Range(0, count).Select(static i => $"topic-{i}").ToArray();
         _topics = _names.Select(static name => new NewTopic { Name = name }).ToArray();
         _expansions = _names.ToDictionary(static name => name, static _ => new NewPartitions { TotalCount = 2 });
@@ -44,7 +44,7 @@ public class AdminDetailedMutationBenchmarks
             ClusterId = "fixture",
             Topics = []
         };
-        var success = _names.Select(name => new CreateTopicsResponseTopic
+        CreateTopicsResponseTopic[] success = _names.Select(name => new CreateTopicsResponseTopic
         {
             Name = name,
             ErrorCode = _operation == "mixed" && name == _names[^1] ? ErrorCode.TopicAuthorizationFailed : ErrorCode.None
@@ -81,7 +81,7 @@ public class AdminDetailedMutationBenchmarks
 
         if (_operation == "mixed")
         {
-            var results = await _admin.CreateTopicsDetailedAsync(_topics);
+            IReadOnlyDictionary<string, AdminMutationResult> results = await _admin.CreateTopicsDetailedAsync(_topics);
             if (results[_names[^1]].ErrorCode != ErrorCode.TopicAuthorizationFailed || !results[_names[0]].IsSuccess)
             {
                 throw new InvalidOperationException("Mixed outcomes were not retained.");
@@ -108,8 +108,8 @@ public class AdminDetailedMutationBenchmarks
             "reassign" or "reassign-retry" => (await _admin.AlterPartitionReassignmentsDetailedAsync(_reassignments)).Values,
             _ => (await _admin.CreateTopicsDetailedAsync(_topics)).Values
         };
-        var successes = 0;
-        foreach (var result in values)
+        int successes = 0;
+        foreach (AdminMutationResult result in values)
         {
             if (result.IsSuccess)
             {
@@ -131,7 +131,7 @@ public class AdminDetailedMutationBenchmarks
             }
         }
 
-        var expectedSuccesses = _operation == "unregistered" ? 0
+        int expectedSuccesses = _operation == "unregistered" ? 0
             : count - (_operation is "mixed" or "wrapped" or "disconnected" or "disposed" ? 1 : 0);
         if (successes != expectedSuccesses)
         {

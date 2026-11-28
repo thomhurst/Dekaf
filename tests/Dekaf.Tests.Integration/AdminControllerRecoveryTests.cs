@@ -11,7 +11,7 @@ public sealed class AdminControllerRecoveryTests(KafkaTestContainer kafka) : Kaf
     [Test]
     public async Task CreateTopicsAsync_MissingCachedController_RefreshesAndCreatesTopic()
     {
-        var bootstrapServers = KafkaContainer.BootstrapServers.Split(',');
+        string[] bootstrapServers = KafkaContainer.BootstrapServers.Split(',');
         await using var pool = new ConnectionPool("admin-controller-recovery", new ConnectionOptions(),
             GlobalTestSetup.GetLoggerFactory());
         await using var metadata = new MetadataManager(pool, bootstrapServers,
@@ -40,13 +40,13 @@ public sealed class AdminControllerRecoveryTests(KafkaTestContainer kafka) : Kaf
         {
             BootstrapServers = bootstrapServers
         }, pool, metadata);
-        var topic = $"controller-recovery-{Guid.NewGuid():N}";
+        string topic = $"controller-recovery-{Guid.NewGuid():N}";
 
         await admin.CreateTopicsAsync([new NewTopic { Name = topic, NumPartitions = 1, ReplicationFactor = 1 }]);
         try
         {
             await Assert.That(metadata.Metadata.ControllerId).IsGreaterThanOrEqualTo(0);
-            var descriptions = await admin.DescribeTopicsAsync([topic]);
+            IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic]);
             await Assert.That(descriptions[topic].Partitions.Count).IsEqualTo(1);
             await Assert.That(descriptions[topic].Partitions[0].LeaderId).IsGreaterThanOrEqualTo(0);
         }

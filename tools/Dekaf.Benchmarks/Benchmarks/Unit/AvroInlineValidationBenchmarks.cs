@@ -161,7 +161,7 @@ public class AvroInlineValidationBenchmarks
             """;
         var conditionalSizeSchema = (RecordSchema)AvroSchema.Parse(conditionalArraySizeSchema);
         var conditionalSizeRecord = new GenericRecord(conditionalSizeSchema);
-        var conditionalSizeItems = Enumerable.Range(0, 128).ToArray();
+        int[] conditionalSizeItems = Enumerable.Range(0, 128).ToArray();
         conditionalSizeRecord.Add("flag", true);
         conditionalSizeRecord.Add("left", conditionalSizeItems);
         conditionalSizeRecord.Add("right", conditionalSizeItems);
@@ -436,7 +436,7 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         var rootArrayNestedSchema = (ArraySchema)AvroSchema.Parse(rootArrayNestedSchemaText);
-        var rootArrayNestedItems = new int[128];
+        int[] rootArrayNestedItems = new int[128];
         Array.Fill(rootArrayNestedItems, 1);
         using var rootArrayNestedStream = new MemoryStream();
         var rootArrayNestedEncoder = new BinaryEncoder(rootArrayNestedStream);
@@ -489,7 +489,7 @@ public class AvroInlineValidationBenchmarks
         var mapMemberNestedSchema = (MapSchema)AvroSchema.Parse(mapMemberNestedSchemaText);
         var mapMemberNestedValueSchema = (RecordSchema)mapMemberNestedSchema.ValueSchema;
         var mapMemberNestedValues = new Dictionary<string, object>(128);
-        for (var index = 0; index < 127; index++)
+        for (int index = 0; index < 127; index++)
         {
             var mapValue = new GenericRecord(mapMemberNestedValueSchema);
             mapValue.Add("code", 1);
@@ -527,7 +527,7 @@ public class AvroInlineValidationBenchmarks
 
         var unionSchemaText = new StringBuilder(
             "{\"type\":[\"null\",{\"type\":\"record\",\"name\":\"UnionMemberNestedBenchmarkValue\",\"fields\":[");
-        for (var index = 0; index < 128; index++)
+        for (int index = 0; index < 128; index++)
         {
             if (index != 0)
             {
@@ -549,7 +549,7 @@ public class AvroInlineValidationBenchmarks
         var unionMemberNestedSchema = (UnionSchema)AvroSchema.Parse(unionSchemaText.ToString());
         var unionMemberNestedValueSchema = (RecordSchema)unionMemberNestedSchema[1];
         var unionMemberNestedValue = new GenericRecord(unionMemberNestedValueSchema);
-        for (var index = 0; index < 128; index++)
+        for (int index = 0; index < 128; index++)
         {
             unionMemberNestedValue.Add($"field{index}", 1);
         }
@@ -748,7 +748,7 @@ public class AvroInlineValidationBenchmarks
             """;
         var unionMapSchema = (RecordSchema)AvroSchema.Parse(unionMapFieldMemberNestedSchemaText);
         var unionMapValues = new Dictionary<string, object>(1024);
-        for (var index = 0; index < 1023; index++)
+        for (int index = 0; index < 1023; index++)
         {
             unionMapValues.Add($"item-{index}", 1);
         }
@@ -863,8 +863,8 @@ public class AvroInlineValidationBenchmarks
             }
             """;
         var schema = AvroSchema.Parse(schemaText);
-        var payload = new byte[16];
-        for (var index = 0; index < 7; index++)
+        byte[] payload = new byte[16];
+        for (int index = 0; index < 7; index++)
         {
             payload[index * 2 + 1] = 2;
         }
@@ -890,7 +890,7 @@ public class AvroInlineValidationBenchmarks
               ]
             }
             """;
-        var payload = new byte[16];
+        byte[] payload = new byte[16];
         payload.AsSpan(0, 7).Fill(2);
         _recursivePrefixPayload = payload;
         _recursivePrefixValidator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
@@ -916,7 +916,7 @@ public class AvroInlineValidationBenchmarks
               }]
             }
             """;
-        var payload = new byte[8];
+        byte[] payload = new byte[8];
         payload.AsSpan(0, 7).Fill(2);
         _recursiveFieldRulePayload = payload;
         _recursiveFieldRuleValidator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));

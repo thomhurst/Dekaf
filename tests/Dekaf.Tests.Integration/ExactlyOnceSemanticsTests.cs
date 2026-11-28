@@ -17,18 +17,18 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
     public async Task TransactionOffsetCommit_Atomicity_OffsetsAndMessagesCommittedTogether()
     {
         // Arrange: Set up input and output topics, produce seed messages
-        var inputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var outputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var consumerGroupId = $"eos-atomic-group-{Guid.NewGuid():N}";
-        var txnId = $"eos-atomic-txn-{Guid.NewGuid():N}";
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string outputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string consumerGroupId = $"eos-atomic-group-{Guid.NewGuid():N}";
+        string txnId = $"eos-atomic-txn-{Guid.NewGuid():N}";
         const int messageCount = 3;
 
-        await using var seedProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> seedProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await seedProducer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -39,7 +39,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         }
 
         // Act: Consume-transform-produce with SendOffsetsToTransaction
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(consumerGroupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -47,7 +47,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
             .WithIsolationLevel(IsolationLevel.ReadCommitted)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        await using var txnProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> txnProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -57,12 +57,12 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         await txnProducer.InitTransactionsAsync();
         consumer.Subscribe(inputTopic);
 
-        var processedCount = 0;
+        int processedCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
-            await using var txn = txnProducer.BeginTransaction();
+            await using ITransaction<string, string> txn = txnProducer.BeginTransaction();
 
             // Produce transformed message to output topic
             await txn.ProduceAsync(new ProducerMessage<string, string>
@@ -73,8 +73,8 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
             }, CancellationToken.None);
 
             // Atomically commit consumer offsets as part of the transaction
-            var offsets = new[] { new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset + 1) };
-            var groupMetadata = consumer.ConsumerGroupMetadata
+            TopicPartitionOffset[] offsets = new[] { new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset + 1) };
+            ConsumerGroupMetadata groupMetadata = consumer.ConsumerGroupMetadata
                 ?? throw new InvalidOperationException("Consumer group metadata was unavailable after assignment.");
             await txn.SendOffsetsToTransactionAsync(offsets, groupMetadata);
             await txn.CommitAsync();
@@ -87,7 +87,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         }
 
         // Assert: Verify output topic has all transformed messages
-        await using var outputConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> outputConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"eos-atomic-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -99,7 +99,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         var outputMessages = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in outputConsumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in outputConsumer.ConsumeAsync(cts2.Token))
         {
             outputMessages.Add(msg);
             if (outputMessages.Count >= messageCount)
@@ -110,16 +110,16 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
 
         await Assert.That(outputMessages).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var msg = outputMessages.First(m => m.Key == $"atomic-key-{i}");
+            ConsumeResult<string, string> msg = outputMessages.First(m => m.Key == $"atomic-key-{i}");
             await Assert.That(msg.Value).IsEqualTo($"transformed-atomic-value-{i}");
         }
 
         // Assert: Verify consumer offsets were committed atomically --
         // a new consumer with the same group should have no messages left to consume.
         // Use generous timeouts — consumer group rebalance can take 30+ seconds on slow CI.
-        await using var resumeConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> resumeConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(consumerGroupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -129,7 +129,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         resumeConsumer.Subscribe(inputTopic);
 
         using var resumeCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var resumeResult = await resumeConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), resumeCts.Token);
+        ConsumeResult<string, string>? resumeResult = await resumeConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), resumeCts.Token);
 
         // Should be null because all offsets were atomically committed with the transaction
         await Assert.That(resumeResult).IsNull();
@@ -138,10 +138,10 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
     [Test]
     public async Task TransactionOffsetCommit_StaleGroupMetadata_AbortsAndProducerContinues()
     {
-        var inputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var consumerGroupId = $"eos-stale-group-{Guid.NewGuid():N}";
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string consumerGroupId = $"eos-stale-group-{Guid.NewGuid():N}";
 
-        await using var seedProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> seedProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -152,7 +152,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
             Value = "stale-value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(consumerGroupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -160,7 +160,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
             .WithIsolationLevel(IsolationLevel.ReadCommitted)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        await using var txnProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> txnProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"eos-stale-txn-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -171,11 +171,11 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         consumer.Subscribe(inputTopic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var msg = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token)
+        ConsumeResult<string, string> msg = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token)
             ?? throw new InvalidOperationException("The seed message was not consumed.");
-        var groupMetadata = consumer.ConsumerGroupMetadata
+        ConsumerGroupMetadata groupMetadata = consumer.ConsumerGroupMetadata
             ?? throw new InvalidOperationException("Consumer group metadata was unavailable after assignment.");
-        var offsets = new[] { new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset + 1) };
+        TopicPartitionOffset[] offsets = new[] { new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset + 1) };
 
         // The group metadata a member holds after the group moved on without it: the coordinator
         // rejects it as ILLEGAL_GENERATION (classic group, or a consumer group before v6) or
@@ -188,16 +188,16 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
             GroupInstanceId = groupMetadata.GroupInstanceId
         };
 
-        await using (var failed = txnProducer.BeginTransaction())
+        await using (ITransaction<string, string> failed = txnProducer.BeginTransaction())
         {
-            var exception = await Assert.That(() => failed.SendOffsetsToTransactionAsync(offsets, staleGroupMetadata).AsTask())
+            Errors.AbortableTransactionException? exception = await Assert.That(() => failed.SendOffsetsToTransactionAsync(offsets, staleGroupMetadata).AsTask())
                 .Throws<Errors.AbortableTransactionException>();
             await Assert.That(exception!.ErrorCode is Protocol.ErrorCode.IllegalGeneration
                 or Protocol.ErrorCode.StaleMemberEpoch).IsTrue();
             await failed.AbortAsync();
         }
 
-        await using (var next = txnProducer.BeginTransaction())
+        await using (ITransaction<string, string> next = txnProducer.BeginTransaction())
         {
             await next.SendOffsetsToTransactionAsync(offsets, groupMetadata);
             await next.CommitAsync();
@@ -206,8 +206,8 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         // The COMMIT marker reaches __consumer_offsets after EndTxn returns, and a plain OffsetFetch
         // omits the offset until it lands, so ask the broker for the stable offset instead.
         var partition = new TopicPartition(msg.Topic, msg.Partition);
-        await using var admin = KafkaContainer.CreateAdminClient();
-        var committed = await admin.ListConsumerGroupOffsetsAsync(
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> committed = await admin.ListConsumerGroupOffsetsAsync(
             new Dictionary<string, ListConsumerGroupOffsetsSpec>
             {
                 [consumerGroupId] = new() { TopicPartitions = [partition] }
@@ -222,11 +222,11 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
     {
         // Arrange: Produce multiple messages in a single transaction across the same topic.
         // A ReadCommitted consumer must never see a subset of a committed transaction's messages.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"eos-consistent-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"eos-consistent-{Guid.NewGuid():N}";
         const int messagesPerTxn = 5;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -236,9 +236,9 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         await producer.InitTransactionsAsync();
 
         // Produce batch 1: committed transaction with 5 messages
-        await using (var txn1 = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn1 = producer.BeginTransaction())
         {
-            for (var i = 0; i < messagesPerTxn; i++)
+            for (int i = 0; i < messagesPerTxn; i++)
             {
                 await txn1.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -252,9 +252,9 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         }
 
         // Produce batch 2: aborted transaction with 3 messages (should be invisible)
-        await using (var txn2 = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn2 = producer.BeginTransaction())
         {
-            for (var i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++)
             {
                 await txn2.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -268,9 +268,9 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         }
 
         // Produce batch 3: another committed transaction with 2 messages
-        await using (var txn3 = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn3 = producer.BeginTransaction())
         {
-            for (var i = 0; i < 2; i++)
+            for (int i = 0; i < 2; i++)
             {
                 await txn3.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -284,7 +284,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         }
 
         // Act: ReadCommitted consumer reads all available messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"eos-consistent-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -297,7 +297,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         const int expectedCommittedCount = messagesPerTxn + 2; // 5 from batch 1 + 2 from batch 3
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= expectedCommittedCount)
@@ -328,18 +328,18 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
     {
         // Arrange: Two independent transactional producers writing to the same topic/partition.
         // Each producer's transaction should be isolated -- committing one does not affect the other.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId1 = $"eos-iso-producer1-{Guid.NewGuid():N}";
-        var txnId2 = $"eos-iso-producer2-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId1 = $"eos-iso-producer1-{Guid.NewGuid():N}";
+        string txnId2 = $"eos-iso-producer2-{Guid.NewGuid():N}";
 
-        await using var producer1 = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer1 = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId1)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        await using var producer2 = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer2 = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId2)
             .WithAcks(Acks.All)
@@ -350,9 +350,9 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         await producer2.InitTransactionsAsync();
 
         // Act: Producer1 commits, Producer2 aborts -- both writing to same partition
-        await using (var txn1 = producer1.BeginTransaction())
+        await using (ITransaction<string, string> txn1 = producer1.BeginTransaction())
         {
-            for (var i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++)
             {
                 await txn1.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -366,9 +366,9 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
             await txn1.CommitAsync();
         }
 
-        await using (var txn2 = producer2.BeginTransaction())
+        await using (ITransaction<string, string> txn2 = producer2.BeginTransaction())
         {
-            for (var i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++)
             {
                 await txn2.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -383,9 +383,9 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         }
 
         // Then Producer2 commits a separate batch
-        await using (var txn2b = producer2.BeginTransaction())
+        await using (ITransaction<string, string> txn2b = producer2.BeginTransaction())
         {
-            for (var i = 0; i < 2; i++)
+            for (int i = 0; i < 2; i++)
             {
                 await txn2b.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -400,7 +400,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         }
 
         // Assert: ReadCommitted consumer sees only committed messages from both producers
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"eos-iso-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -413,7 +413,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         const int expectedCommittedCount = 5; // 3 from producer1 commit + 2 from producer2 second commit
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= expectedCommittedCount)
@@ -444,12 +444,12 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         // Arrange: Create a transactional producer, use it, dispose it, then create a new one
         // with the same transactional.id. The new producer should fence the old one's epoch
         // and be able to produce successfully.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var sharedTxnId = $"eos-fence-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string sharedTxnId = $"eos-fence-{Guid.NewGuid():N}";
 
         // First producer epoch: produce and commit
         {
-            await using var producer1 = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer1 = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithTransactionalId(sharedTxnId)
                 .WithAcks(Acks.All)
@@ -458,7 +458,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
 
             await producer1.InitTransactionsAsync();
 
-            await using (var txn = producer1.BeginTransaction())
+            await using (ITransaction<string, string> txn = producer1.BeginTransaction())
             {
                 await txn.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -477,7 +477,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         await Task.Delay(2000);
 
         // Second producer with same transactional.id -- bumps epoch, fencing first producer
-        await using var producer2 = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer2 = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(sharedTxnId)
             .WithAcks(Acks.All)
@@ -487,7 +487,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         await producer2.InitTransactionsAsync();
 
         // The second producer should successfully produce after fencing the first
-        await using (var txn2 = producer2.BeginTransaction())
+        await using (ITransaction<string, string> txn2 = producer2.BeginTransaction())
         {
             await txn2.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -500,7 +500,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
 
         // Third producer with same transactional.id -- bumps epoch again
         // (while producer2 is still alive but idle)
-        await using var producer3 = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer3 = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(sharedTxnId)
             .WithAcks(Acks.All)
@@ -509,7 +509,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
 
         await producer3.InitTransactionsAsync();
 
-        await using (var txn3 = producer3.BeginTransaction())
+        await using (ITransaction<string, string> txn3 = producer3.BeginTransaction())
         {
             await txn3.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -521,7 +521,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         }
 
         // Assert: All three committed messages should be visible
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"eos-fence-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -533,7 +533,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 3)
@@ -544,9 +544,9 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
 
         await Assert.That(messages).Count().IsEqualTo(3);
 
-        var hasEpoch1 = messages.Any(m => m.Key == "epoch1-key" && m.Value == "epoch1-value");
-        var hasEpoch2 = messages.Any(m => m.Key == "epoch2-key" && m.Value == "epoch2-value");
-        var hasEpoch3 = messages.Any(m => m.Key == "epoch3-key" && m.Value == "epoch3-value");
+        bool hasEpoch1 = messages.Any(m => m.Key == "epoch1-key" && m.Value == "epoch1-value");
+        bool hasEpoch2 = messages.Any(m => m.Key == "epoch2-key" && m.Value == "epoch2-value");
+        bool hasEpoch3 = messages.Any(m => m.Key == "epoch3-key" && m.Value == "epoch3-value");
 
         await Assert.That(hasEpoch1).IsTrue();
         await Assert.That(hasEpoch2).IsTrue();
@@ -559,19 +559,19 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         // Arrange: Full consume-transform-produce pipeline with exactly-once guarantees.
         // Verifies that even when processing multiple messages, each is transformed exactly once
         // and the output topic contains no duplicates.
-        var inputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var outputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var consumerGroupId = $"eos-ctp-nodup-group-{Guid.NewGuid():N}";
-        var txnId = $"eos-ctp-nodup-txn-{Guid.NewGuid():N}";
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string outputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string consumerGroupId = $"eos-ctp-nodup-group-{Guid.NewGuid():N}";
+        string txnId = $"eos-ctp-nodup-txn-{Guid.NewGuid():N}";
         const int messageCount = 10;
 
         // Produce input messages with unique identifiers
-        await using var seedProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> seedProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await seedProducer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -582,7 +582,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         }
 
         // Act: Consume-transform-produce with per-message transactions and offset commits
-        await using var pipelineConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> pipelineConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(consumerGroupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -590,7 +590,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
             .WithIsolationLevel(IsolationLevel.ReadCommitted)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        await using var txnProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> txnProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -600,15 +600,15 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         await txnProducer.InitTransactionsAsync();
         pipelineConsumer.Subscribe(inputTopic);
 
-        var processedCount = 0;
+        int processedCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in pipelineConsumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in pipelineConsumer.ConsumeAsync(cts.Token))
         {
-            await using var txn = txnProducer.BeginTransaction();
+            await using ITransaction<string, string> txn = txnProducer.BeginTransaction();
 
             // Transform: uppercase the value
-            var transformedValue = msg.Value.ToUpperInvariant();
+            string transformedValue = msg.Value.ToUpperInvariant();
 
             await txn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -618,7 +618,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
             }, CancellationToken.None);
 
             // Commit consumer offset atomically with the produced message
-            var offsets = new[] { new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset + 1) };
+            TopicPartitionOffset[] offsets = new[] { new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset + 1) };
             await txn.SendOffsetsToTransactionAsync(offsets, consumerGroupId);
             await txn.CommitAsync();
 
@@ -630,7 +630,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         }
 
         // Assert: Verify output topic has exactly the right number of unique transformed messages
-        await using var outputConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> outputConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"eos-ctp-nodup-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -642,7 +642,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         var outputMessages = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in outputConsumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in outputConsumer.ConsumeAsync(cts2.Token))
         {
             outputMessages.Add(msg);
             if (outputMessages.Count >= messageCount)
@@ -658,9 +658,9 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         var uniqueKeys = outputMessages.Select(m => m.Key).Distinct().ToList();
         await Assert.That(uniqueKeys).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var msg = outputMessages.First(m => m.Key == $"input-{i}");
+            ConsumeResult<string, string> msg = outputMessages.First(m => m.Key == $"input-{i}");
             await Assert.That(msg.Value).IsEqualTo($"PAYLOAD-{i}");
         }
 
@@ -669,7 +669,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         await Assert.That(uniqueValues).Count().IsEqualTo(messageCount);
 
         // Verify consumer group offsets are committed -- re-reading with same group yields nothing
-        await using var rereadConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> rereadConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(consumerGroupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -679,7 +679,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         rereadConsumer.Subscribe(inputTopic);
 
         using var rereadCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var rereadResult = await rereadConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), rereadCts.Token);
+        ConsumeResult<string, string>? rereadResult = await rereadConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), rereadCts.Token);
 
         await Assert.That(rereadResult).IsNull();
     }
@@ -690,15 +690,15 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         // Issue #3796: the previous owner committed offsets for partition 1 inside a transaction
         // that is still open. The next owner must keep delivering partition 0 past its request
         // timeout instead of failing the poll, and pick partition 1 up once the transaction ends.
-        var inputTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var consumerGroupId = $"eos-unstable-group-{Guid.NewGuid():N}";
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string consumerGroupId = $"eos-unstable-group-{Guid.NewGuid():N}";
 
-        await using (var seedProducer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> seedProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync())
         {
-            foreach (var (partition, value) in new[] { (0, "p0-0"), (1, "p1-0"), (1, "p1-1") })
+            foreach ((int partition, string? value) in new[] { (0, "p0-0"), (1, "p1-0"), (1, "p1-1") })
             {
                 await seedProducer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -710,7 +710,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
             }
         }
 
-        await using var txnProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> txnProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"eos-unstable-txn-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -719,8 +719,8 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         await txnProducer.InitTransactionsAsync();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-        await using var transaction = txnProducer.BeginTransaction();
-        await using (var previousOwner = await Kafka.CreateConsumer<string, string>()
+        await using ITransaction<string, string> transaction = txnProducer.BeginTransaction();
+        await using (IKafkaConsumer<string, string> previousOwner = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(consumerGroupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -732,7 +732,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
             previousOwner.Subscribe(inputTopic);
             _ = await previousOwner.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token)
                 ?? throw new InvalidOperationException("The previous owner consumed nothing.");
-            var groupMetadata = previousOwner.ConsumerGroupMetadata
+            ConsumerGroupMetadata groupMetadata = previousOwner.ConsumerGroupMetadata
                 ?? throw new InvalidOperationException("Consumer group metadata was unavailable after assignment.");
             await transaction.SendOffsetsToTransactionAsync(
                 [new TopicPartitionOffset(inputTopic, 1, 1)],
@@ -740,7 +740,7 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
         }
 
         const int requestTimeoutMs = 3_000;
-        await using var nextOwner = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> nextOwner = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(consumerGroupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -751,17 +751,17 @@ public sealed class ExactlyOnceSemanticsTests(KafkaTestContainer kafka) : Transa
             .BuildAsync();
         nextOwner.Subscribe(inputTopic);
 
-        var first = await nextOwner.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? first = await nextOwner.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
         await Assert.That(first?.Value).IsEqualTo("p0-0");
 
         // Longer than the request timeout: partition 1 is still unreadable, and polling neither
         // throws nor delivers from it.
-        var whileOpen = await nextOwner.ConsumeOneAsync(TimeSpan.FromMilliseconds(2 * requestTimeoutMs), cts.Token);
+        ConsumeResult<string, string>? whileOpen = await nextOwner.ConsumeOneAsync(TimeSpan.FromMilliseconds(2 * requestTimeoutMs), cts.Token);
         await Assert.That(whileOpen).IsNull();
 
         await transaction.CommitAsync();
 
-        var resumed = await nextOwner.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? resumed = await nextOwner.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
         await Assert.That(resumed?.Partition).IsEqualTo(1);
         await Assert.That(resumed?.Offset).IsEqualTo(1L);
         await Assert.That(resumed?.Value).IsEqualTo("p1-1");

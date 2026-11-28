@@ -31,9 +31,9 @@ public class PartitionedOffsetFragmentationBenchmarks
     [Benchmark]
     public TopicPartitionOffset? AlternatingCompletion()
     {
-        var previousCheckpoint = _lane.GetCommitOffset()?.Offset;
-        var batch = _lane.CreateCompletionBatch(RecordCount);
-        for (var index = 0; index < _records.Length; index++)
+        long? previousCheckpoint = _lane.GetCommitOffset()?.Offset;
+        OffsetCompletionBatch? batch = _lane.CreateCompletionBatch(RecordCount);
+        for (int index = 0; index < _records.Length; index++)
         {
             _offset += 2;
             var record = new ConsumeResult<string, string>("fragmentation", 0, _offset,
@@ -46,7 +46,7 @@ public class PartitionedOffsetFragmentationBenchmarks
 
         _lane.EndBatch(batch, RecordCount);
 
-        for (var index = 1; index < _records.Length; index += 2)
+        for (int index = 1; index < _records.Length; index += 2)
         {
             _lane.MarkProcessed(_records[index]);
         }
@@ -56,12 +56,12 @@ public class PartitionedOffsetFragmentationBenchmarks
             throw new InvalidOperationException("Completion advanced past an unfinished predecessor.");
         }
 
-        for (var index = 0; index < _records.Length; index += 2)
+        for (int index = 0; index < _records.Length; index += 2)
         {
             _lane.MarkProcessed(_records[index]);
         }
 
-        var checkpoint = _lane.GetCommitOffset();
+        TopicPartitionOffset? checkpoint = _lane.GetCommitOffset();
         if (checkpoint?.Offset != _records[^1].Offset + 1)
         {
             throw new InvalidOperationException("The completed window did not advance its checkpoint.");

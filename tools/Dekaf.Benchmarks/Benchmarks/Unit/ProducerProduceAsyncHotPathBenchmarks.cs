@@ -80,9 +80,9 @@ public class ProducerProduceAsyncHotPathBenchmarks
 
         _accumulator = _producer.RecordAccumulator;
 
-        var value = new string('x', 100);
+        string value = new string('x', 100);
         _messages = new ProducerMessage<string, string>[ProducesPerInvoke];
-        for (var i = 0; i < _messages.Length; i++)
+        for (int i = 0; i < _messages.Length; i++)
         {
             _messages[i] = new ProducerMessage<string, string>
             {
@@ -92,7 +92,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
             };
         }
 
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
             ProduceBatch();
         }
@@ -107,7 +107,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = ProducesPerInvoke)]
     public void ProduceBatch()
     {
-        for (var i = 0; i < ProducesPerInvoke; i++)
+        for (int i = 0; i < ProducesPerInvoke; i++)
         {
             _pending[i] = _producer.ProduceAsync(_messages[i]);
         }
@@ -115,9 +115,9 @@ public class ProducerProduceAsyncHotPathBenchmarks
         // Seal and complete the batches on this thread; no continuation is registered, so
         // completing the pooled sources schedules nothing. GetResult returns each source to its
         // pool. The loop normally finishes in one pass: LingerMs = 0 seals every open batch.
-        for (var i = 0; i < ProducesPerInvoke; i++)
+        for (int i = 0; i < ProducesPerInvoke; i++)
         {
-            var pending = _pending[i];
+            ValueTask<RecordMetadata> pending = _pending[i];
             while (!pending.IsCompleted)
             {
                 CompletePublishedBatches();
@@ -132,14 +132,14 @@ public class ProducerProduceAsyncHotPathBenchmarks
     {
         // The linger loop is stopped with the senders; seal the expired (LingerMs = 0) batches
         // here so awaited produces complete.
-        var expire = _accumulator.ExpireLingerAsync(CancellationToken.None);
+        ValueTask expire = _accumulator.ExpireLingerAsync(CancellationToken.None);
         if (!expire.IsCompletedSuccessfully)
         {
             expire.AsTask().GetAwaiter().GetResult();
         }
 
-        var timestamp = DateTimeOffset.UnixEpoch;
-        while (_accumulator.TryDrainPublishedBatch(out var batch))
+        DateTimeOffset timestamp = DateTimeOffset.UnixEpoch;
+        while (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
         {
             _accumulator.MarkBatchDeliveryComplete(batch);
             batch.CompleteSend(0, timestamp);
@@ -152,7 +152,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
     private static void SeedMetadata(KafkaProducer<string, string> producer, int partitionCount)
     {
         var partitions = new PartitionMetadata[partitionCount];
-        for (var partition = 0; partition < partitionCount; partition++)
+        for (int partition = 0; partition < partitionCount; partition++)
         {
             partitions[partition] = new PartitionMetadata
             {
@@ -164,7 +164,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
             };
         }
 
-        var metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers =

@@ -42,8 +42,8 @@ public class PartitionedBackpressureBenchmarks
         // Bind the real routing/capacity paths without adding production visibility or
         // a benchmark-only seam. Reflection stays in setup; private member renames fail
         // here before measurement, so update these bindings when those members change.
-        var runtimeType = _runtime.GetType();
-        var capacityAvailable = runtimeType.GetMethod("OnLaneCapacityAvailable", BindingFlags.Instance | BindingFlags.NonPublic)!
+        Type runtimeType = _runtime.GetType();
+        Action<PartitionLane<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>> capacityAvailable = runtimeType.GetMethod("OnLaneCapacityAvailable", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Action<PartitionLane<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>>(_runtime);
         var partition = new TopicPartition("backpressure", 0);
         _lane = new(partition, Capacity, static (_, _) => default, capacityAvailable, static (_, error) => throw error);
@@ -52,7 +52,7 @@ public class PartitionedBackpressureBenchmarks
         _route = runtimeType.GetMethod("RouteBatchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Func<ConsumeBatch<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>, CancellationToken, ValueTask>>(_runtime);
         _records = new Record[Count];
-        for (var index = 0; index < Count; index++)
+        for (int index = 0; index < Count; index++)
         {
             _records[index] = new Record { OffsetDelta = index, Key = new byte[8], Value = new byte[128] };
         }
@@ -86,9 +86,9 @@ public class PartitionedBackpressureBenchmarks
         else
         {
             _route(batch, _lifetime.Token).GetAwaiter().GetResult();
-            for (var index = 0; index < Count; index++)
+            for (int index = 0; index < Count; index++)
             {
-                if (!_lane.TryReadMessage(out var record))
+                if (!_lane.TryReadMessage(out ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> record))
                 {
                     throw new InvalidOperationException("Missing record");
                 }
@@ -128,7 +128,7 @@ public class PartitionedBackpressureBenchmarks
                 return;
             }
 
-            for (var index = 0; index < Count; index++)
+            for (int index = 0; index < Count; index++)
             {
                 ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> record;
                 while (!_lane.TryReadMessage(out record))

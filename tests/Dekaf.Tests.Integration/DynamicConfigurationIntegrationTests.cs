@@ -24,8 +24,8 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
     public async Task Admin_IncrementalAlterConfigs_VisibleToDescribeConfigs(
         CancellationToken cancellationToken)
     {
-        var topic = await CreateTopicAsync(HighMaxMessageBytes, cancellationToken).ConfigureAwait(false);
-        await using var admin = kafka.CreateAdminClient();
+        string topic = await CreateTopicAsync(HighMaxMessageBytes, cancellationToken).ConfigureAwait(false);
+        await using IAdminClient admin = kafka.CreateAdminClient();
 
         await SetTopicConfigAsync(
             admin,
@@ -34,7 +34,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
             LowMaxMessageBytes.ToString(),
             cancellationToken).ConfigureAwait(false);
 
-        var value = await GetTopicConfigAsync(
+        string? value = await GetTopicConfigAsync(
             admin,
             topic,
             "max.message.bytes",
@@ -47,13 +47,13 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
     public async Task Producer_MaxMessageBytesLoweredMidRun_OversizedRecordsFailCleanly_UndersizedContinue(
         CancellationToken cancellationToken)
     {
-        var topic = await CreateTopicAsync(HighMaxMessageBytes, cancellationToken).ConfigureAwait(false);
-        await using var producer = await CreateByteProducerAsync(cancellationToken).ConfigureAwait(false);
-        await using var admin = kafka.CreateAdminClient();
-        var largeMessage = new byte[LargeMessageSize];
-        var smallMessage = new byte[SmallMessageSize];
+        string topic = await CreateTopicAsync(HighMaxMessageBytes, cancellationToken).ConfigureAwait(false);
+        await using IKafkaProducer<byte[], byte[]> producer = await CreateByteProducerAsync(cancellationToken).ConfigureAwait(false);
+        await using IAdminClient admin = kafka.CreateAdminClient();
+        byte[] largeMessage = new byte[LargeMessageSize];
+        byte[] smallMessage = new byte[SmallMessageSize];
 
-        var initial = await producer.ProduceAsync(topic, null, largeMessage, cancellationToken)
+        RecordMetadata initial = await producer.ProduceAsync(topic, null, largeMessage, cancellationToken)
             .ConfigureAwait(false);
         await SetTopicConfigAsync(
             admin,
@@ -69,13 +69,13 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
         // rejects the oversized record while its concurrently produced undersized partner keeps
         // being delivered; each accepted pair is a real append and shifts later offsets.
         var stopwatch = Stopwatch.StartNew();
-        var acceptedPairs = 0;
+        int acceptedPairs = 0;
         ProduceException exception;
         RecordMetadata valid;
         while (true)
         {
-            var oversizedTask = producer.ProduceAsync(topic, null, largeMessage, cancellationToken).AsTask();
-            var validTask = producer.ProduceAsync(topic, null, smallMessage, cancellationToken).AsTask();
+            Task<RecordMetadata> oversizedTask = producer.ProduceAsync(topic, null, largeMessage, cancellationToken).AsTask();
+            Task<RecordMetadata> validTask = producer.ProduceAsync(topic, null, smallMessage, cancellationToken).AsTask();
             try
             {
                 await oversizedTask.ConfigureAwait(false);
@@ -97,10 +97,10 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
             }
         }
 
-        var sentinel = await producer.ProduceAsync(topic, null, smallMessage, cancellationToken)
+        RecordMetadata sentinel = await producer.ProduceAsync(topic, null, smallMessage, cancellationToken)
             .ConfigureAwait(false);
 
-        var expectedValidOffset = 1 + acceptedPairs * 2L;
+        long expectedValidOffset = 1 + acceptedPairs * 2L;
         await Assert.That(initial.Offset).IsEqualTo(0);
         await Assert.That(exception.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
         await Assert.That(exception.Topic).IsEqualTo(topic);
@@ -109,7 +109,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
         await Assert.That(sentinel.Offset).IsEqualTo(expectedValidOffset + 1);
 
         var expectedSizes = new List<int> { LargeMessageSize };
-        for (var pair = 0; pair < acceptedPairs; pair++)
+        for (int pair = 0; pair < acceptedPairs; pair++)
         {
             expectedSizes.Add(LargeMessageSize);
             expectedSizes.Add(SmallMessageSize);
@@ -125,12 +125,12 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
     public async Task Producer_MaxMessageBytesRaisedMidRun_LargerRecordsAccepted(
         CancellationToken cancellationToken)
     {
-        var topic = await CreateTopicAsync(LowMaxMessageBytes, cancellationToken).ConfigureAwait(false);
-        await using var producer = await CreateByteProducerAsync(cancellationToken).ConfigureAwait(false);
-        await using var admin = kafka.CreateAdminClient();
-        var largeMessage = new byte[LargeMessageSize];
+        string topic = await CreateTopicAsync(LowMaxMessageBytes, cancellationToken).ConfigureAwait(false);
+        await using IKafkaProducer<byte[], byte[]> producer = await CreateByteProducerAsync(cancellationToken).ConfigureAwait(false);
+        await using IAdminClient admin = kafka.CreateAdminClient();
+        byte[] largeMessage = new byte[LargeMessageSize];
 
-        var exception = await Assert.That(async () =>
+        ProduceException? exception = await Assert.That(async () =>
                 await producer.ProduceAsync(topic, null, largeMessage, cancellationToken).ConfigureAwait(false))
             .Throws<ProduceException>();
         await SetTopicConfigAsync(
@@ -143,7 +143,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
         // DescribeConfigs reflects the raised limit before the partition leader applies it to
         // produce validation, so the first large produce can still be rejected. Rejected records
         // are never appended, which keeps the accepted record's expected offset at 0.
-        var accepted = await ProduceUntilAcceptedAsync(producer, topic, largeMessage, cancellationToken)
+        RecordMetadata accepted = await ProduceUntilAcceptedAsync(producer, topic, largeMessage, cancellationToken)
             .ConfigureAwait(false);
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
@@ -157,12 +157,12 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
         CancellationToken cancellationToken)
     {
         const int stoppedFollowerId = 2;
-        var topic = await kafka.CreateReplicatedTopicAsync(minInSyncReplicas: 1).ConfigureAwait(false);
+        string topic = await kafka.CreateReplicatedTopicAsync(minInSyncReplicas: 1).ConfigureAwait(false);
         using var logs = new CapturingLoggerProvider();
-        using var loggerFactory = LoggerFactory.Create(builder => builder
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder
             .SetMinimumLevel(LogLevel.Debug)
             .AddProvider(logs));
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"dynamic-min-isr-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -173,16 +173,16 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
             .WithReconnectBackoffMax(TimeSpan.FromMilliseconds(250))
             .WithLoggerFactory(loggerFactory)
             .BuildAsync(cancellationToken).ConfigureAwait(false);
-        await using var admin = kafka.CreateAdminClient();
+        await using IAdminClient admin = kafka.CreateAdminClient();
 
-        var followerStopped = false;
+        bool followerStopped = false;
         try
         {
-            var initial = await producer.ProduceAsync(topic, "0", "0", cancellationToken).ConfigureAwait(false);
+            RecordMetadata initial = await producer.ProduceAsync(topic, "0", "0", cancellationToken).ConfigureAwait(false);
             await kafka.StopBrokerAsync(stoppedFollowerId, cancellationToken).ConfigureAwait(false);
             followerStopped = true;
             await kafka.WaitForInSyncReplicasAsync(topic, 2, cancellationToken).ConfigureAwait(false);
-            var beforeRaise = await producer.ProduceAsync(topic, "1", "1", cancellationToken)
+            RecordMetadata beforeRaise = await producer.ProduceAsync(topic, "1", "1", cancellationToken)
                 .ConfigureAwait(false);
 
             await SetTopicConfigAsync(
@@ -191,12 +191,12 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
                 "min.insync.replicas",
                 "3",
                 cancellationToken).ConfigureAwait(false);
-            var failure = await WaitForMinIsrFailureAsync(
+            MinIsrFailure failure = await WaitForMinIsrFailureAsync(
                 producer,
                 topic,
                 beforeRaise.Offset,
                 cancellationToken).ConfigureAwait(false);
-            var replicaError = GetReplicaError(logs);
+            ErrorCode? replicaError = GetReplicaError(logs);
 
             await SetTopicConfigAsync(
                 admin,
@@ -204,7 +204,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
                 "min.insync.replicas",
                 "2",
                 cancellationToken).ConfigureAwait(false);
-            var recovered = await WaitForProduceSuccessAsync(
+            RecordMetadata recovered = await WaitForProduceSuccessAsync(
                 producer,
                 topic,
                 failure.NextValue,
@@ -233,8 +233,8 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
 
     private async Task<string> CreateTopicAsync(int maxMessageBytes, CancellationToken cancellationToken)
     {
-        var topic = $"dynamic-config-{Guid.NewGuid():N}";
-        await using var admin = kafka.CreateAdminClient();
+        string topic = $"dynamic-config-{Guid.NewGuid():N}";
+        await using IAdminClient admin = kafka.CreateAdminClient();
         await admin.CreateTopicsAsync([
             new NewTopic
             {
@@ -348,7 +348,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
         string name,
         CancellationToken cancellationToken)
     {
-        var configs = await admin.DescribeConfigsAsync([resource], cancellationToken: cancellationToken)
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await admin.DescribeConfigsAsync([resource], cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         return configs[resource].First(entry => entry.Name == name).Value;
     }
@@ -358,7 +358,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
         IReadOnlyList<int> expectedSizes,
         CancellationToken cancellationToken)
     {
-        await using var consumer = await Kafka.CreateConsumer<byte[], byte[]>()
+        await using IKafkaConsumer<byte[], byte[]> consumer = await Kafka.CreateConsumer<byte[], byte[]>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithGroupId($"dynamic-config-oracle-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -366,9 +366,9 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
             .BuildAsync(cancellationToken).ConfigureAwait(false);
         consumer.Assign(new TopicPartition(topic, 0));
 
-        for (var index = 0; index < expectedSizes.Count; index++)
+        for (int index = 0; index < expectedSizes.Count; index++)
         {
-            var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cancellationToken)
+            ConsumeResult<byte[], byte[]>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cancellationToken)
                 .ConfigureAwait(false);
             if (record is null)
             {
@@ -379,7 +379,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
             await Assert.That(record.Value.Value.Length).IsEqualTo(expectedSizes[index]);
         }
 
-        var unexpected = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), cancellationToken)
+        ConsumeResult<byte[], byte[]>? unexpected = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), cancellationToken)
             .ConfigureAwait(false);
         await Assert.That(unexpected).IsNull();
     }
@@ -391,14 +391,14 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
         CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
-        var value = checked((int)(initialOffset + 1));
-        var lastSuccessfulOffset = initialOffset;
+        int value = checked((int)(initialOffset + 1));
+        long lastSuccessfulOffset = initialOffset;
         while (stopwatch.Elapsed < TimeSpan.FromSeconds(15))
         {
-            var payload = value.ToString();
+            string payload = value.ToString();
             try
             {
-                var metadata = await producer.ProduceAsync(topic, payload, payload, cancellationToken)
+                RecordMetadata metadata = await producer.ProduceAsync(topic, payload, payload, cancellationToken)
                     .ConfigureAwait(false);
                 lastSuccessfulOffset = metadata.Offset;
                 value++;
@@ -419,7 +419,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
         CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
-        var payload = value.ToString();
+        string payload = value.ToString();
         while (stopwatch.Elapsed < TimeSpan.FromSeconds(15))
         {
             try
@@ -438,9 +438,9 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
 
     private static ErrorCode? GetReplicaError(CapturingLoggerProvider logs)
     {
-        foreach (var entry in logs.Entries)
+        foreach (CapturedLogEntry entry in logs.Entries)
         {
-            if (entry.TryGetProperty<ErrorCode>("ErrorCode", out var errorCode)
+            if (entry.TryGetProperty<ErrorCode>("ErrorCode", out ErrorCode errorCode)
                 && errorCode is ErrorCode.NotEnoughReplicas or ErrorCode.NotEnoughReplicasAfterAppend)
             {
                 return errorCode;

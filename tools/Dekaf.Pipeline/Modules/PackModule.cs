@@ -18,23 +18,23 @@ public partial class PackModule : Module<List<PackedProject>>
 {
     protected override async Task<List<PackedProject>> ExecuteAsync(IModuleContext context, CancellationToken cancellationToken)
     {
-        var versionModule = await context.GetModule<GenerateVersionModule>();
-        var version = versionModule.ValueOrDefault?.SemVer ?? "1.0.0";
+        ModuleResult<VersionInfo> versionModule = await context.GetModule<GenerateVersionModule>();
+        string version = versionModule.ValueOrDefault?.SemVer ?? "1.0.0";
 
         var packedProjects = new List<PackedProject>();
-        var sourceDirectory = Path.Combine((await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.Path, "src");
-        var projectFiles = Directory
+        string sourceDirectory = Path.Combine((await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.Path, "src");
+        IOrderedEnumerable<string> projectFiles = Directory
             .EnumerateFiles(sourceDirectory, "*.csproj", SearchOption.AllDirectories)
             .Order(StringComparer.Ordinal);
 
-        foreach (var projectFile in projectFiles)
+        foreach (string projectFile in projectFiles)
         {
-            var projectName = Path.GetFileNameWithoutExtension(projectFile);
+            string projectName = Path.GetFileNameWithoutExtension(projectFile);
 
             // Directory.Build.targets appends a project's PrereleaseLabel to its package version. The
             // upload looks packages up by file name, so the same version is derived here.
-            var label = PrereleaseLabelRegex().Match(await File.ReadAllTextAsync(projectFile, cancellationToken));
-            var packageVersion = label.Success ? $"{version}-{label.Groups[1].Value}" : version;
+            Match label = PrereleaseLabelRegex().Match(await File.ReadAllTextAsync(projectFile, cancellationToken));
+            string packageVersion = label.Success ? $"{version}-{label.Groups[1].Value}" : version;
 
             await context.Tools.DotNet.PackAsync(new DotNetPackOptions
             {

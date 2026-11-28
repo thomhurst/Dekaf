@@ -41,23 +41,23 @@ public class InflightTrackingBenchmarks
         });
 
         _partitions = new TopicPartition[PartitionCount];
-        for (var i = 0; i < PartitionCount; i++)
+        for (int i = 0; i < PartitionCount; i++)
         {
             _partitions[i] = new TopicPartition("bench-topic", i);
         }
 
         // Warmup: populate ConcurrentDictionary entries and pool
-        for (var i = 0; i < 1000; i++)
+        for (int i = 0; i < 1000; i++)
         {
-            var tp = _partitions[i % PartitionCount];
-            var entry = _tracker.Register(tp, i * 100, 100);
+            TopicPartition tp = _partitions[i % PartitionCount];
+            InflightEntry entry = _tracker.Register(tp, i * 100, 100);
             _tracker.Complete(entry);
         }
 
         // Every partition restarted under the published producer state, as after the first send.
         _producerState = new ProducerIdAndEpoch(1234, 0);
         _accumulator.PublishProducerState(_producerState);
-        foreach (var tp in _partitions)
+        foreach (TopicPartition tp in _partitions)
         {
             _accumulator.GetAndIncrementSequence(tp, 1, _producerState, out _);
         }
@@ -79,10 +79,10 @@ public class InflightTrackingBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public void RegisterAndComplete()
     {
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
-            var tp = _partitions[i % PartitionCount];
-            var entry = _tracker.Register(tp, i * 100, 100);
+            TopicPartition tp = _partitions[i % PartitionCount];
+            InflightEntry entry = _tracker.Register(tp, i * 100, 100);
             _tracker.Complete(entry);
         }
     }
@@ -94,9 +94,9 @@ public class InflightTrackingBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public void GetAndIncrementSequence()
     {
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
-            var tp = _partitions[i % PartitionCount];
+            TopicPartition tp = _partitions[i % PartitionCount];
             _accumulator.GetAndIncrementSequence(tp, 100);
         }
     }
@@ -111,9 +111,9 @@ public class InflightTrackingBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public void GetAndIncrementSequence_CurrentProducerState()
     {
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
-            var tp = _partitions[i % PartitionCount];
+            TopicPartition tp = _partitions[i % PartitionCount];
             _accumulator.GetAndIncrementSequence(tp, 100, _producerState, out _);
         }
     }
@@ -127,10 +127,10 @@ public class InflightTrackingBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public int GetAndIncrementSequence_AcrossSequenceWrap()
     {
-        var last = 0;
-        for (var i = 0; i < 100; i++)
+        int last = 0;
+        for (int i = 0; i < 100; i++)
         {
-            var tp = _partitions[i % PartitionCount];
+            TopicPartition tp = _partitions[i % PartitionCount];
             last = _accumulator.GetAndIncrementSequence(tp, SequenceWrapStride, _producerState, out _);
         }
 
@@ -146,13 +146,13 @@ public class InflightTrackingBenchmarks
     public void RegisterBurst_PoolExhaustion()
     {
         // Register 1100 entries without completing (exceeds default pool size of 1024)
-        for (var i = 0; i < 1100; i++)
+        for (int i = 0; i < 1100; i++)
         {
-            var tp = _partitions[i % PartitionCount];
+            TopicPartition tp = _partitions[i % PartitionCount];
             _burstEntries[i] = _tracker.Register(tp, i * 100, 100);
         }
 
-        for (var i = 0; i < 1100; i++)
+        for (int i = 0; i < 1100; i++)
         {
             _tracker.Complete(_burstEntries[i]);
         }

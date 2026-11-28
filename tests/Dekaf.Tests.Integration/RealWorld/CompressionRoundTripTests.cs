@@ -17,9 +17,9 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
     [Arguments(9)]
     public async Task Gzip_SingleMessage_RoundTripPreservesData(int? compressionLevel)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseGzipCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory());
@@ -28,7 +28,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
             builder.WithCompressionLevel(compressionLevel.Value);
         }
 
-        await using var producer = await builder.BuildAsync();
+        await using IKafkaProducer<string, string> producer = await builder.BuildAsync();
 
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -37,7 +37,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
             Value = "gzip-compressed-value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"gzip-test-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -46,7 +46,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("gzip-key");
@@ -56,10 +56,10 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task Gzip_BatchOfMessages_AllPreserved()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int messageCount = 50;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseGzipCompression()
             .WithLinger(TimeSpan.FromMilliseconds(10)) // Encourage batching for better compression
@@ -68,7 +68,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
 
         // Produce many messages to test batch-level compression
         var pendingTasks = new List<ValueTask<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -78,12 +78,12 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
             }, CancellationToken.None));
         }
 
-        foreach (var task in pendingTasks)
+        foreach (ValueTask<RecordMetadata> task in pendingTasks)
         {
             await task;
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"gzip-batch-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -94,7 +94,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -105,9 +105,9 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
 
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var msg = messages.First(m => m.Key == $"batch-key-{i}");
+            ConsumeResult<string, string> msg = messages.First(m => m.Key == $"batch-key-{i}");
             await Assert.That(msg.Value).StartsWith($"batch-compressed-value-{i}-");
         }
     }
@@ -115,10 +115,10 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task Gzip_LargeMessage_CompressesAndDecompresses()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var largeValue = new string('A', 50_000); // 50KB of highly compressible data
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string largeValue = new string('A', 50_000); // 50KB of highly compressible data
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseGzipCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -131,7 +131,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
             Value = largeValue
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"gzip-large-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -140,7 +140,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo(largeValue);
@@ -150,9 +150,9 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task Gzip_WithHeaders_HeadersPreservedWithCompression()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseGzipCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -173,7 +173,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
             Headers = headers
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"gzip-headers-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -182,12 +182,12 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Headers.Count).IsGreaterThanOrEqualTo(3);
 
-        var contentType = result.Value.Headers.First(h => h.Key == "content-type");
+        Header contentType = result.Value.Headers.First(h => h.Key == "content-type");
         await Assert.That(contentType.GetValueAsString()).IsEqualTo("application/json");
     }
 
@@ -195,10 +195,10 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
     public async Task Gzip_HighThroughputPreset_CompressesEfficiently()
     {
         // ForHighThroughput preset with explicit compression
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         const int messageCount = 100;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .ForHighThroughput()
             .UseGzipCompression()
@@ -206,7 +206,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
             .BuildAsync();
 
         var pendingTasks = new List<ValueTask<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -216,12 +216,12 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
             }, CancellationToken.None));
         }
 
-        foreach (var task in pendingTasks)
+        foreach (ValueTask<RecordMetadata> task in pendingTasks)
         {
             await task;
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"gzip-ht-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -232,7 +232,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -247,9 +247,9 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task Gzip_MixedMessageSizes_AllDecompressCorrectly()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseGzipCompression()
             .WithLinger(TimeSpan.FromMilliseconds(50)) // Batch them together
@@ -267,7 +267,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
         };
 
         var tasks = new List<ValueTask<RecordMetadata>>();
-        foreach (var (key, value) in expectedMessages)
+        foreach ((string key, string value) in expectedMessages)
         {
             tasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -277,12 +277,12 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
             }, CancellationToken.None));
         }
 
-        foreach (var task in tasks)
+        foreach (ValueTask<RecordMetadata> task in tasks)
         {
             await task;
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"gzip-mixed-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -293,7 +293,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= expectedMessages.Count)
@@ -304,7 +304,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
 
         await Assert.That(messages).Count().IsEqualTo(expectedMessages.Count);
 
-        foreach (var msg in messages)
+        foreach (ConsumeResult<string, string> msg in messages)
         {
             await Assert.That(expectedMessages.ContainsKey(msg.Key!)).IsTrue();
             await Assert.That(msg.Value).IsEqualTo(expectedMessages[msg.Key!]);
@@ -314,9 +314,9 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task Gzip_NullKeyMessages_CompressAndDecompress()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseGzipCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -329,7 +329,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
             Value = "null-key-compressed"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"gzip-null-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -338,7 +338,7 @@ public sealed class CompressionRoundTripTests(KafkaTestContainer kafka) : KafkaI
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsNull();

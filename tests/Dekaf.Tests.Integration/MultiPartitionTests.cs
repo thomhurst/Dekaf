@@ -25,10 +25,10 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var sw = Stopwatch.StartNew();
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 5);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 5);
         LogPhase("topic created", sw);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -40,9 +40,9 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
 
         // Act - produce multiple messages with same key
         var results = new List<RecordMetadata>();
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = "consistent-key",
@@ -64,10 +64,10 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var sw = Stopwatch.StartNew();
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 5);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 5);
         LogPhase("topic created", sw);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -82,9 +82,9 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         // (probability of all 10 landing on the same partition: (1/5)^9 ≈ 0.00005%).
         // Keeping the count low avoids timeouts on slow CI runners with thread pool starvation.
         var results = new List<RecordMetadata>();
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"different-key-{i}",
@@ -106,10 +106,10 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var sw = Stopwatch.StartNew();
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         LogPhase("topic created", sw);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -120,7 +120,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         LogPhase("warmup done", sw);
 
         // Produce to all partitions
-        for (var p = 0; p < 3; p++)
+        for (int p = 0; p < 3; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -134,7 +134,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         LogPhase("produce done", sw);
 
         // Act - manually assign only partition 1
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -145,7 +145,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Any(m => m.Key != "warmup"))
@@ -157,7 +157,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         // Assert - filter out warmup
         var actual = messages.Where(m => m.Key != "warmup").ToList();
         await Assert.That(actual).Count().IsGreaterThanOrEqualTo(1);
-        var r = actual[0];
+        ConsumeResult<string, string> r = actual[0];
         await Assert.That(r.Partition).IsEqualTo(1);
         await Assert.That(r.Value).IsEqualTo("value-partition-1");
     }
@@ -168,10 +168,10 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var sw = Stopwatch.StartNew();
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
         LogPhase("topic created", sw);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -182,7 +182,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         LogPhase("warmup done", sw);
 
         // Produce to partitions 0, 1, and 2
-        for (var p = 0; p < 3; p++)
+        for (int p = 0; p < 3; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -196,7 +196,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         LogPhase("produce done", sw);
 
         // Act - assign partitions 0 and 2 only
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -209,11 +209,11 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             // Break when we have non-warmup messages from BOTH assigned partitions
-            var coveredPartitions = messages
+            int coveredPartitions = messages
                 .Where(m => m.Key != "warmup")
                 .Select(m => m.Partition)
                 .Distinct()
@@ -238,11 +238,11 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var sw = Stopwatch.StartNew();
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         LogPhase("topic created", sw);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -254,9 +254,9 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
 
         // Produce multiple messages per partition so there's data available even if
         // consumer group rebalance assigns partitions incrementally on slow CI.
-        for (var round = 0; round < 3; round++)
+        for (int round = 0; round < 3; round++)
         {
-            for (var p = 0; p < 3; p++)
+            for (int p = 0; p < 3; p++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -271,7 +271,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         LogPhase("produce done (9 messages)", sw);
 
         // Act - subscribe (not manual assign)
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -287,7 +287,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         // thread pool starvation. Use a generous timeout to avoid flaky failures.
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (msg.Key != "warmup")
@@ -316,10 +316,10 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var sw = Stopwatch.StartNew();
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
         LogPhase("topic created", sw);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -330,7 +330,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         LogPhase("warmup done", sw);
 
         // Produce ordered messages to partition 0.
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -342,7 +342,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         }
 
         // Act
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -353,7 +353,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count(m => m.Key != "warmup") >= 10)
@@ -365,7 +365,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         // Assert - all 10 messages received and in order (filter out warmup)
         var actual = messages.Where(m => m.Key != "warmup").ToList();
         await Assert.That(actual).Count().IsGreaterThanOrEqualTo(10);
-        for (var i = 0; i < actual.Count; i++)
+        for (int i = 0; i < actual.Count; i++)
         {
             await Assert.That(actual[i].Value).IsEqualTo($"value-{i:D2}");
         }
@@ -377,10 +377,10 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var sw = Stopwatch.StartNew();
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
         LogPhase("topic created", sw);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -391,7 +391,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         LogPhase("warmup done", sw);
 
         // Produce to both partitions
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -412,7 +412,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         LogPhase("produce done (10 messages)", sw);
 
         // Act - assign both but seek partition 0 to offset 3
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -428,7 +428,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             if (msg.Partition == 0)
             {
@@ -454,14 +454,14 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var sw = Stopwatch.StartNew();
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 10);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 10);
 
         // Let broker stabilize partition leaders before producing.
         // On slow CI runners, leader election for 10 partitions can take several seconds.
         await Task.Delay(3000);
         LogPhase("topic created + stabilize delay", sw);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -472,7 +472,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         LogPhase("warmup done (10 partitions)", sw);
 
         // Produce to all 10 partitions
-        for (var p = 0; p < 10; p++)
+        for (int p = 0; p < 10; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -488,7 +488,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         // Act — use manual Assign (not Subscribe) to skip consumer group rebalance.
         // Rebalance for 10 partitions can take 60+ seconds on slow CI runners with
         // thread pool starvation, causing flaky timeouts. Manual assignment is instant.
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -504,7 +504,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         // Each partition requires a separate fetch request/response cycle.
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (msg.Key != "warmup")
@@ -534,11 +534,11 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var sw = Stopwatch.StartNew();
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 5);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 5);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         LogPhase("topic created", sw);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -549,10 +549,10 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         LogPhase("warmup done", sw);
 
         // Produce same key multiple times
-        var expectedPartition = -1;
-        for (var i = 0; i < 5; i++)
+        int expectedPartition = -1;
+        for (int i = 0; i < 5; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = "consistent-key",
@@ -573,7 +573,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         LogPhase("produce done (5 messages)", sw);
 
         // Act - consume
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -586,7 +586,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count(m => m.Key == "consistent-key") >= 5)
@@ -600,7 +600,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         // Assert - all consistent-key messages should be from same partition
         var actual = messages.Where(m => m.Key == "consistent-key").ToList();
         await Assert.That(actual).Count().IsGreaterThanOrEqualTo(5);
-        foreach (var msg in actual)
+        foreach (ConsumeResult<string, string> msg in actual)
         {
             await Assert.That(msg.Partition).IsEqualTo(expectedPartition);
             await Assert.That(msg.Key).IsEqualTo("consistent-key");

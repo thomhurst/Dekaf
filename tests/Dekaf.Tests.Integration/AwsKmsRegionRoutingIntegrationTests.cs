@@ -29,15 +29,15 @@ public sealed class AwsKmsRegionRoutingIntegrationTests
         });
         byte[] material = [1, 2, 3, 4];
 
-        foreach (var region in new[] { "us-east-1", "eu-west-2", "eu-west-1" })
+        foreach (string region in new[] { "us-east-1", "eu-west-2", "eu-west-1" })
         {
             var reference = new SchemaRegistryKmsKeyReference
             {
                 KmsType = "aws-kms",
                 KmsKeyId = $"aws-kms://arn:aws:kms:{region}:123456789012:key/integration"
             };
-            var wrapped = await provider.WrapKeyAsync(material, reference, cancellationToken);
-            var unwrapped = await provider.UnwrapKeyAsync(wrapped, reference, cancellationToken);
+            byte[] wrapped = await provider.WrapKeyAsync(material, reference, cancellationToken);
+            byte[] unwrapped = await provider.UnwrapKeyAsync(wrapped, reference, cancellationToken);
             await Assert.That(unwrapped).IsEquivalentTo(material);
         }
 
@@ -105,36 +105,36 @@ public sealed class AwsKmsRegionRoutingIntegrationTests
             {
                 while (true)
                 {
-                    using var connection = await _listener.AcceptTcpClientAsync(_stopping.Token);
-                    await using var stream = connection.GetStream();
+                    using TcpClient connection = await _listener.AcceptTcpClientAsync(_stopping.Token);
+                    await using NetworkStream stream = connection.GetStream();
                     using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
                     var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     _ = await reader.ReadLineAsync(_stopping.Token);
                     while (await reader.ReadLineAsync(_stopping.Token) is { Length: > 0 } line)
                     {
-                        var separator = line.IndexOf(':');
+                        int separator = line.IndexOf(':');
                         headers[line[..separator]] = line[(separator + 1)..].Trim();
                     }
 
-                    var body = new char[int.Parse(headers["Content-Length"], System.Globalization.CultureInfo.InvariantCulture)];
+                    char[] body = new char[int.Parse(headers["Content-Length"], System.Globalization.CultureInfo.InvariantCulture)];
                     if (await reader.ReadBlockAsync(body, _stopping.Token) != body.Length)
                     {
                         throw new EndOfStreamException("Incomplete KMS request.");
                     }
 
                     using var document = JsonDocument.Parse(new string(body));
-                    var region = document.RootElement.GetProperty("KeyId").GetString()!.Split(':')[3];
-                    var routedCorrectly = headers["Host"] == $"kms.{region}.amazonaws.com" &&
+                    string region = document.RootElement.GetProperty("KeyId").GetString()!.Split(':')[3];
+                    bool routedCorrectly = headers["Host"] == $"kms.{region}.amazonaws.com" &&
                         headers["Authorization"].Contains($"/{region}/kms/aws4_request", StringComparison.Ordinal);
-                    var encrypt = headers["X-Amz-Target"].EndsWith(".Encrypt", StringComparison.Ordinal);
-                    var material = document.RootElement.GetProperty(encrypt ? "Plaintext" : "CiphertextBlob").GetString();
-                    var responseBody = routedCorrectly
+                    bool encrypt = headers["X-Amz-Target"].EndsWith(".Encrypt", StringComparison.Ordinal);
+                    string? material = document.RootElement.GetProperty(encrypt ? "Plaintext" : "CiphertextBlob").GetString();
+                    string responseBody = routedCorrectly
                         ? JsonSerializer.Serialize(
                             new Dictionary<string, string?> { [encrypt ? "CiphertextBlob" : "Plaintext"] = material },
                             AwsKmsRegionRoutingJsonContext.Default.DictionaryStringString)
                         : "{\"__type\":\"NotFoundException\",\"message\":\"Key is in another region\"}";
                     Interlocked.Increment(ref _requestCount);
-                    var response = Encoding.UTF8.GetBytes(
+                    byte[] response = Encoding.UTF8.GetBytes(
                         $"HTTP/1.1 {(routedCorrectly ? "200 OK" : "400 Bad Request")}\r\nContent-Type: application/x-amz-json-1.1\r\nContent-Length: {Encoding.UTF8.GetByteCount(responseBody)}\r\nConnection: close\r\n\r\n{responseBody}");
                     await stream.WriteAsync(response, _stopping.Token);
                 }

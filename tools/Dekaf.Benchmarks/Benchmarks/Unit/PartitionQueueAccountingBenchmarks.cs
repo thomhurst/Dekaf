@@ -35,7 +35,7 @@ public class PartitionQueueAccountingBenchmarks
     [Benchmark(Baseline = true, OperationsPerInvoke = 1_000)]
     public long ConcurrentDictionaryAddOrUpdate()
     {
-        for (var i = 0; i < 1_000; i++)
+        for (int i = 0; i < 1_000; i++)
         {
             _queueBytes.AddOrUpdate(
                 _topicPartition,
@@ -50,7 +50,7 @@ public class PartitionQueueAccountingBenchmarks
     [Benchmark(OperationsPerInvoke = 1_000)]
     public long AtomicPartitionCounter()
     {
-        for (var i = 0; i < 1_000; i++)
+        for (int i = 0; i < 1_000; i++)
         {
             _atomicQueueBytes.Add(BatchBytes);
         }
@@ -87,7 +87,7 @@ public class PartitionQueueAccountingBenchmarks
 
     private static long SaturatingAdd(long current, int value)
     {
-        var result = current + value;
+        long result = current + value;
         return result < current ? long.MaxValue : result;
     }
 
@@ -97,11 +97,11 @@ public class PartitionQueueAccountingBenchmarks
 
         public void Add(int bytes)
         {
-            var current = Volatile.Read(ref Value);
+            long current = Volatile.Read(ref Value);
             while (true)
             {
-                var updated = SaturatingAdd(current, bytes);
-                var observed = Interlocked.CompareExchange(ref Value, updated, current);
+                long updated = SaturatingAdd(current, bytes);
+                long observed = Interlocked.CompareExchange(ref Value, updated, current);
                 if (observed == current)
                 {
                     return;
@@ -113,11 +113,11 @@ public class PartitionQueueAccountingBenchmarks
 
         public void Remove(int bytes)
         {
-            var current = Volatile.Read(ref Value);
+            long current = Volatile.Read(ref Value);
             while (true)
             {
-                var updated = Math.Max(0, current - bytes);
-                var observed = Interlocked.CompareExchange(ref Value, updated, current);
+                long updated = Math.Max(0, current - bytes);
+                long observed = Interlocked.CompareExchange(ref Value, updated, current);
                 if (observed == current)
                 {
                     return;

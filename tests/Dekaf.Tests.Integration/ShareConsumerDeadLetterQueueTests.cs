@@ -23,11 +23,11 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
     public async Task RejectedRecord_IsWrittenToDeadLetterTopic(bool copyRecord)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-        var (topic, deadLetterTopic, group) = await CreateTopicsAsync(timeout.Token);
+        (string topic, string deadLetterTopic, string group) = await CreateTopicsAsync(timeout.Token);
         await ProduceSourceRecordAsync(topic, timeout.Token);
 
-        await using var consumer = await BuildConsumerAsync(group, deadLetterTopic, copyRecord, topic, timeout.Token);
-        await foreach (var record in consumer.PollAsync(timeout.Token))
+        await using IKafkaShareConsumer<string, string> consumer = await BuildConsumerAsync(group, deadLetterTopic, copyRecord, topic, timeout.Token);
+        await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(timeout.Token))
         {
             consumer.Acknowledge(record, AcknowledgeType.Reject);
             break;
@@ -46,8 +46,8 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
     {
         const int deliveryLimit = 2;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-        var (topic, deadLetterTopic, group) = await CreateTopicsAsync(timeout.Token);
-        await using (var admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build())
+        (string topic, string deadLetterTopic, string group) = await CreateTopicsAsync(timeout.Token);
+        await using (IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build())
         {
             await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
             {
@@ -58,8 +58,8 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
 
         await ProduceSourceRecordAsync(topic, timeout.Token);
 
-        await using var consumer = await BuildConsumerAsync(group, deadLetterTopic, copyRecord, topic, timeout.Token);
-        await foreach (var record in consumer.PollAsync(timeout.Token))
+        await using IKafkaShareConsumer<string, string> consumer = await BuildConsumerAsync(group, deadLetterTopic, copyRecord, topic, timeout.Token);
+        await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(timeout.Token))
         {
             // Each release makes the record available again until the broker archives it at the limit.
             consumer.Acknowledge(record, AcknowledgeType.Release);
@@ -78,8 +78,8 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
     public async Task DeadLetterConfig_IsRejectedBeforeKafka44AndAppliedAfter()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var group = $"share-dlq-config-{Guid.NewGuid():N}";
-        var builder = Kafka.CreateShareConsumer<string, string>()
+        string group = $"share-dlq-config-{Guid.NewGuid():N}";
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .WithDeadLetterQueue("dlq.config", copyRecord: true);
@@ -87,24 +87,24 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
         if (KafkaContainer.Version < 440)
         {
             // Older brokers do not know the KIP-1191 group configs, so initialization fails before joining.
-            var exception = await Assert.That(async () => await builder.BuildAsync(timeout.Token)).Throws<KafkaException>();
+            KafkaException? exception = await Assert.That(async () => await builder.BuildAsync(timeout.Token)).Throws<KafkaException>();
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
             return;
         }
 
-        await using var consumer = await builder.BuildAsync(timeout.Token);
-        await using var admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
+        await using IKafkaShareConsumer<string, string> consumer = await builder.BuildAsync(timeout.Token);
+        await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         var resource = new ConfigResource { Type = ConfigResourceType.Group, Name = group };
-        var configs = (await admin.DescribeConfigsAsync([resource], cancellationToken: timeout.Token))[resource];
+        IReadOnlyList<ConfigEntry> configs = (await admin.DescribeConfigsAsync([resource], cancellationToken: timeout.Token))[resource];
         await Assert.That(configs.Single(config => config.Name == "errors.deadletterqueue.topic.name").Value).IsEqualTo("dlq.config");
         await Assert.That(configs.Single(config => config.Name == "errors.deadletterqueue.copy.record.enable").Value).IsEqualTo("true");
     }
 
     private async Task<(string Topic, string DeadLetterTopic, string Group)> CreateTopicsAsync(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var deadLetterTopic = $"dlq.{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string deadLetterTopic = $"dlq.{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.CreateTopicsAsync(
         [
             new NewTopic
@@ -118,7 +118,7 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
 
     private async Task ProduceSourceRecordAsync(string topic, CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -147,7 +147,7 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
     private async Task AssertDeadLetterRecordAsync(
         string deadLetterTopic, string topic, string group, bool copyRecord, int expectedDeliveryCount, CancellationToken cancellationToken)
     {
-        await using var reader = await Kafka.CreateConsumer<string?, string?>()
+        await using IKafkaConsumer<string?, string?> reader = await Kafka.CreateConsumer<string?, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"dlq-reader-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -155,12 +155,12 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
             .WithValueDeserializer(Serializers.NullableString)
             .BuildAsync(cancellationToken);
         reader.Subscribe(deadLetterTopic);
-        var result = await reader.ConsumeOneAsync(TimeSpan.FromSeconds(60), cancellationToken);
+        ConsumeResult<string?, string?>? result = await reader.ConsumeOneAsync(TimeSpan.FromSeconds(60), cancellationToken);
         await Assert.That(result).IsNotNull();
-        var deadLetter = result!.Value;
-        var headers = deadLetter.Headers;
+        ConsumeResult<string?, string?> deadLetter = result!.Value;
+        IReadOnlyList<Header> headers = deadLetter.Headers;
 
-        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(headers, out var context)).IsTrue();
+        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(headers, out ShareGroupDeadLetterContext context)).IsTrue();
         await Assert.That(context.Topic).IsEqualTo(topic);
         await Assert.That(context.Partition).IsEqualTo(0);
         await Assert.That(context.Offset).IsEqualTo(0L);

@@ -51,7 +51,7 @@ internal sealed class ConsumerGroupCrashClientProcess : IAsyncDisposable
         string assignor,
         OffsetCommitMode offsetCommitMode = OffsetCommitMode.Manual)
     {
-        var pipeName = $"dekaf-consumer-group-crash-{Guid.NewGuid():N}";
+        string pipeName = $"dekaf-consumer-group-crash-{Guid.NewGuid():N}";
         var readyPipe = new NamedPipeServerStream(
             pipeName,
             PipeDirection.In,
@@ -74,7 +74,7 @@ internal sealed class ConsumerGroupCrashClientProcess : IAsyncDisposable
         process.OutputDataReceived += (_, eventArgs) => diagnostics.Append("stdout", eventArgs.Data);
         process.ErrorDataReceived += (_, eventArgs) => diagnostics.Append("stderr", eventArgs.Data);
 
-        var started = false;
+        bool started = false;
         try
         {
             started = process.Start();
@@ -111,9 +111,9 @@ internal sealed class ConsumerGroupCrashClientProcess : IAsyncDisposable
 
         try
         {
-            var connectionTask = _readyPipe.WaitForConnectionAsync(linkedSource.Token);
-            var exitTask = _process.WaitForExitAsync(CancellationToken.None);
-            var completedTask = await Task.WhenAny(connectionTask, exitTask)
+            Task connectionTask = _readyPipe.WaitForConnectionAsync(linkedSource.Token);
+            Task exitTask = _process.WaitForExitAsync(CancellationToken.None);
+            Task completedTask = await Task.WhenAny(connectionTask, exitTask)
                 .WaitAsync(linkedSource.Token);
 
             if (ReferenceEquals(completedTask, exitTask))
@@ -140,7 +140,7 @@ internal sealed class ConsumerGroupCrashClientProcess : IAsyncDisposable
                 detectEncodingFromByteOrderMarks: false,
                 bufferSize: 1024,
                 leaveOpen: true);
-            var signal = await reader.ReadLineAsync(linkedSource.Token);
+            string? signal = await reader.ReadLineAsync(linkedSource.Token);
             return ParseObservation(signal);
         }
         catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested)
@@ -207,11 +207,11 @@ internal sealed class ConsumerGroupCrashClientProcess : IAsyncDisposable
 
     private static ConsumerGroupCrashObservation ParseObservation(string? signal)
     {
-        var fields = signal?.Split('|', count: 5);
+        string[]? fields = signal?.Split('|', count: 5);
         if (fields is not { Length: 5 } ||
-            !int.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out var partition) ||
-            !long.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var committedOffset) ||
-            !long.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out var offset))
+            !int.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out int partition) ||
+            !long.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out long committedOffset) ||
+            !long.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out long offset))
         {
             throw new InvalidOperationException(
                 $"Consumer group crash client wrote invalid readiness signal '{signal}'.");
@@ -250,7 +250,7 @@ internal sealed class ConsumerGroupCrashClientProcess : IAsyncDisposable
         OffsetCommitMode offsetCommitMode,
         string pipeName)
     {
-        var processPath = Environment.ProcessPath
+        string processPath = Environment.ProcessPath
             ?? throw new InvalidOperationException("Cannot locate the integration test executable.");
         var startInfo = new ProcessStartInfo(processPath)
         {
@@ -301,17 +301,17 @@ public sealed class ConsumerGroupCrashClient
             return;
         }
 
-        var bootstrapServers = GetRequiredEnvironmentVariable(
+        string bootstrapServers = GetRequiredEnvironmentVariable(
             ConsumerGroupCrashClientProcess.BootstrapServersVariable);
-        var topic = GetRequiredEnvironmentVariable(ConsumerGroupCrashClientProcess.TopicVariable);
-        var groupId = GetRequiredEnvironmentVariable(ConsumerGroupCrashClientProcess.GroupIdVariable);
-        var clientId = GetRequiredEnvironmentVariable(ConsumerGroupCrashClientProcess.ClientIdVariable);
-        var assignor = GetRequiredEnvironmentVariable(ConsumerGroupCrashClientProcess.AssignorVariable);
-        var offsetCommitMode = Enum.Parse<OffsetCommitMode>(GetRequiredEnvironmentVariable(
+        string topic = GetRequiredEnvironmentVariable(ConsumerGroupCrashClientProcess.TopicVariable);
+        string groupId = GetRequiredEnvironmentVariable(ConsumerGroupCrashClientProcess.GroupIdVariable);
+        string clientId = GetRequiredEnvironmentVariable(ConsumerGroupCrashClientProcess.ClientIdVariable);
+        string assignor = GetRequiredEnvironmentVariable(ConsumerGroupCrashClientProcess.AssignorVariable);
+        OffsetCommitMode offsetCommitMode = Enum.Parse<OffsetCommitMode>(GetRequiredEnvironmentVariable(
             ConsumerGroupCrashClientProcess.OffsetCommitModeVariable));
-        var pipeName = GetRequiredEnvironmentVariable(ConsumerGroupCrashClientProcess.ReadyPipeVariable);
+        string pipeName = GetRequiredEnvironmentVariable(ConsumerGroupCrashClientProcess.ReadyPipeVariable);
 
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithClientId(clientId)
             .WithGroupId(groupId)
@@ -326,11 +326,11 @@ public sealed class ConsumerGroupCrashClient
             builder.WithOffsetCommitMode(OffsetCommitMode.Manual);
         }
 
-        await using var consumer = await builder.BuildAsync();
+        await using IKafkaConsumer<string, string> consumer = await builder.BuildAsync();
 
         consumer.Subscribe(topic);
         using var timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-        await using var enumerator = consumer
+        await using IAsyncEnumerator<ConsumeResult<string, string>> enumerator = consumer
             .ConsumeAsync(timeoutSource.Token)
             .GetAsyncEnumerator(timeoutSource.Token);
         if (!await enumerator.MoveNextAsync())
@@ -338,9 +338,9 @@ public sealed class ConsumerGroupCrashClient
             throw new InvalidOperationException("Consumer group crash client completed before receiving a record.");
         }
 
-        var committedResult = enumerator.Current;
+        ConsumeResult<string, string> committedResult = enumerator.Current;
         var committedPartition = new TopicPartition(topic, committedResult.Partition);
-        var otherPartitions = consumer.Assignment
+        TopicPartition[] otherPartitions = consumer.Assignment
             .Where(partition => partition != committedPartition)
             .ToArray();
         if (otherPartitions.Length > 0)
@@ -348,7 +348,7 @@ public sealed class ConsumerGroupCrashClient
             consumer.Pause(otherPartitions);
         }
 
-        var committedExclusive = committedResult.Offset + 1;
+        long committedExclusive = committedResult.Offset + 1;
         if (offsetCommitMode == OffsetCommitMode.Manual)
         {
             await consumer.CommitAsync(

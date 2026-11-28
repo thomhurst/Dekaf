@@ -9,7 +9,7 @@ public class SupportsKafkaAttribute(int supportedKafkaVersion, string? reason = 
 {
     public override Task<bool> ShouldSkip(TestRegisteredContext context)
     {
-        var kafkaContainer = GetKafkaContainerUsedInTest(context);
+        KafkaTestContainer kafkaContainer = GetKafkaContainerUsedInTest(context);
 
         return Task.FromResult(kafkaContainer is KafkaContainerDefault
             ? !KafkaContainerDefault.SupportsVersion(KafkaContainerDefault.ImageTag, supportedKafkaVersion)
@@ -18,12 +18,12 @@ public class SupportsKafkaAttribute(int supportedKafkaVersion, string? reason = 
 
     protected override string GetSkipReason(TestRegisteredContext context)
     {
-        var kafkaContainer = GetKafkaContainerUsedInTest(context);
-        var kafkaVersionUsedInTest = kafkaContainer is KafkaContainerDefault
+        KafkaTestContainer kafkaContainer = GetKafkaContainerUsedInTest(context);
+        string kafkaVersionUsedInTest = kafkaContainer is KafkaContainerDefault
             ? KafkaContainerDefault.ImageTag
             : kafkaContainer.Version.ToString();
 
-        var message = $"The test requires Kafka {supportedKafkaVersion} or above, but this test is testing {kafkaVersionUsedInTest}";
+        string message = $"The test requires Kafka {supportedKafkaVersion} or above, but this test is testing {kafkaVersionUsedInTest}";
         return reason is null ? message : $"{message}: {reason}";
     }
 

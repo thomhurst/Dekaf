@@ -40,11 +40,11 @@ public class PartitionedOffsetCompletionBenchmarks
     [Benchmark]
     public TopicPartitionOffset? Ordered()
     {
-        var batch = _lane.CreateCompletionBatch(Records);
-        for (var index = 0; index < Records; index++)
+        OffsetCompletionBatch? batch = _lane.CreateCompletionBatch(Records);
+        for (int index = 0; index < Records; index++)
         {
             _lane.TryEnqueue(CreateRecord(), batch);
-            _lane.TryReadMessage(out var message);
+            _lane.TryReadMessage(out ConsumeResult<string, string> message);
             _lane.MarkProcessed(message);
         }
 
@@ -55,15 +55,15 @@ public class PartitionedOffsetCompletionBenchmarks
     [Benchmark]
     public TopicPartitionOffset? ReverseBatch()
     {
-        var batch = _lane.CreateCompletionBatch(Records);
-        for (var index = 0; index < _batch.Length; index++)
+        OffsetCompletionBatch? batch = _lane.CreateCompletionBatch(Records);
+        for (int index = 0; index < _batch.Length; index++)
         {
             _lane.TryEnqueue(CreateRecord(), batch);
             _lane.TryReadMessage(out _batch[index]);
         }
 
         _lane.EndBatch(batch, Records);
-        for (var index = _batch.Length - 1; index >= 0; index--)
+        for (int index = _batch.Length - 1; index >= 0; index--)
         {
             _lane.MarkProcessed(_batch[index]);
         }

@@ -42,10 +42,10 @@ public class ConsumerRecordFilterBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var key = new byte[] { 1, 2, 3, 4 };
-        var value = new byte[1_000];
+        byte[] key = new byte[] { 1, 2, 3, 4 };
+        byte[] value = new byte[1_000];
         _records = new Record[MessageCount];
-        for (var index = 0; index < _records.Length; index++)
+        for (int index = 0; index < _records.Length; index++)
         {
             _records[index] = new Record
             {
@@ -83,8 +83,8 @@ public class ConsumerRecordFilterBenchmarks
 
     private int Run(IConsumerRecordFilter filter)
     {
-        using var pending = CreatePendingFetch();
-        var delivered = 0;
+        using PendingFetchData pending = CreatePendingFetch();
+        int delivered = 0;
         do
         {
             var batch = new ConsumeBatch<Ignore, ReadOnlyMemory<byte>>(
@@ -93,7 +93,7 @@ public class ConsumerRecordFilterBenchmarks
                 Serializers.RawBytes,
                 recordFilter: filter,
                 tryRecordPollFast: PollRefresh);
-            foreach (var _ in batch)
+            foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> _ in batch)
             {
                 delivered++;
             }

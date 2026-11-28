@@ -81,7 +81,7 @@ public class SaslKafkaContainer : KafkaTestContainer
 
     public async Task UpsertScramSha256CredentialAsync(string user, string password)
     {
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await admin.AlterUserScramCredentialsAsync(
         [
             new UserScramCredentialUpsertion
@@ -100,7 +100,7 @@ public class SaslKafkaContainer : KafkaTestContainer
 
     public async Task DeleteScramSha256CredentialAsync(string user, string password)
     {
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await admin.AlterUserScramCredentialsAsync(
         [
             new UserScramCredentialDeletion
@@ -118,11 +118,11 @@ public class SaslKafkaContainer : KafkaTestContainer
         Console.WriteLine($"[{GetType().Name}] Waiting for SCRAM-SHA-256 user '{user}' to be revoked...");
         Exception? lastError = null;
 
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             try
             {
-                var admin = CreateScramAdminClient(ScramMechanism.ScramSha256, user, password);
+                IAdminClient admin = CreateScramAdminClient(ScramMechanism.ScramSha256, user, password);
                 await using (admin.ConfigureAwait(false))
                 {
                     await admin.ListTopicsAsync().ConfigureAwait(false);

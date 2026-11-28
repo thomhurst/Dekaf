@@ -19,17 +19,17 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
     public async Task Delivery_AppliesOrderedInterceptorsExceptRaw(string delivery, int queuedMinMessages)
     {
         const int count = 4;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
             await producer.ProduceAsync(topic, "key", $"value-{index}");
         }
 
         var calls = new ConcurrentQueue<string>();
-        var groupId = $"batch-interceptors-{Guid.NewGuid():N}";
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        string groupId = $"batch-interceptors-{Guid.NewGuid():N}";
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -75,9 +75,9 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
 
         if (delivery == "raw")
         {
-            await foreach (var batch in consumer.ConsumeRawBatchAsync(deadline.Token))
+            await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(deadline.Token))
             {
-                foreach (var record in batch)
+                foreach (ConsumeRawRecord record in batch)
                 {
                     received.Enqueue(Encoding.UTF8.GetString(record.Value.Span));
                 }
@@ -90,9 +90,9 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
         }
         else if (delivery == "batch")
         {
-            await foreach (var batch in consumer.ConsumeBatchAsync(deadline.Token))
+            await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(deadline.Token))
             {
-                foreach (var record in batch)
+                foreach (ConsumeResult<string, string> record in batch)
                 {
                     await Handle(record);
                 }
@@ -114,11 +114,11 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
                 CommitPolicy = PartitionCommitPolicy.CommitCompletedOnRevoke,
                 StopPolicy = PartitionStopPolicy.Drain
             };
-            var run = delivery == "partitioned"
+            Task run = delivery == "partitioned"
                 ? consumer.RunPartitionedAsync((_, record, _) => Handle(record), options, stop.Token).AsTask()
                 : consumer.RunPartitionedBatchesAsync(async (_, records, _) =>
                 {
-                    for (var index = 0; index < records.Count; index++)
+                    for (int index = 0; index < records.Count; index++)
                     {
                         await Handle(records[index]);
                     }
@@ -146,10 +146,10 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
 
         await Assert.That(received.ToArray()).IsEquivalentTo(
             Enumerable.Range(0, count).Select(index => delivery == "raw" ? $"value-{index}" : $"changed-{index}"));
-        var expectedCalls = delivery == "raw" ? [] : Enumerable.Range(0, count)
+        string[] expectedCalls = delivery == "raw" ? [] : Enumerable.Range(0, count)
             .SelectMany(index => new[] { $"first:value-{index}", $"throw:changed-{index}", $"last:changed-{index}" }).ToArray();
         await Assert.That(calls.SequenceEqual(expectedCalls)).IsTrue();
-        foreach (var record in delivered)
+        foreach (ConsumeResult<string, string> record in delivered)
         {
             await Assert.That(record.Topic).IsEqualTo(topic);
             await Assert.That(record.Partition).IsEqualTo(0);
@@ -159,8 +159,8 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
 
         if (delivery is "partitioned" or "partitioned-batches")
         {
-            await using var admin = KafkaContainer.CreateAdminClient();
-            var committed = await admin.ListConsumerGroupOffsetsAsync(groupId);
+            await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+            IReadOnlyDictionary<TopicPartition, long> committed = await admin.ListConsumerGroupOffsetsAsync(groupId);
             await Assert.That(committed[new TopicPartition(topic, 0)]).IsEqualTo((long)count);
         }
     }

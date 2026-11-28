@@ -18,9 +18,9 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
     [Arguments(22)]
     public async Task Zstd_SingleMessage_RoundTripPreservesData(int? compressionLevel)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseZstdCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory());
@@ -29,7 +29,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
             builder.WithCompressionLevel(compressionLevel.Value);
         }
 
-        await using var producer = await builder.BuildAsync();
+        await using IKafkaProducer<string, string> producer = await builder.BuildAsync();
 
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -38,7 +38,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
             Value = "zstd-compressed-value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"zstd-test-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -47,7 +47,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("zstd-key");
@@ -57,10 +57,10 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
     [Test]
     public async Task Zstd_BatchOfMessages_AllPreserved()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int messageCount = 50;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseZstdCompression()
             .WithLinger(TimeSpan.FromMilliseconds(10))
@@ -68,7 +68,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
             .BuildAsync();
 
         var pendingTasks = new List<ValueTask<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -78,12 +78,12 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
             }, CancellationToken.None));
         }
 
-        foreach (var task in pendingTasks)
+        foreach (ValueTask<RecordMetadata> task in pendingTasks)
         {
             await task;
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"zstd-batch-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -94,7 +94,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -106,9 +106,9 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
         var messagesByKey = messages.ToDictionary(m => m.Key!, m => m.Value);
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var key = $"batch-key-{i}";
+            string key = $"batch-key-{i}";
             await Assert.That(messagesByKey.ContainsKey(key)).IsTrue();
             await Assert.That(messagesByKey[key]).StartsWith($"batch-compressed-value-{i}-");
         }
@@ -117,10 +117,10 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
     [Test]
     public async Task Zstd_LargeMessage_CompressesAndDecompresses()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var largeValue = new string('A', 50_000);
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string largeValue = new string('A', 50_000);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseZstdCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -133,7 +133,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
             Value = largeValue
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"zstd-large-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -142,7 +142,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo(largeValue);
@@ -152,9 +152,9 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
     [Test]
     public async Task Zstd_WithHeaders_HeadersPreservedWithCompression()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseZstdCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -175,7 +175,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
             Headers = headers
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"zstd-headers-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -184,21 +184,21 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Headers.Count).IsGreaterThanOrEqualTo(3);
 
-        var contentType = result.Value.Headers.First(h => h.Key == "content-type");
+        Header contentType = result.Value.Headers.First(h => h.Key == "content-type");
         await Assert.That(contentType.GetValueAsString()).IsEqualTo("application/json");
     }
 
     [Test]
     public async Task Zstd_MixedMessageSizes_AllDecompressCorrectly()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseZstdCompression()
             .WithLinger(TimeSpan.FromMilliseconds(50))
@@ -215,7 +215,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
         };
 
         var tasks = new List<ValueTask<RecordMetadata>>();
-        foreach (var (key, value) in expectedMessages)
+        foreach ((string key, string value) in expectedMessages)
         {
             tasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -225,12 +225,12 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
             }, CancellationToken.None));
         }
 
-        foreach (var task in tasks)
+        foreach (ValueTask<RecordMetadata> task in tasks)
         {
             await task;
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"zstd-mixed-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -241,7 +241,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= expectedMessages.Count)
@@ -252,7 +252,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
 
         await Assert.That(messages).Count().IsEqualTo(expectedMessages.Count);
 
-        foreach (var msg in messages)
+        foreach (ConsumeResult<string, string> msg in messages)
         {
             await Assert.That(expectedMessages.ContainsKey(msg.Key!)).IsTrue();
             await Assert.That(msg.Value).IsEqualTo(expectedMessages[msg.Key!]);
@@ -262,9 +262,9 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
     [Test]
     public async Task Zstd_NullKeyMessages_CompressAndDecompress()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseZstdCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -277,7 +277,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
             Value = "null-key-compressed"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"zstd-null-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -286,7 +286,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsNull();

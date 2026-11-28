@@ -16,24 +16,24 @@ public sealed class StreamsGroupTopologyDescriptionIntegrationTests(TopologyDesc
     [Timeout(180_000)]
     public async Task MemberPublishesTopologyDescription_AdminReadsItBack(CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"streams-group-{Guid.NewGuid():N}";
-        await using var client = Connect();
-        await using var admin = client.CreateAdminClient().Build();
-        await using var member = await JoinWithDescriptionAsync(client, groupId, topic, cancellationToken);
+        string topic = await kafka.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"streams-group-{Guid.NewGuid():N}";
+        await using KafkaClient client = Connect();
+        await using IAdminClient admin = client.CreateAdminClient().Build();
+        await using IStreamsGroupMember member = await JoinWithDescriptionAsync(client, groupId, topic, cancellationToken);
 
-        var described = await WaitForStoredDescriptionAsync(admin, groupId, cancellationToken);
+        StreamsGroupDescription described = await WaitForStoredDescriptionAsync(admin, groupId, cancellationToken);
 
-        var subtopology = described.TopologyDescription!.Subtopologies.Single();
+        StreamsGroupTopologyDescriptionSubtopology subtopology = described.TopologyDescription!.Subtopologies.Single();
         await Assert.That(subtopology.SubtopologyId).IsEqualTo("0");
         await Assert.That(subtopology.Nodes.Select(static node => node.Name))
             .IsEquivalentTo(["KSTREAM-SOURCE-0000000000", "KSTREAM-PROCESSOR-0000000001", "KSTREAM-SINK-0000000002"]);
-        var source = subtopology.Nodes.Single(static node => node.NodeType == StreamsGroupTopologyNodeType.Source);
+        StreamsGroupTopologyNode source = subtopology.Nodes.Single(static node => node.NodeType == StreamsGroupTopologyNodeType.Source);
         await Assert.That(source.SourceTopics).IsEquivalentTo([topic]);
         await Assert.That(source.Successors).IsEquivalentTo(["KSTREAM-PROCESSOR-0000000001"]);
-        var processor = subtopology.Nodes.Single(static node => node.NodeType == StreamsGroupTopologyNodeType.Processor);
+        StreamsGroupTopologyNode processor = subtopology.Nodes.Single(static node => node.NodeType == StreamsGroupTopologyNodeType.Processor);
         await Assert.That(processor.Stores).IsEquivalentTo(["counts-store"]);
-        var sink = subtopology.Nodes.Single(static node => node.NodeType == StreamsGroupTopologyNodeType.Sink);
+        StreamsGroupTopologyNode sink = subtopology.Nodes.Single(static node => node.NodeType == StreamsGroupTopologyNodeType.Sink);
         await Assert.That(sink.SinkTopic).IsEqualTo($"{topic}-output");
         await Assert.That(described.TopologyDescription.GlobalStores).IsEmpty();
 
@@ -45,22 +45,22 @@ public sealed class StreamsGroupTopologyDescriptionIntegrationTests(TopologyDesc
     [Timeout(180_000)]
     public async Task DeleteStreamsGroups_PluginDeletionFailure_KeepsOnlyThatGroup(CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateTestTopicAsync(partitions: 1);
-        var failingGroupId = $"{TopologyDescriptionKafkaContainer.FailingDeleteGroupPrefix}{Guid.NewGuid():N}";
-        var deletableGroupId = $"streams-group-{Guid.NewGuid():N}";
-        await using var client = Connect();
-        await using var admin = client.CreateAdminClient().Build();
+        string topic = await kafka.CreateTestTopicAsync(partitions: 1);
+        string failingGroupId = $"{TopologyDescriptionKafkaContainer.FailingDeleteGroupPrefix}{Guid.NewGuid():N}";
+        string deletableGroupId = $"streams-group-{Guid.NewGuid():N}";
+        await using KafkaClient client = Connect();
+        await using IAdminClient admin = client.CreateAdminClient().Build();
 
         // The broker calls the plugin's deleteTopology only for groups with a stored description, so both
         // groups publish one and then become empty.
-        foreach (var groupId in new[] { failingGroupId, deletableGroupId })
+        foreach (string groupId in new[] { failingGroupId, deletableGroupId })
         {
-            await using var member = await JoinWithDescriptionAsync(client, groupId, topic, cancellationToken);
+            await using IStreamsGroupMember member = await JoinWithDescriptionAsync(client, groupId, topic, cancellationToken);
             await WaitForStoredDescriptionAsync(admin, groupId, cancellationToken);
             await LeaveAsync(member, cancellationToken);
         }
 
-        var results = await admin.DeleteStreamsGroupsAsync(
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> results = await admin.DeleteStreamsGroupsAsync(
             [failingGroupId, deletableGroupId],
             cancellationToken: cancellationToken);
 
@@ -73,14 +73,14 @@ public sealed class StreamsGroupTopologyDescriptionIntegrationTests(TopologyDesc
 
         // The broker kept the failing group and deleted the other one. Kafka marks the stored description
         // uncertain before it calls the plugin, so the kept group no longer reports it as available.
-        var kept = (await admin.DescribeStreamsGroupsAsync(
+        StreamsGroupDescription kept = (await admin.DescribeStreamsGroupsAsync(
             [failingGroupId],
             new DescribeStreamsGroupsOptions { IncludeTopologyDescription = true },
             cancellationToken))[failingGroupId];
         await Assert.That(kept.GroupState).IsEqualTo("Empty");
         await Assert.That(kept.Members).IsEmpty();
         await Assert.That(kept.TopologyDescriptionStatus).IsEqualTo(StreamsGroupTopologyDescriptionStatus.NotStored);
-        var deletedAgain = await admin.DeleteStreamsGroupsAsync([deletableGroupId], cancellationToken: cancellationToken);
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> deletedAgain = await admin.DeleteStreamsGroupsAsync([deletableGroupId], cancellationToken: cancellationToken);
         await Assert.That(deletedAgain[deletableGroupId].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
     }
 
@@ -93,7 +93,7 @@ public sealed class StreamsGroupTopologyDescriptionIntegrationTests(TopologyDesc
     private static async Task<IStreamsGroupMember> JoinWithDescriptionAsync(
         KafkaClient client, string groupId, string topic, CancellationToken cancellationToken)
     {
-        var member = client.CreateStreamsGroupMember(new StreamsGroupMemberOptions
+        IStreamsGroupMember member = client.CreateStreamsGroupMember(new StreamsGroupMemberOptions
         {
             GroupId = groupId
         });

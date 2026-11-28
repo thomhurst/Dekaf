@@ -22,7 +22,7 @@ internal sealed class DekafDeliveryErrorListener : IDisposable
         // Resolved before the listener starts: touching DekafMetrics inside the
         // InstrumentPublished callback can re-enter its static initializer (the callback
         // fires while the instruments are being constructed) and poison the type.
-        var produceErrorsName = DekafMetrics.ProduceErrors.Name;
+        string produceErrorsName = DekafMetrics.ProduceErrors.Name;
 
         _listener = new MeterListener
         {
@@ -50,7 +50,7 @@ internal sealed class DekafDeliveryErrorListener : IDisposable
         ReadOnlySpan<KeyValuePair<string, object?>> tags,
         string expectedTopic)
     {
-        foreach (var tag in tags)
+        foreach (KeyValuePair<string, object?> tag in tags)
         {
             if (tag.Key == DekafDiagnostics.MessagingDestinationName
                 && tag.Value is string topic

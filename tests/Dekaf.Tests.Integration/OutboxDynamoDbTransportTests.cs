@@ -155,8 +155,8 @@ public sealed class OutboxDynamoDbTransportTests
     public async Task LocalClient_DoesNotRetryInjectedFaults(bool appliedThenLost, CancellationToken cancellationToken)
     {
         await using var endpoint = new DynamoDbEndpoint();
-        var calls = 0;
-        using var client = OutboxDynamoDbCallInterceptor.CreateClient(
+        int calls = 0;
+        using AmazonDynamoDBClient client = OutboxDynamoDbCallInterceptor.CreateClient(
             new BasicAWSCredentials("dekaf", "dekaf"), DynamoDbLocalContainer.CreateConfig(endpoint.ServiceUrl), _ =>
             {
                 calls++;
@@ -348,7 +348,7 @@ public sealed class OutboxDynamoDbTransportTests
         {
             _truncateResponse = truncateResponse;
             _dropFirstResponse = dropFirstResponse;
-            var body = error is null ? "{}" : $"{{\"__type\":\"{error}\",\"message\":\"Refused\"}}";
+            string body = error is null ? "{}" : $"{{\"__type\":\"{error}\",\"message\":\"Refused\"}}";
             _response = Encoding.UTF8.GetBytes(
                 $"HTTP/1.1 {(error is null ? "200 OK" : "400 Bad Request")}\r\nContent-Type: application/x-amz-json-1.0\r\nContent-Length: {Encoding.UTF8.GetByteCount(body) + (truncateResponse ? 1 : 0)}\r\n\r\n{body}");
             _listener.Start();
@@ -368,12 +368,12 @@ public sealed class OutboxDynamoDbTransportTests
             {
                 while (true)
                 {
-                    using var connection = await _listener.AcceptTcpClientAsync(_stopping.Token);
-                    await using var stream = connection.GetStream();
+                    using TcpClient connection = await _listener.AcceptTcpClientAsync(_stopping.Token);
+                    await using NetworkStream stream = connection.GetStream();
                     using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
                     while (await reader.ReadLineAsync(_stopping.Token) is not null)
                     {
-                        var contentLength = 0;
+                        int contentLength = 0;
                         while (await reader.ReadLineAsync(_stopping.Token) is { Length: > 0 } line)
                         {
                             if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
@@ -382,13 +382,13 @@ public sealed class OutboxDynamoDbTransportTests
                             }
                         }
 
-                        var body = new char[contentLength];
+                        char[] body = new char[contentLength];
                         if (await reader.ReadBlockAsync(body, _stopping.Token) != body.Length)
                         {
                             throw new EndOfStreamException("Incomplete DynamoDB request.");
                         }
 
-                        var requestCount = Interlocked.Increment(ref _requestCount);
+                        int requestCount = Interlocked.Increment(ref _requestCount);
                         if (_dropFirstResponse && requestCount == 1)
                         {
                             break;

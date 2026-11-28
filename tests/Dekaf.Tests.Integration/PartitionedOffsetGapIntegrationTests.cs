@@ -12,30 +12,30 @@ public sealed class PartitionedOffsetGapIntegrationTests(KafkaTestContainer kafk
     public async Task HiddenTransactionalOffsets_CommitCompletedPrefixAndRestartWithoutReplay()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"partitioned-gaps-{Guid.NewGuid():N}";
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"partitioned-gaps-{Guid.NewGuid():N}";
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"partitioned-gaps-txn-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
             .BuildAsync(timeout.Token);
         await producer.InitTransactionsAsync(timeout.Token);
 
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
             { Topic = topic, Partition = 0, Key = "visible", Value = "first" }, timeout.Token);
             await transaction.CommitAsync(timeout.Token);
         }
 
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
             { Topic = topic, Partition = 0, Key = "hidden", Value = "aborted" }, timeout.Token);
             await transaction.AbortAsync(timeout.Token);
         }
 
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
             { Topic = topic, Partition = 0, Key = "visible", Value = "second" }, timeout.Token);
@@ -45,14 +45,14 @@ public sealed class PartitionedOffsetGapIntegrationTests(KafkaTestContainer kafk
         }
 
         var offsets = new List<long>();
-        await using (var consumer = await CreateConsumerAsync())
+        await using (IKafkaConsumer<string, string> consumer = await CreateConsumerAsync())
         {
             consumer.Subscribe(topic);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
             var committed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var run = consumer.RunPartitionedAsync(async (context, token) =>
+            Task run = consumer.RunPartitionedAsync(async (context, token) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(token))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(token))
                 {
                     await Assert.That(message.Value).IsEqualTo(offsets.Count switch
                     {
@@ -102,16 +102,16 @@ public sealed class PartitionedOffsetGapIntegrationTests(KafkaTestContainer kafk
             }
         }
 
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
             { Topic = topic, Partition = 0, Key = "visible", Value = "after-restart" }, timeout.Token);
             await transaction.CommitAsync(timeout.Token);
         }
 
-        await using var restarted = await CreateConsumerAsync();
+        await using IKafkaConsumer<string, string> restarted = await CreateConsumerAsync();
         restarted.Subscribe(topic);
-        var next = await restarted.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+        ConsumeResult<string, string>? next = await restarted.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
         await Assert.That(next.HasValue).IsTrue();
         await Assert.That(next!.Value.Value).IsEqualTo("after-restart");
         await Assert.That(next.Value.Offset).IsGreaterThan(offsets[2]);

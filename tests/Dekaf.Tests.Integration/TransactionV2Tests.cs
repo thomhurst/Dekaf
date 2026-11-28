@@ -14,10 +14,10 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
     [Test]
     public async Task Transaction_Commit_ThenNewTransaction_Succeeds()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-v2-commit-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-v2-commit-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -27,7 +27,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
         await producer.InitTransactionsAsync();
 
         // First transaction: produce and commit
-        await using (var txn = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
             await txn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -40,7 +40,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
         }
 
         // Second transaction: should succeed with bumped epoch
-        await using (var txn = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
             await txn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -53,7 +53,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
         }
 
         // Verify both messages are visible
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-v2-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -63,7 +63,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
 
         consumer.Subscribe(topic);
 
-        var messages = await ConsumeMessagesAsync(consumer, 2);
+        List<Consumer.ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, 2);
 
         await Assert.That(messages).Count().IsEqualTo(2);
     }
@@ -71,10 +71,10 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
     [Test]
     public async Task Transaction_Abort_ThenNewTransaction_Succeeds()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-v2-abort-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-v2-abort-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -84,7 +84,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
         await producer.InitTransactionsAsync();
 
         // First transaction: produce and abort
-        await using (var txn = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
             await txn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -98,7 +98,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
 
         // Second transaction after abort: should succeed
         // In TV2, this does NOT call InitProducerId -- the epoch bump from EndTxn is sufficient
-        await using (var txn = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
             await txn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -111,7 +111,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
         }
 
         // Verify only committed message visible
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-v2-abort-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -121,7 +121,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
 
         consumer.Subscribe(topic);
 
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+        Consumer.ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
 
         await Assert.That(consumed).IsNotNull();
         await Assert.That(consumed!.Value.Value).IsEqualTo("committed-value");
@@ -130,10 +130,10 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
     [Test]
     public async Task Transaction_MultipleAborts_ThenCommit_Succeeds()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-v2-multi-abort-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-v2-multi-abort-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -143,9 +143,9 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
         await producer.InitTransactionsAsync();
 
         // Three aborted transactions in a row
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
-            await using var txn = producer.BeginTransaction();
+            await using ITransaction<string, string> txn = producer.BeginTransaction();
             await txn.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
@@ -156,7 +156,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
         }
 
         // Fourth transaction: commit
-        await using (var txn = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
             await txn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -168,7 +168,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
         }
 
         // Verify only the committed message is visible
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-v2-multi-abort-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -178,7 +178,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : TransactionalKafkaIn
 
         consumer.Subscribe(topic);
 
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+        Consumer.ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
 
         await Assert.That(consumed).IsNotNull();
         await Assert.That(consumed!.Value.Value).IsEqualTo("final-value");

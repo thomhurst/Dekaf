@@ -15,7 +15,7 @@ public sealed class SchemaRegistryGuidIntegrationTests(KafkaWithAssociationSchem
         {
             Url = testInfra.RegistryUrl
         });
-        var subject = $"guid-lookup-{Guid.NewGuid():N}-value";
+        string subject = $"guid-lookup-{Guid.NewGuid():N}-value";
         var expected = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -30,7 +30,7 @@ public sealed class SchemaRegistryGuidIntegrationTests(KafkaWithAssociationSchem
         };
 
         await client.RegisterSchemaAsync(subject, expected, cancellationToken);
-        var registered = await client.GetSchemaBySubjectAsync(subject, cancellationToken: cancellationToken);
+        RegisteredSchema registered = await client.GetSchemaBySubjectAsync(subject, cancellationToken: cancellationToken);
 
         await Assert.That(registered.Guid).IsNotNull();
 
@@ -39,7 +39,7 @@ public sealed class SchemaRegistryGuidIntegrationTests(KafkaWithAssociationSchem
             Url = testInfra.RegistryUrl,
             MaxCachedSchemas = 0
         });
-        var actual = await uncachedClient.GetSchemaByGuidAsync(registered.Guid!, cancellationToken: cancellationToken);
+        Schema actual = await uncachedClient.GetSchemaByGuidAsync(registered.Guid!, cancellationToken: cancellationToken);
 
         await Assert.That(actual.SchemaType).IsEqualTo(registered.Schema.SchemaType);
         await Assert.That(actual.SchemaString).IsEqualTo(registered.Schema.SchemaString);

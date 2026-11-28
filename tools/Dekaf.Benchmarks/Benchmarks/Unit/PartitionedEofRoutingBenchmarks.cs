@@ -25,7 +25,7 @@ public class PartitionedEofRoutingBenchmarks
             {
             });
         // Match the real routing path; reflection and fixture construction stay outside measurement.
-        var runtimeType = runtime.GetType();
+        Type runtimeType = runtime.GetType();
         var lanes = (Dictionary<TopicPartition, PartitionLane<string, string>>)runtimeType.GetField("_lanes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(runtime)!;
         lanes.Add(partition, lane);
         _route = runtimeType.GetMethod("RouteBatchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!

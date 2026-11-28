@@ -24,8 +24,8 @@ public class AdminDetailedSecurityBenchmarks
     [GlobalSetup]
     public async Task Setup()
     {
-        var count = Scenario.EndsWith("32", StringComparison.Ordinal) ? 32 : 1;
-        var names = Enumerable.Range(0, count).Select(index => $"entity-{index}").ToArray();
+        int count = Scenario.EndsWith("32", StringComparison.Ordinal) ? 32 : 1;
+        string[] names = Enumerable.Range(0, count).Select(index => $"entity-{index}").ToArray();
         _bindings = names.Select(name => AclBinding.Allow(ResourcePattern.Topic(name), "User:fixture", AclOperation.Read)).ToArray();
         _alterations = names.Select(name => Scenario == "scram-upsert-1"
             ? (UserScramCredentialAlteration)new UserScramCredentialUpsertion
@@ -54,7 +54,7 @@ public class AdminDetailedSecurityBenchmarks
 
         if (Scenario == "acl-mixed-32")
         {
-            var results = await _admin.CreateAclsDetailedAsync(_bindings);
+            IReadOnlyList<AclCreationOutcome> results = await _admin.CreateAclsDetailedAsync(_bindings);
             if (!results[0].Result.IsSuccess || results[^1].Result.ErrorCode != ErrorCode.ClusterAuthorizationFailed)
             {
                 throw new InvalidOperationException("Mixed ACL results were lost.");

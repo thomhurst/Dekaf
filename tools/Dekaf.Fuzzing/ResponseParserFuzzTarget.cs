@@ -17,14 +17,14 @@ public static class ResponseParserFuzzTarget
     public static void Run(ReadOnlySpan<byte> input)
     {
         if (input.Length > MaxInputLength ||
-            !TryGetSelection(input, out var registration, out var segmented))
+            !TryGetSelection(input, out ResponseParserRegistration registration, out bool segmented))
         {
             return;
         }
 
         try
         {
-            var version = GetVersion(input);
+            short version = GetVersion(input);
             _ = Parse(registration, input[HeaderLength..], version, segmented);
         }
         catch (InsufficientDataException)
@@ -39,7 +39,7 @@ public static class ResponseParserFuzzTarget
 
     internal static long ParseValidInput(ReadOnlySpan<byte> input)
     {
-        if (!TryGetSelection(input, out var registration, out var segmented))
+        if (!TryGetSelection(input, out ResponseParserRegistration registration, out bool segmented))
         {
             throw new InvalidOperationException("Input does not select a registered response parser.");
         }
@@ -61,7 +61,7 @@ public static class ResponseParserFuzzTarget
                 $"{apiKey} response version {version} is not registered.");
         }
 
-        var input = new byte[HeaderLength + payload.Length];
+        byte[] input = new byte[HeaderLength + payload.Length];
         input[0] = InputMarker;
         input[FlagsOffset] = segmented ? SegmentedInputFlag : (byte)0;
         BinaryPrimitives.WriteInt16BigEndian(input.AsSpan(ApiKeyOffset), (short)apiKey);
@@ -88,7 +88,7 @@ public static class ResponseParserFuzzTarget
         }
 
         var apiKey = (ApiKey)BinaryPrimitives.ReadInt16BigEndian(input[ApiKeyOffset..]);
-        var version = GetVersion(input);
+        short version = GetVersion(input);
         segmented = (input[FlagsOffset] & SegmentedInputFlag) != 0;
         return ResponseParserRegistry.TryGet(apiKey, version, out registration);
     }
@@ -111,7 +111,7 @@ public static class ResponseParserFuzzTarget
             return contiguousReader.Remaining;
         }
 
-        var sequence = SegmentedFuzzInput.Create(payload);
+        System.Buffers.ReadOnlySequence<byte> sequence = SegmentedFuzzInput.Create(payload);
         var reader = new KafkaProtocolReader(sequence);
         registration.Parser.Parse(ref reader, version);
         return reader.Remaining;

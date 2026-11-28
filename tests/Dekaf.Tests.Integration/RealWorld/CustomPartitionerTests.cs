@@ -35,8 +35,8 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
                 return 0;
             }
 
-            var sum = 0;
-            for (var i = 0; i < key.Length; i++)
+            int sum = 0;
+            for (int i = 0; i < key.Length; i++)
             {
                 sum += key[i];
             }
@@ -79,7 +79,7 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
 
         public int Partition(string topic, ReadOnlySpan<byte> key, bool keyIsNull, int partitionCount)
         {
-            var count = Interlocked.Increment(ref _callCount);
+            int count = Interlocked.Increment(ref _callCount);
             return (count - 1) % partitionCount;
         }
     }
@@ -88,10 +88,10 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
     public async Task CustomPartitioner_RoutesAllMessagesToSpecificPartition()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         var partitioner = new AlwaysPartitionZeroPartitioner();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithCustomPartitioner(partitioner)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -99,9 +99,9 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
 
         // Act - produce multiple messages with different keys
         var results = new List<RecordMetadata>();
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"key-{i}",
@@ -111,7 +111,7 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
         }
 
         // Assert - all messages should be on partition 0
-        foreach (var result in results)
+        foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Partition).IsEqualTo(0);
         }
@@ -121,10 +121,10 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
     public async Task CustomPartitioner_DistributesByCustomKeyHashing()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         var partitioner = new SumHashPartitioner();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithCustomPartitioner(partitioner)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -133,9 +133,9 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
         // Act - produce messages and consume them to verify partition assignment
         const int messageCount = 30;
         var producedResults = new List<RecordMetadata>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"hash-key-{i}",
@@ -149,7 +149,7 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
         await Assert.That(distinctPartitions.Count).IsGreaterThan(1);
 
         // Verify all partition values are valid (0, 1, or 2 for 3 partitions)
-        foreach (var result in producedResults)
+        foreach (RecordMetadata result in producedResults)
         {
             await Assert.That(result.Partition).IsGreaterThanOrEqualTo(0);
             await Assert.That(result.Partition).IsLessThan(3);
@@ -161,10 +161,10 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
     {
         // Arrange
         const int partitionCount = 3;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
         var partitioner = new RecordingPartitioner();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithCustomPartitioner(partitioner)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -187,7 +187,7 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
 
         await Assert.That(invocations.Count).IsGreaterThanOrEqualTo(1);
 
-        var invocation = invocations[0];
+        (string Topic, bool KeyIsNull, int PartitionCount) invocation = invocations[0];
         await Assert.That(invocation.Topic).IsEqualTo(topic);
         await Assert.That(invocation.KeyIsNull).IsFalse();
         await Assert.That(invocation.PartitionCount).IsEqualTo(partitionCount);
@@ -197,17 +197,17 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
     public async Task CustomPartitioner_WithNullKey_CustomLogicInvoked()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         var partitioner = new RecordingPartitioner();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithCustomPartitioner(partitioner)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Act - produce a message with null key
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = null,
@@ -223,14 +223,14 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
 
         await Assert.That(invocations.Count).IsGreaterThanOrEqualTo(1);
 
-        var invocation = invocations[0];
+        (string Topic, bool KeyIsNull, int PartitionCount) invocation = invocations[0];
         await Assert.That(invocation.KeyIsNull).IsTrue();
 
         // The message should have been produced to partition 0 (RecordingPartitioner always returns 0)
         await Assert.That(metadata.Partition).IsEqualTo(0);
 
         // Verify the message was actually delivered
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"null-key-test-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -239,7 +239,7 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsNull();
@@ -251,10 +251,10 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
     public async Task CustomPartitioner_StatePersistsAcrossMultipleCalls()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         var partitioner = new StatefulCountingPartitioner();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithCustomPartitioner(partitioner)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -263,9 +263,9 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
         // Act - produce multiple messages; the stateful partitioner cycles through partitions
         const int messageCount = 9;
         var results = new List<RecordMetadata>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"stateful-key-{i}",
@@ -280,7 +280,7 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
         // The stateful partitioner distributes round-robin: 0, 1, 2, 0, 1, 2, 0, 1, 2
         var partitionCounts = results.GroupBy(r => r.Partition).ToDictionary(g => g.Key, g => g.Count());
         await Assert.That(partitionCounts.Count).IsEqualTo(3);
-        foreach (var count in partitionCounts.Values)
+        foreach (int count in partitionCounts.Values)
         {
             await Assert.That(count).IsEqualTo(3);
         }
@@ -290,9 +290,9 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
     public async Task BuiltInPartitioners_RoundRobin_DistributesEvenly()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithPartitioner(PartitionerType.RoundRobin)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -300,9 +300,9 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
 
         // Act - produce 9 messages (evenly divisible by 3 partitions)
         var results = new List<RecordMetadata>();
-        for (var i = 0; i < 9; i++)
+        for (int i = 0; i < 9; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = null,
@@ -314,7 +314,7 @@ public sealed class CustomPartitionerTests(KafkaTestContainer kafka) : KafkaInte
         // Assert - round-robin should distribute evenly across all 3 partitions
         var partitionCounts = results.GroupBy(r => r.Partition).ToDictionary(g => g.Key, g => g.Count());
         await Assert.That(partitionCounts.Count).IsEqualTo(3);
-        foreach (var count in partitionCounts.Values)
+        foreach (int count in partitionCounts.Values)
         {
             await Assert.That(count).IsEqualTo(3);
         }

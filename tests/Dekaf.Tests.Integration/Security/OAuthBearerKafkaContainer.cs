@@ -78,9 +78,9 @@ public class OAuthBearerKafkaContainer : KafkaTestContainer
     /// </summary>
     public static OAuthBearerToken CreateToken(string principal, TimeSpan? lifetime = null)
     {
-        var ttl = lifetime ?? TimeSpan.FromHours(1);
-        var issuedAt = DateTimeOffset.UtcNow;
-        var expiresAt = issuedAt.Add(ttl);
+        TimeSpan ttl = lifetime ?? TimeSpan.FromHours(1);
+        DateTimeOffset issuedAt = DateTimeOffset.UtcNow;
+        DateTimeOffset expiresAt = issuedAt.Add(ttl);
         return new OAuthBearerToken
         {
             TokenValue = BuildUnsecuredJws(principal, issuedAt, expiresAt),
@@ -97,7 +97,7 @@ public class OAuthBearerKafkaContainer : KafkaTestContainer
     /// </summary>
     public static OAuthBearerToken CreateServerRejectedToken(string principal)
     {
-        var now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
         return new OAuthBearerToken
         {
             TokenValue = BuildUnsecuredJws(principal, now.AddHours(-2), now.AddHours(-1)),
@@ -109,7 +109,7 @@ public class OAuthBearerKafkaContainer : KafkaTestContainer
     private static string BuildUnsecuredJws(string subject, DateTimeOffset issuedAt, DateTimeOffset expiresAt)
     {
         const string header = """{"alg":"none"}""";
-        var payload =
+        string payload =
             $$"""{"sub":"{{subject}}","iat":{{issuedAt.ToUnixTimeSeconds()}},"exp":{{expiresAt.ToUnixTimeSeconds()}}}""";
 
         // Unsecured JWS compact serialization: BASE64URL(header).BASE64URL(payload).<empty signature>

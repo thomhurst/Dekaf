@@ -30,9 +30,9 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : Transac
     public async Task ShareConsumer_TransactionalTopic_DeliversOnlyDataAndAdvancesPastMarkers(
         bool batches, ShareAcknowledgementMode mode, bool prepared, CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-txn-{Guid.NewGuid():N}";
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-txn-{Guid.NewGuid():N}";
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"share-txn-{Guid.NewGuid():N}").WithAcks(Acks.All)
             .BuildAsync(cancellationToken);
@@ -43,7 +43,7 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : Transac
 
         // Produce before polling and read from the earliest offset, so no primed poll can
         // strand the records behind an acquisition lock.
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest).WithAcknowledgementMode(mode)
             .WithValueDeserializer(prepared ? new PreparingStringDeserializer() : Serializers.String)
@@ -52,11 +52,11 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : Transac
         consumer.Subscribe(topic);
         var received = new ConcurrentQueue<string>();
         using var polling = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var poll = batches
+        Task poll = batches
             ? PollBatchesAsync(consumer, mode, received, polling.Token)
             : PollAsync(consumer, mode, received, polling.Token);
 
-        await using var admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
         var partition = new TopicPartition(topic, 0);
         try
         {
@@ -108,8 +108,8 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : Transac
     private static async Task ProduceTransactionAsync(IKafkaProducer<string, string> producer, string topic,
         string[] values, CancellationToken cancellationToken)
     {
-        await using var transaction = producer.BeginTransaction();
-        foreach (var value in values)
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        foreach (string value in values)
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -128,7 +128,7 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : Transac
     {
         try
         {
-            await foreach (var record in consumer.PollAsync(cancellationToken))
+            await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(cancellationToken))
             {
                 received.Enqueue(record.Value);
                 if (mode == ShareAcknowledgementMode.Explicit)
@@ -148,9 +148,9 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : Transac
     {
         try
         {
-            await foreach (var batch in consumer.PollBatchesAsync(cancellationToken))
+            await foreach (ShareConsumeBatch<string, string> batch in consumer.PollBatchesAsync(cancellationToken))
             {
-                foreach (var record in batch)
+                foreach (ShareBatchRecord<string, string> record in batch)
                 {
                     received.Enqueue(record.Value);
                     if (mode == ShareAcknowledgementMode.Explicit)

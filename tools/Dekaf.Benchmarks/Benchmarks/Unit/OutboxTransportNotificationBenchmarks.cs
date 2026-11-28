@@ -54,8 +54,8 @@ public class OutboxTransportNotificationBenchmarks
         _provider = services.BuildServiceProvider();
         _notifier = (IOutboxBucketNotifier)_provider.GetRequiredService<IOutboxNotifier>();
         _notifier.SetOwnedBuckets(Owned);
-        var committed = new int[CommittedCount];
-        for (var index = 0; index < committed.Length - 1; index++)
+        int[] committed = new int[CommittedCount];
+        for (int index = 0; index < committed.Length - 1; index++)
         {
             committed[index] = index;
         }
@@ -70,8 +70,8 @@ public class OutboxTransportNotificationBenchmarks
         _local = new int[BucketCount];
         _remote = new int[BucketCount];
         // Bind implementation details once. No reflection occurs in the measured path.
-        var type = typeof(IOutboxNotificationTransport).Assembly.GetType("Dekaf.Outbox.OutboxRemoteNotifications")!;
-        var outbound = Activator.CreateInstance(type, BucketCount)!;
+        Type type = typeof(IOutboxNotificationTransport).Assembly.GetType("Dekaf.Outbox.OutboxRemoteNotifications")!;
+        object outbound = Activator.CreateInstance(type, BucketCount)!;
         _notifier.GetType().GetMethod("SetRemoteNotifications", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(_notifier, [outbound]);
         _drainRemote = type.GetMethod("ReadAsync")!
@@ -80,7 +80,7 @@ public class OutboxTransportNotificationBenchmarks
             .CreateDelegate<DrainHints>(_notifier);
         _localSignal = ((Channel<byte>)_notifier.GetType().GetField("_notifications", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(_notifier)!).Reader;
-        var count = CommitAndDrain().GetAwaiter().GetResult();
+        int count = CommitAndDrain().GetAwaiter().GetResult();
         if (count != CommittedCount && !(count == 1 && _remote[0] == -1))
         {
             throw new InvalidOperationException("Committed buckets must reach the transport buffer as exact or unknown hints.");

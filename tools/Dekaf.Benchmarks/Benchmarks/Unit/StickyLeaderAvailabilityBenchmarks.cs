@@ -38,9 +38,9 @@ public class StickyLeaderAvailabilityBenchmarks
     public void Setup()
     {
         var partitions = new PartitionMetadata[PartitionCount];
-        for (var p = 0; p < partitions.Length; p++)
+        for (int p = 0; p < partitions.Length; p++)
         {
-            var leader = p % 10 == 9 ? -1 : p % 3 + 1;
+            int leader = p % 10 == 9 ? -1 : p % 3 + 1;
             partitions[p] = new PartitionMetadata
             {
                 ErrorCode = ErrorCode.None,
@@ -79,8 +79,8 @@ public class StickyLeaderAvailabilityBenchmarks
     [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public int RotateBatch()
     {
-        var partition = 0;
-        for (var i = 0; i < OperationsPerInvoke; i++)
+        int partition = 0;
+        for (int i = 0; i < OperationsPerInvoke; i++)
         {
             partition = _partitioner.Partition(
                 Topic,

@@ -9,7 +9,7 @@ using Microsoft.Diagnostics.Tracing.Parsers.Clr;
 //
 // Usage: Dekaf.TraceAnalyzer <trace.nettrace> [--output <summary.md>]
 
-var (tracePath, outputPath) = args switch
+(string? tracePath, string? outputPath) = args switch
 {
     [var trace] => (trace, (string?)null),
     [var trace, "--output", var path] => (trace, path),
@@ -67,7 +67,7 @@ using (var source = new EventPipeEventSource(tracePath))
     aggregator.SetTraceDuration(source.SessionDuration.TotalSeconds);
 }
 
-var markdown = aggregator.RenderMarkdown();
+string markdown = aggregator.RenderMarkdown();
 if (outputPath is null)
 {
     Console.Write(markdown);

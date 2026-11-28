@@ -79,11 +79,11 @@ public class ShareConsumerPollBufferBenchmarks
         _recordsPerPartition = BatchCount * RecordsPerBatch;
         _recordCount = _recordsPerPartition * PartitionCount;
         var bytes = new ArrayBufferWriter<byte>();
-        var payload = new byte[32];
-        for (var batchIndex = 0; batchIndex < BatchCount; batchIndex++)
+        byte[] payload = new byte[32];
+        for (int batchIndex = 0; batchIndex < BatchCount; batchIndex++)
         {
             var records = new List<Record>(RecordsPerBatch);
-            for (var index = 0; index < RecordsPerBatch; index++)
+            for (int index = 0; index < RecordsPerBatch; index++)
             {
                 records.Add(new Record { OffsetDelta = index, IsKeyNull = true, Value = payload });
             }
@@ -95,7 +95,7 @@ public class ShareConsumerPollBufferBenchmarks
         var partitionResponses = new ShareFetchResponsePartition[PartitionCount];
         var metadataPartitions = new PartitionMetadata[PartitionCount];
         var assignment = new HashSet<TopicPartition>();
-        for (var partitionIndex = 0; partitionIndex < PartitionCount; partitionIndex++)
+        for (int partitionIndex = 0; partitionIndex < PartitionCount; partitionIndex++)
         {
             partitionResponses[partitionIndex] = new ShareFetchResponsePartition
             {
@@ -158,9 +158,9 @@ public class ShareConsumerPollBufferBenchmarks
         });
         _consumer = new KafkaShareConsumer<int, ReadOnlyMemory<byte>>(options, Serializers.Int32,
             Prepared ? new ReadyBytesPreparer() : Serializers.RawBytes, pool, _metadata);
-        var consumerType = _consumer.GetType();
+        Type consumerType = _consumer.GetType();
         consumerType.GetField("_initialized", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_consumer, true);
-        var coordinator = consumerType.GetField("_coordinator", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_consumer)!;
+        object coordinator = consumerType.GetField("_coordinator", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_consumer)!;
         _updateAssignment = typeof(ShareConsumerCoordinator)
             .GetMethod("ProcessShareGroupAssignment", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Action<ShareGroupHeartbeatAssignment>>(coordinator);
@@ -196,8 +196,8 @@ public class ShareConsumerPollBufferBenchmarks
                 .Invoke(_consumer, [tracker.Flush(), 0L]);
         }
 
-        var count = 0;
-        await foreach (var record in _consumer.PollAsync())
+        int count = 0;
+        await foreach (ShareConsumeResult<int, ReadOnlyMemory<byte>> record in _consumer.PollAsync())
         {
             if (record.Offset != count % _recordsPerPartition || record.Partition != count / _recordsPerPartition ||
                 record.Value.Length != payload.Length)
@@ -221,10 +221,10 @@ public class ShareConsumerPollBufferBenchmarks
     [Benchmark]
     public async ValueTask<long> PollWindow()
     {
-        var count = 0;
-        var limit = RecordsPerIteration == 0 ? _windowSize : RecordsPerIteration;
+        int count = 0;
+        int limit = RecordsPerIteration == 0 ? _windowSize : RecordsPerIteration;
         long checksum = 0;
-        await foreach (var record in _consumer.PollAsync())
+        await foreach (ShareConsumeResult<int, ReadOnlyMemory<byte>> record in _consumer.PollAsync())
         {
             checksum += record.Offset + record.Value.Length;
             if (++count == limit)

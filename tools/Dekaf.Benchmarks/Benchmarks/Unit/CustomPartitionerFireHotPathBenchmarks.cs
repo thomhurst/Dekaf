@@ -48,9 +48,9 @@ public class CustomPartitionerFireHotPathBenchmarks
             .ConfigureAwait(false);
         _accumulator = _producer.RecordAccumulator;
 
-        var value = new string('x', 1_000);
+        string value = new string('x', 1_000);
         _messages = new ProducerMessage<string, string>[100];
-        for (var index = 0; index < _messages.Length; index++)
+        for (int index = 0; index < _messages.Length; index++)
         {
             _messages[index] = new ProducerMessage<string, string>
             {
@@ -68,7 +68,7 @@ public class CustomPartitionerFireHotPathBenchmarks
         _recursiveAccumulator = _recursiveProducer.RecordAccumulator;
 
         _recursiveMessages = new ProducerMessage<string, string>[100];
-        for (var index = 0; index < _recursiveMessages.Length; index++)
+        for (int index = 0; index < _recursiveMessages.Length; index++)
         {
             _recursiveMessages[index] = new ProducerMessage<string, string>
             {
@@ -155,9 +155,9 @@ public class CustomPartitionerFireHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public void FireBatch()
     {
-        for (var index = 0; index < _messages.Length; index++)
+        for (int index = 0; index < _messages.Length; index++)
         {
-            var result = _producer.FireAsync(_messages[index]);
+            ValueTask result = _producer.FireAsync(_messages[index]);
             if (!result.IsCompletedSuccessfully)
             {
                 throw new InvalidOperationException(
@@ -170,9 +170,9 @@ public class CustomPartitionerFireHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = 300)]
     public void FireRecursiveBatch()
     {
-        for (var index = 0; index < _recursiveMessages.Length; index++)
+        for (int index = 0; index < _recursiveMessages.Length; index++)
         {
-            var result = _recursiveProducer.FireAsync(_recursiveMessages[index]);
+            ValueTask result = _recursiveProducer.FireAsync(_recursiveMessages[index]);
             if (!result.IsCompletedSuccessfully)
             {
                 throw new InvalidOperationException(
@@ -185,19 +185,19 @@ public class CustomPartitionerFireHotPathBenchmarks
     [Benchmark]
     public int NestedCallerHeaderStaging()
     {
-        var headers = _nestedStagingHeaders;
-        var outerCheckpoint = headers.CaptureCheckpoint();
+        Headers headers = _nestedStagingHeaders;
+        Headers.Checkpoint outerCheckpoint = headers.CaptureCheckpoint();
         headers.BeginRecordHeaderStaging();
         headers.Add(IdentityHeader);
-        var middleCheckpoint = headers.CaptureCheckpoint();
+        Headers.Checkpoint middleCheckpoint = headers.CaptureCheckpoint();
         headers.BeginRecordHeaderStaging();
         headers.Add(IdentityHeader);
-        var innerCheckpoint = headers.CaptureCheckpoint();
+        Headers.Checkpoint innerCheckpoint = headers.CaptureCheckpoint();
         headers.BeginRecordHeaderStaging();
         headers.Add(IdentityHeader);
         headers.Restore(in innerCheckpoint);
         headers.Restore(in middleCheckpoint);
-        var serializationCount = headers.SerializationCount;
+        int serializationCount = headers.SerializationCount;
         headers.Restore(in outerCheckpoint);
         return serializationCount;
     }
@@ -205,14 +205,14 @@ public class CustomPartitionerFireHotPathBenchmarks
     [Benchmark]
     public int FourCallerHeadersStaging()
     {
-        var headers = _nestedStagingHeaders;
-        var checkpoint = headers.CaptureCheckpoint();
+        Headers headers = _nestedStagingHeaders;
+        Headers.Checkpoint checkpoint = headers.CaptureCheckpoint();
         headers.BeginRecordHeaderStaging();
         headers.Add(IdentityHeader);
         headers.Add(IdentityHeader);
         headers.Add(IdentityHeader);
         headers.Add(IdentityHeader);
-        var serializationCount = headers.SerializationCount;
+        int serializationCount = headers.SerializationCount;
         headers.Restore(in checkpoint);
         return serializationCount;
     }
@@ -220,13 +220,13 @@ public class CustomPartitionerFireHotPathBenchmarks
     [Benchmark]
     public int RemoveCallerAndStagedHeaders()
     {
-        var headers = _removalWorkspaceHeaders;
+        Headers headers = _removalWorkspaceHeaders;
         headers.Clear();
         headers.BeginRecordHeaderStaging(_removalSourceHeaders);
         headers.Add(IdentityHeader);
         headers.Remove("identity");
         headers.Add(IdentityHeader);
-        var serializationCount = headers.SerializationCount;
+        int serializationCount = headers.SerializationCount;
         headers.Clear();
         return serializationCount;
     }
@@ -247,7 +247,7 @@ public class CustomPartitionerFireHotPathBenchmarks
         var spinner = new SpinWait();
         while (!cancellationToken.IsCancellationRequested)
         {
-            var drained = DrainOne(_accumulator);
+            bool drained = DrainOne(_accumulator);
             drained |= DrainOne(_recursiveAccumulator);
             if (drained)
             {
@@ -262,7 +262,7 @@ public class CustomPartitionerFireHotPathBenchmarks
 
     private static bool DrainOne(RecordAccumulator accumulator)
     {
-        if (!accumulator.TryDrainBatch(out var batch))
+        if (!accumulator.TryDrainBatch(out ReadyBatch? batch))
         {
             return false;
         }
@@ -276,7 +276,7 @@ public class CustomPartitionerFireHotPathBenchmarks
     private static void SeedMetadata(KafkaProducer<string, string> producer)
     {
         var partitions = new PartitionMetadata[12];
-        for (var partition = 0; partition < partitions.Length; partition++)
+        for (int partition = 0; partition < partitions.Length; partition++)
         {
             partitions[partition] = new PartitionMetadata
             {
@@ -288,7 +288,7 @@ public class CustomPartitionerFireHotPathBenchmarks
             };
         }
 
-        var metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers = [new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 }],
@@ -359,10 +359,10 @@ public class CustomPartitionerFireHotPathBenchmarks
                 return 0;
             }
 
-            var nestedMessage = _nestedMessages[_depth++];
+            ProducerMessage<string, string> nestedMessage = _nestedMessages[_depth++];
             try
             {
-                var result = _producer.FireAsync(nestedMessage);
+                ValueTask result = _producer.FireAsync(nestedMessage);
                 if (!result.IsCompletedSuccessfully)
                 {
                     throw new InvalidOperationException("Expected recursive FireAsync to complete synchronously.");

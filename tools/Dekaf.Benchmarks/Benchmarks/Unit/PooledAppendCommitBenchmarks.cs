@@ -103,7 +103,7 @@ public class PooledAppendCommitBenchmarks
         _drainerThread.Start();
 
         // Warm the pools (arenas, partition and ready batches, value buffers) before measuring.
-        for (var i = 0; i < 50; i++)
+        for (int i = 0; i < 50; i++)
         {
             AppendBatch();
             AppendRotationIntoFullBatch();
@@ -123,8 +123,8 @@ public class PooledAppendCommitBenchmarks
     [Benchmark(OperationsPerInvoke = AppendsPerInvoke)]
     public void AppendBatch()
     {
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < AppendsPerInvoke; i++)
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < AppendsPerInvoke; i++)
         {
             Append(_accumulator, _generation, timestamp, ValueSize);
         }
@@ -135,8 +135,8 @@ public class PooledAppendCommitBenchmarks
     {
         // One timestamp per invoke keeps every record's encoded size constant, so each filling
         // record fills its batch exactly.
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < AppendsPerInvoke; i += 2)
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < AppendsPerInvoke; i += 2)
         {
             Append(_rotationAccumulator, _rotationGeneration, timestamp, SmallValueSize);
             Append(_rotationAccumulator, _rotationGeneration, timestamp, ValueSize);
@@ -145,8 +145,8 @@ public class PooledAppendCommitBenchmarks
 
     private void Append(RecordAccumulator accumulator, int generation, long timestamp, int valueSize)
     {
-        var value = RentValue(valueSize);
-        var append = Transactional
+        PooledMemory value = RentValue(valueSize);
+        ValueTask<bool> append = Transactional
             ? _appendWithGeneration(
                 accumulator, Topic, 0, timestamp, PooledMemory.Null, value, null, 0, null, null,
                 CancellationToken.None, 0, generation)
@@ -158,7 +158,7 @@ public class PooledAppendCommitBenchmarks
 
     private static PooledMemory RentValue(int valueSize)
     {
-        var buffer = ProducerDataPool.BytePool.Rent(valueSize);
+        byte[] buffer = ProducerDataPool.BytePool.Rent(valueSize);
         return new PooledMemory(buffer, valueSize);
     }
 
@@ -173,7 +173,7 @@ public class PooledAppendCommitBenchmarks
 
     private static int EncodedRecordSize(int valueLength)
     {
-        var bodySize = Record.ComputeBodySize(
+        int bodySize = Record.ComputeBodySize(
             timestampDelta: 0,
             offsetDelta: 0,
             isKeyNull: true,
@@ -187,14 +187,14 @@ public class PooledAppendCommitBenchmarks
 
     private static GenerationAppend BindGenerationAppend()
     {
-        foreach (var method in typeof(RecordAccumulator).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic))
+        foreach (MethodInfo method in typeof(RecordAccumulator).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic))
         {
             if (method.Name != nameof(RecordAccumulator.AppendAsync))
             {
                 continue;
             }
 
-            var parameters = method.GetParameters();
+            ParameterInfo[] parameters = method.GetParameters();
             if (parameters.Length == 12 && parameters[11].Name == "transactionalGeneration")
             {
                 return method.CreateDelegate<GenerationAppend>();
@@ -248,7 +248,7 @@ public class PooledAppendCommitBenchmarks
 
     private static bool TryRecycle(RecordAccumulator accumulator)
     {
-        if (!accumulator.TryDrainPublishedBatch(out var batch))
+        if (!accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
         {
             return false;
         }

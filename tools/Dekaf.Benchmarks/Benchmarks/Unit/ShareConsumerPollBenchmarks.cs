@@ -91,13 +91,13 @@ public class ShareConsumerPollBenchmarks
         var encodedValue = new ArrayBufferWriter<byte>();
         Serializers.Int32.Serialize(42, ref encodedValue, default);
         var records = new Record[RecordCount];
-        for (var index = 0; index < records.Length; index++)
+        for (int index = 0; index < records.Length; index++)
         {
             records[index] = new Record { OffsetDelta = index, IsKeyNull = true, Value = encodedValue.WrittenMemory };
         }
 
         var bytes = new ArrayBufferWriter<byte>();
-        for (var index = 0; index < BatchCount; index++)
+        for (int index = 0; index < BatchCount; index++)
         {
             using var batch = new RecordBatch
             {
@@ -108,9 +108,9 @@ public class ShareConsumerPollBenchmarks
             batch.Write(bytes);
         }
 
-        var totalRecords = checked(RecordCount * BatchCount);
-        var acquired = ShareAcquisitionFixture.Create(1000, totalRecords, AcquisitionShape);
-        var offsets = ShareAcquisitionFixture.Offsets(acquired);
+        int totalRecords = checked(RecordCount * BatchCount);
+        ShareFetchAcquiredRecords[] acquired = ShareAcquisitionFixture.Create(1000, totalRecords, AcquisitionShape);
+        long[] offsets = ShareAcquisitionFixture.Offsets(acquired);
         _acquiredRecordCount = offsets.Length;
         var response = new ShareFetchResponse
         {
@@ -171,12 +171,12 @@ public class ShareConsumerPollBenchmarks
         _batches = _borrowed.PollBatchesAsync(PollCancellationToken).GetAsyncEnumerator();
         await ValidatePolling(offsets, acquired);
         long expected = 0;
-        foreach (var offset in offsets)
+        foreach (long offset in offsets)
         {
             expected += offset + 42;
         }
 
-        var borrowedChecksum = ReplayChunkSize != 0 ? await PollBorrowedChunkedRenewalCycle()
+        long borrowedChecksum = ReplayChunkSize != 0 ? await PollBorrowedChunkedRenewalCycle()
             : RenewalMode ? await PollBorrowedRenewalCycle() : await PollBorrowedBatch();
         if (await PollCompatibilityBatch() != expected || borrowedChecksum != expected)
         {
@@ -194,9 +194,9 @@ public class ShareConsumerPollBenchmarks
     public async ValueTask<long> PollCompatibilityBatch()
     {
         long checksum = 0;
-        for (var index = 0; index < _acquiredRecordCount; index++)
+        for (int index = 0; index < _acquiredRecordCount; index++)
         {
-            var next = _records.MoveNextAsync();
+            ValueTask<bool> next = _records.MoveNextAsync();
             if (!next.IsCompleted)
             {
                 _connection.CompletePendingFetch();
@@ -217,9 +217,9 @@ public class ShareConsumerPollBenchmarks
     public async ValueTask<long> PollBorrowedBatch()
     {
         long checksum = 0;
-        for (var index = 0; index < BatchCount; index++)
+        for (int index = 0; index < BatchCount; index++)
         {
-            var next = _batches.MoveNextAsync();
+            ValueTask<bool> next = _batches.MoveNextAsync();
             if (!next.IsCompleted)
             {
                 _connection.CompletePendingFetch();
@@ -230,7 +230,7 @@ public class ShareConsumerPollBenchmarks
                 throw new InvalidOperationException("Batch polling ended before delivery.");
             }
 
-            foreach (var record in _batches.Current)
+            foreach (ShareBatchRecord<int, int> record in _batches.Current)
             {
                 checksum += record.Offset + record.Value;
             }
@@ -241,7 +241,7 @@ public class ShareConsumerPollBenchmarks
 
     internal async ValueTask<long> PollBorrowedRenewalCycle()
     {
-        var next = _batches.MoveNextAsync();
+        ValueTask<bool> next = _batches.MoveNextAsync();
         if (!next.IsCompleted)
         {
             _connection.CompletePendingFetch();
@@ -253,7 +253,7 @@ public class ShareConsumerPollBenchmarks
         }
 
         long checksum = 0;
-        foreach (var record in _batches.Current)
+        foreach (ShareBatchRecord<int, int> record in _batches.Current)
         {
             checksum += record.Offset + record.Value;
             _batches.Current.Acknowledge(record, AcknowledgeType.Renew);
@@ -265,8 +265,8 @@ public class ShareConsumerPollBenchmarks
             throw new InvalidOperationException("Renewal replay ended before delivery.");
         }
 
-        var acknowledged = 0;
-        foreach (var record in _batches.Current)
+        int acknowledged = 0;
+        foreach (ShareBatchRecord<int, int> record in _batches.Current)
         {
             if (++acknowledged == _acquiredRecordCount)
             {
@@ -276,7 +276,7 @@ public class ShareConsumerPollBenchmarks
             _batches.Current.Acknowledge(record);
         }
 
-        var commitsBeforeReplay = _connection.AcknowledgeRequests;
+        int commitsBeforeReplay = _connection.AcknowledgeRequests;
         if (!await _batches.MoveNextAsync())
         {
             throw new InvalidOperationException("Unread renewal was lost.");
@@ -287,7 +287,7 @@ public class ShareConsumerPollBenchmarks
             throw new InvalidOperationException("Pending replay dispositions were not sent.");
         }
 
-        foreach (var record in _batches.Current)
+        foreach (ShareBatchRecord<int, int> record in _batches.Current)
         {
             _batches.Current.Acknowledge(record);
         }
@@ -297,9 +297,9 @@ public class ShareConsumerPollBenchmarks
 
     internal async ValueTask<long> PollBorrowedChunkedRenewalCycle()
     {
-        for (var batchIndex = 0; batchIndex < BatchCount; batchIndex++)
+        for (int batchIndex = 0; batchIndex < BatchCount; batchIndex++)
         {
-            var next = _batches.MoveNextAsync();
+            ValueTask<bool> next = _batches.MoveNextAsync();
             if (!next.IsCompleted)
             {
                 _connection.CompletePendingFetch();
@@ -310,7 +310,7 @@ public class ShareConsumerPollBenchmarks
                 throw new InvalidOperationException("Batch polling ended before acquisition.");
             }
 
-            foreach (var record in _batches.Current)
+            foreach (ShareBatchRecord<int, int> record in _batches.Current)
             {
                 _batches.Current.Acknowledge(record, AcknowledgeType.Renew);
             }
@@ -318,7 +318,7 @@ public class ShareConsumerPollBenchmarks
 
         await _borrowed.CommitAsync();
 
-        var replayed = 0;
+        int replayed = 0;
         long checksum = 0;
         while (replayed < _acquiredRecordCount)
         {
@@ -332,7 +332,7 @@ public class ShareConsumerPollBenchmarks
                 throw new InvalidOperationException("Renewal replay exceeded its poll budget.");
             }
 
-            foreach (var record in _batches.Current)
+            foreach (ShareBatchRecord<int, int> record in _batches.Current)
             {
                 checksum += record.Offset + record.Value;
                 _batches.Current.Acknowledge(record);
@@ -351,15 +351,15 @@ public class ShareConsumerPollBenchmarks
 
     private async ValueTask ValidatePolling(long[] offsets, ShareFetchAcquiredRecords[] acquired)
     {
-        var rangeIndex = 0;
-        foreach (var offset in offsets)
+        int rangeIndex = 0;
+        foreach (long offset in offsets)
         {
             while (offset > acquired[rangeIndex].LastOffset)
             {
                 rangeIndex++;
             }
 
-            var next = _records.MoveNextAsync();
+            ValueTask<bool> next = _records.MoveNextAsync();
             if (!next.IsCompleted)
             {
                 _connection.CompletePendingFetch();
@@ -372,11 +372,11 @@ public class ShareConsumerPollBenchmarks
             }
         }
 
-        var recordIndex = 0;
+        int recordIndex = 0;
         rangeIndex = 0;
-        for (var batchIndex = 0; batchIndex < BatchCount; batchIndex++)
+        for (int batchIndex = 0; batchIndex < BatchCount; batchIndex++)
         {
-            var next = _batches.MoveNextAsync();
+            ValueTask<bool> next = _batches.MoveNextAsync();
             if (!next.IsCompleted)
             {
                 _connection.CompletePendingFetch();
@@ -387,7 +387,7 @@ public class ShareConsumerPollBenchmarks
                 throw new InvalidOperationException("Borrowed polling lost an acquired batch.");
             }
 
-            foreach (var record in _batches.Current)
+            foreach (ShareBatchRecord<int, int> record in _batches.Current)
             {
                 if (recordIndex >= offsets.Length || record.Offset != offsets[recordIndex++])
                 {
@@ -443,7 +443,7 @@ public class ShareConsumerPollBenchmarks
     {
         _borrowed.Subscribe(Topic);
         _batches = _borrowed.PollBatchesAsync().GetAsyncEnumerator();
-        var next = _batches.MoveNextAsync();
+        ValueTask<bool> next = _batches.MoveNextAsync();
         if (!next.IsCompleted)
         {
             _connection.CompletePendingFetch();
@@ -479,9 +479,9 @@ public class ShareConsumerPollBenchmarks
     internal void PrepareSubscriptionHeartbeats()
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(_compatibility)!;
+        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(_compatibility)!;
         typeof(ShareConsumerCoordinator).GetField("_coordinatorId", flags)!.SetValue(coordinator, 1);
-        var method = typeof(ShareConsumerCoordinator).GetMethod("SendShareGroupHeartbeatAsync", flags)!;
+        MethodInfo method = typeof(ShareConsumerCoordinator).GetMethod("SendShareGroupHeartbeatAsync", flags)!;
         // Keep the same fixture compatible with the baseline, whose heartbeat reports whether it
         // carried an assignment.
         if (method.ReturnType == typeof(ValueTask))
@@ -501,13 +501,13 @@ public class ShareConsumerPollBenchmarks
     {
         if (_sendHeartbeat is { } send)
         {
-            var pending = send(1, CancellationToken.None);
+            ValueTask pending = send(1, CancellationToken.None);
             _connection.CompleteHeartbeat();
             await pending;
         }
         else
         {
-            var pending = _sendLegacyHeartbeat!(1, CancellationToken.None);
+            ValueTask<bool> pending = _sendLegacyHeartbeat!(1, CancellationToken.None);
             _connection.CompleteHeartbeat();
             await pending;
         }
@@ -520,9 +520,9 @@ public class ShareConsumerPollBenchmarks
 
     internal void PrepareIdlePolling(bool batch)
     {
-        var consumer = batch ? _borrowed : _compatibility;
+        KafkaShareConsumer<int, int> consumer = batch ? _borrowed : _compatibility;
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(consumer)!;
+        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(consumer)!;
         _publishIdleAssignment = typeof(ShareConsumerCoordinator)
             .GetMethod("ProcessShareGroupAssignment", flags)!
             .CreateDelegate<Action<ShareGroupHeartbeatAssignment>>(coordinator);
@@ -594,8 +594,8 @@ public class ShareConsumerPollBenchmarks
         // spin finish. Subsequent enumerations use the ordinary HashSet enumerator.
         _missingLeaderAssignment = new MissingLeaderAssignment(this) { new(Topic, 0) };
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var consumer = batch ? _borrowed : _compatibility;
-        var coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(consumer)!;
+        KafkaShareConsumer<int, int> consumer = batch ? _borrowed : _compatibility;
+        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(consumer)!;
         typeof(ShareConsumerCoordinator).GetField("_assignedPartitions", flags)!
             .SetValue(coordinator, _missingLeaderAssignment);
     }
@@ -613,7 +613,7 @@ public class ShareConsumerPollBenchmarks
         _missingLeaderAssignment!.Prepare(metadataDelayMs);
         try
         {
-            var delivered = await _idleMoveNext!();
+            bool delivered = await _idleMoveNext!();
             if (!_missingLeaderAssignment.ObservedMissingLeader)
             {
                 throw new InvalidOperationException("Polling did not inspect the missing leader.");
@@ -662,7 +662,7 @@ public class ShareConsumerPollBenchmarks
 
         private IEnumerator<TopicPartition> ObserveRouting()
         {
-            using var partitions = base.GetEnumerator();
+            using HashSet<TopicPartition>.Enumerator partitions = base.GetEnumerator();
             while (partitions.MoveNext())
             {
                 yield return partitions.Current;
@@ -701,7 +701,7 @@ public class ShareConsumerPollBenchmarks
     private static void PublishJoinedMembership(KafkaShareConsumer<int, int> consumer)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(consumer)!;
+        object coordinator = typeof(KafkaShareConsumer<int, int>).GetField("_coordinator", flags)!.GetValue(consumer)!;
         typeof(ShareConsumerCoordinator).GetField("_memberId", flags)!.SetValue(coordinator, "member-1");
         typeof(ShareConsumerCoordinator).GetField("_coordinatorId", flags)!.SetValue(coordinator, 1);
         // Absent before Unsubscribe left the group; the gate also runs this source on that baseline.
@@ -782,13 +782,13 @@ public class ShareConsumerPollBenchmarks
                     }
 
                     ReleasedOffsets = 0;
-                    foreach (var topic in acknowledge.Topics)
+                    foreach (ShareAcknowledgeTopic topic in acknowledge.Topics)
                     {
-                        foreach (var partition in topic.Partitions)
+                        foreach (ShareAcknowledgePartition partition in topic.Partitions)
                         {
-                            foreach (var batch in partition.AcknowledgementBatches!)
+                            foreach (ShareAcknowledgeBatch batch in partition.AcknowledgementBatches!)
                             {
-                                foreach (var type in batch.AcknowledgeTypes)
+                                foreach (byte type in batch.AcknowledgeTypes)
                                 {
                                     if (type != (byte)AcknowledgeType.Release)
                                     {
@@ -799,11 +799,11 @@ public class ShareConsumerPollBenchmarks
                         }
                     }
                     // Model the broker's final-session release, including unparsed records.
-                    foreach (var topic in fetch.Responses)
+                    foreach (ShareFetchResponseTopic topic in fetch.Responses)
                     {
-                        foreach (var partition in topic.Partitions)
+                        foreach (ShareFetchResponsePartition partition in topic.Partitions)
                         {
-                            foreach (var acquired in partition.AcquiredRecords)
+                            foreach (ShareFetchAcquiredRecords acquired in partition.AcquiredRecords)
                             {
                                 ReleasedOffsets += acquired.LastOffset - acquired.FirstOffset + 1;
                             }

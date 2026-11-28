@@ -24,10 +24,10 @@ internal static class CachingDeserializerWarmup
         // L * stride lookups (e.g. L = 10,010, stride = 8: every 4th pass). Cover that
         // full coverage cycle, then an ~all-hit stream needs stride * threshold samples;
         // 8x slack absorbs window resets and tag evictions.
-        var maxLookups = payloads.Length * CachingStringDeserializer.ObserveSampleStride
+        int maxLookups = payloads.Length * CachingStringDeserializer.ObserveSampleStride
             + 8 * CachingStringDeserializer.ObserveSampleStride * CachingStringDeserializer.PromoteSampledHits;
 
-        for (var i = 0; i < maxLookups && !deserializer.IsCacheEnabled; i++)
+        for (int i = 0; i < maxLookups && !deserializer.IsCacheEnabled; i++)
         {
             deserializer.Deserialize(payloads[i % payloads.Length], context);
         }

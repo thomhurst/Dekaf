@@ -13,7 +13,7 @@ public class ToxiproxyControlPlaneTests
     [Test]
     public async Task ExecuteAsync_RetriesJsonReaderExceptionUntilSuccess()
     {
-        var attempts = 0;
+        int attempts = 0;
 
         await FaultInjectionKafkaEnvironment.ExecuteToxiproxyControlPlaneAsync(
             "reset proxies",
@@ -36,7 +36,7 @@ public class ToxiproxyControlPlaneTests
     [Test]
     public async Task ExecuteAsync_RetriesHttpRequestExceptionUntilSuccess()
     {
-        var attempts = 0;
+        int attempts = 0;
 
         await FaultInjectionKafkaEnvironment.ExecuteToxiproxyControlPlaneAsync(
             "add toxic",
@@ -59,9 +59,9 @@ public class ToxiproxyControlPlaneTests
     [Test]
     public async Task ExecuteAsync_ExhaustedRetriesThrowsInfrastructureError()
     {
-        var attempts = 0;
+        int attempts = 0;
 
-        var exception = await Assert.ThrowsAsync<ToxiproxyControlPlaneException>(() =>
+        ToxiproxyControlPlaneException? exception = await Assert.ThrowsAsync<ToxiproxyControlPlaneException>(() =>
             FaultInjectionKafkaEnvironment.ExecuteToxiproxyControlPlaneAsync(
                 "reset proxies",
                 () =>
@@ -81,9 +81,9 @@ public class ToxiproxyControlPlaneTests
     [Test]
     public async Task ExecuteAsync_DoesNotRetryNonTransientFailure()
     {
-        var attempts = 0;
+        int attempts = 0;
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             FaultInjectionKafkaEnvironment.ExecuteToxiproxyControlPlaneAsync(
                 "reset proxies",
                 () =>
@@ -110,8 +110,8 @@ public class ToxiproxyControlPlaneTests
             JsonResponse(HttpStatusCode.OK, """
                 [{"name":"latency-upstream","type":"latency","stream":"upstream","toxicity":1,"attributes":{"latency":300,"jitter":0}}]
                 """));
-        var proxy = await CreateProxyAsync(handler);
-        var toxic = CreateLatencyToxic();
+        Proxy proxy = await CreateProxyAsync(handler);
+        LatencyToxic toxic = CreateLatencyToxic();
 
         await FaultInjectionKafkaEnvironment.ExecuteToxiproxyToxicAddAsync(
             proxy,
@@ -133,10 +133,10 @@ public class ToxiproxyControlPlaneTests
             JsonResponse(
                 HttpStatusCode.Conflict,
                 """{"error":"toxic already exists","status":409}"""));
-        var proxy = await CreateProxyAsync(handler);
-        var toxic = CreateLatencyToxic();
+        Proxy proxy = await CreateProxyAsync(handler);
+        LatencyToxic toxic = CreateLatencyToxic();
 
-        var exception = await Assert.ThrowsAsync<ToxiProxiException>(() =>
+        ToxiProxiException? exception = await Assert.ThrowsAsync<ToxiProxiException>(() =>
             FaultInjectionKafkaEnvironment.ExecuteToxiproxyToxicAddAsync(
                 proxy,
                 toxic,

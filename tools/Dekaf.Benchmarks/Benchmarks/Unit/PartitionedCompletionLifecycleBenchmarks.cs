@@ -38,14 +38,14 @@ public class PartitionedCompletionLifecycleBenchmarks
             }, static (_, _) =>
             {
             });
-        for (var batchIndex = 0; batchIndex < Batches; batchIndex++)
+        for (int batchIndex = 0; batchIndex < Batches; batchIndex++)
         {
-            var batch = lane.CreateCompletionBatch(Records)!;
-            for (var index = 0; index < Records; index++)
+            OffsetCompletionBatch batch = lane.CreateCompletionBatch(Records)!;
+            for (int index = 0; index < Records; index++)
             {
                 var record = new ConsumeResult<string, string>("lifecycle", 0, (batchIndex * Records + index) * 2L,
                     "key", "value", null, 0, TimestampType.CreateTime, 1);
-                if (!lane.TryEnqueue(record, batch) || !lane.TryReadMessage(out var delivered))
+                if (!lane.TryEnqueue(record, batch) || !lane.TryReadMessage(out ConsumeResult<string, string> delivered))
                 {
                     throw new InvalidOperationException("The assignment lost a record.");
                 }
@@ -59,7 +59,7 @@ public class PartitionedCompletionLifecycleBenchmarks
             lane.EndBatch(batch, Records);
         }
 
-        var checkpoint = lane.GetCommitOffset();
+        TopicPartitionOffset? checkpoint = lane.GetCommitOffset();
         if (checkpoint?.Offset != (MarkRecords ? (Batches * Records - 1) * 2L + 1 : (long?)null))
         {
             throw new InvalidOperationException("The assignment reported an incorrect checkpoint.");

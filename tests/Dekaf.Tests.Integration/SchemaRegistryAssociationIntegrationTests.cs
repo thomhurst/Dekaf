@@ -30,16 +30,16 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
     [Test]
     public async Task Association_CreateListDelete_RoundTripsAgainstSchemaRegistry(CancellationToken cancellationToken)
     {
-        var suffix = Guid.NewGuid().ToString("N");
-        var resourceName = $"orders-{suffix}";
-        var resourceNamespace = $"cluster-{suffix}";
-        var resourceId = $"{resourceNamespace}:{resourceName}";
-        var subject = $"{resourceName}-value";
+        string suffix = Guid.NewGuid().ToString("N");
+        string resourceName = $"orders-{suffix}";
+        string resourceNamespace = $"cluster-{suffix}";
+        string resourceId = $"{resourceNamespace}:{resourceName}";
+        string subject = $"{resourceName}-value";
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
         });
-        var schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = "{\"type\":\"object\"}"
@@ -62,10 +62,10 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
             ]
         };
 
-        var created = await client.CreateAssociationAsync(request, cancellationToken);
+        AssociationResponse created = await client.CreateAssociationAsync(request, cancellationToken);
         try
         {
-            var found = await client.GetAssociationsByResourceNameAsync(
+            IReadOnlyList<Association> found = await client.GetAssociationsByResourceNameAsync(
                 resourceName,
                 resourceNamespace: "-",
                 resourceType: "topic",
@@ -89,7 +89,7 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
                     SchemaString = "{\"type\":\"object\"}"
                 },
                 SubjectNameStrategy.AssociatedName);
-            var resolved = await serializer.PrepareAsync(resourceName, 42, cancellationToken: cancellationToken);
+            ResolvedSchemaContext resolved = await serializer.PrepareAsync(resourceName, 42, cancellationToken: cancellationToken);
             await Assert.That(resolved.Subject).IsEqualTo(subject);
 
             var ruleExecutor = new CapturingRuleExecutor();
@@ -107,12 +107,12 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
                 Topic = resourceName,
                 Component = SerializationComponent.Value
             };
-            var data = new byte[5];
+            byte[] data = new byte[5];
             BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(1), schemaId);
 
             await Assert.That(preparer.TryDeserialize(data, context, out _)).IsFalse();
             await preparer.PrepareAsync(data, context, cancellationToken);
-            await Assert.That(preparer.TryDeserialize(data, context, out var value)).IsTrue();
+            await Assert.That(preparer.TryDeserialize(data, context, out int value)).IsTrue();
             await Assert.That(value).IsEqualTo(42);
             await Assert.That(ruleExecutor.Subject).IsEqualTo(subject);
         }
@@ -125,7 +125,7 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
                 cancellationToken: CancellationToken.None);
         }
 
-        var remaining = await client.GetAssociationsByResourceNameAsync(resourceName, resourceNamespace, cancellationToken: cancellationToken);
+        IReadOnlyList<Association> remaining = await client.GetAssociationsByResourceNameAsync(resourceName, resourceNamespace, cancellationToken: cancellationToken);
 
         await Assert.That(remaining).IsEmpty();
     }
@@ -133,17 +133,17 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
     [Test]
     public async Task AssociatedName_AllFormatSerializers_PrepareAgainstSchemaRegistry(CancellationToken cancellationToken)
     {
-        var suffix = Guid.NewGuid().ToString("N");
+        string suffix = Guid.NewGuid().ToString("N");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
         });
-        var avroTopic = $"associated-avro-{suffix}";
-        var jsonTopic = $"associated-json-{suffix}";
-        var protobufTopic = $"associated-protobuf-{suffix}";
-        var avroSubject = $"{avroTopic}-governed";
-        var jsonSubject = $"{jsonTopic}-governed";
-        var protobufSubject = $"{protobufTopic}-governed";
+        string avroTopic = $"associated-avro-{suffix}";
+        string jsonTopic = $"associated-json-{suffix}";
+        string protobufTopic = $"associated-protobuf-{suffix}";
+        string avroSubject = $"{avroTopic}-governed";
+        string jsonSubject = $"{jsonTopic}-governed";
+        string protobufSubject = $"{protobufTopic}-governed";
         var associatedTopics = new List<string>(3);
         try
         {
@@ -202,9 +202,9 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
                     UseLatestVersion = true
                 });
 
-            var avroPrepared = await avro.PrepareAsync(avroTopic, avroValue, cancellationToken: cancellationToken);
-            var jsonPrepared = await json.PrepareAsync(jsonTopic, new AssociatedJsonRecord { Id = 42 }, cancellationToken: cancellationToken);
-            var protobufPrepared = await protobuf.PrepareAsync(
+            ResolvedSchemaContext avroPrepared = await avro.PrepareAsync(avroTopic, avroValue, cancellationToken: cancellationToken);
+            ResolvedSchemaContext jsonPrepared = await json.PrepareAsync(jsonTopic, new AssociatedJsonRecord { Id = 42 }, cancellationToken: cancellationToken);
+            ResolvedSchemaContext protobufPrepared = await protobuf.PrepareAsync(
                 protobufTopic,
                 new TestPerson { Id = 42, Name = "Associated" },
                 cancellationToken: cancellationToken);
@@ -216,7 +216,7 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
         finally
         {
             var cleanup = new Task[associatedTopics.Count];
-            for (var i = 0; i < associatedTopics.Count; i++)
+            for (int i = 0; i < associatedTopics.Count; i++)
             {
                 cleanup[i] = DeleteAssociationAsync(client, associatedTopics[i], CancellationToken.None);
             }

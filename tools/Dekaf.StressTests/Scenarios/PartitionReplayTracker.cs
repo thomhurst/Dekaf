@@ -46,7 +46,7 @@ internal sealed class PartitionReplayTracker
         _partitionsAtEndCount = 0;
 
         // Partitions the seeder never wrote to would otherwise block the rewind forever.
-        for (var p = 0; p < _endOffsets.Length; p++)
+        for (int p = 0; p < _endOffsets.Length; p++)
         {
             if (_endOffsets[p] == 0)
             {

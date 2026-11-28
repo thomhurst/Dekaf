@@ -45,12 +45,12 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
     [Arguments(true)]
     public async Task ReplacementInterceptors_PreserveNullAndEmptyRawMemoryKeys(bool singleRecord)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        await using var producer = await Kafka.CreateProducer<byte[], string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IKafkaProducer<byte[], string> producer = await Kafka.CreateProducer<byte[], string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await producer.ProduceAsync(topic, null, "null");
         await producer.ProduceAsync(topic, [], "empty");
-        await using var consumer = await Kafka.CreateConsumer<ReadOnlyMemory<byte>, string>()
+        await using IKafkaConsumer<ReadOnlyMemory<byte>, string> consumer = await Kafka.CreateConsumer<ReadOnlyMemory<byte>, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithKeyDeserializer(Serializers.RawBytes)
             .WithValueDeserializer(Serializers.String)
@@ -60,8 +60,8 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
             .AddInterceptor(new ReplacingValueInterceptor()).BuildAsync();
         consumer.Assign([new TopicPartition(topic, 0)]);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
-        for (var index = 0; index < 2; index++)
+        await using IAsyncEnumerator<ConsumeResult<ReadOnlyMemory<byte>, string>> records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
+        for (int index = 0; index < 2; index++)
         {
             ConsumeResult<ReadOnlyMemory<byte>, string>? record;
             if (singleRecord)
@@ -109,14 +109,14 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
     [Arguments(true, true)]
     public async Task AsyncConsumption_PreservesNullAndEmptyKeys(bool singleRecord, bool suspendDeserializer)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        await using var producer = await Kafka.CreateProducer<byte[], string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IKafkaProducer<byte[], string> producer = await Kafka.CreateProducer<byte[], string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await producer.ProduceAsync(topic, null, "null");
         await producer.ProduceAsync(topic, [], "empty");
-        var started = NewSignal();
-        var release = NewSignal();
-        await using var consumer = await Kafka.CreateConsumer<ReadOnlyMemory<byte>, string>()
+        TaskCompletionSource started = NewSignal();
+        TaskCompletionSource release = NewSignal();
+        await using IKafkaConsumer<ReadOnlyMemory<byte>, string> consumer = await Kafka.CreateConsumer<ReadOnlyMemory<byte>, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithKeyDeserializer(new AsyncKeyDeserializer<ReadOnlyMemory<byte>>(Serializers.RawBytes,
                 started, suspendDeserializer ? release.Task : Task.CompletedTask))
@@ -126,7 +126,7 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
             .WithQueuedMinMessages(1).BuildAsync();
         consumer.Assign([new TopicPartition(topic, 0)]);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<ReadOnlyMemory<byte>, string>> records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
 
         async ValueTask<ConsumeResult<ReadOnlyMemory<byte>, string>?> NextAsync()
         {
@@ -138,10 +138,10 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
             return await records.MoveNextAsync() ? records.Current : null;
         }
 
-        var nullKey = await NextAsync();
+        ConsumeResult<ReadOnlyMemory<byte>, string>? nullKey = await NextAsync();
         await Assert.That(nullKey).IsNotNull();
         await Assert.That(nullKey!.Value.IsKeyNull).IsTrue();
-        var pending = NextAsync().AsTask();
+        Task<ConsumeResult<ReadOnlyMemory<byte>, string>?> pending = NextAsync().AsTask();
         ConsumeResult<ReadOnlyMemory<byte>, string>? emptyKey;
         try
         {
@@ -175,24 +175,24 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
     private async Task VerifyCollisionTransitionAsync<TKey>(IDeserializer<TKey> deserializer)
     {
         const int recordCount = 14;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        await using var producer = await Kafka.CreateProducer<byte[], string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IKafkaProducer<byte[], string> producer = await Kafka.CreateProducer<byte[], string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
-        for (var offset = 0; offset < recordCount; offset++)
+        for (int offset = 0; offset < recordCount; offset++)
         {
-            var identity = offset switch
+            int identity = offset switch
             {
                 11 => 0,
                 12 => 2,
                 _ => offset
             };
-            var key = new byte[1024];
+            byte[] key = new byte[1024];
             BinaryPrimitives.WriteInt32LittleEndian(key.AsSpan(identity is < 2 or 13 ? 1020 : 992), identity + 1);
             await producer.ProduceAsync(topic, key, "value");
         }
 
-        var allKeysRead = NewSignal();
-        await using var consumer = await Kafka.CreateConsumer<TKey, string>()
+        TaskCompletionSource allKeysRead = NewSignal();
+        await using IKafkaConsumer<TKey, string> consumer = await Kafka.CreateConsumer<TKey, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithKeyDeserializer(new CountingKeyDeserializer<TKey>(deserializer, recordCount, allKeysRead))
             .WithValueDeserializer(Serializers.String)
@@ -200,12 +200,12 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .WithQueuedMinMessages(1).BuildAsync();
         consumer.Assign([new TopicPartition(topic, 0)]);
-        var releaseFirst = NewSignal();
-        var releaseSecond = NewSignal();
-        var equalStarted = NewSignal();
-        var sentinelStarted = NewSignal();
-        var complete = NewSignal();
-        var processed = 0;
+        TaskCompletionSource releaseFirst = NewSignal();
+        TaskCompletionSource releaseSecond = NewSignal();
+        TaskCompletionSource equalStarted = NewSignal();
+        TaskCompletionSource sentinelStarted = NewSignal();
+        TaskCompletionSource complete = NewSignal();
+        int processed = 0;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var options = new PartitionedProcessingOptions
         {
@@ -214,7 +214,7 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
             MaxHandlerBatchSize = 1,
             CommitPolicy = PartitionCommitPolicy.UserManaged
         };
-        var running = consumer.RunPartitionedAsync(async (_, record, cancellationToken) =>
+        Task running = consumer.RunPartitionedAsync(async (_, record, cancellationToken) =>
         {
             switch (record.Offset)
             {
@@ -268,7 +268,7 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
         private int _count;
         public TKey Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {
-            var key = inner.Deserialize(data, context);
+            TKey? key = inner.Deserialize(data, context);
             if (Interlocked.Increment(ref _count) == expected)
             {
                 complete.TrySetResult();
@@ -282,26 +282,26 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
         IDeserializer<TKey> deserializer, IEqualityComparer<TKey>? comparer, bool batches,
         bool nullAndEmpty = false)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        await using var producer = await Kafka.CreateProducer<byte[], string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IKafkaProducer<byte[], string> producer = await Kafka.CreateProducer<byte[], string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .BuildAsync();
         await producer.ProduceAsync(topic, nullAndEmpty ? null : [1], "first");
         await producer.ProduceAsync(topic, nullAndEmpty ? null : [1], "equal");
         await producer.ProduceAsync(topic, nullAndEmpty ? [] : [2], "different");
-        var builder = Kafka.CreateConsumer<TKey, string>()
+        ConsumerBuilder<TKey, string> builder = Kafka.CreateConsumer<TKey, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithKeyDeserializer(deserializer)
             .WithValueDeserializer(Serializers.String)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .WithQueuedMinMessages(1);
-        await using var consumer = await builder.BuildAsync();
+        await using IKafkaConsumer<TKey, string> consumer = await builder.BuildAsync();
         consumer.Assign([new TopicPartition(topic, 0)]);
-        var firstStarted = NewSignal();
-        var releaseFirst = NewSignal();
-        var equalStarted = NewSignal();
-        var differentStarted = NewSignal();
+        TaskCompletionSource firstStarted = NewSignal();
+        TaskCompletionSource releaseFirst = NewSignal();
+        TaskCompletionSource equalStarted = NewSignal();
+        TaskCompletionSource differentStarted = NewSignal();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var options = new PartitionedProcessingOptions
         {
@@ -330,14 +330,14 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
 
         PartitionRecordProcessor<TKey, string> recordHandler = (_, record, token) => Handle(record, token);
         PartitionBatchProcessor<TKey, string> batchHandler = (_, records, token) => Handle(records[0], token);
-        var processing = (batches, comparer) switch
+        ValueTask processing = (batches, comparer) switch
         {
             (true, null) => consumer.RunPartitionedBatchesAsync(batchHandler, options, timeout.Token),
             (true, { } keyComparer) => consumer.RunPartitionedBatchesAsync(batchHandler, options, keyComparer, timeout.Token),
             (false, null) => consumer.RunPartitionedAsync(recordHandler, options, timeout.Token),
             (false, { } keyComparer) => consumer.RunPartitionedAsync(recordHandler, options, keyComparer, timeout.Token)
         };
-        var running = processing.AsTask();
+        Task running = processing.AsTask();
         try
         {
             await firstStarted.Task.WaitAsync(timeout.Token);

@@ -41,7 +41,7 @@ public sealed class RedpandaTestContainer : IAsyncInitializer, IAsyncDisposable
 
     private async ValueTask DisposeContainerAsync()
     {
-        var container = _container;
+        RedpandaContainer? container = _container;
         _container = null;
         BootstrapServers = string.Empty;
         if (container is not null)

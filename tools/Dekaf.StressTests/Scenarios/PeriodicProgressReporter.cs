@@ -17,7 +17,7 @@ internal sealed class PeriodicProgressReporter(ThroughputTracker throughput)
 
     internal void RecordMessage()
     {
-        var now = DateTime.UtcNow;
+        DateTime now = DateTime.UtcNow;
         if ((now - _lastStatusTime).TotalSeconds >= ReportIntervalSeconds)
         {
             TryLogProgress(now);
@@ -26,10 +26,10 @@ internal sealed class PeriodicProgressReporter(ThroughputTracker throughput)
 
     private void TryLogProgress(DateTime now)
     {
-        var currentMessageCount = throughput.MessageCount;
-        var elapsedSinceLastStatus = (now - _lastStatusTime).TotalSeconds;
-        var messagesSinceLastStatus = currentMessageCount - _lastLoggedMessageCount;
-        var instantaneousMsgSec = messagesSinceLastStatus / elapsedSinceLastStatus;
+        long currentMessageCount = throughput.MessageCount;
+        double elapsedSinceLastStatus = (now - _lastStatusTime).TotalSeconds;
+        long messagesSinceLastStatus = currentMessageCount - _lastLoggedMessageCount;
+        double instantaneousMsgSec = messagesSinceLastStatus / elapsedSinceLastStatus;
         Console.WriteLine($"  [{now:HH:mm:ss}] Progress: {currentMessageCount:N0} messages | instant: {instantaneousMsgSec:N0} msg/sec | avg: {throughput.GetAverageMessagesPerSecond():N0} msg/sec");
         _lastStatusTime = now;
         _lastLoggedMessageCount = currentMessageCount;

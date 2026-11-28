@@ -40,13 +40,13 @@ public class PartitionedCompletionReservationBenchmarks
     [Benchmark]
     public TopicPartitionOffset? PublishPrefix()
     {
-        var batch = _lane.CreateCompletionBatch(Capacity)
+        OffsetCompletionBatch batch = _lane.CreateCompletionBatch(Capacity)
             ?? throw new InvalidOperationException("The manual lane did not create its completion reservation.");
-        for (var index = 0; index < PublishedRecords; index++)
+        for (int index = 0; index < PublishedRecords; index++)
         {
             var record = new ConsumeResult<string, string>("reservation", 0, ++_offset,
                 "key", "value", null, 0, TimestampType.CreateTime, 1);
-            if (!_lane.TryEnqueue(record, batch) || !_lane.TryReadMessage(out var delivered))
+            if (!_lane.TryEnqueue(record, batch) || !_lane.TryReadMessage(out ConsumeResult<string, string> delivered))
             {
                 throw new InvalidOperationException("Unable to publish the reserved prefix.");
             }

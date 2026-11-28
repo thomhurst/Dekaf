@@ -12,25 +12,25 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [Test]
     public async Task ProduceAllAsync_MultipleMessages_AllDelivered()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var messages = Enumerable.Range(0, 10).Select(i => new ProducerMessage<string, string>
+        IEnumerable<ProducerMessage<string, string>> messages = Enumerable.Range(0, 10).Select(i => new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = $"key-{i}",
             Value = $"value-{i}"
         });
 
-        var results = await producer.ProduceAllAsync(messages);
+        RecordMetadata[] results = await producer.ProduceAllAsync(messages);
 
         await Assert.That(results.Length).IsEqualTo(10);
 
-        foreach (var result in results)
+        foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Topic).IsEqualTo(topic);
             await Assert.That(result.Partition).IsGreaterThanOrEqualTo(0);
@@ -41,9 +41,9 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [Test]
     public async Task ProduceAllAsync_ToSingleTopic_WithKeyValuePairs_AllDelivered()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -52,11 +52,11 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             .Select(i => ((string?)$"key-{i}", $"value-{i}"))
             .ToList();
 
-        var results = await producer.ProduceAllAsync(topic, messages);
+        RecordMetadata[] results = await producer.ProduceAllAsync(topic, messages);
 
         await Assert.That(results.Length).IsEqualTo(5);
 
-        foreach (var result in results)
+        foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Topic).IsEqualTo(topic);
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
@@ -71,7 +71,7 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         // AwaitWithMetrics, which must upgrade ProduceAllAsync's inline-continuation request to
         // asynchronous continuations (instrumentation code must not run on the broker ack
         // thread). This covers those wrapper paths end-to-end under ProduceAllAsync.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         using var activityListener = new ActivityListener
         {
@@ -91,7 +91,7 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         };
         meterListener.Start();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -100,11 +100,11 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             .Select(i => ((string?)$"key-{i}", $"value-{i}"))
             .ToList();
 
-        var results = await producer.ProduceAllAsync(topic, messages)
+        RecordMetadata[] results = await producer.ProduceAllAsync(topic, messages)
             .WaitAsync(TimeSpan.FromSeconds(60));
 
         await Assert.That(results.Length).IsEqualTo(100);
-        foreach (var result in results)
+        foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
         }
@@ -113,8 +113,8 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [Test]
     public async Task ProduceAllAsync_SyncThrowMidLoop_InFlightStillDeliveredAndExceptionSurfaces()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
         // The interceptor cancels the token while message "value-3" is being registered, so a
         // later iteration's entry cancellation check throws synchronously mid-loop — exercising
@@ -123,7 +123,7 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         using var cts = new CancellationTokenSource();
         var interceptor = new CancelTokenOnValueInterceptor(cts, "value-3");
 
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .AddInterceptor(interceptor)
@@ -141,7 +141,7 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             await producer.FlushAsync();
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -153,11 +153,11 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         string[] required = ["value-0", "value-1", "value-2"];
         var consumed = new List<string>();
         using var consumeCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var draining = false;
+        bool draining = false;
 
         try
         {
-            await foreach (var result in consumer.ConsumeAsync(consumeCts.Token))
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(consumeCts.Token))
             {
                 consumed.Add(result.Value!);
 
@@ -175,7 +175,7 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             // Drain window elapsed.
         }
 
-        foreach (var value in required)
+        foreach (string value in required)
         {
             await Assert.That(consumed).Contains(value);
         }
@@ -189,12 +189,12 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [Test]
     public async Task ProduceAllAsync_EmptyList_ReturnsEmptyResults()
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var results = await producer.ProduceAllAsync(Array.Empty<ProducerMessage<string, string>>());
+        RecordMetadata[] results = await producer.ProduceAllAsync(Array.Empty<ProducerMessage<string, string>>());
 
         await Assert.That(results.Length).IsEqualTo(0);
     }
@@ -202,15 +202,15 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [Test]
     public async Task ProduceAllAsync_VerifyAllMessagesConsumed()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var messages = Enumerable.Range(0, 5).Select(i => new ProducerMessage<string, string>
+        IEnumerable<ProducerMessage<string, string>> messages = Enumerable.Range(0, 5).Select(i => new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = $"key-{i}",
@@ -220,7 +220,7 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         await producer.ProduceAllAsync(messages);
 
         // Consume all messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -231,7 +231,7 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         var consumed = new List<string>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(result.Value!);
             if (consumed.Count >= 5)
@@ -241,7 +241,7 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         }
 
         await Assert.That(consumed.Count).IsEqualTo(5);
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await Assert.That(consumed).Contains($"value-{i}");
         }

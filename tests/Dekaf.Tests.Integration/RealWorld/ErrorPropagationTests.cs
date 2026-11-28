@@ -15,9 +15,9 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task DisposedProducer_ProduceAsync_ThrowsObjectDisposedException()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-disposed-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -41,9 +41,9 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task DisposedProducer_Send_ThrowsObjectDisposedException()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-disposed-producer-send")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -67,7 +67,7 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task DisposedProducer_FlushAsync_CompletesGracefully()
     {
         // Arrange
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-disposed-producer-flush")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -85,9 +85,9 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task DisposedConsumer_ConsumeAsync_ThrowsObjectDisposedException()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-disposed-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -99,7 +99,7 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
         // Act & Assert
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync())
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync())
             {
                 // Should throw before yielding
             }
@@ -110,9 +110,9 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task DisposedConsumer_CommitAsync_CompletesGracefully()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-disposed-consumer-commit")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -132,7 +132,7 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task InvalidBootstrapServers_ProduceAsync_ThrowsWithContext()
     {
         // Arrange - invalid host that won't resolve
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("invalid-host-that-does-not-exist:9092")
             .WithClientId("test-invalid-bootstrap")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -161,7 +161,7 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task MultipleDispose_IsIdempotent_Producer()
     {
         // Arrange
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-multi-dispose-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -179,7 +179,7 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task MultipleDispose_IsIdempotent_Consumer()
     {
         // Arrange
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-multi-dispose-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -196,9 +196,9 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task ProducerDisposal_FlushesInFlightMessages()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-disposal-flushes")
             .WithLinger(TimeSpan.FromMilliseconds(5000)) // Long linger
@@ -206,7 +206,7 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
             .BuildAsync();
 
         // Send fire-and-forget messages
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -220,7 +220,7 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
         await producer.DisposeAsync().ConfigureAwait(false);
 
         // Verify messages were delivered
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-disposal-verify")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -233,7 +233,7 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
 
         try
         {
-            await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 consumed.Add(msg);
                 if (consumed.Count >= 10)
@@ -255,9 +255,9 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task ConcurrentDisposeAndProduce_HandlesGracefully()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-concurrent-dispose-produce")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -276,11 +276,11 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
         var firstProduceStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var produceTask = Task.Run(async () =>
         {
-            for (var i = 0; i < 100; i++)
+            for (int i = 0; i < 100; i++)
             {
                 try
                 {
-                    var produce = producer.ProduceAsync(new ProducerMessage<string, string>
+                    ValueTask<RecordMetadata> produce = producer.ProduceAsync(new ProducerMessage<string, string>
                     {
                         Topic = topic,
                         Key = $"key-{i}",
@@ -311,7 +311,7 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
         await produceTask.ConfigureAwait(false);
 
         // Assert - should not hang, and exceptions (if any) should be ObjectDisposedException
-        foreach (var ex in produceExceptions)
+        foreach (Exception ex in produceExceptions)
         {
             await Assert.That(ex).IsTypeOf<ObjectDisposedException>();
         }
@@ -321,10 +321,10 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task ConsumerClose_ThenDispose_NoDoubleClose()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-close-then-dispose")
             .WithGroupId(groupId)

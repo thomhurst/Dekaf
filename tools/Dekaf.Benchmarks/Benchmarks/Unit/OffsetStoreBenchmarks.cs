@@ -29,7 +29,7 @@ public class OffsetStoreBenchmarks
             .WithBootstrapServers("localhost:9092")
             .Build();
         _offsets = new TopicPartitionOffset[PartitionCount];
-        for (var partition = 0; partition < _offsets.Length; partition++)
+        for (int partition = 0; partition < _offsets.Length; partition++)
         {
             _offsets[partition] = new TopicPartitionOffset("offset-store-benchmark", partition, 42, leaderEpoch: 3);
         }
@@ -48,7 +48,7 @@ public class OffsetStoreBenchmarks
     [Benchmark(Baseline = true)]
     public void RepeatedSingle()
     {
-        for (var index = 0; index < _offsets.Length; index++)
+        for (int index = 0; index < _offsets.Length; index++)
         {
             _consumer.StoreOffset(_offsets[index]);
         }
@@ -191,7 +191,7 @@ public class ConsumeResultOffsetStoreBenchmarks
     {
         const System.Reflection.BindingFlags Instance =
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-        var consumerType = typeof(KafkaConsumer<byte[], byte[]>);
+        Type consumerType = typeof(KafkaConsumer<byte[], byte[]>);
         var coordinator = (ConsumerCoordinator)consumerType.GetField("_coordinator", Instance)!.GetValue(consumer)!;
         typeof(ConsumerCoordinator).GetField("_assignedPartitions", Instance)!
             .SetValue(coordinator, new HashSet<TopicPartition> { partition });

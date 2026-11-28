@@ -181,15 +181,15 @@ internal sealed class StressTestResult
 
     /// <summary>Last-third average divided by p95 sampled throughput.</summary>
     public double? SteadyStatePeakRatio =>
-        TryGetIntraRunThroughput(out var metrics) ? metrics.SteadyStatePeakRatio : null;
+        TryGetIntraRunThroughput(out IntraRunThroughputMetrics metrics) ? metrics.SteadyStatePeakRatio : null;
 
     /// <summary>Percentage change from first-third to last-third average throughput.</summary>
     public double? IntraRunDriftPercent =>
-        TryGetIntraRunThroughput(out var metrics) ? metrics.DriftPercent : null;
+        TryGetIntraRunThroughput(out IntraRunThroughputMetrics metrics) ? metrics.DriftPercent : null;
 
     /// <summary>Least-squares sample trend normalized against first-third throughput.</summary>
     public double? ThroughputSlopePercentPerMinute =>
-        TryGetIntraRunThroughput(out var metrics) ? metrics.SlopePercentPerMinute : null;
+        TryGetIntraRunThroughput(out IntraRunThroughputMetrics metrics) ? metrics.SlopePercentPerMinute : null;
 
     public double SteadyStatePeakRatioThreshold => SteadyStatePeakThreshold;
 
@@ -256,7 +256,7 @@ internal sealed class StressTestResult
 
     private static double? GetMedian(List<double> samples)
     {
-        var sorted = samples
+        double[] sorted = samples
             .Where(double.IsFinite)
             .Order()
             .ToArray();
@@ -277,7 +277,7 @@ internal sealed class StressTestResult
             return false;
         }
 
-        var rawSamples = Throughput.MessagesPerSecondSamples
+        double[] rawSamples = Throughput.MessagesPerSecondSamples
             .Where(sample => double.IsFinite(sample) && sample >= 0)
             .ToArray();
         if (rawSamples.Length < 3)
@@ -285,23 +285,23 @@ internal sealed class StressTestResult
             return false;
         }
 
-        var sampledElapsedSeconds = Throughput.SampledElapsedSeconds > 0
+        double sampledElapsedSeconds = Throughput.SampledElapsedSeconds > 0
             ? Throughput.SampledElapsedSeconds
             : Throughput.ElapsedSeconds;
-        var samples = AggregateTrendWindows(rawSamples, sampledElapsedSeconds);
+        double[] samples = AggregateTrendWindows(rawSamples, sampledElapsedSeconds);
 
-        var thirdCount = Math.Max(1, samples.Length / 3);
-        var firstThirdTotal = 0.0;
-        var lastThirdTotal = 0.0;
-        for (var index = 0; index < thirdCount; index++)
+        int thirdCount = Math.Max(1, samples.Length / 3);
+        double firstThirdTotal = 0.0;
+        double lastThirdTotal = 0.0;
+        for (int index = 0; index < thirdCount; index++)
         {
             firstThirdTotal += samples[index];
             lastThirdTotal += samples[samples.Length - thirdCount + index];
         }
 
-        var firstThirdAverage = firstThirdTotal / thirdCount;
-        var lastThirdAverage = lastThirdTotal / thirdCount;
-        var peak = GetPercentile(samples, 0.95);
+        double firstThirdAverage = firstThirdTotal / thirdCount;
+        double lastThirdAverage = lastThirdTotal / thirdCount;
+        double peak = GetPercentile(samples, 0.95);
         if (peak <= 0)
         {
             peak = samples.Max();
@@ -312,19 +312,19 @@ internal sealed class StressTestResult
             return false;
         }
 
-        var mean = samples.Average();
-        var midpoint = (samples.Length - 1) / 2.0;
-        var numerator = 0.0;
-        var denominator = 0.0;
-        for (var index = 0; index < samples.Length; index++)
+        double mean = samples.Average();
+        double midpoint = (samples.Length - 1) / 2.0;
+        double numerator = 0.0;
+        double denominator = 0.0;
+        for (int index = 0; index < samples.Length; index++)
         {
-            var centeredIndex = index - midpoint;
+            double centeredIndex = index - midpoint;
             numerator += centeredIndex * (samples[index] - mean);
             denominator += centeredIndex * centeredIndex;
         }
 
-        var sampleMinutes = sampledElapsedSeconds / samples.Length / 60.0;
-        var slopePerSample = numerator / denominator;
+        double sampleMinutes = sampledElapsedSeconds / samples.Length / 60.0;
+        double slopePerSample = numerator / denominator;
         metrics = new IntraRunThroughputMetrics(
             Math.Min(lastThirdAverage / peak, 1.0),
             (lastThirdAverage - firstThirdAverage) / firstThirdAverage * 100.0,
@@ -334,19 +334,19 @@ internal sealed class StressTestResult
 
     private static double[] AggregateTrendWindows(double[] samples, double sampledElapsedSeconds)
     {
-        var windowCount = (int)Math.Floor(sampledElapsedSeconds / IntraRunTrendWindowSeconds);
+        int windowCount = (int)Math.Floor(sampledElapsedSeconds / IntraRunTrendWindowSeconds);
         if (windowCount < 3 || samples.Length < windowCount)
         {
             return samples;
         }
 
-        var windows = new double[windowCount];
-        for (var window = 0; window < windowCount; window++)
+        double[] windows = new double[windowCount];
+        for (int window = 0; window < windowCount; window++)
         {
-            var start = window * samples.Length / windowCount;
-            var end = (window + 1) * samples.Length / windowCount;
-            var total = 0.0;
-            for (var sample = start; sample < end; sample++)
+            int start = window * samples.Length / windowCount;
+            int end = (window + 1) * samples.Length / windowCount;
+            double total = 0.0;
+            for (int sample = start; sample < end; sample++)
             {
                 total += samples[sample];
             }
@@ -359,9 +359,9 @@ internal sealed class StressTestResult
 
     private static double GetPercentile(double[] samples, double percentile)
     {
-        var sorted = samples.ToArray();
+        double[] sorted = samples.ToArray();
         Array.Sort(sorted);
-        var rank = Math.Max(0, (int)Math.Ceiling(percentile * sorted.Length) - 1);
+        int rank = Math.Max(0, (int)Math.Ceiling(percentile * sorted.Length) - 1);
         return sorted[rank];
     }
 
@@ -526,7 +526,7 @@ internal sealed class StressTestResults
 
     public async Task SaveAsync(string filePath)
     {
-        var directory = Path.GetDirectoryName(filePath);
+        string? directory = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
         {
             Directory.CreateDirectory(directory);
@@ -544,7 +544,7 @@ internal sealed class StressTestResults
 
         try
         {
-            var json = await File.ReadAllTextAsync(filePath).ConfigureAwait(false);
+            string json = await File.ReadAllTextAsync(filePath).ConfigureAwait(false);
             return FromJson(json);
         }
         catch (JsonException ex)

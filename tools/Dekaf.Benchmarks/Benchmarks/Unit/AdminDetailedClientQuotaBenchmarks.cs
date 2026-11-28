@@ -54,7 +54,7 @@ public class AdminDetailedClientQuotaBenchmarks
         manager.SetApiVersion(ApiKey.Metadata, 9, 13);
         manager.SetApiVersion(ApiKey.AlterClientQuotas, 0, 1);
         _admin = new AdminClient(new AdminClientOptions { BootstrapServers = ["localhost:9092"] }, pool, manager);
-        var results = await Alter();
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await Alter();
         if (results.Count != EntityCount || results[_alterations[^1].Entity].IsSuccess == Mixed)
         {
             throw new InvalidOperationException("Quota benchmark returned incorrect outcomes.");

@@ -46,7 +46,7 @@ internal sealed class FaultInjectionOptions
 
     internal void Validate()
     {
-        var plan = FaultInjectionPlan.Build(Profile, BrokerCount);
+        IReadOnlyList<FaultWindowDefinition> plan = FaultInjectionPlan.Build(Profile, BrokerCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(PartitionCount);
         ArgumentOutOfRangeException.ThrowIfLessThan(MessageSizeBytes, 32);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(FaultDuration, TimeSpan.Zero);
@@ -55,7 +55,7 @@ internal sealed class FaultInjectionOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MessagesAfterFault);
         ArgumentException.ThrowIfNullOrWhiteSpace(OutputPath);
 
-        foreach (var allowedFailure in AllowedFailureWindows)
+        foreach (string allowedFailure in AllowedFailureWindows)
         {
             if (!plan.Any(window => window.Name.Equals(allowedFailure, StringComparison.OrdinalIgnoreCase)))
             {

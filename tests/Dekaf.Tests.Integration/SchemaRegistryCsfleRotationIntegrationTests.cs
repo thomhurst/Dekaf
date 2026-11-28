@@ -16,15 +16,15 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
     public async Task FreshWriter_ReusesLatestVersionAndReadsHistoricalCiphertext(DekAlgorithm algorithm)
     {
         using var endpoint = new DekRegistryEndpoint(algorithm);
-        using var client = CreateClient(endpoint);
-        var unversionedContext = CreateContext(algorithm, rotate: false);
-        var payload = "historical payload"u8.ToArray();
-        var historical = CreateHandler(client).TransformSerializedPayload(payload, unversionedContext).ToArray();
+        using SchemaRegistryClient client = CreateClient(endpoint);
+        SchemaRegistryRuleHandlerContext unversionedContext = CreateContext(algorithm, rotate: false);
+        byte[] payload = "historical payload"u8.ToArray();
+        byte[] historical = CreateHandler(client).TransformSerializedPayload(payload, unversionedContext).ToArray();
         endpoint.AddVersion(2);
-        var rotatingContext = CreateContext(algorithm, rotate: true);
+        SchemaRegistryRuleHandlerContext rotatingContext = CreateContext(algorithm, rotate: true);
 
-        var encrypted = CreateHandler(client).TransformSerializedPayload(payload, rotatingContext).ToArray();
-        var reader = CreateHandler(client);
+        byte[] encrypted = CreateHandler(client).TransformSerializedPayload(payload, rotatingContext).ToArray();
+        SchemaRegistryCsfleRuleHandler reader = CreateHandler(client);
 
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(encrypted.AsSpan(1, 4))).IsEqualTo(2);
         await Assert.That(endpoint.RegistrationAttempts).IsEqualTo(0);
@@ -32,7 +32,7 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
         await Assert.That(reader.TransformDeserializedPayload(encrypted, rotatingContext).ToArray()).IsEquivalentTo(payload);
         await Assert.That(reader.TransformDeserializedPayload(historical, unversionedContext).ToArray()).IsEquivalentTo(payload);
         // New nonrotating writers must also keep using v1 after rotation has created v2.
-        var unversioned = CreateHandler(client).TransformSerializedPayload(payload, unversionedContext).ToArray();
+        byte[] unversioned = CreateHandler(client).TransformSerializedPayload(payload, unversionedContext).ToArray();
         await Assert.That(CreateHandler(client).TransformDeserializedPayload(unversioned, unversionedContext).ToArray()).IsEquivalentTo(payload);
         // Both writers use v1 without deleted keys; both unversioned reads include deleted keys.
         await Assert.That(endpoint.Requests.Count(path => path == $"{DekRegistryEndpoint.DekPath}?algorithm={endpoint.AlgorithmName}")).IsEqualTo(2);
@@ -50,11 +50,11 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
         // v2 is valid under the first policy, then expires when the policy tightens.
         // This exercises cached-key expiry without reflection or clock waits under NativeAOT too.
         using var endpoint = new DekRegistryEndpoint(algorithm) { VersionTwoAge = TimeSpan.FromHours(36) };
-        using var client = CreateClient(endpoint);
-        var context = CreateContext(algorithm, rotate: true, expiryDays: 2);
-        var payload = "rotating payload"u8.ToArray();
-        var writer = CreateHandler(client);
-        var versionTwo = writer.TransformSerializedPayload(payload, context).ToArray();
+        using SchemaRegistryClient client = CreateClient(endpoint);
+        SchemaRegistryRuleHandlerContext context = CreateContext(algorithm, rotate: true, expiryDays: 2);
+        byte[] payload = "rotating payload"u8.ToArray();
+        SchemaRegistryCsfleRuleHandler writer = CreateHandler(client);
+        byte[] versionTwo = writer.TransformSerializedPayload(payload, context).ToArray();
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(versionTwo.AsSpan(1, 4))).IsEqualTo(2);
         context = CreateContext(algorithm, rotate: true);
         if (!reuseWriter)
@@ -62,12 +62,12 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
             writer = CreateHandler(client);
         }
 
-        var versionThree = writer.TransformSerializedPayload(payload, context).ToArray();
+        byte[] versionThree = writer.TransformSerializedPayload(payload, context).ToArray();
 
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(versionThree.AsSpan(1, 4))).IsEqualTo(3);
         await Assert.That(endpoint.RegisteredVersions).IsEquivalentTo([2, 3]);
         await Assert.That(endpoint.Requests.Count(path => path == $"{DekRegistryEndpoint.DekPath}/versions/-1?algorithm={endpoint.AlgorithmName}")).IsEqualTo(2);
-        var reader = CreateHandler(client);
+        SchemaRegistryCsfleRuleHandler reader = CreateHandler(client);
         await Assert.That(reader.TransformDeserializedPayload(versionThree, context).ToArray()).IsEquivalentTo(payload);
         await Assert.That(reader.TransformDeserializedPayload(versionTwo, context).ToArray()).IsEquivalentTo(payload);
     }
@@ -156,14 +156,14 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
 
         internal void ExpireLatestVersion()
         {
-            var latest = _versions.Keys.Max();
-            var dek = _versions[latest];
+            int latest = _versions.Keys.Max();
+            (string? Key, string? EncryptedKey, long Timestamp) dek = _versions[latest];
             _versions[latest] = (dek.Key, dek.EncryptedKey, DateTimeOffset.UtcNow.AddDays(-2).ToUnixTimeMilliseconds());
         }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var uri = request.RequestUri!;
+            Uri uri = request.RequestUri!;
             Requests.Add(uri.PathAndQuery);
             if (Requests.Count > 32)
             {
@@ -180,14 +180,14 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
             {
                 RegistrationAttempts++;
                 using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
-                var root = body.RootElement;
-                version = root.TryGetProperty("version", out var requestedVersion) ? requestedVersion.GetInt32() : 1;
+                JsonElement root = body.RootElement;
+                version = root.TryGetProperty("version", out JsonElement requestedVersion) ? requestedVersion.GetInt32() : 1;
                 if (_versions.ContainsKey(version))
                 {
                     return Json(HttpStatusCode.Conflict, """{"error_code":40972,"message":"DEK already exists"}""");
                 }
 
-                var timestamp = DateTimeOffset.UtcNow.Subtract(version == 2 ? VersionTwoAge : TimeSpan.Zero).ToUnixTimeMilliseconds();
+                long timestamp = DateTimeOffset.UtcNow.Subtract(version == 2 ? VersionTwoAge : TimeSpan.Zero).ToUnixTimeMilliseconds();
                 _versions.Add(version, (null, root.GetProperty("encryptedKeyMaterial").GetString(), timestamp));
                 RegisteredVersions.Add(version);
             }
@@ -208,7 +208,7 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
                 throw new InvalidOperationException($"Unexpected registry request: {request.Method} {uri}");
             }
 
-            if (!_versions.TryGetValue(version, out var dek))
+            if (!_versions.TryGetValue(version, out (string? Key, string? EncryptedKey, long Timestamp) dek))
             {
                 return Json(HttpStatusCode.NotFound, """{"error_code":40471,"message":"DEK not found"}""");
             }

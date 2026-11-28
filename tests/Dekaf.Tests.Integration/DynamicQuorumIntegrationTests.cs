@@ -22,18 +22,18 @@ public sealed class DynamicQuorumIntegrationTests(DynamicQuorumKafkaContainer ka
     public async Task UnregisterController_RemovesRegistrationWithoutChangingVoters(CancellationToken cancellationToken)
     {
         Skip.Unless(SupportsControllerUnregistration, $"Controller unregistration requires Kafka 4.4+, not {KafkaContainerDefault.ImageTag}.");
-        await using var admin = new AdminClientBuilder().WithBootstrapControllers(kafka.BootstrapControllers).Build();
+        await using IAdminClient admin = new AdminClientBuilder().WithBootstrapControllers(kafka.BootstrapControllers).Build();
         await TestWait.WaitForConditionAsync(
             async () => await admin.DescribeClusterAsync(new DescribeClusterOptions(), cancellationToken),
             cluster => cluster.Nodes.Any(node => node.NodeId == 2),
             description: "second controller registers");
-        var votersBefore = (await admin.DescribeMetadataQuorumAsync(cancellationToken)).CurrentVoters
+        int[] votersBefore = (await admin.DescribeMetadataQuorumAsync(cancellationToken)).CurrentVoters
             .Select(replica => replica.ReplicaId).ToArray();
 
         await admin.UnregisterControllerAsync(2, cancellationToken: cancellationToken);
 
         // Unregistration leaves the Raft voter set alone.
-        var votersAfter = (await admin.DescribeMetadataQuorumAsync(cancellationToken)).CurrentVoters
+        IEnumerable<int> votersAfter = (await admin.DescribeMetadataQuorumAsync(cancellationToken)).CurrentVoters
             .Select(replica => replica.ReplicaId);
         await Assert.That(votersAfter).IsEquivalentTo(votersBefore);
         // A running controller registers again once it sees its registration removed.
@@ -47,9 +47,9 @@ public sealed class DynamicQuorumIntegrationTests(DynamicQuorumKafkaContainer ka
     public async Task UnregisterController_UnknownId_ThrowsControllerIdNotRegistered(CancellationToken cancellationToken)
     {
         Skip.Unless(SupportsControllerUnregistration, $"Controller unregistration requires Kafka 4.4+, not {KafkaContainerDefault.ImageTag}.");
-        await using var admin = new AdminClientBuilder().WithBootstrapControllers(kafka.BootstrapControllers).Build();
+        await using IAdminClient admin = new AdminClientBuilder().WithBootstrapControllers(kafka.BootstrapControllers).Build();
 
-        var exception = await Assert.That(async () => await admin.UnregisterControllerAsync(99, cancellationToken: cancellationToken))
+        KafkaException? exception = await Assert.That(async () => await admin.UnregisterControllerAsync(99, cancellationToken: cancellationToken))
             .Throws<KafkaException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ControllerIdNotRegistered);
@@ -59,7 +59,7 @@ public sealed class DynamicQuorumIntegrationTests(DynamicQuorumKafkaContainer ka
     public async Task UnregisterController_BeforeKafka44_ThrowsBrokerVersionException(CancellationToken cancellationToken)
     {
         Skip.When(SupportsControllerUnregistration, $"Kafka {KafkaContainerDefault.ImageTag} supports controller unregistration.");
-        await using var admin = new AdminClientBuilder().WithBootstrapControllers(kafka.BootstrapControllers).Build();
+        await using IAdminClient admin = new AdminClientBuilder().WithBootstrapControllers(kafka.BootstrapControllers).Build();
 
         await Assert.That(async () => await admin.UnregisterControllerAsync(2, cancellationToken: cancellationToken))
             .Throws<BrokerVersionException>();
@@ -68,18 +68,18 @@ public sealed class DynamicQuorumIntegrationTests(DynamicQuorumKafkaContainer ka
     [Test]
     public async Task AddAndRemoveVoter_ChangesRealControllerMembership(CancellationToken cancellationToken)
     {
-        await using var admin = new AdminClientBuilder().WithBootstrapControllers(kafka.BootstrapControllers).Build();
-        var observed = await TestWait.WaitForConditionAsync(
+        await using IAdminClient admin = new AdminClientBuilder().WithBootstrapControllers(kafka.BootstrapControllers).Build();
+        MetadataQuorumDescription observed = await TestWait.WaitForConditionAsync(
             async () => await admin.DescribeMetadataQuorumAsync(cancellationToken),
             quorum => quorum.Observers.Any(replica => replica.ReplicaId == 2 && replica.ReplicaDirectoryId is not null),
             description: "second controller joins as an observer");
-        var observer = observed.Observers.Single(replica => replica.ReplicaId == 2);
+        QuorumReplicaState observer = observed.Observers.Single(replica => replica.ReplicaId == 2);
         await Assert.That(observed.CurrentVoters.Select(replica => replica.ReplicaId)).IsEquivalentTo([1]);
-        var directoryId = observer.ReplicaDirectoryId!.Value;
+        Guid directoryId = observer.ReplicaDirectoryId!.Value;
 
         await admin.AddRaftVoterAsync(2, directoryId,
             [new RaftVoterEndpoint { Name = "CONTROLLER", Host = "controller-2", Port = 9093 }], cancellationToken: cancellationToken);
-        var expanded = await TestWait.WaitForConditionAsync(
+        MetadataQuorumDescription expanded = await TestWait.WaitForConditionAsync(
             async () => await admin.DescribeMetadataQuorumAsync(cancellationToken),
             quorum => quorum.CurrentVoters.Count == 2, description: "AddRaftVoter is committed");
         await Assert.That(expanded.CurrentVoters.Single(replica => replica.ReplicaId == 2).ReplicaDirectoryId).IsEqualTo(directoryId);
@@ -113,7 +113,7 @@ public sealed class DynamicQuorumKafkaContainer : IAsyncInitializer, IAsyncDispo
 
     private IContainer CreateController(int nodeId)
     {
-        var format = nodeId == 1 ? "--standalone" : "--no-initial-controllers";
+        string format = nodeId == 1 ? "--standalone" : "--no-initial-controllers";
         return new ContainerBuilder($"apache/kafka:{KafkaContainerDefault.ImageTag}")
             .WithNetwork(_network).WithNetworkAliases($"controller-{nodeId}")
             .WithPortBinding(ExternalPort, true)
@@ -124,7 +124,7 @@ public sealed class DynamicQuorumKafkaContainer : IAsyncInitializer, IAsyncDispo
             {
                 // Docker owns the host port before Kafka advertises it. Signal readiness
                 // only after the complete configuration has been copied into the container.
-                var config = $"""
+                string config = $"""
                     process.roles=controller
                     node.id={nodeId}
                     controller.quorum.bootstrap.servers=controller-1:9093
@@ -174,7 +174,7 @@ public sealed class BrokerUnregistrationIntegrationTests(RackAwareKafkaContainer
     [Test]
     public async Task UnregisterStoppedBroker_RemovesRegistrationAndAllowsRestart(CancellationToken cancellationToken)
     {
-        await using var admin = kafka.CreateAdminClient();
+        await using IAdminClient admin = kafka.CreateAdminClient();
         await kafka.StopBrokerAsync(3, cancellationToken);
         try
         {
@@ -183,7 +183,7 @@ public sealed class BrokerUnregistrationIntegrationTests(RackAwareKafkaContainer
                 cluster => cluster.Nodes.All(broker => broker.NodeId != 3),
                 description: "stopped broker is fenced");
             await admin.UnregisterBrokerAsync(3, cancellationToken);
-            var exception = await Assert.That(async () => await admin.UnregisterBrokerAsync(3, cancellationToken))
+            KafkaException? exception = await Assert.That(async () => await admin.UnregisterBrokerAsync(3, cancellationToken))
                 .Throws<KafkaException>();
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.BrokerIdNotRegistered);
         }

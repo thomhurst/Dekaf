@@ -13,15 +13,15 @@ public sealed class SaslCredentialRotationTests(SaslKafkaContainer kafka)
     [Test]
     public async Task Producer_ReconnectWithRevokedCredential_ThrowsAuthenticationExceptionWithoutRetryStorm()
     {
-        var userA = $"rotation-a-{Guid.NewGuid():N}";
-        var passwordA = $"password-a-{Guid.NewGuid():N}";
-        var userB = $"rotation-b-{Guid.NewGuid():N}";
-        var passwordB = $"password-b-{Guid.NewGuid():N}";
-        var topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
+        string userA = $"rotation-a-{Guid.NewGuid():N}";
+        string passwordA = $"password-a-{Guid.NewGuid():N}";
+        string userB = $"rotation-b-{Guid.NewGuid():N}";
+        string passwordB = $"password-b-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
 
         await kafka.UpsertScramSha256CredentialAsync(userA, passwordA).ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslScramSha256(userA, passwordA)
             .WithConnectionTimeout(TimeSpan.FromSeconds(5))
@@ -41,7 +41,7 @@ public sealed class SaslCredentialRotationTests(SaslKafkaContainer kafka)
         await ((KafkaProducer<string, string>)producer).CloseConnectionsForTestingAsync().ConfigureAwait(false);
 
         var stopwatch = Stopwatch.StartNew();
-        var exception = await Assert.ThrowsAsync<AuthenticationException>(async () =>
+        AuthenticationException? exception = await Assert.ThrowsAsync<AuthenticationException>(async () =>
             await ProduceAsync(producer, topic, "after-reconnect").ConfigureAwait(false));
 
         await Assert.That(exception!.IsRetriable).IsFalse();
@@ -51,16 +51,16 @@ public sealed class SaslCredentialRotationTests(SaslKafkaContainer kafka)
     [Test]
     public async Task Producer_CredentialProvider_UsesRotatedCredentialAfterReconnect()
     {
-        var userA = $"provider-a-{Guid.NewGuid():N}";
-        var passwordA = $"password-a-{Guid.NewGuid():N}";
-        var userB = $"provider-b-{Guid.NewGuid():N}";
-        var passwordB = $"password-b-{Guid.NewGuid():N}";
-        var topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
+        string userA = $"provider-a-{Guid.NewGuid():N}";
+        string passwordA = $"password-a-{Guid.NewGuid():N}";
+        string userB = $"provider-b-{Guid.NewGuid():N}";
+        string passwordB = $"password-b-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
         var current = new CredentialState(new SaslCredentials(userA, passwordA));
 
         await kafka.UpsertScramSha256CredentialAsync(userA, passwordA).ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslScramSha256(current.GetAsync)
             .WithConnectionTimeout(TimeSpan.FromSeconds(5))
@@ -84,17 +84,17 @@ public sealed class SaslCredentialRotationTests(SaslKafkaContainer kafka)
     [Test]
     public async Task Consumer_CredentialProvider_UsesRotatedCredentialAfterReconnect()
     {
-        var userA = $"consumer-a-{Guid.NewGuid():N}";
-        var passwordA = $"password-a-{Guid.NewGuid():N}";
-        var userB = $"consumer-b-{Guid.NewGuid():N}";
-        var passwordB = $"password-b-{Guid.NewGuid():N}";
-        var topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
+        string userA = $"consumer-a-{Guid.NewGuid():N}";
+        string passwordA = $"password-a-{Guid.NewGuid():N}";
+        string userB = $"consumer-b-{Guid.NewGuid():N}";
+        string passwordB = $"password-b-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
         var current = new CredentialState(new SaslCredentials(userA, passwordA));
 
         await kafka.UpsertScramSha256CredentialAsync(userA, passwordA).ConfigureAwait(false);
         await ProduceWithPlainAsync(topic, "before-rotation").ConfigureAwait(false);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithGroupId($"rotation-group-{Guid.NewGuid():N}")
             .WithSaslScramSha256(current.GetAsync)
@@ -122,14 +122,14 @@ public sealed class SaslCredentialRotationTests(SaslKafkaContainer kafka)
     [Test]
     public async Task Consumer_ReconnectWithRevokedCredential_ThrowsAuthenticationException()
     {
-        var user = $"revoked-consumer-{Guid.NewGuid():N}";
-        var password = $"password-{Guid.NewGuid():N}";
-        var topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
+        string user = $"revoked-consumer-{Guid.NewGuid():N}";
+        string password = $"password-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
 
         await kafka.UpsertScramSha256CredentialAsync(user, password).ConfigureAwait(false);
         await ProduceWithPlainAsync(topic, "before-revocation").ConfigureAwait(false);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithGroupId($"revoked-group-{Guid.NewGuid():N}")
             .WithSaslScramSha256(user, password)
@@ -148,7 +148,7 @@ public sealed class SaslCredentialRotationTests(SaslKafkaContainer kafka)
         await ((KafkaConsumer<string, string>)consumer).CloseConnectionsForTestingAsync().ConfigureAwait(false);
         await ProduceWithPlainAsync(topic, "after-reconnect").ConfigureAwait(false);
 
-        var exception = await Assert.ThrowsAsync<AuthenticationException>(async () =>
+        AuthenticationException? exception = await Assert.ThrowsAsync<AuthenticationException>(async () =>
             await ConsumeValueAsync(consumer, "after-reconnect").ConfigureAwait(false));
         await Assert.That(exception!.IsRetriable).IsFalse();
     }
@@ -168,7 +168,7 @@ public sealed class SaslCredentialRotationTests(SaslKafkaContainer kafka)
 
     private async Task ProduceWithPlainAsync(string topic, string value)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslPlain(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -179,7 +179,7 @@ public sealed class SaslCredentialRotationTests(SaslKafkaContainer kafka)
     private static async Task ConsumeValueAsync(IKafkaConsumer<string, string> consumer, string expected)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo(expected);
     }

@@ -317,12 +317,12 @@ public class CompressionCodecComparisonBenchmarks
     /// </summary>
     private static byte[] GenerateTestData(int size)
     {
-        var pattern = System.Text.Encoding.UTF8.GetBytes(
+        byte[] pattern = System.Text.Encoding.UTF8.GetBytes(
             """{"id":12345,"name":"test-message","timestamp":1234567890123,"data":"sample payload content here"}"""
         );
 
-        var data = new byte[size];
-        for (var i = 0; i < size; i++)
+        byte[] data = new byte[size];
+        for (int i = 0; i < size; i++)
         {
             data[i] = pattern[i % pattern.Length];
         }

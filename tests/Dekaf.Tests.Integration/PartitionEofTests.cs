@@ -16,16 +16,16 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     public async Task Consumer_EnablePartitionEof_FiresEofWhenReachingHighWatermark()
     {
         // Arrange - produce some messages first
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 3 messages
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -36,7 +36,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         }
 
         // Act - create consumer with EnablePartitionEof and consume
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -51,7 +51,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         var eofEvents = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             if (result.IsPartitionEof)
             {
@@ -69,7 +69,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         await Assert.That(eofEvents.Count).IsGreaterThanOrEqualTo(1);
 
         // Verify EOF event properties
-        var eofEvent = eofEvents[0];
+        ConsumeResult<string, string> eofEvent = eofEvents[0];
         await Assert.That(eofEvent.Topic).IsEqualTo(topic);
         await Assert.That(eofEvent.Partition).IsEqualTo(0);
         await Assert.That(eofEvent.IsPartitionEof).IsTrue();
@@ -79,9 +79,9 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     public async Task Consumer_DisabledPartitionEof_DoesNotFireEofEvents()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -95,7 +95,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         }, CancellationToken.None);
 
         // Act - consumer without EnablePartitionEof (default is false)
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -112,7 +112,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
 
         try
         {
-            await foreach (var result in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
             {
                 if (result.IsPartitionEof)
                 {
@@ -145,9 +145,9 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     public async Task Consumer_EofResetsAfterNewMessages()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -161,7 +161,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
             Value = "value-1"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -172,14 +172,14 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         var tp = new TopicPartition(topic, 0);
         consumer.Assign(tp);
 
-        var eofCount = 0;
-        var messageCount = 0;
+        int eofCount = 0;
+        int messageCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
         // Start consuming in background
         var consumeTask = Task.Run(async () =>
         {
-            await foreach (var result in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
             {
                 if (result.IsPartitionEof)
                 {
@@ -197,7 +197,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         });
 
         // Wait for first EOF (after first message)
-        var startTime = DateTime.UtcNow;
+        DateTime startTime = DateTime.UtcNow;
         while (eofCount < 1 && DateTime.UtcNow - startTime < TimeSpan.FromSeconds(15))
         {
             await Task.Delay(100);
@@ -230,16 +230,16 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     public async Task Consumer_EofResetsOnSeek()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 3 messages
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -249,7 +249,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -261,11 +261,11 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         consumer.Assign(tp);
 
         // Act - consume until EOF
-        var eofCount = 0;
+        int eofCount = 0;
         var messages = new List<string>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             if (result.IsPartitionEof)
             {
@@ -292,7 +292,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         await Assert.That(eofCount).IsEqualTo(2);
 
         // Verify first 3 and last 3 messages are the same (replayed)
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await Assert.That(messages[i]).IsEqualTo(messages[i + 3]);
         }
@@ -302,9 +302,9 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     public async Task Consumer_EofOnEmptyPartition()
     {
         // Arrange - create a topic with no messages
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -316,13 +316,13 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         consumer.Assign(tp);
 
         // Act - consume from empty partition
-        var eofReceived = false;
-        var messagesReceived = 0;
+        bool eofReceived = false;
+        int messagesReceived = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
         try
         {
-            await foreach (var result in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
             {
                 if (result.IsPartitionEof)
                 {
@@ -348,8 +348,8 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     [Test]
     public async Task ConsumeBatchAsync_EmptyPartition_YieldsEofBatch()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithPartitionEof(true)
@@ -359,15 +359,15 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         var partition = new TopicPartition(topic, 0);
         consumer.Assign(partition);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        await using var batches = consumer.ConsumeBatchAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync(timeout.Token).GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        var eofBatch = batches.Current;
+        ConsumeBatch<string, string> eofBatch = batches.Current;
 
         await Assert.That(eofBatch.TopicPartition).IsEqualTo(partition);
         await Assert.That(eofBatch.IsPartitionEof).IsTrue();
         await Assert.That(eofBatch.PartitionEofOffset).IsEqualTo(0);
-        using var records = eofBatch.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator records = eofBatch.GetEnumerator();
         await Assert.That(records.MoveNext()).IsFalse();
     }
 
@@ -376,14 +376,14 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     {
         // DeleteRecords deterministically creates the same non-zero empty offset range a
         // compacted-away tail exposes, without depending on the asynchronous log cleaner.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                          .WithBootstrapServers(KafkaContainer.BootstrapServers)
                          .WithAcks(Acks.All)
                          .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                          .BuildAsync())
         {
-            for (var i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -395,19 +395,19 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         }
 
         var partition = new TopicPartition(topic, 0);
-        await using (var admin = Kafka.CreateAdminClient()
+        await using (IAdminClient admin = Kafka.CreateAdminClient()
                          .WithBootstrapServers(KafkaContainer.BootstrapServers)
                          .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                          .Build())
         {
-            var deleted = await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long>
+            IReadOnlyDictionary<TopicPartition, long> deleted = await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long>
             {
                 [partition] = 3
             });
             await Assert.That(deleted[partition]).IsGreaterThanOrEqualTo(3);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithPartitionEof(true)
@@ -416,15 +416,15 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
             .BuildAsync();
         consumer.Assign(partition);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        await using var batches = consumer.ConsumeRawBatchAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeRawBatch> batches = consumer.ConsumeRawBatchAsync(timeout.Token).GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        var eofBatch = batches.Current;
+        ConsumeRawBatch eofBatch = batches.Current;
 
         await Assert.That(eofBatch.TopicPartition).IsEqualTo(partition);
         await Assert.That(eofBatch.IsPartitionEof).IsTrue();
         await Assert.That(eofBatch.PartitionEofOffset).IsEqualTo(3);
-        using var records = eofBatch.GetEnumerator();
+        using ConsumeRawBatch.Enumerator records = eofBatch.GetEnumerator();
         await Assert.That(records.MoveNext()).IsFalse();
     }
 
@@ -432,16 +432,16 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     public async Task Consumer_EofWithMultiplePartitions()
     {
         // Arrange - create a topic with multiple partitions
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce to each partition
-        for (var partition = 0; partition < 3; partition++)
+        for (int partition = 0; partition < 3; partition++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -452,7 +452,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -468,10 +468,10 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
 
         // Act - consume until we get EOF for all 3 partitions
         var eofPartitions = new HashSet<int>();
-        var messageCount = 0;
+        int messageCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             if (result.IsPartitionEof)
             {
@@ -503,9 +503,9 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         // this uses the default settings to ensure EOF works in the common case.
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -513,7 +513,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
 
         // Produce a few messages
         const int messageCount = 5;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -524,7 +524,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         }
 
         // Act - consumer with default prefetching (does NOT call WithQueuedMinMessages)
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -536,10 +536,10 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         consumer.Assign(tp);
 
         var messages = new List<string>();
-        var eofReceived = false;
+        bool eofReceived = false;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             if (result.IsPartitionEof)
             {
@@ -562,15 +562,15 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     {
         // Arrange - 3 committed records, then an open transaction holds the LSO at 3 while the
         // high watermark moves past it (#3813).
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -581,15 +581,15 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
             }, CancellationToken.None);
         }
 
-        await using var transactionalProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> transactionalProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"eof-open-txn-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
         await transactionalProducer.InitTransactionsAsync();
-        await using var transaction = transactionalProducer.BeginTransaction();
-        for (var i = 0; i < 2; i++)
+        await using ITransaction<string, string> transaction = transactionalProducer.BeginTransaction();
+        for (int i = 0; i < 2; i++)
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -603,7 +603,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         try
         {
             // Act
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId("test-consumer")
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -618,7 +618,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
             ConsumeResult<string, string>? eofEvent = null;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-            await foreach (var result in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
             {
                 if (result.IsPartitionEof)
                 {

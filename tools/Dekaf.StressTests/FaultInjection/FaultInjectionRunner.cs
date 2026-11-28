@@ -26,8 +26,8 @@ internal static class FaultInjectionRunner
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
 
-        var plan = FaultInjectionPlan.Build(options.Profile, options.BrokerCount);
-        var startedAt = DateTime.UtcNow;
+        IReadOnlyList<FaultWindowDefinition> plan = FaultInjectionPlan.Build(options.Profile, options.BrokerCount);
+        DateTime startedAt = DateTime.UtcNow;
         var report = new FaultInjectionReport
         {
             StartedAtUtc = startedAt,
@@ -38,7 +38,7 @@ internal static class FaultInjectionRunner
             MessageSizeBytes = options.MessageSizeBytes,
             FaultDurationSeconds = checked((int)options.FaultDuration.TotalSeconds)
         };
-        var reportPath = Path.Combine(
+        string reportPath = Path.Combine(
             options.OutputPath,
             $"fault-injection-{options.Profile}-{options.BrokerCount}brokers-{startedAt:yyyyMMdd-HHmmss}.json");
 
@@ -48,11 +48,11 @@ internal static class FaultInjectionRunner
         Console.WriteLine($"Messages: {options.MessagesBeforeFault:N0} before, up to " +
             $"{options.MaxMessagesDuringFault:N0} during, {options.MessagesAfterFault:N0} after");
 
-        await using var environment = await FaultInjectionKafkaEnvironment
+        await using FaultInjectionKafkaEnvironment environment = await FaultInjectionKafkaEnvironment
             .CreateAsync(options.BrokerCount, cancellationToken)
             .ConfigureAwait(false);
 
-        foreach (var definition in plan)
+        foreach (FaultWindowDefinition definition in plan)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Console.WriteLine();
@@ -85,13 +85,13 @@ internal static class FaultInjectionRunner
 
         report.CompletedAtUtc = DateTime.UtcNow;
         await report.SaveAsync(reportPath, CancellationToken.None).ConfigureAwait(false);
-        var failed = report.Windows.Where(window => !window.Succeeded).ToArray();
+        FaultWindowRunResult[] failed = report.Windows.Where(window => !window.Succeeded).ToArray();
         Console.WriteLine();
         Console.WriteLine($"Fault report: {reportPath}");
         Console.WriteLine($"Windows: {report.Windows.Count - failed.Length} passed, {failed.Length} failed");
-        foreach (var window in failed)
+        foreach (FaultWindowRunResult window in failed)
         {
-            var allowedSuffix = IsAllowedFailure(window, options.AllowedFailureWindows)
+            string allowedSuffix = IsAllowedFailure(window, options.AllowedFailureWindows)
                 ? " (allowed)"
                 : string.Empty;
             Console.WriteLine($"  - {window.Name}{allowedSuffix}: {FirstLine(window.Failure)}");
@@ -156,11 +156,11 @@ internal static class FaultInjectionRunner
         FaultWindowRunResult result,
         CancellationToken cancellationToken)
     {
-        var topic = $"fault-{definition.Name}-{Guid.NewGuid():N}";
+        string topic = $"fault-{definition.Name}-{Guid.NewGuid():N}";
         await environment.CreateTopicAsync(topic, options.PartitionCount, cancellationToken)
             .ConfigureAwait(false);
 
-        var transactionTopic = $"fault-{definition.Name}-txn-{Guid.NewGuid():N}";
+        string transactionTopic = $"fault-{definition.Name}-txn-{Guid.NewGuid():N}";
         await environment.CreateTopicAsync(transactionTopic, options.PartitionCount, cancellationToken)
             .ConfigureAwait(false);
 
@@ -173,7 +173,7 @@ internal static class FaultInjectionRunner
         var stopTransactions = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<TransactionalOutcome>? transactionalTask = null;
         Task? joiningConsumerTask = null;
-        var liveConsumerTask = RunLiveConsumerAsync(
+        Task liveConsumerTask = RunLiveConsumerAsync(
             environment.BootstrapServers,
             topic,
             liveState,
@@ -201,7 +201,7 @@ internal static class FaultInjectionRunner
             var faultActive = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var faultHealed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var deliveryErrors = new ConcurrentDictionary<long, string>();
-            var callbackCount = 0L;
+            long callbackCount = 0L;
 
             // Transactions commit through the whole window on their own topic, so the strict
             // per-message accounting of the main topic is untouched.
@@ -220,7 +220,7 @@ internal static class FaultInjectionRunner
                 joiningState,
                 joiningConsumerCts.Token);
 
-            var produceTask = RunProducerLoadAsync(
+            Task<ProducerOutcome> produceTask = RunProducerLoadAsync(
                 producer,
                 topic,
                 options,
@@ -230,7 +230,7 @@ internal static class FaultInjectionRunner
                 deliveryErrors,
                 () => Interlocked.Increment(ref callbackCount),
                 windowCts.Token);
-            var faultTask = RunFaultAsync(
+            Task faultTask = RunFaultAsync(
                 environment,
                 definition,
                 topic,
@@ -252,7 +252,7 @@ internal static class FaultInjectionRunner
                 throw;
             }
 
-            var producerToDispose = producer;
+            IKafkaProducer<string, string> producerToDispose = producer;
             producer = null;
             await AwaitProducerDisposalAsync(
                 producerToDispose.DisposeAsync(),
@@ -274,13 +274,13 @@ internal static class FaultInjectionRunner
                     $"Only {callbackCount:N0} of {producerOutcome.AcceptedMessages:N0} delivery callbacks completed.");
             }
 
-            var faultWindowDeliveryErrorIds = deliveryErrors.Keys
+            long[] faultWindowDeliveryErrorIds = deliveryErrors.Keys
                 .Where(messageId => IsFaultWindowDeliveryError(
                     messageId,
                     producerOutcome.FirstFaultMessageId,
                     producerOutcome.FirstPostHealMessageId))
                 .ToArray();
-            var healthyPhaseDeliveryErrorIds = deliveryErrors.Keys
+            long[] healthyPhaseDeliveryErrorIds = deliveryErrors.Keys
                 .Where(messageId => !IsFaultWindowDeliveryError(
                     messageId,
                     producerOutcome.FirstFaultMessageId,
@@ -295,23 +295,23 @@ internal static class FaultInjectionRunner
             }
 
             await environment.WaitForTopicHealthyAsync(topic, windowCts.Token).ConfigureAwait(false);
-            var liveConsumerRecoveryFailure = await WaitForLiveConsumerRecoveryAsync(
+            Exception? liveConsumerRecoveryFailure = await WaitForLiveConsumerRecoveryAsync(
                 liveConsumerTask,
                 liveState,
                 producerOutcome.FirstPostHealMessageId,
                 windowCts.Token).ConfigureAwait(false);
 
-            var consumerExitedBeforeCancellation = liveConsumerTask.IsCompleted;
+            bool consumerExitedBeforeCancellation = liveConsumerTask.IsCompleted;
             liveConsumerCts.Cancel();
-            var liveConsumerShutdownFailure = await AwaitLiveConsumerShutdownAsync(liveConsumerTask)
+            Exception? liveConsumerShutdownFailure = await AwaitLiveConsumerShutdownAsync(liveConsumerTask)
                 .ConfigureAwait(false);
-            var liveConsumerFailureKind = ClassifyLiveConsumerFailure(
+            LiveConsumerFailureKind liveConsumerFailureKind = ClassifyLiveConsumerFailure(
                 liveConsumerRecoveryFailure,
                 liveConsumerShutdownFailure,
                 consumerExitedBeforeCancellation);
             result.LiveConsumerMessages = Volatile.Read(ref liveState.MessageCount);
 
-            var joiningConsumerFailure = await WaitForLiveConsumerRecoveryAsync(
+            Exception? joiningConsumerFailure = await WaitForLiveConsumerRecoveryAsync(
                 joiningConsumerTask,
                 joiningState,
                 producerOutcome.FirstPostHealMessageId,
@@ -324,13 +324,13 @@ internal static class FaultInjectionRunner
             result.JoiningConsumerRecoveryFailed = joiningConsumerFailure is not null;
 
             stopTransactions.TrySetResult();
-            var transactionalOutcome = await transactionalTask.ConfigureAwait(false);
-            var visibleTransactionRecords = await ReadCommittedTransactionRecordsWithConfluentAsync(
+            TransactionalOutcome transactionalOutcome = await transactionalTask.ConfigureAwait(false);
+            IReadOnlyList<VisibleTransactionRecord> visibleTransactionRecords = await ReadCommittedTransactionRecordsWithConfluentAsync(
                 environment.BootstrapServers,
                 transactionTopic,
                 options.PartitionCount,
                 windowCts.Token).ConfigureAwait(false);
-            var transactionVerification = TransactionWindowVerifier.Verify(
+            TransactionWindowVerification transactionVerification = TransactionWindowVerifier.Verify(
                 transactionalOutcome.Outcomes,
                 visibleTransactionRecords,
                 RecordsPerTransaction);
@@ -341,11 +341,11 @@ internal static class FaultInjectionRunner
             result.TransactionViolations = DescribeTransactionViolations(transactionVerification);
             result.TransactionalProducerRecoveryFailed = transactionalOutcome.Failure is not null;
 
-            var expectedBrokerDeliveryCount = GetExpectedBrokerDeliveryCount(
+            long expectedBrokerDeliveryCount = GetExpectedBrokerDeliveryCount(
                 producerOutcome.AcceptedMessages,
                 faultWindowDeliveryErrorIds.Length);
             var brokerDrain = new ThroughputTracker();
-            var brokerDelivered = await StressTestHelpers.QueryTotalEndOffsetAfterProducerDrainAsync(
+            long brokerDelivered = await StressTestHelpers.QueryTotalEndOffsetAfterProducerDrainAsync(
                 environment.BootstrapServers,
                 topic,
                 options.PartitionCount,
@@ -354,12 +354,12 @@ internal static class FaultInjectionRunner
                 throughput: brokerDrain,
                 operation: "Fault recovery drain").ConfigureAwait(false)
                 ?? throw new InvalidOperationException("Broker end-offset query failed after fault recovery.");
-            var consumedIds = await ReadBrokerLogWithConfluentAsync(
+            IReadOnlyList<long> consumedIds = await ReadBrokerLogWithConfluentAsync(
                 environment.BootstrapServers,
                 topic,
                 options.PartitionCount,
                 windowCts.Token).ConfigureAwait(false);
-            var verification = FaultWindowVerifier.Verify(
+            FaultWindowVerification verification = FaultWindowVerifier.Verify(
                 producerOutcome.AcceptedMessages,
                 brokerDelivered,
                 faultWindowDeliveryErrorIds,
@@ -522,24 +522,24 @@ internal static class FaultInjectionRunner
         Action callbackCompleted,
         CancellationToken cancellationToken)
     {
-        var accepted = 0L;
-        var payload = new string('x', options.MessageSizeBytes - 21);
+        long accepted = 0L;
+        string payload = new string('x', options.MessageSizeBytes - 21);
         try
         {
-            for (var i = 0; i < options.MessagesBeforeFault; i++)
+            for (int i = 0; i < options.MessagesBeforeFault; i++)
             {
                 await ProduceOneAsync().ConfigureAwait(false);
             }
 
             Console.WriteLine($"  Flushing {accepted:N0} pre-fault messages...");
-            var firstFaultMessageId = await CompletePreFaultPhaseAsync(
+            long firstFaultMessageId = await CompletePreFaultPhaseAsync(
                 producer.FlushAsync(CancellationToken.None),
                 accepted,
                 readyForFault,
                 cancellationToken).ConfigureAwait(false);
             await faultActive.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
 
-            var duringFault = 0;
+            int duringFault = 0;
             while (!faultHealed.Task.IsCompleted && duringFault < options.MaxMessagesDuringFault)
             {
                 await ProduceOneAsync().ConfigureAwait(false);
@@ -551,8 +551,8 @@ internal static class FaultInjectionRunner
             }
 
             await faultHealed.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-            var firstPostHealMessageId = accepted;
-            for (var i = 0; i < options.MessagesAfterFault; i++)
+            long firstPostHealMessageId = accepted;
+            for (int i = 0; i < options.MessagesAfterFault; i++)
             {
                 await ProduceOneAsync().ConfigureAwait(false);
             }
@@ -573,9 +573,9 @@ internal static class FaultInjectionRunner
         async ValueTask ProduceOneAsync()
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var messageId = accepted;
-            var key = messageId.ToString(CultureInfo.InvariantCulture);
-            var value = $"{messageId:D20}|{payload}";
+            long messageId = accepted;
+            string key = messageId.ToString(CultureInfo.InvariantCulture);
+            string value = $"{messageId:D20}|{payload}";
             await producer.FireAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
@@ -665,7 +665,7 @@ internal static class FaultInjectionRunner
     {
         try
         {
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithLoggerFactory(StressClientLogging.LoggerFactory)
                 .WithBootstrapServers(bootstrapServers)
                 .WithClientId($"fault-live-consumer-{Guid.NewGuid():N}")
@@ -675,9 +675,9 @@ internal static class FaultInjectionRunner
                 .ConfigureAwait(false);
             consumer.Subscribe(topic);
 
-            await foreach (var record in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (!long.TryParse(record.Key, NumberStyles.None, CultureInfo.InvariantCulture, out var messageId))
+                if (!long.TryParse(record.Key, NumberStyles.None, CultureInfo.InvariantCulture, out long messageId))
                 {
                     throw new InvalidDataException($"Live consumer received invalid message ID '{record.Key}'.");
                 }
@@ -701,13 +701,13 @@ internal static class FaultInjectionRunner
         CancellationToken cancellationToken,
         string label = "Live")
     {
-        var deadline = DateTime.UtcNow + RecoveryTimeout;
+        DateTime deadline = DateTime.UtcNow + RecoveryTimeout;
         while (DateTime.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (liveConsumerTask.IsCompleted)
             {
-                var failure = await AwaitLiveConsumerShutdownAsync(liveConsumerTask).ConfigureAwait(false);
+                Exception? failure = await AwaitLiveConsumerShutdownAsync(liveConsumerTask).ConfigureAwait(false);
                 return failure ?? new InvalidOperationException(
                     $"{label} Dekaf consumer stopped before observing a post-heal message.");
             }
@@ -778,16 +778,16 @@ internal static class FaultInjectionRunner
         Task stopRequested,
         CancellationToken cancellationToken)
     {
-        var transactionalId = $"fault-txn-{windowName}-{Guid.NewGuid():N}";
+        string transactionalId = $"fault-txn-{windowName}-{Guid.NewGuid():N}";
         var outcomes = new List<TransactionOutcome>();
-        var committedAfterHeal = 0;
+        int committedAfterHeal = 0;
         long? stopRequestedAt = null;
         Exception? lastFailure = null;
         Exception? recoveryFailure = null;
         IKafkaProducer<string, string>? producer = null;
         try
         {
-            for (var transactionId = 0L; ; transactionId++)
+            for (long transactionId = 0L; ; transactionId++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (stopRequested.IsCompleted)
@@ -809,15 +809,15 @@ internal static class FaultInjectionRunner
 
                 // Sampled before the transaction starts: a transaction that began under the
                 // fault does not count as recovery even if it commits after the heal.
-                var startedAfterHeal = faultHealed.IsCompleted;
+                bool startedAfterHeal = faultHealed.IsCompleted;
                 ITransaction<string, string>? transaction = null;
-                var outcome = TransactionOutcomeKind.Unknown;
+                TransactionOutcomeKind outcome = TransactionOutcomeKind.Unknown;
                 try
                 {
                     producer ??= await CreateTransactionalProducerAsync(
                         bootstrapServers, transactionalId, windowName, cancellationToken).ConfigureAwait(false);
                     transaction = producer.BeginTransaction();
-                    for (var index = 0; index < RecordsPerTransaction; index++)
+                    for (int index = 0; index < RecordsPerTransaction; index++)
                     {
                         _ = await transaction.ProduceAsync(
                             topic,
@@ -885,7 +885,7 @@ internal static class FaultInjectionRunner
         // successor with the same transactional id settles whatever the last producer left.
         try
         {
-            var settler = await CreateTransactionalProducerAsync(
+            IKafkaProducer<string, string> settler = await CreateTransactionalProducerAsync(
                 bootstrapServers, transactionalId, windowName, cancellationToken).ConfigureAwait(false);
             await DisposeQuietlyAsync(settler).ConfigureAwait(false);
         }
@@ -908,7 +908,7 @@ internal static class FaultInjectionRunner
         string windowName,
         CancellationToken cancellationToken)
     {
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(bootstrapServers)
             .WithClientId($"fault-txn-producer-{windowName}")
@@ -984,10 +984,10 @@ internal static class FaultInjectionRunner
             return false;
         }
 
-        var separator = key.IndexOf(':', StringComparison.Ordinal);
+        int separator = key.IndexOf(':', StringComparison.Ordinal);
         if (separator <= 0
-            || !long.TryParse(key.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out var transactionId)
-            || !int.TryParse(key.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var index))
+            || !long.TryParse(key.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out long transactionId)
+            || !int.TryParse(key.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int index))
         {
             return false;
         }
@@ -1034,9 +1034,9 @@ internal static class FaultInjectionRunner
                 AutoOffsetReset = Confluent.Kafka.AutoOffsetReset.Earliest,
                 SocketTimeoutMs = 10_000
             };
-            using var consumer = new Confluent.Kafka.ConsumerBuilder<string, string>(config).Build();
+            using Confluent.Kafka.IConsumer<string, string> consumer = new Confluent.Kafka.ConsumerBuilder<string, string>(config).Build();
             var assignments = new List<Confluent.Kafka.TopicPartitionOffset>(partitionCount);
-            for (var partition = 0; partition < partitionCount; partition++)
+            for (int partition = 0; partition < partitionCount; partition++)
             {
                 assignments.Add(new Confluent.Kafka.TopicPartitionOffset(
                     new Confluent.Kafka.TopicPartition(topic, partition),
@@ -1059,7 +1059,7 @@ internal static class FaultInjectionRunner
                         $"Read-committed oracle reached the end of {partitionsAtEnd.Count} of {partitionCount} partitions.");
                 }
 
-                var record = consumer.Consume(TimeSpan.FromSeconds(1));
+                Confluent.Kafka.ConsumeResult<string, string> record = consumer.Consume(TimeSpan.FromSeconds(1));
                 if (record is null)
                 {
                     continue;
@@ -1071,7 +1071,7 @@ internal static class FaultInjectionRunner
                     continue;
                 }
 
-                if (!TryParseTransactionRecordKey(record.Message.Key, out var visible))
+                if (!TryParseTransactionRecordKey(record.Message.Key, out VisibleTransactionRecord visible))
                 {
                     throw new InvalidDataException(
                         $"Read-committed oracle received invalid transaction record key '{record.Message.Key}'.");
@@ -1102,13 +1102,13 @@ internal static class FaultInjectionRunner
                 AutoOffsetReset = Confluent.Kafka.AutoOffsetReset.Earliest,
                 SocketTimeoutMs = 10_000
             };
-            using var consumer = new Confluent.Kafka.ConsumerBuilder<string, string>(config).Build();
+            using Confluent.Kafka.IConsumer<string, string> consumer = new Confluent.Kafka.ConsumerBuilder<string, string>(config).Build();
             var assignments = new List<Confluent.Kafka.TopicPartitionOffset>(partitionCount);
-            var expectedCount = 0L;
-            for (var partition = 0; partition < partitionCount; partition++)
+            long expectedCount = 0L;
+            for (int partition = 0; partition < partitionCount; partition++)
             {
                 var topicPartition = new Confluent.Kafka.TopicPartition(topic, partition);
-                var watermarks = consumer.QueryWatermarkOffsets(topicPartition, TimeSpan.FromSeconds(10));
+                Confluent.Kafka.WatermarkOffsets watermarks = consumer.QueryWatermarkOffsets(topicPartition, TimeSpan.FromSeconds(10));
                 assignments.Add(new Confluent.Kafka.TopicPartitionOffset(topicPartition, watermarks.Low));
                 expectedCount += watermarks.High.Value - watermarks.Low.Value;
             }
@@ -1119,13 +1119,13 @@ internal static class FaultInjectionRunner
             while (ids.Count < expectedCount && stopwatch.Elapsed < OperationTimeout)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var record = consumer.Consume(TimeSpan.FromSeconds(1));
+                Confluent.Kafka.ConsumeResult<string, string> record = consumer.Consume(TimeSpan.FromSeconds(1));
                 if (record is null || record.IsPartitionEOF)
                 {
                     continue;
                 }
 
-                if (!long.TryParse(record.Message.Key, NumberStyles.None, CultureInfo.InvariantCulture, out var messageId))
+                if (!long.TryParse(record.Message.Key, NumberStyles.None, CultureInfo.InvariantCulture, out long messageId))
                 {
                     throw new InvalidDataException(
                         $"Confluent oracle received invalid message ID '{record.Message.Key}'.");
@@ -1152,7 +1152,7 @@ internal static class FaultInjectionRunner
             return "strict verification failed";
         }
 
-        var newline = text.IndexOfAny(['\r', '\n']);
+        int newline = text.IndexOfAny(['\r', '\n']);
         return newline < 0 ? text : text[..newline];
     }
 

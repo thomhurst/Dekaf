@@ -64,23 +64,23 @@ public class KafkaConnectionReadyBenchmarks
 
     private async Task RunServerAsync(CancellationToken cancellationToken)
     {
-        var lengthBuffer = new byte[sizeof(int)];
-        var peerClosedBuffer = new byte[1];
-        var response = BuildResponseFrame();
+        byte[] lengthBuffer = new byte[sizeof(int)];
+        byte[] peerClosedBuffer = new byte[1];
+        byte[] response = BuildResponseFrame();
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            using var client = await _listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
+            using TcpClient client = await _listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                var stream = client.GetStream();
+                NetworkStream stream = client.GetStream();
                 await stream.ReadExactlyAsync(lengthBuffer, cancellationToken).ConfigureAwait(false);
-                var length = BinaryPrimitives.ReadInt32BigEndian(lengthBuffer);
-                var request = ArrayPool<byte>.Shared.Rent(length);
+                int length = BinaryPrimitives.ReadInt32BigEndian(lengthBuffer);
+                byte[] request = ArrayPool<byte>.Shared.Rent(length);
                 try
                 {
                     await stream.ReadExactlyAsync(request.AsMemory(0, length), cancellationToken).ConfigureAwait(false);
-                    var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+                    int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
                     BinaryPrimitives.WriteInt32BigEndian(response.AsSpan(sizeof(int)), correlationId);
                     await stream.WriteAsync(response, cancellationToken).ConfigureAwait(false);
                     await stream.ReadAtLeastAsync(
@@ -114,7 +114,7 @@ public class KafkaConnectionReadyBenchmarks
         writer.WriteInt32(0);
         writer.WriteEmptyTaggedFields();
 
-        var frame = new byte[sizeof(int) + sizeof(int) + body.WrittenCount];
+        byte[] frame = new byte[sizeof(int) + sizeof(int) + body.WrittenCount];
         BinaryPrimitives.WriteInt32BigEndian(frame, frame.Length - sizeof(int));
         body.WrittenSpan.CopyTo(frame.AsSpan(sizeof(int) * 2));
         return frame;

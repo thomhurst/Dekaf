@@ -10,17 +10,17 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
     [Test]
     public async Task RunPartitionedAsync_MultiPartition_ProcessesOrderedLanesConcurrentlyAndCommits()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"partitioned-runtime-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"partitioned-runtime-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var offset = 0; offset < 3; offset++)
+        for (int offset = 0; offset < 3; offset++)
         {
-            for (var partition = 0; partition < 2; partition++)
+            for (int partition = 0; partition < 2; partition++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -32,7 +32,7 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
             }
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -44,15 +44,15 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
         consumer.Subscribe(topic);
 
         var processed = new ConcurrentDictionary<int, List<long>>();
-        var firstPartitionStarted = NewCompletionSource();
-        var releaseFirstPartition = NewCompletionSource();
-        var secondPartitionProcessedWhileFirstBlocked = NewCompletionSource();
+        TaskCompletionSource firstPartitionStarted = NewCompletionSource();
+        TaskCompletionSource releaseFirstPartition = NewCompletionSource();
+        TaskCompletionSource secondPartitionProcessedWhileFirstBlocked = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     if (message.Partition == 0 && message.Offset == 0)
                     {
@@ -60,7 +60,7 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
                         await releaseFirstPartition.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
                     }
 
-                    var offsets = processed.GetOrAdd(message.Partition, static _ => []);
+                    List<long> offsets = processed.GetOrAdd(message.Partition, static _ => []);
                     lock (offsets)
                     {
                         offsets.Add(message.Offset);
@@ -120,15 +120,15 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
     {
         const int recordCount = 20;
         const long failingOffset = 2;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"partitioned-ignore-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"partitioned-ignore-{Guid.NewGuid():N}";
 
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync())
         {
-            for (var offset = 0; offset < recordCount; offset++)
+            for (int offset = 0; offset < recordCount; offset++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -140,7 +140,7 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
             }
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -150,15 +150,15 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
 
         consumer.Subscribe(topic);
 
-        var attempts = 0;
+        int attempts = 0;
         var processed = new ConcurrentQueue<long>();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                var firstAttempt = Interlocked.Increment(ref attempts) == 1;
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                bool firstAttempt = Interlocked.Increment(ref attempts) == 1;
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     // The fetch delivers every record at once, so the failure leaves the
                     // records after it queued in the lane.
@@ -191,7 +191,7 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
         {
         }
 
-        var expected = Enumerable.Range(0, recordCount)
+        long[] expected = Enumerable.Range(0, recordCount)
             .Where(static offset => offset != failingOffset)
             .Select(static offset => (long)offset)
             .ToArray();
@@ -204,14 +204,14 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
     public async Task RunPartitionedAsync_ConsumerWithoutGroup_StopsOnCancellationWithoutCommitting()
     {
         const int recordCount = 3;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
 
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync())
         {
-            for (var offset = 0; offset < recordCount; offset++)
+            for (int offset = 0; offset < recordCount; offset++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -223,7 +223,7 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
             }
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithQueuedMinMessages(1)
@@ -234,10 +234,10 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
 
         var processed = new ConcurrentQueue<long>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     processed.Enqueue(message.Offset);
                     context.MarkProcessed(message);
@@ -276,7 +276,7 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
         ConcurrentDictionary<int, List<long>> processed,
         int partition)
     {
-        if (!processed.TryGetValue(partition, out var offsets))
+        if (!processed.TryGetValue(partition, out List<long>? offsets))
         {
             return [];
         }

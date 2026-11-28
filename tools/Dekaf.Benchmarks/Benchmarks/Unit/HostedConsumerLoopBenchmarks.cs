@@ -30,7 +30,7 @@ public class HostedConsumerLoopBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var consumer = DispatchProxy.Create<IBenchmarkConsumer, FixedRecordsConsumerProxy>();
+        IBenchmarkConsumer consumer = DispatchProxy.Create<IBenchmarkConsumer, FixedRecordsConsumerProxy>();
         ((FixedRecordsConsumerProxy)(object)consumer).Records = new FixedRecords(Operations);
         _service = new LoopService(consumer);
     }
@@ -87,7 +87,7 @@ public class HostedConsumerLoopBenchmarks
         public async IAsyncEnumerator<ConsumeResult<string, string>> GetAsyncEnumerator(
             CancellationToken cancellationToken = default)
         {
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 yield return _result;
             }
@@ -195,7 +195,7 @@ public class HostedShareConsumerLoopBenchmarks
         public async IAsyncEnumerable<ShareConsumeResult<string, string>> PollAsync(
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 yield return _record;
             }

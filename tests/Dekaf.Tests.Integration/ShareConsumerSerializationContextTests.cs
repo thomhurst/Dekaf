@@ -15,11 +15,11 @@ public class ShareConsumerSerializationContextTests(KafkaTestContainer kafka) : 
     public async Task BufferedNestedConsumer_PreservesOuterValueTopic(bool prepared)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var nestedTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var outerTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var nestedGroup = $"nested-context-{Guid.NewGuid():N}";
-        var outerGroup = $"outer-context-{Guid.NewGuid():N}";
-        await using (var admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build())
+        string nestedTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string outerTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string nestedGroup = $"nested-context-{Guid.NewGuid():N}";
+        string outerGroup = $"outer-context-{Guid.NewGuid():N}";
+        await using (IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build())
         {
             await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
             {
@@ -28,7 +28,7 @@ public class ShareConsumerSerializationContextTests(KafkaTestContainer kafka) : 
             }, cancellationToken: timeout.Token);
         }
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithLinger(TimeSpan.FromMinutes(1)).BuildAsync(timeout.Token);
         await producer.FireAsync(nestedTopic, "nested-key-0", "nested-0");
         await producer.FireAsync(nestedTopic, "nested-key-1", "nested-1");
@@ -36,12 +36,12 @@ public class ShareConsumerSerializationContextTests(KafkaTestContainer kafka) : 
         await producer.FlushAsync(timeout.Token);
 
         var nestedValue = new TopicCapturingDeserializer(prepared);
-        await using var nested = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> nested = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(nestedGroup)
             .WithValueDeserializer(nestedValue).WithMaxPollRecords(1)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).BuildAsync(timeout.Token);
         nested.Subscribe(nestedTopic);
-        await using (var first = nested.PollAsync(timeout.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> first = nested.PollAsync(timeout.Token).GetAsyncEnumerator())
         {
             await Assert.That(await first.MoveNextAsync()).IsTrue();
             await Assert.That(first.Current.Value).IsEqualTo("nested-0");
@@ -51,11 +51,11 @@ public class ShareConsumerSerializationContextTests(KafkaTestContainer kafka) : 
 
         // The remaining record is acquired in the same producer batch but not yet parsed.
         // Reading it in the outer key callback reenters the same generic parser on this thread.
-        await using var nestedPoll = nested.PollAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> nestedPoll = nested.PollAsync(timeout.Token).GetAsyncEnumerator();
         Task<bool>? unexpectedPendingMove = null;
         var outerKey = new CallbackDeserializer(() =>
         {
-            var move = nestedPoll.MoveNextAsync();
+            ValueTask<bool> move = nestedPoll.MoveNextAsync();
             if (!move.IsCompletedSuccessfully)
             {
                 unexpectedPendingMove = move.AsTask();
@@ -68,14 +68,14 @@ public class ShareConsumerSerializationContextTests(KafkaTestContainer kafka) : 
             }
         });
         var outerValue = new TopicCapturingDeserializer(prepared);
-        await using var outer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> outer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(outerGroup)
             .WithKeyDeserializer(outerKey).WithValueDeserializer(outerValue).WithMaxPollRecords(1)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).BuildAsync(timeout.Token);
         outer.Subscribe(outerTopic);
         try
         {
-            await using var outerPoll = outer.PollAsync(timeout.Token).GetAsyncEnumerator();
+            await using IAsyncEnumerator<ShareConsumeResult<string, string>> outerPoll = outer.PollAsync(timeout.Token).GetAsyncEnumerator();
             await Assert.That(await outerPoll.MoveNextAsync()).IsTrue();
             await Assert.That(nestedPoll.Current.Value).IsEqualTo("nested-1");
             await Assert.That(nestedValue.Topic).IsEqualTo(nestedTopic);

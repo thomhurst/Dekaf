@@ -22,7 +22,7 @@ internal sealed class ReassignmentSequenceOracle
         _allowDuplicates = allowDuplicates;
         _messagesPerPartition = messagesPerPartition;
         _seenSequences = new bool[partitionCount][];
-        for (var partition = 0; partition < partitionCount; partition++)
+        for (int partition = 0; partition < partitionCount; partition++)
         {
             _seenSequences[partition] = new bool[messagesPerPartition];
         }
@@ -46,7 +46,7 @@ internal sealed class ReassignmentSequenceOracle
             throw new InvalidOperationException($"Record for {topic} has invalid partition {partition}.");
         }
 
-        var expectedOffset = _nextBrokerOffsets[partition];
+        long expectedOffset = _nextBrokerOffsets[partition];
         if (offset != expectedOffset)
         {
             throw new InvalidOperationException(
@@ -55,7 +55,7 @@ internal sealed class ReassignmentSequenceOracle
 
         _nextBrokerOffsets[partition] = expectedOffset + 1;
 
-        var sequence = ParseSequence(topic, partition, key, value);
+        int sequence = ParseSequence(topic, partition, key, value);
         if (_seenSequences[partition][sequence])
         {
             if (_allowDuplicates)
@@ -69,7 +69,7 @@ internal sealed class ReassignmentSequenceOracle
 
         if (!_allowDuplicates)
         {
-            var expectedSequence = _nextLogicalSequences[partition];
+            int expectedSequence = _nextLogicalSequences[partition];
             if (sequence != expectedSequence)
             {
                 throw new InvalidOperationException(
@@ -105,20 +105,20 @@ internal sealed class ReassignmentSequenceOracle
                 $"Corrupt record for {topic}-{partition}: key '{key}', value '{value}'.");
         }
 
-        var separator = value.IndexOf(':', StringComparison.Ordinal);
+        int separator = value.IndexOf(':', StringComparison.Ordinal);
         if (separator <= 0
             || separator == value.Length - 1
             || !int.TryParse(
                 value.AsSpan(0, separator),
                 NumberStyles.None,
                 CultureInfo.InvariantCulture,
-                out var encodedPartition)
+                out int encodedPartition)
             || encodedPartition != partition
             || !int.TryParse(
                 value.AsSpan(separator + 1),
                 NumberStyles.None,
                 CultureInfo.InvariantCulture,
-                out var sequence)
+                out int sequence)
             || (uint)sequence >= (uint)_messagesPerPartition)
         {
             throw new InvalidOperationException(

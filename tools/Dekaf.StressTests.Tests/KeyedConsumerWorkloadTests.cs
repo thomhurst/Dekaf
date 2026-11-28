@@ -12,11 +12,11 @@ public class KeyedConsumerWorkloadTests
         using var stop = new CancellationTokenSource();
         var tracker = new ThroughputTracker();
         var pass = new KeyedConsumerPass(2, 64, tracker, stop);
-        for (var key = 31; key >= 0; key--)
+        for (int key = 31; key >= 0; key--)
         {
-            for (var offset = key; offset < 64; offset += 32)
+            for (int offset = key; offset < 64; offset += 32)
             {
-                for (var partition = 1; partition >= 0; partition--)
+                for (int partition = 1; partition >= 0; partition--)
                 {
                     pass.Complete(pass.Enter(partition, key, offset, Payload(offset)), 8);
                 }
@@ -35,8 +35,8 @@ public class KeyedConsumerWorkloadTests
     {
         using var stop = new CancellationTokenSource();
         var pass = new KeyedConsumerPass(2, 32, new ThroughputTracker(), stop);
-        var first = pass.Enter(0, 0, 0, Payload(0));
-        var second = pass.Enter(1, 0, 0, Payload(0));
+        int first = pass.Enter(0, 0, 0, Payload(0));
+        int second = pass.Enter(1, 0, 0, Payload(0));
         pass.Complete(second, 8);
         pass.Complete(first, 8);
         await Assert.That(pass.Completed).IsEqualTo(2L);
@@ -78,9 +78,9 @@ public class KeyedConsumerWorkloadTests
     {
         using var stop = new CancellationTokenSource();
         var pass = new KeyedConsumerPass(1, 32, new ThroughputTracker(), stop);
-        for (var key = 0; key < 32; key++)
+        for (int key = 0; key < 32; key++)
         {
-            var index = pass.Enter(0, key, key, Payload(key));
+            int index = pass.Enter(0, key, key, Payload(key));
             if (key != 31)
             {
                 pass.Complete(index, 8);
@@ -114,9 +114,9 @@ public class KeyedConsumerWorkloadTests
     [Arguments("large-colliding")]
     public async Task BinaryKeys_AreIndependentBuffersWithStableContent(string shape)
     {
-        var first = KeyedConsumerWorkload.CreateBinaryKey(shape, 7);
-        var equal = KeyedConsumerWorkload.CreateBinaryKey(shape, 7);
-        var unequal = KeyedConsumerWorkload.CreateBinaryKey(shape, 8);
+        byte[] first = KeyedConsumerWorkload.CreateBinaryKey(shape, 7);
+        byte[] equal = KeyedConsumerWorkload.CreateBinaryKey(shape, 7);
+        byte[] unequal = KeyedConsumerWorkload.CreateBinaryKey(shape, 8);
         await Assert.That(ReferenceEquals(first, equal)).IsFalse();
         await Assert.That(first.AsSpan().SequenceEqual(equal)).IsTrue();
         await Assert.That(first.AsSpan().SequenceEqual(unequal)).IsFalse();
@@ -126,9 +126,9 @@ public class KeyedConsumerWorkloadTests
     [Test]
     public async Task CollisionShape_PreservesEverySampledWindowButChangesFullContent()
     {
-        var first = KeyedConsumerWorkload.CreateBinaryKey("large-colliding", 0);
-        var other = KeyedConsumerWorkload.CreateBinaryKey("large-colliding", 31);
-        foreach (var start in new[] { 0, first.Length / 3, first.Length * 2 / 3, first.Length - 16 })
+        byte[] first = KeyedConsumerWorkload.CreateBinaryKey("large-colliding", 0);
+        byte[] other = KeyedConsumerWorkload.CreateBinaryKey("large-colliding", 31);
+        foreach (int start in new[] { 0, first.Length / 3, first.Length * 2 / 3, first.Length - 16 })
         {
             await Assert.That(first.AsSpan(start, 16).SequenceEqual(other.AsSpan(start, 16))).IsTrue();
         }
@@ -155,7 +155,7 @@ public class KeyedConsumerWorkloadTests
 
     private static byte[] Payload(long offset)
     {
-        var bytes = new byte[8];
+        byte[] bytes = new byte[8];
         BinaryPrimitives.WriteInt64LittleEndian(bytes, offset);
         return bytes;
     }

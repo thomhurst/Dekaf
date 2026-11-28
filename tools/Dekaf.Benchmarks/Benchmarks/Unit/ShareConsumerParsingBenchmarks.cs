@@ -57,7 +57,7 @@ public class ShareConsumerParsingBenchmarks
     public async ValueTask Setup()
     {
         var records = new Record[RecordCount];
-        for (var index = 0; index < records.Length; index++)
+        for (int index = 0; index < records.Length; index++)
         {
             var key = new ArrayBufferWriter<byte>();
             var value = new ArrayBufferWriter<byte>();
@@ -123,17 +123,17 @@ public class ShareConsumerParsingBenchmarks
         _releasePrepared = BindPollRelease(_preparedConsumer);
         _releaseCold = BindPollRelease(_coldConsumer);
 
-        var parsed = _parse(_topic, _partition, RecordCount);
+        List<ShareConsumeResult<int, int>> parsed = _parse(_topic, _partition, RecordCount);
         Validate(parsed);
         // Retained traversal intentionally outlives a poll. Copy header payloads,
         // just as callers must do, so it never reads arrays returned to the pool.
         _retained = new List<ShareConsumeResult<int, int>>(parsed.Count);
-        foreach (var record in parsed)
+        foreach (ShareConsumeResult<int, int> record in parsed)
         {
             var headers = new Header[record.Headers.Count];
-            for (var index = 0; index < headers.Length; index++)
+            for (int index = 0; index < headers.Length; index++)
             {
-                var header = record.Headers[index];
+                Header header = record.Headers[index];
                 headers[index] = new Header(header.Key, header.IsValueNull ? null : header.Value.ToArray());
             }
 
@@ -243,13 +243,13 @@ public class ShareConsumerParsingBenchmarks
         _coldDeserializer.Reset();
         var records = new List<ShareConsumeResult<int, int>>();
         var state = new KafkaShareConsumer<int, int>.DeserializerPreparationParserState();
-        var hasRetainedKey = false;
-        var retainedKey = 0;
+        bool hasRetainedKey = false;
+        int retainedKey = 0;
         try
         {
             while (true)
             {
-                var pending = _coldConsumer.ParsePartitionRecordsWithPreparation(
+                KafkaShareConsumer<int, int>.PendingDeserializerPreparation? pending = _coldConsumer.ParsePartitionRecordsWithPreparation(
                     _topic, _partition, RecordCount, records, ref state, hasRetainedKey, retainedKey);
                 if (pending is null)
                 {
@@ -272,14 +272,14 @@ public class ShareConsumerParsingBenchmarks
 
     private async ValueTask<long> ParseBorrowedBatch(KafkaShareConsumer<int, int> consumer)
     {
-        using var batch = await consumer.ParseRecordBatchAsync(
+        using ShareConsumeBatch<int, int> batch = await consumer.ParseRecordBatchAsync(
             new TopicPartition(_topic.Name, 0), ReadSource(), _partition.AcquiredRecords,
             RecordCount, CancellationToken.None);
         long checksum = 0;
-        foreach (var record in batch)
+        foreach (ShareBatchRecord<int, int> record in batch)
         {
             checksum += record.Offset + record.Key + record.Value + record.DeliveryCount + record.TimestampMs;
-            foreach (var header in record.Headers)
+            foreach (ShareBatchHeader header in record.Headers)
             {
                 checksum += header.KeyUtf8.Length;
                 if (!header.IsValueNull)
@@ -294,11 +294,11 @@ public class ShareConsumerParsingBenchmarks
 
     private async ValueTask ValidateBorrowedBatch(KafkaShareConsumer<int, int> consumer)
     {
-        using var batch = await consumer.ParseRecordBatchAsync(
+        using ShareConsumeBatch<int, int> batch = await consumer.ParseRecordBatchAsync(
             new TopicPartition(_topic.Name, 0), ReadSource(), _partition.AcquiredRecords,
             RecordCount, CancellationToken.None);
-        var index = 0;
-        foreach (var record in batch)
+        int index = 0;
+        foreach (ShareBatchRecord<int, int> record in batch)
         {
             if (index >= RecordCount || record.Topic != _topic.Name || record.Partition != 0
                 || record.Offset != BaseOffset + index || record.Key != index || record.Value != index + 1
@@ -308,10 +308,10 @@ public class ShareConsumerParsingBenchmarks
                 throw new InvalidOperationException("Borrowed parsing changed record data, metadata or order.");
             }
 
-            var headerIndex = 0;
-            foreach (var header in record.Headers)
+            int headerIndex = 0;
+            foreach (ShareBatchHeader header in record.Headers)
             {
-                var valid = headerIndex switch
+                bool valid = headerIndex switch
                 {
                     0 => header.KeyUtf8.Span.SequenceEqual("kind"u8) && !header.IsValueNull
                         && header.Value.Length == 1 && header.Value.Span[0] == 42,
@@ -345,13 +345,13 @@ public class ShareConsumerParsingBenchmarks
         _coldDeserializer.Reset();
         var records = new List<ShareConsumeResult<int, int>>();
         var state = new KafkaShareConsumer<int, int>.DeserializerPreparationParserState();
-        var hasRetainedKey = false;
-        var retainedKey = 0;
+        bool hasRetainedKey = false;
+        int retainedKey = 0;
         try
         {
             while (true)
             {
-                var pending = _coldConsumer.ParsePartitionRecordsWithPreparation(
+                KafkaShareConsumer<int, int>.PendingDeserializerPreparation? pending = _coldConsumer.ParsePartitionRecordsWithPreparation(
                     _topic, _partition, RecordCount, records, ref state, hasRetainedKey, retainedKey);
                 if (pending is null)
                 {
@@ -385,7 +385,7 @@ public class ShareConsumerParsingBenchmarks
         var state = new KafkaShareConsumer<int, int>.DeserializerPreparationParserState();
         try
         {
-            var pending = _preparedConsumer.ParsePartitionRecordsWithPreparation(
+            KafkaShareConsumer<int, int>.PendingDeserializerPreparation? pending = _preparedConsumer.ParsePartitionRecordsWithPreparation(
                 _topic, _partition, RecordCount, records, ref state, false, default);
             if (pending is not null)
             {
@@ -403,12 +403,12 @@ public class ShareConsumerParsingBenchmarks
     private static long Traverse(List<ShareConsumeResult<int, int>> records)
     {
         long checksum = 0;
-        foreach (var record in records)
+        foreach (ShareConsumeResult<int, int> record in records)
         {
             checksum += record.Partition + record.Offset + record.Key + record.Value + record.DeliveryCount + record.TimestampMs;
-            for (var index = 0; index < record.Headers.Count; index++)
+            for (int index = 0; index < record.Headers.Count; index++)
             {
-                var header = record.Headers[index];
+                Header header = record.Headers[index];
                 checksum += header.Key.Length;
                 if (!header.IsValueNull)
                 {
@@ -427,9 +427,9 @@ public class ShareConsumerParsingBenchmarks
             throw new InvalidOperationException("The parser did not return the full acquired batch.");
         }
 
-        for (var index = 0; index < records.Count; index++)
+        for (int index = 0; index < records.Count; index++)
         {
-            var record = records[index];
+            ShareConsumeResult<int, int> record = records[index];
             if (record.Topic != _topic.Name || record.Partition != 0 || record.Offset != BaseOffset + index
                 || record.Key != index || record.Value != index + 1 || record.DeliveryCount != 3
                 || record.TimestampMs != BaseTimestamp + index || record.Headers.Count != HeaderCount)
@@ -451,7 +451,7 @@ public class ShareConsumerParsingBenchmarks
     {
         public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {
-            var value = Serializers.Int32.Deserialize(data, context);
+            int value = Serializers.Int32.Deserialize(data, context);
             // Models topic-aware decoding and key/value correlation without external I/O.
             if (context.Topic != "share-benchmark" || context.IsNull || context.Headers is not null
                 || (context.Component == SerializationComponent.Key

@@ -30,7 +30,7 @@ public class TransactionalSchedulerBenchmarks
     public void LegacySerialAwaitedMicroLinger()
     {
         var spinWait = new SpinWait();
-        for (var spin = 0; spin < LegacyMicroLingerMaxSpins; spin++)
+        for (int spin = 0; spin < LegacyMicroLingerMaxSpins; spin++)
         {
             spinWait.SpinOnce();
         }

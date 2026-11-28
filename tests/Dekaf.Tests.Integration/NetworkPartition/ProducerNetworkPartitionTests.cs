@@ -15,9 +15,9 @@ public class ProducerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
     public async Task Producer_RetriesAndSucceeds_AfterNetworkPartitionHeals()
     {
         // Arrange: short request timeout so failure is detected quickly
-        var topic = await kafka.CreateTestTopicAsync();
+        string topic = await kafka.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("test-partition-retry")
             .WithAcks(Acks.All)
@@ -27,7 +27,7 @@ public class ProducerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             .BuildAsync();
 
         // Warmup: establish connection and cache metadata
-        var warmup = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata warmup = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "warmup",
@@ -41,7 +41,7 @@ public class ProducerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         try
         {
             // Start producing during partition - will block/retry until connection is restored
-            var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+            Task<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = "partition-key",
@@ -54,7 +54,7 @@ public class ProducerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
 
             // Assert: produce should eventually succeed after recovery
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var result = await produceTask.WaitAsync(cts.Token);
+            RecordMetadata result = await produceTask.WaitAsync(cts.Token);
             await Assert.That(result.Topic).IsEqualTo(topic);
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
         }
@@ -68,9 +68,9 @@ public class ProducerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
     public async Task Producer_DeliveryTimeout_FiresWhenPartitioned()
     {
         // Arrange: very short delivery timeout that will expire during partition
-        var topic = await kafka.CreateTestTopicAsync();
+        string topic = await kafka.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("test-partition-timeout")
             .WithAcks(Acks.All)
@@ -80,7 +80,7 @@ public class ProducerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             .BuildAsync();
 
         // Warmup: establish connection
-        var warmup = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata warmup = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "warmup",
@@ -94,7 +94,7 @@ public class ProducerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         try
         {
             // This should throw once delivery timeout expires
-            var exception = await Assert.ThrowsAsync<Exception>(async () =>
+            Exception? exception = await Assert.ThrowsAsync<Exception>(async () =>
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -106,7 +106,7 @@ public class ProducerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
 
             // Assert: should be a timeout or produce exception
             await Assert.That(exception).IsNotNull();
-            var isExpectedException = exception is TimeoutException
+            bool isExpectedException = exception is TimeoutException
                 or Errors.ProduceException
                 or Errors.KafkaException;
 

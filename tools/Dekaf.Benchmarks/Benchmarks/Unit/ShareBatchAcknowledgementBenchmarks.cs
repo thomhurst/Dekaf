@@ -39,7 +39,7 @@ public class ShareBatchAcknowledgementBenchmarks
         var value = new ArrayBufferWriter<byte>();
         Serializers.Int32.Serialize(42, ref value, default);
         var records = new Record[RecordCount];
-        for (var index = 0; index < records.Length; index++)
+        for (int index = 0; index < records.Length; index++)
         {
             records[index] = new Record { OffsetDelta = index, IsKeyNull = true, Value = value.WrittenMemory };
         }
@@ -60,18 +60,18 @@ public class ShareBatchAcknowledgementBenchmarks
         }, Serializers.Int32, Serializers.Int32);
 
         using var tracked = new ShareBatchAcknowledgements<int, int>();
-        using var parsed = await ParseAsync();
+        using ShareConsumeBatch<int, int> parsed = await ParseAsync();
         tracked.Register(parsed);
         Acknowledge(parsed);
-        var wire = tracked.Flush()[_partition];
+        List<AcknowledgementBatchData> wire = tracked.Flush()[_partition];
         if (wire.Count != 1 || wire[0].FirstOffset != 0 || wire[0].LastOffset != RecordCount - 1)
         {
             throw new InvalidOperationException("The batch acknowledgement range changed.");
         }
 
-        for (var index = 0; index < RecordCount; index++)
+        for (int index = 0; index < RecordCount; index++)
         {
-            var expected = Mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : Disposition(index);
+            AcknowledgeType expected = Mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : Disposition(index);
             if (wire[0].AcknowledgeTypes[index] != (byte)expected)
             {
                 throw new InvalidOperationException("A first-use acknowledgement changed disposition.");
@@ -83,7 +83,7 @@ public class ShareBatchAcknowledgementBenchmarks
     public async ValueTask<int> ParseTrackAndAcknowledgeBatch()
     {
         using var tracker = new ShareBatchAcknowledgements<int, int>();
-        using var batch = await ParseAsync();
+        using ShareConsumeBatch<int, int> batch = await ParseAsync();
         tracker.Register(batch);
         return Acknowledge(batch);
     }
@@ -92,10 +92,10 @@ public class ShareBatchAcknowledgementBenchmarks
     public async ValueTask<int> ParseTrackAndCommitBatch()
     {
         using var tracker = new ShareBatchAcknowledgements<int, int>();
-        using var batch = await ParseAsync();
+        using ShareConsumeBatch<int, int> batch = await ParseAsync();
         tracker.Register(batch);
-        var delivered = Acknowledge(batch);
-        var wire = tracker.Flush();
+        int delivered = Acknowledge(batch);
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> wire = tracker.Flush();
         tracker.ApplySuccessfulAcknowledgements(wire);
         return delivered;
     }
@@ -104,15 +104,15 @@ public class ShareBatchAcknowledgementBenchmarks
     public async ValueTask<int> ParseTrackRedeliveryAndCommitBatch()
     {
         using var tracker = new ShareBatchAcknowledgements<int, int>();
-        using var original = await ParseAsync();
+        using ShareConsumeBatch<int, int> original = await ParseAsync();
         tracker.Register(original);
         Acknowledge(original);
-        var older = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> older = tracker.Flush();
 
-        using var redelivery = await ParseAsync();
+        using ShareConsumeBatch<int, int> redelivery = await ParseAsync();
         tracker.Register(redelivery);
-        var delivered = Acknowledge(redelivery);
-        var newer = tracker.Flush();
+        int delivered = Acknowledge(redelivery);
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> newer = tracker.Flush();
         tracker.ApplySuccessfulAcknowledgements(older);
         tracker.ApplySuccessfulAcknowledgements(newer);
         return delivered;
@@ -122,7 +122,7 @@ public class ShareBatchAcknowledgementBenchmarks
     public async ValueTask<int> ParseTrackAndAbandonBatch()
     {
         using var tracker = new ShareBatchAcknowledgements<int, int>();
-        using var batch = await ParseAsync();
+        using ShareConsumeBatch<int, int> batch = await ParseAsync();
         tracker.Register(batch);
         batch.Dispose();
         return tracker.RetainedBatchCount;
@@ -143,7 +143,7 @@ public class ShareBatchAcknowledgementBenchmarks
 
     private int Acknowledge(ShareConsumeBatch<int, int> batch)
     {
-        foreach (var record in batch)
+        foreach (ShareBatchRecord<int, int> record in batch)
         {
             if (Mode == ShareAcknowledgementMode.Explicit)
             {

@@ -21,7 +21,7 @@ internal sealed class ConsumerRawBatchStressTest : IStressTestScenario
         // A live feeder would compete with the consumer for CPU and cap throughput at the
         // feeder's rate, measuring the feeder instead of the consumer.
         // Consumer uses string types but ConsumeRawBatchAsync skips deserialization
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(options.BootstrapServers)
             .WithClientId("stress-consumer-raw-batch-dekaf")
@@ -32,11 +32,11 @@ internal sealed class ConsumerRawBatchStressTest : IStressTestScenario
 
         consumer.Subscribe(options.Topic);
 
-        var partitions = Enumerable.Range(0, options.Partitions)
+        TopicPartition[] partitions = Enumerable.Range(0, options.Partitions)
             .Select(p => new TopicPartition(options.Topic, p))
             .ToArray();
 
-        var endOffsets = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, cancellationToken);
+        long[] endOffsets = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, cancellationToken);
         var replay = new PartitionReplayTracker(endOffsets);
 
         Console.WriteLine($"  Consuming pre-seeded topic in a loop ({endOffsets.Sum():N0} messages per pass)");
@@ -45,10 +45,10 @@ internal sealed class ConsumerRawBatchStressTest : IStressTestScenario
             async (throughput, token) =>
             {
                 var progress = new PeriodicProgressReporter(throughput);
-                await foreach (var batch in consumer.ConsumeRawBatchAsync(token).ConfigureAwait(false))
+                await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(token).ConfigureAwait(false))
                 {
-                    var lastOffset = -1L;
-                    foreach (var record in batch)
+                    long lastOffset = -1L;
+                    foreach (ConsumeRawRecord record in batch)
                     {
                         throughput.RecordMessage(record.Value.Length);
                         progress.RecordMessage();

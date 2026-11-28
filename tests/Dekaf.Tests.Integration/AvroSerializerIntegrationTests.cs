@@ -73,7 +73,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
     [Test]
     public async Task AvroInlineValidation_RejectsInvalidAndRoundTripsValidRecord(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
@@ -95,7 +95,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         valid.Add("id", 42);
         var invalid = new GenericRecord(schema);
         invalid.Add("id", -1);
-        await using var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-inline-validation-producer")
             .WithValueSerializer(serializer)
@@ -114,7 +114,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
             Value = invalid
         }, CancellationToken.None)).Throws<ValidationRulesFailedException>();
 
-        await using var consumer = await Kafka.CreateConsumer<string, GenericRecord>()
+        await using IKafkaConsumer<string, GenericRecord> consumer = await Kafka.CreateConsumer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-inline-validation-consumer")
             .WithGroupId($"avro-inline-validation-{Guid.NewGuid():N}")
@@ -124,7 +124,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         consumer.Subscribe(topic);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         GenericRecord? consumed = null;
-        await foreach (var message in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, GenericRecord> message in consumer.ConsumeAsync(cts.Token))
         {
             consumed = message.Value;
             break;
@@ -138,7 +138,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
     public async Task AvroSerializer_ProduceAndConsume_RoundTrips(CancellationToken cancellationToken)
     {
         // Arrange
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -154,14 +154,14 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         record.Add("name", "Integration Test");
 
         // Act - Produce
-        await using var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-test-producer")
             .WithValueSerializer(serializer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, GenericRecord>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, GenericRecord>
         {
             Topic = topic,
             Key = "test-key",
@@ -171,7 +171,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
 
         // Act - Consume
-        await using var consumer = await Kafka.CreateConsumer<string, GenericRecord>()
+        await using IKafkaConsumer<string, GenericRecord> consumer = await Kafka.CreateConsumer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-test-consumer")
             .WithGroupId($"avro-test-group-{Guid.NewGuid():N}")
@@ -184,7 +184,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         GenericRecord? consumedRecord = null;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, GenericRecord> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumedRecord = msg.Value;
             break;
@@ -200,7 +200,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
     public async Task AvroSerializer_MultipleMessages_AllRoundTrip(CancellationToken cancellationToken)
     {
         // Arrange
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         const int messageCount = 10;
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -214,14 +214,14 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         var schema = AvroSchema.Parse(UserRecordSchema) as Avro.RecordSchema;
 
         // Act - Produce multiple messages
-        await using var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-multi-producer")
             .WithValueSerializer(serializer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             var record = new GenericRecord(schema!);
             record.Add("userId", (long)i);
@@ -240,7 +240,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         await producer.FlushWithTimeoutAsync();
 
         // Act - Consume all messages
-        await using var consumer = await Kafka.CreateConsumer<string, GenericRecord>()
+        await using IKafkaConsumer<string, GenericRecord> consumer = await Kafka.CreateConsumer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-multi-consumer")
             .WithGroupId($"avro-multi-group-{Guid.NewGuid():N}")
@@ -253,7 +253,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var consumedRecords = new List<GenericRecord>();
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, GenericRecord> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumedRecords.Add(msg.Value!);
             if (consumedRecords.Count >= messageCount)
@@ -265,9 +265,9 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         // Assert
         await Assert.That(consumedRecords).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var record = consumedRecords.First(r => (long)r["userId"]! == i);
+            GenericRecord record = consumedRecords.First(r => (long)r["userId"]! == i);
             await Assert.That((string)record["username"]!).IsEqualTo($"user-{i}");
             await Assert.That((string)record["email"]!).IsEqualTo($"user{i}@example.com");
         }
@@ -276,7 +276,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
     [Test]
     public async Task AvroSerializer_AlternatingSchemas_WireIdsDecodeEveryRecord(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         const int messageCount = 20;
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -287,16 +287,16 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         var simpleSchema = (Avro.RecordSchema)AvroSchema.Parse(SimpleRecordSchema);
         var evolvedSchema = (Avro.RecordSchema)AvroSchema.Parse(EvolvedSimpleRecordSchema);
 
-        await using (var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using (IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-alternating-schema-producer")
             .WithValueSerializer(serializer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken))
         {
-            for (var i = 0; i < messageCount; i++)
+            for (int i = 0; i < messageCount; i++)
             {
-                var useSimpleSchema = (i & 1) == 0;
+                bool useSimpleSchema = (i & 1) == 0;
                 var record = new GenericRecord(useSimpleSchema ? simpleSchema : evolvedSchema);
                 record.Add("id", i);
                 record.Add("name", $"record-{i}");
@@ -316,7 +316,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
             await producer.FlushWithTimeoutAsync();
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, ReadOnlyMemory<byte>>()
+        await using IKafkaConsumer<string, ReadOnlyMemory<byte>> consumer = await Kafka.CreateConsumer<string, ReadOnlyMemory<byte>>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-alternating-schema-consumer")
             .WithGroupId($"avro-alternating-schema-group-{Guid.NewGuid():N}")
@@ -328,23 +328,23 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         consumer.Subscribe(topic);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var schemaIds = new HashSet<int>();
-        var consumedCount = 0;
+        int consumedCount = 0;
 
-        await foreach (var message in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, ReadOnlyMemory<byte>> message in consumer.ConsumeAsync(cts.Token))
         {
-            var wireValue = message.Value;
+            ReadOnlyMemory<byte> wireValue = message.Value;
             await Assert.That(wireValue.Length).IsGreaterThan(5);
             await Assert.That(wireValue.Span[0]).IsEqualTo((byte)0);
 
-            var schemaId = BinaryPrimitives.ReadInt32BigEndian(wireValue.Span.Slice(1, 4));
+            int schemaId = BinaryPrimitives.ReadInt32BigEndian(wireValue.Span.Slice(1, 4));
             schemaIds.Add(schemaId);
-            var registeredSchema = await registryClient.GetSchemaAsync(schemaId, cts.Token);
+            Schema registeredSchema = await registryClient.GetSchemaAsync(schemaId, cts.Token);
             var writerSchema = (Avro.RecordSchema)AvroSchema.Parse(registeredSchema.SchemaString);
             var reader = new GenericDatumReader<GenericRecord>(writerSchema, writerSchema);
             using var payloadStream = new MemoryStream(wireValue.Slice(5).ToArray());
-            var decoded = reader.Read(default!, new BinaryDecoder(payloadStream));
-            var expectedSimpleSchema = message.Key!.StartsWith("simple-", StringComparison.Ordinal);
-            var decodedId = (int)decoded["id"]!;
+            GenericRecord decoded = reader.Read(default!, new BinaryDecoder(payloadStream));
+            bool expectedSimpleSchema = message.Key!.StartsWith("simple-", StringComparison.Ordinal);
+            int decodedId = (int)decoded["id"]!;
 
             await Assert.That(writerSchema.Fullname).IsEqualTo("test.SimpleRecord");
             await Assert.That(writerSchema.Fields.Count).IsEqualTo(expectedSimpleSchema ? 2 : 3);
@@ -371,7 +371,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
     public async Task AvroSerializer_SchemaEvolution_HandlesNullableFields(CancellationToken cancellationToken)
     {
         // Arrange
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -391,7 +391,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         record.Add("createdAt", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
         // Act - Produce
-        await using var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-null-producer")
             .WithValueSerializer(serializer)
@@ -406,7 +406,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         }, CancellationToken.None);
 
         // Act - Consume
-        await using var consumer = await Kafka.CreateConsumer<string, GenericRecord>()
+        await using IKafkaConsumer<string, GenericRecord> consumer = await Kafka.CreateConsumer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-null-consumer")
             .WithGroupId($"avro-null-group-{Guid.NewGuid():N}")
@@ -419,7 +419,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         GenericRecord? consumedRecord = null;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, GenericRecord> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumedRecord = msg.Value;
             break;
@@ -436,7 +436,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
     public async Task AvroSerializer_WithKeySerializer_RoundTrips(CancellationToken cancellationToken)
     {
         // Arrange
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -462,7 +462,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         valueRecord.Add("createdAt", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
         // Act - Produce
-        await using var producer = await Kafka.CreateProducer<GenericRecord, GenericRecord>()
+        await using IKafkaProducer<GenericRecord, GenericRecord> producer = await Kafka.CreateProducer<GenericRecord, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-key-producer")
             .WithKeySerializer(keySerializer)
@@ -478,7 +478,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         }, CancellationToken.None);
 
         // Act - Consume
-        await using var consumer = await Kafka.CreateConsumer<GenericRecord, GenericRecord>()
+        await using IKafkaConsumer<GenericRecord, GenericRecord> consumer = await Kafka.CreateConsumer<GenericRecord, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-key-consumer")
             .WithGroupId($"avro-key-group-{Guid.NewGuid():N}")
@@ -493,7 +493,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         GenericRecord? consumedKey = null;
         GenericRecord? consumedValue = null;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<GenericRecord, GenericRecord> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumedKey = msg.Key;
             consumedValue = msg.Value;
@@ -514,7 +514,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
     public async Task AvroSerializer_RegistersSchemaInRegistry(CancellationToken cancellationToken)
     {
         // Arrange
-        var topic = $"avro-schema-test-{Guid.NewGuid():N}";
+        string topic = $"avro-schema-test-{Guid.NewGuid():N}";
         await testInfra.CreateTopicAsync(topic);
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -530,7 +530,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         record.Add("name", "schema-test");
 
         // Act
-        await using var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("avro-schema-producer")
             .WithValueSerializer(serializer)
@@ -545,7 +545,7 @@ public class AvroSerializerIntegrationTests(KafkaWithSchemaRegistryContainer tes
         }, CancellationToken.None);
 
         // Assert - verify schema was registered
-        var subjects = await registryClient.GetAllSubjectsAsync(cancellationToken);
+        IReadOnlyList<string> subjects = await registryClient.GetAllSubjectsAsync(cancellationToken);
         await Assert.That(subjects).Contains($"{topic}-value");
     }
 }

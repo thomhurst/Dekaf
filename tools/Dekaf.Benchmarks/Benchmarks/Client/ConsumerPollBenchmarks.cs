@@ -95,10 +95,10 @@ public class ConsumerPollBenchmarks
         _topic = $"{TopicPrefix}{MessageSize}-{Guid.NewGuid():N}";
         _kafka.CreateTopicAsync(_topic, 1).GetAwaiter().GetResult();
 
-        var value = new string('x', MessageSize);
-        var totalMessages = PollsPerIteration + PrimeMessages;
+        string value = new string('x', MessageSize);
+        int totalMessages = PollsPerIteration + PrimeMessages;
         var deliveryTracker = new ConfluentSeedDeliveryTracker();
-        for (var i = 0; i < totalMessages; i++)
+        for (int i = 0; i < totalMessages; i++)
         {
             _confluentProducer.Produce(_topic, new Confluent.Kafka.Message<string, string>
             {
@@ -107,7 +107,7 @@ public class ConsumerPollBenchmarks
             }, deliveryTracker.Handler);
         }
 
-        var undeliveredMessages = _confluentProducer.Flush(SeedFlushTimeout);
+        int undeliveredMessages = _confluentProducer.Flush(SeedFlushTimeout);
         deliveryTracker.EnsureComplete(totalMessages, undeliveredMessages);
     }
 

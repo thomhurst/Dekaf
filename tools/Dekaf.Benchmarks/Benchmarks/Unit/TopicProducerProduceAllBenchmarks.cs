@@ -59,7 +59,7 @@ public class TopicProducerProduceAllBenchmarks
 
     private IEnumerable<TopicProducerMessage<string, string>> EnumerateMessages()
     {
-        for (var i = 0; i < _messages.Length; i++)
+        for (int i = 0; i < _messages.Length; i++)
         {
             yield return _messages[i];
         }
@@ -142,9 +142,9 @@ public class TopicProducerProduceAllBenchmarks
             CancellationToken cancellationToken = default)
         {
             var results = new RecordMetadata[_expectedCount];
-            var checksum = 0;
-            var index = 0;
-            foreach (var message in messages)
+            int checksum = 0;
+            int index = 0;
+            foreach (ProducerMessage<string, string> message in messages)
             {
                 checksum += message.Value.Length;
                 results[index] = CreateMetadata(index++);
@@ -169,9 +169,9 @@ public class TopicProducerProduceAllBenchmarks
             CancellationToken cancellationToken = default)
         {
             var results = new RecordMetadata[_expectedCount];
-            var checksum = 0;
-            var index = 0;
-            foreach (var message in messages)
+            int checksum = 0;
+            int index = 0;
+            foreach (TopicProducerMessage<string, string> message in messages)
             {
                 checksum += message.Value.Length;
                 results[index] = CreateMetadata(index++);
@@ -303,8 +303,8 @@ public class TopicProducerMessageMaterializationBenchmarks
     public int MaterializeForIndexedRegistration()
     {
         using var messages = PooledReadOnlyList<TopicProducerMessage<string, string>>.Rent(GetMessages());
-        var checksum = 0;
-        for (var i = 0; i < messages.Count; i++)
+        int checksum = 0;
+        for (int i = 0; i < messages.Count; i++)
         {
             checksum += messages[i].Value.Length;
         }
@@ -326,7 +326,7 @@ public class TopicProducerMessageMaterializationBenchmarks
 
     private IEnumerable<TopicProducerMessage<string, string>> EnumerateMessages()
     {
-        for (var i = 0; i < _messages.Length; i++)
+        for (int i = 0; i < _messages.Length; i++)
         {
             yield return _messages[i];
         }

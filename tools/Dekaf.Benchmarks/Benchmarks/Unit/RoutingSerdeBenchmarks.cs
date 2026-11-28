@@ -89,7 +89,7 @@ public class RoutingSerdeBenchmarks
             .Freeze();
         _decoratedHeaderDeserializer = RecordHeaderDeserializer.WrapIfNeeded(
             new RecordHeaderDeserializerDecorator(_headerDeserializer));
-        var headerPlan = RecordHeaderRoutingPlan.Create(_deserializer, _topicHeaderDeserializer)!;
+        RecordHeaderRoutingPlan headerPlan = RecordHeaderRoutingPlan.Create(_deserializer, _topicHeaderDeserializer)!;
         _headerLookup = new RecordHeaderRoutingLookup(
             headerPlan,
             _headers,
@@ -128,7 +128,7 @@ public class RoutingSerdeBenchmarks
     [Benchmark]
     public Event DeserializePreparedByTopic()
     {
-        if (!_preparedTopicDeserializer.TryDeserialize(Data, _context, out var value))
+        if (!_preparedTopicDeserializer.TryDeserialize(Data, _context, out Event value))
         {
             throw new InvalidOperationException("Prepared route did not deserialize synchronously.");
         }
@@ -145,7 +145,7 @@ public class RoutingSerdeBenchmarks
     [Benchmark]
     public Event DeserializePreparedBySchemaId()
     {
-        if (!_preparedSchemaIdDeserializer.TryDeserialize(FramedData, _context, out var value))
+        if (!_preparedSchemaIdDeserializer.TryDeserialize(FramedData, _context, out Event value))
         {
             throw new InvalidOperationException("Prepared route did not deserialize synchronously.");
         }
@@ -246,13 +246,13 @@ public class RoutingSerdeBenchmarks
 
     private int PrepareAndSerialize(IAsyncSerializerPreparationAdmission<Event> serializer)
     {
-        var preparation = serializer.PrepareForSerializationAsync(Payload, _context);
+        ValueTask<SerializerPreparationAdmission> preparation = serializer.PrepareForSerializationAsync(Payload, _context);
         if (!preparation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("Warm preparation did not complete synchronously.");
         }
 
-        var admission = preparation.Result;
+        SerializerPreparationAdmission admission = preparation.Result;
         _buffer.Clear();
         if (admission.IsPrepared)
         {
@@ -444,21 +444,21 @@ public class HeaderRoutingLookupBenchmarks
             new HeaderDeserializerRoute<RoutingSerdeBenchmarks.Event>(
                 new byte[] { 1 },
                 _deserializer));
-        var plan = RecordHeaderRoutingPlan.Create(_deserializer, _router)!;
+        RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create(_deserializer, _router)!;
         _matchedHeaders = CreateHeaders(new Header("event-type", new byte[] { 1 }));
         _matched = CreateLookup(plan, _matchedHeaders);
         _fallback = CreateLookup(plan, new Header("event-type", new byte[] { 2 }));
         _null = CreateLookup(plan, new Header("event-type", (byte[]?)null));
 
         IDeserializer<RoutingSerdeBenchmarks.Event> nested = _deserializer;
-        for (var route = 4; route >= 1; route--)
+        for (int route = 4; route >= 1; route--)
         {
             nested = new HeaderRoutingDeserializer<RoutingSerdeBenchmarks.Event>(
                 $"route-{route}",
                 nested);
         }
 
-        var nestedPlan = RecordHeaderRoutingPlan.Create(_deserializer, nested)!;
+        RecordHeaderRoutingPlan nestedPlan = RecordHeaderRoutingPlan.Create(_deserializer, nested)!;
         var nestedRecord = new Record
         {
             Headers = CreateHeaders(new Header("route-4", new byte[] { 1 })),
@@ -546,7 +546,7 @@ public class HeaderRoutingLookupBenchmarks
         RecordHeaderRoutingPlan plan,
         Header[] headers)
     {
-        var record = new Record
+        Record record = new Record
         {
             Headers = headers,
             HeaderCount = headers.Length
@@ -557,7 +557,7 @@ public class HeaderRoutingLookupBenchmarks
     private Header[] CreateHeaders(Header routedHeader)
     {
         var headers = new Header[HeaderCount];
-        for (var index = 0; index < headers.Length; index++)
+        for (int index = 0; index < headers.Length; index++)
         {
             headers[index] = new Header($"noise-{index}", Array.Empty<byte>());
         }
@@ -582,7 +582,7 @@ public class HeaderRoutingParseBenchmarks
     public void Setup()
     {
         IDeserializer<RoutingSerdeBenchmarks.Event> nested = _deserializer;
-        for (var route = 4; route >= 1; route--)
+        for (int route = 4; route >= 1; route--)
         {
             nested = new HeaderRoutingDeserializer<RoutingSerdeBenchmarks.Event>(
                 $"route-{route}",
@@ -662,7 +662,7 @@ public class HeaderRoutingParseBenchmarks
     {
         var reader = new KafkaProtocolReader(_encodedRecord);
         var record = Record.Read(ref reader, headerRoutingPlan);
-        var count = record.HeaderCount;
+        int count = record.HeaderCount;
         ArrayPool<Header>.Shared.Return(record.Headers!, clearArray: true);
         return count;
     }

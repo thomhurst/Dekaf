@@ -33,7 +33,7 @@ public class ShareConsumerMultiBatchBenchmarks
     public void Setup()
     {
         var buffer = new ArrayBufferWriter<byte>();
-        for (var index = 0; index < BatchCount; index++)
+        for (int index = 0; index < BatchCount; index++)
         {
             var key = new ArrayBufferWriter<byte>();
             var value = new ArrayBufferWriter<byte>();
@@ -92,9 +92,9 @@ public class ShareConsumerMultiBatchBenchmarks
                 throw new InvalidOperationException("Incomplete multi-batch poll.");
             }
 
-            for (var index = 0; index < records.Count; index++)
+            for (int index = 0; index < records.Count; index++)
             {
-                var record = records[index];
+                ShareConsumeResult<int, ReadOnlyMemory<byte>> record = records[index];
                 if (record.Partition != _partition.PartitionIndex || record.Offset != index || record.Key != index ||
                     Serializers.Int32.Deserialize(record.Value, default) != 42)
                 {
@@ -113,9 +113,9 @@ public class ShareConsumerMultiBatchBenchmarks
     {
         try
         {
-            var records = _parse(_topic, _partition, BatchCount);
+            List<ShareConsumeResult<int, ReadOnlyMemory<byte>>> records = _parse(_topic, _partition, BatchCount);
             long checksum = 0;
-            foreach (var record in records)
+            foreach (ShareConsumeResult<int, ReadOnlyMemory<byte>> record in records)
             {
                 checksum += record.Partition + record.Offset + record.Key + record.Value.Span[3];
             }
@@ -133,9 +133,9 @@ public class ShareConsumerMultiBatchBenchmarks
     {
         try
         {
-            var records = ParsePrepared();
+            List<ShareConsumeResult<int, ReadOnlyMemory<byte>>> records = ParsePrepared();
             long checksum = 0;
-            foreach (var record in records)
+            foreach (ShareConsumeResult<int, ReadOnlyMemory<byte>> record in records)
             {
                 checksum += record.Partition + record.Offset + record.Key + record.Value.Span[3];
             }

@@ -112,7 +112,7 @@ internal sealed class TestCertificateGenerator : IDisposable
             CaCertificate,
             "CN=kafka-broker, O=Dekaf Test, C=US",
             isServer: true,
-            out var serverPrivateKeyPem);
+            out string serverPrivateKeyPem);
         ServerPrivateKeyPem = serverPrivateKeyPem;
 
         // Generate client certificate signed by CA
@@ -120,7 +120,7 @@ internal sealed class TestCertificateGenerator : IDisposable
             CaCertificate,
             "CN=dekaf-client, O=Dekaf Test, C=US",
             isServer: false,
-            out var clientPrivateKeyPem);
+            out string clientPrivateKeyPem);
         ClientPrivateKeyPem = clientPrivateKeyPem;
 
         // Export certificates to files
@@ -157,7 +157,7 @@ internal sealed class TestCertificateGenerator : IDisposable
         request.CertificateExtensions.Add(
             new X509SubjectKeyIdentifierExtension(request.PublicKey, critical: false));
 
-        using var cert = request.CreateSelfSigned(
+        using X509Certificate2 cert = request.CreateSelfSigned(
             DateTimeOffset.UtcNow.AddMinutes(-5),
             DateTimeOffset.UtcNow.AddYears(5));
 
@@ -226,21 +226,21 @@ internal sealed class TestCertificateGenerator : IDisposable
         }
 
         // Sign with CA
-        var serialNumber = new byte[16];
+        byte[] serialNumber = new byte[16];
         RandomNumberGenerator.Fill(serialNumber);
         serialNumber[0] &= 0x7F; // Ensure positive serial number
 
-        using var caPrivateKey = caCert.GetRSAPrivateKey()
+        using RSA caPrivateKey = caCert.GetRSAPrivateKey()
             ?? throw new InvalidOperationException("CA certificate does not have an RSA private key");
 
-        using var cert = request.Create(
+        using X509Certificate2 cert = request.Create(
             caCert,
             notBefore ?? DateTimeOffset.UtcNow.AddMinutes(-5),
             notAfter ?? DateTimeOffset.UtcNow.AddYears(2),
             serialNumber);
 
         // Combine signed certificate with private key
-        using var certWithKey = cert.CopyWithPrivateKey(rsa);
+        using X509Certificate2 certWithKey = cert.CopyWithPrivateKey(rsa);
         privateKeyPem = rsa.ExportPkcs8PrivateKeyPem();
 
         // Re-import to ensure private key is exportable
@@ -295,18 +295,18 @@ internal sealed class TestCertificateGenerator : IDisposable
         request.CertificateExtensions.Add(
             new X509SubjectKeyIdentifierExtension(request.PublicKey, critical: false));
 
-        var serialNumber = new byte[16];
+        byte[] serialNumber = new byte[16];
         RandomNumberGenerator.Fill(serialNumber);
         serialNumber[0] &= 0x7F; // Ensure positive serial number
 
         // Outlives the default two-year leaf it signs (CertificateRequest.Create rejects a leaf
         // that expires after its issuer) and stays inside the five-year root.
-        using var cert = request.Create(
+        using X509Certificate2 cert = request.Create(
             CaCertificate,
             DateTimeOffset.UtcNow.AddMinutes(-5),
             DateTimeOffset.UtcNow.AddYears(3),
             serialNumber);
-        using var certWithKey = cert.CopyWithPrivateKey(rsa);
+        using X509Certificate2 certWithKey = cert.CopyWithPrivateKey(rsa);
 
         return LoadPkcs12(
             certWithKey.Export(X509ContentType.Pfx, StorePassword),
@@ -317,20 +317,20 @@ internal sealed class TestCertificateGenerator : IDisposable
     private void ExportCertificates()
     {
         // Export CA certificate as PEM
-        var caPem = ExportCertificateToPem(CaCertificate);
+        string caPem = ExportCertificateToPem(CaCertificate);
         File.WriteAllText(CaCertPemPath, caPem);
 
         // Export server keystore as PKCS12 (contains server cert + key)
-        var serverP12 = ServerCertificate.Export(X509ContentType.Pfx, StorePassword);
+        byte[] serverP12 = ServerCertificate.Export(X509ContentType.Pfx, StorePassword);
         File.WriteAllBytes(ServerKeystorePath, serverP12);
 
         // Export truststore as PKCS12 (contains CA cert only, no private key)
-        using var caCertOnly = LoadCertificate(CaCertificate.RawData);
-        var truststoreP12 = caCertOnly.Export(X509ContentType.Pfx, StorePassword);
+        using X509Certificate2 caCertOnly = LoadCertificate(CaCertificate.RawData);
+        byte[] truststoreP12 = caCertOnly.Export(X509ContentType.Pfx, StorePassword);
         File.WriteAllBytes(ServerTruststorePath, truststoreP12);
 
         // Export client certificate as PEM
-        var clientCertPem = ExportCertificateToPem(ClientCertificate);
+        string clientCertPem = ExportCertificateToPem(ClientCertificate);
         File.WriteAllText(ClientCertPemPath, clientCertPem);
 
         // Export client private key as PEM
@@ -368,7 +368,7 @@ internal sealed class TestCertificateGenerator : IDisposable
                 X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment,
                 critical: true));
 
-        using var cert = request.CreateSelfSigned(
+        using X509Certificate2 cert = request.CreateSelfSigned(
             DateTimeOffset.UtcNow.AddMinutes(-5),
             DateTimeOffset.UtcNow.AddYears(1));
 

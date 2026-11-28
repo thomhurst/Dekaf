@@ -10,20 +10,20 @@ internal static class SchemaIdRoutingSmoke
         var context = new SerializationContext { Topic = "aot-routes", Component = SerializationComponent.Value };
         var first = new PreparingRoute<FirstEvent>(static value => new FirstEvent(value));
         var second = new PreparingRoute<SecondEvent>(static value => new SecondEvent(value));
-        var router = new SchemaIdRoutingDeserializer<RoutedEvent>()
+        SchemaIdRoutingDeserializer<RoutedEvent> router = new SchemaIdRoutingDeserializer<RoutedEvent>()
             .Register(10, first)
             .Register(11, second)
             .Freeze();
         var preparer = (IAsyncDeserializerPreparer<RoutedEvent>)router;
-        var frame = Frame(10, 42);
+        byte[] frame = Frame(10, 42);
 
         Require(!preparer.TryDeserialize(frame, context, out _), "Unprepared schema route must request preparation.");
         await preparer.PrepareAsync(frame, context);
-        Require(preparer.TryDeserialize(frame, context, out var result), "Prepared schema route must deserialize.");
+        Require(preparer.TryDeserialize(frame, context, out RoutedEvent result), "Prepared schema route must deserialize.");
         Require(result is FirstEvent { Value: 42 }, "Schema ID 10 must preserve the derived type and payload.");
         Require(first.LastFrame.Span.SequenceEqual(frame), "Route must receive the complete Confluent frame.");
 
-        var secondFrame = Frame(11, 99);
+        byte[] secondFrame = Frame(11, 99);
         Require(!preparer.TryDeserialize(secondFrame, context, out _), "Preparation must remain route-specific.");
         await preparer.PrepareAsync(secondFrame, context);
         Require(router.Deserialize(secondFrame, context) is SecondEvent { Value: 99 }, "Schema ID 11 must select its own route.");
@@ -31,7 +31,7 @@ internal static class SchemaIdRoutingSmoke
 
         RequireRejected(router, Frame(12, 0), context);
         RequireRejected(router, new byte[4], context);
-        var badMagic = Frame(10, 1);
+        byte[] badMagic = Frame(10, 1);
         badMagic[0] = 1;
         RequireRejected(router, badMagic, context);
         Console.WriteLine("Schema-ID routing NativeAOT smoke passed.");
@@ -39,7 +39,7 @@ internal static class SchemaIdRoutingSmoke
 
     private static byte[] Frame(int id, byte value)
     {
-        var bytes = new byte[6];
+        byte[] bytes = new byte[6];
         BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(1, 4), id);
         bytes[5] = value;
         return bytes;

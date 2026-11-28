@@ -51,12 +51,12 @@ public class PartitionedTransactionalReadBenchmarks
 
     private TopicPartitionOffset? RunBatch(PartitionLane<string, string> lane, ref long offset)
     {
-        var batch = lane.CreateCompletionBatch(Records);
-        for (var index = 0; index < Records; index++)
+        OffsetCompletionBatch? batch = lane.CreateCompletionBatch(Records);
+        for (int index = 0; index < Records; index++)
         {
             lane.TryEnqueue(new ConsumeResult<string, string>("transactional", 0, ++offset,
                 "key", "value", null, 0, TimestampType.CreateTime, 1), batch);
-            lane.TryReadMessage(out var message);
+            lane.TryReadMessage(out ConsumeResult<string, string> message);
             lane.MarkProcessed(message);
         }
 

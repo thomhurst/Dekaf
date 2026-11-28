@@ -50,7 +50,7 @@ public class PartitionDequeCacheBenchmarks
         RunWorker(_partition0Start, _partition0Done);
 
         // The previous modulo-64 assignment reused partition 0's live shard after this churn.
-        for (var i = 1; i < PreviousShardReuseDistance; i++)
+        for (int i = 1; i < PreviousShardReuseDistance; i++)
         {
             var churnThread = new Thread(static state =>
             {
@@ -89,8 +89,8 @@ public class PartitionDequeCacheBenchmarks
     [Benchmark(OperationsPerInvoke = SequentialResolutionsPerInvoke)]
     public int ResolveColdCacheCollision()
     {
-        var checksum = 0;
-        for (var i = 0; i < SequentialResolutionsPerInvoke; i++)
+        int checksum = 0;
+        for (int i = 0; i < SequentialResolutionsPerInvoke; i++)
         {
             checksum += _accumulator.ResolvePartitionDequeForTest("bench-topic", (i & 1) << 4);
         }
@@ -138,8 +138,8 @@ public class PartitionDequeCacheBenchmarks
 
             try
             {
-                var checksum = 0;
-                for (var i = 0; i < ConcurrentResolutionsPerWorker; i++)
+                int checksum = 0;
+                for (int i = 0; i < ConcurrentResolutionsPerWorker; i++)
                 {
                     checksum += _accumulator.ResolvePartitionDequeForTest("bench-topic", partition);
                 }

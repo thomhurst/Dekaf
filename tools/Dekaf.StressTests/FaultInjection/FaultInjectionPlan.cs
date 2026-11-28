@@ -32,9 +32,9 @@ internal static class FaultInjectionPlan
                 "Fault injection supports one or three brokers.");
         }
 
-        var includeNetwork = profile.Equals("network", StringComparison.OrdinalIgnoreCase)
+        bool includeNetwork = profile.Equals("network", StringComparison.OrdinalIgnoreCase)
             || profile.Equals("all", StringComparison.OrdinalIgnoreCase);
-        var includeBroker = profile.Equals("broker", StringComparison.OrdinalIgnoreCase)
+        bool includeBroker = profile.Equals("broker", StringComparison.OrdinalIgnoreCase)
             || profile.Equals("all", StringComparison.OrdinalIgnoreCase);
         if (!includeNetwork && !includeBroker)
         {

@@ -32,7 +32,7 @@ public class TopicIdentityCheckBenchmarks
             Serializers.String,
             Serializers.String);
 
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "HandleTopicIdentityChangesAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Topic identity check method was not found.");

@@ -12,15 +12,15 @@ public sealed class PartitionedSeekIntegrationTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task SeekAsync_ReplaysPartitionWhileProcessingRuns()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         var partition = new TopicPartition(topic, 0);
 
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync())
         {
-            for (var i = 0; i < RecordCount; i++)
+            for (int i = 0; i < RecordCount; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -32,7 +32,7 @@ public sealed class PartitionedSeekIntegrationTests(KafkaTestContainer kafka) : 
             }
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"partitioned-seek-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -44,17 +44,17 @@ public sealed class PartitionedSeekIntegrationTests(KafkaTestContainer kafka) : 
 
         var control = new PartitionedProcessingControl();
         var received = new ConcurrentQueue<long>();
-        var lastRecordSeen = 0;
-        var passes = new[] { NewCompletionSource(), NewCompletionSource(), NewCompletionSource() };
+        int lastRecordSeen = 0;
+        TaskCompletionSource[] passes = new[] { NewCompletionSource(), NewCompletionSource(), NewCompletionSource() };
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 received.Enqueue(message.Offset);
                 if (message.Offset == RecordCount - 1)
                 {
-                    var pass = Interlocked.Increment(ref lastRecordSeen) - 1;
+                    int pass = Interlocked.Increment(ref lastRecordSeen) - 1;
                     if (pass < passes.Length)
                     {
                         passes[pass].TrySetResult();
@@ -74,14 +74,14 @@ public sealed class PartitionedSeekIntegrationTests(KafkaTestContainer kafka) : 
         await passes[0].Task.WaitAsync(cts.Token).ConfigureAwait(false);
         await control.SeekAsync(new TopicPartitionOffset(topic, 0, 4), cts.Token).ConfigureAwait(false);
         // The seek commits its target, so a restart would replay from the same position.
-        var committedAfterSeek = await consumer.GetCommittedOffsetAsync(partition, cts.Token).ConfigureAwait(false);
+        long? committedAfterSeek = await consumer.GetCommittedOffsetAsync(partition, cts.Token).ConfigureAwait(false);
         await passes[1].Task.WaitAsync(cts.Token).ConfigureAwait(false);
 
         await control.SeekAsync(new TopicPartitionTimestamp(partition, TopicPartitionTimestamp.Earliest), cts.Token)
             .ConfigureAwait(false);
         await passes[2].Task.WaitAsync(cts.Token).ConfigureAwait(false);
 
-        var unassigned = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? unassigned = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await control.SeekAsync(new TopicPartitionOffset(topic, 5, 0), cts.Token).ConfigureAwait(false));
 
         await cts.CancelAsync().ConfigureAwait(false);
@@ -93,7 +93,7 @@ public sealed class PartitionedSeekIntegrationTests(KafkaTestContainer kafka) : 
         {
         }
 
-        var expected = Enumerable.Range(0, RecordCount)
+        IEnumerable<int> expected = Enumerable.Range(0, RecordCount)
             .Concat(Enumerable.Range(4, RecordCount - 4))
             .Concat(Enumerable.Range(0, RecordCount));
         await Assert.That(string.Join(",", received)).IsEqualTo(string.Join(",", expected));
@@ -106,14 +106,14 @@ public sealed class PartitionedSeekIntegrationTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task SeekAsync_ParkedHandlerLeavesThroughStopRequestedTokenAndRecordReplays()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
 
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync())
         {
-            for (var i = 0; i < 2; i++)
+            for (int i = 0; i < 2; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -125,7 +125,7 @@ public sealed class PartitionedSeekIntegrationTests(KafkaTestContainer kafka) : 
             }
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"partitioned-parked-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -137,11 +137,11 @@ public sealed class PartitionedSeekIntegrationTests(KafkaTestContainer kafka) : 
 
         var control = new PartitionedProcessingControl();
         var received = new ConcurrentQueue<long>();
-        var parked = NewCompletionSource();
-        var replayed = NewCompletionSource();
+        TaskCompletionSource parked = NewCompletionSource();
+        TaskCompletionSource replayed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, message, _) =>
             {
                 received.Enqueue(message.Offset);

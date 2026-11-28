@@ -25,22 +25,22 @@ public class ShareAcknowledgementAllocationBenchmarks
     [GlobalSetup]
     public void Validate()
     {
-        var tracker = Accumulate();
-        var wire = tracker.Flush();
+        AcknowledgementTracker tracker = Accumulate();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> wire = tracker.Flush();
         if (tracker.HasPending || wire.Count != 1 || wire[_partition].Count != 1)
         {
             throw new InvalidOperationException("Acknowledgements did not form one bounded partition batch.");
         }
 
-        var batch = wire[_partition][0];
+        AcknowledgementBatchData batch = wire[_partition][0];
         if (batch.FirstOffset != 0 || batch.LastOffset != RecordCount - 1 || batch.AcknowledgeTypes.Length != RecordCount)
         {
             throw new InvalidOperationException("Acknowledgements did not cover every delivered offset.");
         }
 
-        for (var index = 0; index < RecordCount; index++)
+        for (int index = 0; index < RecordCount; index++)
         {
-            var expected = Mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : Disposition(index);
+            AcknowledgeType expected = Mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : Disposition(index);
             if (batch.AcknowledgeTypes[index] != (byte)expected)
             {
                 throw new InvalidOperationException("An acknowledgement disposition changed.");
@@ -73,7 +73,7 @@ public class ShareAcknowledgementAllocationBenchmarks
     {
         // Include fresh storage growth. Reusing warmed keys would conceal per-record costs.
         var tracker = new AcknowledgementTracker();
-        for (var index = 0; index < RecordCount; index++)
+        for (int index = 0; index < RecordCount; index++)
         {
             if (Mode == ShareAcknowledgementMode.Implicit)
             {

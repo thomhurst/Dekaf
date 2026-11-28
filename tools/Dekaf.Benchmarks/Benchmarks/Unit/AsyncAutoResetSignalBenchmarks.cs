@@ -22,7 +22,7 @@ public class AsyncAutoResetSignalBenchmarks
     [Benchmark]
     public bool InfiniteWaitThenSignal()
     {
-        var wait = _signal.WaitAsync(Timeout.Infinite);
+        ValueTask<bool> wait = _signal.WaitAsync(Timeout.Infinite);
         _signal.Signal();
         return wait.Result;
     }
@@ -30,7 +30,7 @@ public class AsyncAutoResetSignalBenchmarks
     [Benchmark]
     public bool FiniteWaitThenSignal()
     {
-        var wait = _signal.WaitAsync(60_000);
+        ValueTask<bool> wait = _signal.WaitAsync(60_000);
         _signal.Signal();
         return wait.Result;
     }

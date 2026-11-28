@@ -40,22 +40,22 @@ public class OutboxSaveChangesBenchmarks
     {
         _connection = new SqliteConnection("Data Source=:memory:");
         _connection.Open();
-        var options = new DbContextOptionsBuilder<Context>().UseSqlite(_connection);
+        DbContextOptionsBuilder<Context> options = new DbContextOptionsBuilder<Context>().UseSqlite(_connection);
         var services = new ServiceCollection();
         services.AddDekafOutboxRelay();
         _provider = services.BuildServiceProvider();
 
         // The baseline predates notifications. Keep identical SQL/tracker work and
         // enable the new feature when available; reflection runs only during setup.
-        var extension = typeof(OutboxDbContextExtensions).Assembly.GetType(
+        Type? extension = typeof(OutboxDbContextExtensions).Assembly.GetType(
             "Dekaf.Outbox.EntityFrameworkCore.OutboxNotificationOptionsExtensions");
         if (extension is not null)
         {
-            var notifierType = typeof(OutboxMessage).Assembly.GetType("Dekaf.Outbox.IOutboxNotifier", throwOnError: true)!;
-            var configure = extension.GetMethod("UseDekafOutboxNotifications",
+            Type notifierType = typeof(OutboxMessage).Assembly.GetType("Dekaf.Outbox.IOutboxNotifier", throwOnError: true)!;
+            MethodInfo configure = extension.GetMethod("UseDekafOutboxNotifications",
                 BindingFlags.Public | BindingFlags.Static, [typeof(DbContextOptionsBuilder), notifierType])
                 ?? throw new InvalidOperationException("Expected UseDekafOutboxNotifications(DbContextOptionsBuilder, IOutboxNotifier).");
-            var notifier = _provider.GetRequiredService(notifierType);
+            object notifier = _provider.GetRequiredService(notifierType);
             configure.Invoke(null, [options, notifier]);
             _waitForNotification = (notifierType.GetMethod("WaitAsync")
                 ?? throw new InvalidOperationException("Expected IOutboxNotifier.WaitAsync(TimeSpan, CancellationToken)."))
@@ -72,7 +72,7 @@ public class OutboxSaveChangesBenchmarks
         _deleteMessage = _connection.CreateCommand();
         _deleteMessage.CommandText = $"DELETE FROM {OutboxModelOptions.DefaultMessagesTableName} WHERE Id = 1";
         _deleteMessage.Prepare();
-        for (var index = 1; index <= TrackedBusinessRows; index++)
+        for (int index = 1; index <= TrackedBusinessRows; index++)
         {
             _context.Attach(new BusinessRow { Id = index });
         }
@@ -99,7 +99,7 @@ public class OutboxSaveChangesBenchmarks
     [Benchmark]
     public int SaveWithoutOutbox()
     {
-        var saved = _context.SaveChanges();
+        int saved = _context.SaveChanges();
         AssertNoNotification();
         return saved;
     }
@@ -107,9 +107,9 @@ public class OutboxSaveChangesBenchmarks
     [Benchmark]
     public int SaveAndRollbackOutbox()
     {
-        using var transaction = _context.Database.BeginTransaction();
+        using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = _context.Database.BeginTransaction();
         _context.AddOutboxMessage(_message);
-        var saved = _context.SaveChanges();
+        int saved = _context.SaveChanges();
         transaction.Rollback();
         _context.Entry(_message).State = EntityState.Detached;
         AssertNoNotification();
@@ -120,7 +120,7 @@ public class OutboxSaveChangesBenchmarks
     public int SaveAndCommitOutboxWithCleanup()
     {
         int saved;
-        using (var transaction = _context.Database.BeginTransaction())
+        using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = _context.Database.BeginTransaction())
         {
             _context.AddOutboxMessage(_message);
             saved = _context.SaveChanges();
@@ -136,7 +136,7 @@ public class OutboxSaveChangesBenchmarks
     public int SaveAutocommitOutboxWithCleanup()
     {
         _context.AddOutboxMessage(_message);
-        var saved = _context.SaveChanges();
+        int saved = _context.SaveChanges();
         ConsumeCommittedNotificationAsync().GetAwaiter().GetResult();
         CleanCommittedMessage();
         return saved;
@@ -145,7 +145,7 @@ public class OutboxSaveChangesBenchmarks
     [Benchmark]
     public async Task<int> SaveWithoutOutboxAsync()
     {
-        var saved = await _context.SaveChangesAsync();
+        int saved = await _context.SaveChangesAsync();
         AssertNoNotification();
         return saved;
     }
@@ -153,9 +153,9 @@ public class OutboxSaveChangesBenchmarks
     [Benchmark]
     public async Task<int> SaveAndRollbackOutboxAsync()
     {
-        await using var transaction = await _context.Database.BeginTransactionAsync();
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await _context.Database.BeginTransactionAsync();
         _context.AddOutboxMessage(_message);
-        var saved = await _context.SaveChangesAsync();
+        int saved = await _context.SaveChangesAsync();
         await transaction.RollbackAsync();
         _context.Entry(_message).State = EntityState.Detached;
         AssertNoNotification();
@@ -166,7 +166,7 @@ public class OutboxSaveChangesBenchmarks
     public async Task<int> SaveAndCommitOutboxWithCleanupAsync()
     {
         int saved;
-        await using (var transaction = await _context.Database.BeginTransactionAsync())
+        await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await _context.Database.BeginTransactionAsync())
         {
             _context.AddOutboxMessage(_message);
             saved = await _context.SaveChangesAsync();
@@ -182,7 +182,7 @@ public class OutboxSaveChangesBenchmarks
     public async Task<int> SaveAutocommitOutboxWithCleanupAsync()
     {
         _context.AddOutboxMessage(_message);
-        var saved = await _context.SaveChangesAsync();
+        int saved = await _context.SaveChangesAsync();
         await ConsumeCommittedNotificationAsync();
         CleanCommittedMessage();
         return saved;

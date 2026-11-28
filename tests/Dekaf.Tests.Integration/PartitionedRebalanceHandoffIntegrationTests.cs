@@ -10,13 +10,13 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
     [Test]
     public async Task RunPartitionedAsync_PartitionHandedOffByHeartbeat_ProcessesHandedOffRecords()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"partitioned-handoff-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"partitioned-handoff-{Guid.NewGuid():N}";
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 
         // A long fetch wait keeps the runtime consumer's loop away from assignment
         // publication for well over the runtime's 100 ms idle sync after the hand-off callback.
-        await using var runtimeConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> runtimeConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -29,11 +29,11 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
 
         var lanesStarted = new ConcurrentDictionary<int, int>();
         var processed = new ConcurrentDictionary<int, ConcurrentQueue<long>>();
-        var runTask = runtimeConsumer.RunPartitionedAsync(
+        Task runTask = runtimeConsumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 lanesStarted.AddOrUpdate(context.TopicPartition.Partition, 1, static (_, count) => count + 1);
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     processed.GetOrAdd(message.Partition, static _ => new ConcurrentQueue<long>())
                         .Enqueue(message.Offset);
@@ -50,7 +50,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
             .Eventually(count => count.IsEqualTo(2), TimeSpan.FromSeconds(30));
 
         // A second member takes one partition, then leaves and hands it back.
-        var departingConsumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> departingConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -59,12 +59,12 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
             .BuildAsync();
         departingConsumer.Subscribe(topic);
         using var departingCancellation = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
-        var departingLoop = ConsumeUntilCancelledAsync(departingConsumer, departingCancellation.Token);
+        Task departingLoop = ConsumeUntilCancelledAsync(departingConsumer, departingCancellation.Token);
 
         await Assert.That(() => departingConsumer.Assignment.Count)
             .Eventually(count => count.IsEqualTo(1), TimeSpan.FromSeconds(60));
-        var handedOffPartition = departingConsumer.Assignment.Single().Partition;
-        var startsBeforeHandOff = lanesStarted.GetValueOrDefault(handedOffPartition);
+        int handedOffPartition = departingConsumer.Assignment.Single().Partition;
+        int startsBeforeHandOff = lanesStarted.GetValueOrDefault(handedOffPartition);
 
         await departingCancellation.CancelAsync();
         await departingLoop;
@@ -74,13 +74,13 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
         await Assert.That(() => lanesStarted.GetValueOrDefault(handedOffPartition))
             .Eventually(count => count.IsGreaterThan(startsBeforeHandOff), TimeSpan.FromSeconds(60));
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         const int recordCount = 5;
-        for (var i = 0; i < recordCount; i++)
+        for (int i = 0; i < recordCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -91,7 +91,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
             }, CancellationToken.None);
         }
 
-        await Assert.That(() => processed.TryGetValue(handedOffPartition, out var offsets) ? offsets.Count : 0)
+        await Assert.That(() => processed.TryGetValue(handedOffPartition, out ConcurrentQueue<long>? offsets) ? offsets.Count : 0)
             .Eventually(count => count.IsEqualTo(recordCount), TimeSpan.FromSeconds(30));
         await Assert.That(processed[handedOffPartition].ToArray()).IsEquivalentTo([0L, 1L, 2L, 3L, 4L]);
 
@@ -108,19 +108,19 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
     [Test]
     public async Task RunPartitionedAsync_RevokedPartitionIsReleasedOnlyAfterDrainAndCommit()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"partitioned-revoke-drain-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"partitioned-revoke-drain-{Guid.NewGuid():N}";
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         const int recordsPerPartition = 3;
-        for (var partition = 0; partition < 2; partition++)
+        for (int partition = 0; partition < 2; partition++)
         {
-            for (var i = 0; i < recordsPerPartition; i++)
+            for (int i = 0; i < recordsPerPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -132,7 +132,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
             }
         }
 
-        await using var runtimeConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> runtimeConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -144,10 +144,10 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
         // Every lane holds its first record until released, so a revoked lane has queued records to drain.
         var releaseHandlers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var blockedLanes = new ConcurrentDictionary<int, byte>();
-        var runTask = runtimeConsumer.RunPartitionedAsync(
+        Task runTask = runtimeConsumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     blockedLanes.TryAdd(message.Partition, 0);
                     await releaseHandlers.Task.WaitAsync(cancellationToken);
@@ -165,7 +165,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
         await Assert.That(() => blockedLanes.Count)
             .Eventually(count => count.IsEqualTo(2), TimeSpan.FromSeconds(30));
 
-        await using var joiningConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> joiningConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -175,7 +175,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
         joiningConsumer.Subscribe(topic);
         var joinerRecords = new ConcurrentQueue<(int Partition, long Offset)>();
         using var joiningCancellation = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
-        var joiningLoop = CollectUntilCancelledAsync(joiningConsumer, joinerRecords, joiningCancellation.Token);
+        Task joiningLoop = CollectUntilCancelledAsync(joiningConsumer, joinerRecords, joiningCancellation.Token);
 
         // While the revoked lane still drains, the runtime member must not release the partition.
         // Several heartbeat intervals pass; before the fix the joiner was assigned within one.
@@ -187,7 +187,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
 
         await Assert.That(() => joiningConsumer.Assignment.Count)
             .Eventually(count => count.IsEqualTo(1), TimeSpan.FromSeconds(60));
-        var handedOffPartition = joiningConsumer.Assignment.Single().Partition;
+        int handedOffPartition = joiningConsumer.Assignment.Single().Partition;
 
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -222,7 +222,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
     {
         try
         {
-            await foreach (var record in consumer.ConsumeAsync(cancellationToken))
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cancellationToken))
             {
                 records.Enqueue((record.Partition, record.Offset));
             }
@@ -238,7 +238,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
     {
         try
         {
-            await foreach (var _ in consumer.ConsumeAsync(cancellationToken))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cancellationToken))
             {
             }
         }

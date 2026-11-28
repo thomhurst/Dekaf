@@ -14,9 +14,9 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task NullValue_ProduceAndConsume_RoundTrips()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string?>()
+        await using IKafkaProducer<string, string?> producer = await Kafka.CreateProducer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithValueSerializer(Serializers.NullableString)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -29,7 +29,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
             Value = null
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string?>()
+        await using IKafkaConsumer<string, string?> consumer = await Kafka.CreateConsumer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithValueDeserializer(Serializers.NullableString)
@@ -39,7 +39,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
         consumer.Assign(tp);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string?>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("tombstone-key");
@@ -49,9 +49,9 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task NullKey_ProduceAndConsume_RoundTrips()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string?, string>()
+        await using IKafkaProducer<string?, string> producer = await Kafka.CreateProducer<string?, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithKeySerializer(Serializers.NullableString)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -64,7 +64,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
             Value = "value-with-null-key"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string?, string>()
+        await using IKafkaConsumer<string?, string> consumer = await Kafka.CreateConsumer<string?, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithKeyDeserializer(Serializers.NullableString)
@@ -74,7 +74,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
         consumer.Assign(tp);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string?, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsNull();
@@ -84,9 +84,9 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task MixedNullAndNonNull_AllDeliveredCorrectly()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string?>()
+        await using IKafkaProducer<string, string?> producer = await Kafka.CreateProducer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithValueSerializer(Serializers.NullableString)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -124,7 +124,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
             Value = ""  // empty string (NOT a tombstone)
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string?>()
+        await using IKafkaConsumer<string, string?> consumer = await Kafka.CreateConsumer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithValueDeserializer(Serializers.NullableString)
@@ -136,7 +136,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
         var messages = new List<ConsumeResult<string, string?>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string?> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 5)
@@ -158,9 +158,9 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task Tombstone_WithHeaders_HeadersPreserved()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string?>()
+        await using IKafkaProducer<string, string?> producer = await Kafka.CreateProducer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithValueSerializer(Serializers.NullableString)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -180,7 +180,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
             Headers = headers
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string?>()
+        await using IKafkaConsumer<string, string?> consumer = await Kafka.CreateConsumer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithValueDeserializer(Serializers.NullableString)
@@ -190,14 +190,14 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
         consumer.Assign(tp);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string?>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsNull();
         // >= 2 because TUnit's ActivityListener may inject a traceparent header
         await Assert.That(result.Value.Headers.Count).IsGreaterThanOrEqualTo(2);
 
-        var reason = result.Value.Headers.First(h => h.Key == "reason");
+        Header reason = result.Value.Headers.First(h => h.Key == "reason");
         await Assert.That(reason.GetValueAsString()).IsEqualTo("deleted");
     }
 
@@ -205,9 +205,9 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
     public async Task TombstoneSequence_SetThenDelete_BothVisible()
     {
         // Simulates a key being set and then deleted
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string?>()
+        await using IKafkaProducer<string, string?> producer = await Kafka.CreateProducer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithValueSerializer(Serializers.NullableString)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -229,7 +229,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
             Value = null
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string?>()
+        await using IKafkaConsumer<string, string?> consumer = await Kafka.CreateConsumer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithValueDeserializer(Serializers.NullableString)
@@ -241,7 +241,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
         var messages = new List<ConsumeResult<string, string?>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string?> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 2)
@@ -260,10 +260,10 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task ByteArray_NullValue_ProduceAndConsume()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         // Produce a normal byte[] message
-        await using var producer = await Kafka.CreateProducer<string, byte[]>()
+        await using IKafkaProducer<string, byte[]> producer = await Kafka.CreateProducer<string, byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -276,7 +276,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
         }, CancellationToken.None);
 
         // Produce a null value (tombstone) using nullable string producer
-        await using var nullProducer = await Kafka.CreateProducer<string, string?>()
+        await using IKafkaProducer<string, string?> nullProducer = await Kafka.CreateProducer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithValueSerializer(Serializers.NullableString)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -289,7 +289,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
             Value = null
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, byte[]>()
+        await using IKafkaConsumer<string, byte[]> consumer = await Kafka.CreateConsumer<string, byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -300,7 +300,7 @@ public sealed class TombstoneAndNullValueTests(KafkaTestContainer kafka) : Kafka
         var messages = new List<ConsumeResult<string, byte[]>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, byte[]> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 2)

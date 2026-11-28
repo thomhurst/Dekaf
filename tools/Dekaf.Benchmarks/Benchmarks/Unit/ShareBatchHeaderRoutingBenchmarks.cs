@@ -48,7 +48,7 @@ public class ShareBatchHeaderRoutingBenchmarks
             FillHeaderCache();
         }
 
-        var name = new string('r', KeyLength);
+        string name = new string('r', KeyLength);
         // The default out-of-process toolchain gives each case its own static cache.
         // Verify the measured names too, so incompatible execution fails explicitly.
         if (FullCache)
@@ -63,7 +63,7 @@ public class ShareBatchHeaderRoutingBenchmarks
         // measured when no other consumer has admitted the name globally.
         if (UnrelatedHeader)
         {
-            for (var index = 0; index < RecordCount; index++)
+            for (int index = 0; index < RecordCount; index++)
             {
                 VerifyHeaderCache(FullCache ? $"uncached-{index}" : "unrelated", cached: !FullCache);
             }
@@ -75,7 +75,7 @@ public class ShareBatchHeaderRoutingBenchmarks
             new ShareConsumerOptions { BootstrapServers = ["localhost:9092"], GroupId = "routing-benchmark" },
             Serializers.Int32, router);
         var records = new Record[RecordCount];
-        for (var index = 0; index < records.Length; index++)
+        for (int index = 0; index < records.Length; index++)
         {
             Header[] headers = UnrelatedHeader
                 ? [new(name, "selected"u8.ToArray()), new(FullCache ? $"uncached-{index}" : "unrelated", "other"u8.ToArray())]
@@ -105,13 +105,13 @@ public class ShareBatchHeaderRoutingBenchmarks
     {
         // The shared header cache admits 128 names. These names differ from every
         // measured routing/unrelated name; a full cache never admits the latter.
-        for (var index = 0; index < 256; index++)
+        for (int index = 0; index < 256; index++)
         {
             _ = ReadHeader($"cache-fill-{index}");
         }
 
-        var first = ReadHeader("verify-full-cache");
-        var second = ReadHeader("verify-full-cache");
+        Header first = ReadHeader("verify-full-cache");
+        Header second = ReadHeader("verify-full-cache");
         if (ReferenceEquals(first.Key, second.Key))
         {
             throw new InvalidOperationException("The fixture requires an exhausted header cache.");
@@ -130,8 +130,8 @@ public class ShareBatchHeaderRoutingBenchmarks
 
     private static void VerifyHeaderCache(string name, bool cached)
     {
-        var first = ReadHeader(name);
-        var second = ReadHeader(name);
+        Header first = ReadHeader(name);
+        Header second = ReadHeader(name);
         if (ReferenceEquals(first.Key, second.Key) != cached)
         {
             throw new InvalidOperationException("The measured header name has an unexpected cache state.");
@@ -142,10 +142,10 @@ public class ShareBatchHeaderRoutingBenchmarks
     public async ValueTask<int> ParseBatch()
     {
         var reader = new KafkaProtocolReader(_bytes);
-        using var batch = await _consumer.ParseRecordBatchAsync(new TopicPartition("routing", 0),
+        using ShareConsumeBatch<int, int> batch = await _consumer.ParseRecordBatchAsync(new TopicPartition("routing", 0),
             RecordBatch.Read(ref reader), _acquired, RecordCount, default);
-        var count = 0;
-        foreach (var record in batch)
+        int count = 0;
+        foreach (ShareBatchRecord<int, int> record in batch)
         {
             count += record.Value + 1;
         }

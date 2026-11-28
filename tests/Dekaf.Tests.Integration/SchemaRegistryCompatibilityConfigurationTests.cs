@@ -15,18 +15,18 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests(KafkaWithSchem
         {
             Url = testInfra.RegistryUrl
         });
-        var originalGlobal = await client.GetCompatibilityAsync(cancellationToken: cancellationToken);
+        SchemaCompatibilityLevel originalGlobal = await client.GetCompatibilityAsync(cancellationToken: cancellationToken);
 
         try
         {
-            var globalAcknowledged = await client.UpdateCompatibilityAsync(
+            SchemaCompatibilityLevel globalAcknowledged = await client.UpdateCompatibilityAsync(
                 SchemaCompatibilityLevel.BackwardTransitive,
                 cancellationToken: cancellationToken);
             await Assert.That(globalAcknowledged).IsEqualTo(SchemaCompatibilityLevel.BackwardTransitive);
             await Assert.That(await client.GetCompatibilityAsync(cancellationToken: cancellationToken))
                 .IsEqualTo(SchemaCompatibilityLevel.BackwardTransitive);
 
-            var subject = $"compatibility-{Guid.NewGuid():N}-value";
+            string subject = $"compatibility-{Guid.NewGuid():N}-value";
             await client.RegisterSchemaAsync(subject, new Schema
             {
                 SchemaType = SchemaType.Avro,
@@ -39,7 +39,7 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests(KafkaWithSchem
                     """
             }, cancellationToken);
 
-            var subjectAcknowledged = await client.UpdateCompatibilityAsync(
+            SchemaCompatibilityLevel subjectAcknowledged = await client.UpdateCompatibilityAsync(
                 SchemaCompatibilityLevel.FullTransitive,
                 subject,
                 cancellationToken);

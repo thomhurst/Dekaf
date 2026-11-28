@@ -66,9 +66,9 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
         await _network.CreateAsync().ConfigureAwait(false);
         await _toxiproxy.StartAsync().ConfigureAwait(false);
 
-        var toxiproxyHost = _toxiproxy.Hostname;
-        var producerPublicPort = _toxiproxy.GetMappedPublicPort(ProducerProxyPort);
-        var consumerPublicPort = _toxiproxy.GetMappedPublicPort(ConsumerProxyPort);
+        string toxiproxyHost = _toxiproxy.Hostname;
+        ushort producerPublicPort = _toxiproxy.GetMappedPublicPort(ProducerProxyPort);
+        ushort consumerPublicPort = _toxiproxy.GetMappedPublicPort(ConsumerProxyPort);
         ProducerBootstrapServers = $"{toxiproxyHost}:{producerPublicPort}";
         ConsumerBootstrapServers = $"{toxiproxyHost}:{consumerPublicPort}";
         BootstrapServers = ProducerBootstrapServers;
@@ -100,7 +100,7 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
             "downstream",
             1,
             new ToxiproxyLatencyAttributes(latencyMs, 0));
-        using var response = await _toxiproxyClient.PostAsJsonAsync(
+        using HttpResponseMessage response = await _toxiproxyClient.PostAsJsonAsync(
             $"proxies/{ProducerProxyName}/toxics",
             toxic,
             ToxiproxyJsonContext.Default.ToxiproxyLatencyConfiguration,
@@ -116,7 +116,7 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
             return;
         }
 
-        using var response = await _toxiproxyClient.DeleteAsync(
+        using HttpResponseMessage response = await _toxiproxyClient.DeleteAsync(
             $"proxies/{ProducerProxyName}/toxics/{CoordinatorFaultName}",
             cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
@@ -171,7 +171,7 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
     /// </summary>
     public async Task DisableLaneAsync(ToxiproxyLane lane, CancellationToken cancellationToken)
     {
-        var proxy = GetProxyName(lane);
+        string proxy = GetProxyName(lane);
 
         // Tracked before the request so a request that fails after the proxy applied it is still healed.
         lock (_activeToxicsLock)
@@ -192,10 +192,10 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
         CancellationToken cancellationToken,
         bool shareGroup = false)
     {
-        var prefix = shareGroup ? "share" : "consumer";
-        var sessionTimeout = $"{prefix}.session.timeout.ms";
+        string prefix = shareGroup ? "share" : "consumer";
+        string sessionTimeout = $"{prefix}.session.timeout.ms";
         var resource = new ConfigResource { Type = ConfigResourceType.Group, Name = groupId };
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [resource] =
@@ -207,9 +207,9 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
 
         // The controller can acknowledge the change before the group coordinator observes it, and
         // a member that joins first keeps the 45 s default, which no test outage outlasts.
-        for (var attempt = 0; ; attempt++)
+        for (int attempt = 0; ; attempt++)
         {
-            var configs = await admin.DescribeConfigsAsync([resource], cancellationToken: cancellationToken)
+            IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await admin.DescribeConfigsAsync([resource], cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
             if (configs[resource].Any(entry => entry.Name == sessionTimeout && entry.Value == "6000"))
             {
@@ -260,7 +260,7 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
             disabled = [.. _disabledProxies];
         }
 
-        foreach (var proxy in disabled)
+        foreach (string proxy in disabled)
         {
             await SetProxyEnabledAsync(proxy, enabled: true, cancellationToken).ConfigureAwait(false);
             lock (_activeToxicsLock)
@@ -275,9 +275,9 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
             toxics = [.. _activeToxics];
         }
 
-        foreach (var (proxy, toxic) in toxics)
+        foreach ((string proxy, string toxic) in toxics)
         {
-            using var response = await _toxiproxyClient.DeleteAsync(
+            using HttpResponseMessage response = await _toxiproxyClient.DeleteAsync(
                 $"proxies/{proxy}/toxics/{toxic}",
                 cancellationToken).ConfigureAwait(false);
             // A toxic that is already gone is healed; anything else must not be mistaken for it.
@@ -300,9 +300,9 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
         ToxiproxyToxicAttributes attributes,
         CancellationToken cancellationToken)
     {
-        var proxy = GetProxyName(lane);
-        var streamName = direction == ToxiproxyDirection.Upstream ? "upstream" : "downstream";
-        var name = $"{type}-{streamName}";
+        string proxy = GetProxyName(lane);
+        string streamName = direction == ToxiproxyDirection.Upstream ? "upstream" : "downstream";
+        string name = $"{type}-{streamName}";
 
         // Tracked before the request so a request that fails after the proxy applied it is still healed.
         lock (_activeToxicsLock)
@@ -313,7 +313,7 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
             }
         }
 
-        using var response = await _toxiproxyClient.PostAsJsonAsync(
+        using HttpResponseMessage response = await _toxiproxyClient.PostAsJsonAsync(
             $"proxies/{proxy}/toxics",
             new ToxiproxyToxicConfiguration(name, type, streamName, 1, attributes),
             ToxiproxyJsonContext.Default.ToxiproxyToxicConfiguration,
@@ -328,7 +328,7 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
 
     private async Task SetProxyEnabledAsync(string proxy, bool enabled, CancellationToken cancellationToken)
     {
-        using var response = await _toxiproxyClient.PostAsJsonAsync(
+        using HttpResponseMessage response = await _toxiproxyClient.PostAsJsonAsync(
             $"proxies/{proxy}",
             new ToxiproxyProxyState(enabled),
             ToxiproxyJsonContext.Default.ToxiproxyProxyState,
@@ -365,7 +365,7 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
         ushort producerPublicPort,
         ushort consumerPublicPort)
     {
-        var builder = new ContainerBuilder(ContainerName)
+        ContainerBuilder builder = new ContainerBuilder(ContainerName)
             .WithNetwork(_network)
             .WithNetworkAliases(KafkaNetworkAlias)
             .WithEnvironment("KAFKA_HEAP_OPTS", "-Xmx512m -Xms512m")
@@ -431,7 +431,7 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
             $"0.0.0.0:{listenPort}",
             $"{KafkaNetworkAlias}:{upstreamPort}",
             true);
-        using var response = await _toxiproxyClient.PostAsJsonAsync(
+        using HttpResponseMessage response = await _toxiproxyClient.PostAsJsonAsync(
             "proxies",
             proxy,
             ToxiproxyJsonContext.Default.ToxiproxyProxyConfiguration).ConfigureAwait(false);

@@ -74,7 +74,7 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
 
     internal static TimeSpan ResolveStartupDeadline(string? configuredSeconds, string? ci)
     {
-        if (int.TryParse(configuredSeconds, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) &&
+        if (int.TryParse(configuredSeconds, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) &&
             seconds > 0)
         {
             return TimeSpan.FromSeconds(seconds);
@@ -88,8 +88,8 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
     public async Task InitializeAsync()
     {
         // Check for external Kafka (CI environment)
-        var externalKafkaBootstrap = Environment.GetEnvironmentVariable("KAFKA_BOOTSTRAP_SERVERS");
-        var externalRegistryUrl = Environment.GetEnvironmentVariable("SCHEMA_REGISTRY_URL");
+        string? externalKafkaBootstrap = Environment.GetEnvironmentVariable("KAFKA_BOOTSTRAP_SERVERS");
+        string? externalRegistryUrl = Environment.GetEnvironmentVariable("SCHEMA_REGISTRY_URL");
 
         if (!string.IsNullOrEmpty(externalKafkaBootstrap) && !string.IsNullOrEmpty(externalRegistryUrl))
         {
@@ -109,7 +109,7 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
         try
         {
             // A complete first startup guarantees Testcontainers has pulled both images.
-            var bootstrapCoordinator = ImageBootstrapCoordinators.GetOrAdd(
+            ContainerImageBootstrapCoordinator bootstrapCoordinator = ImageBootstrapCoordinators.GetOrAdd(
                 SchemaRegistryImage,
                 static _ => new ContainerImageBootstrapCoordinator());
             startup.Enter("wait for the image bootstrap gate");
@@ -128,7 +128,7 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
-            var containerDetails = await DescribeSchemaRegistryContainerAsync().ConfigureAwait(false);
+            string containerDetails = await DescribeSchemaRegistryContainerAsync().ConfigureAwait(false);
             throw new TimeoutException(
                 $"{GetType().Name} ({KafkaImage} + {SchemaRegistryImage}) did not start within " +
                 $"{StartupDeadline.TotalSeconds:0}s: stalled in stage '{startup.Stage}' for " +
@@ -146,7 +146,7 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
 
         try
         {
-            var (stdout, stderr) = await _schemaRegistryContainer.GetLogsAsync()
+            (string? stdout, string? stderr) = await _schemaRegistryContainer.GetLogsAsync()
                 .WaitAsync(TimeSpan.FromSeconds(10))
                 .ConfigureAwait(false);
             return $"{Environment.NewLine}Schema Registry container state: {_schemaRegistryContainer.State}" +
@@ -248,7 +248,7 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
 
         await StartSchemaRegistryContainerAsync(_schemaRegistryContainer, cancellationToken).ConfigureAwait(false);
 
-        var port = _schemaRegistryContainer.GetMappedPublicPort(8081);
+        ushort port = _schemaRegistryContainer.GetMappedPublicPort(8081);
         // Hostname honours TESTCONTAINERS_HOST_OVERRIDE and remote Docker hosts, as the wait strategy does.
         _registryUrl = $"http://{_schemaRegistryContainer.Hostname}:{port}";
         Console.WriteLine($"[KafkaWithSchemaRegistry] Schema Registry started at {_registryUrl}");
@@ -260,7 +260,7 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
 
     internal static async Task PrepareSchemaStoreAsync(string bootstrapServers, CancellationToken cancellationToken)
     {
-        await using var admin = Kafka.CreateAdminClient()
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(bootstrapServers)
             .Build();
         await admin.CreateTopicsAsync(
@@ -282,8 +282,8 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
                 // Refresh routing before probing the partition's leader, rather than trusting
                 // TCP readiness or only the controller's CreateTopics acknowledgement.
                 await admin.DescribeTopicsAsync(["_schemas"], cancellationToken).ConfigureAwait(false);
-                var result = await admin.ListOffsetsAsync(offsets, cancellationToken: cancellationToken).ConfigureAwait(false);
-                if (result.TryGetValue(partition, out var offset) && offset.Offset >= 0)
+                IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> result = await admin.ListOffsetsAsync(offsets, cancellationToken: cancellationToken).ConfigureAwait(false);
+                if (result.TryGetValue(partition, out ListOffsetsResultInfo? offset) && offset.Offset >= 0)
                 {
                     return;
                 }
@@ -302,9 +302,9 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
         Console.WriteLine("[KafkaWithSchemaRegistry] Waiting for Kafka to be ready...");
         const int maxAttempts = 30;
 
-        var endpoint = BootstrapServerList.Parse(_bootstrapServers);
+        BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(_bootstrapServers);
 
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             try
             {
@@ -334,12 +334,12 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
 
         // Wait for Schema Registry HTTP endpoint
         const int maxAttempts = 30;
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             try
             {
                 using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-                var response = await client.GetAsync($"{_registryUrl}/subjects", cancellationToken).ConfigureAwait(false);
+                HttpResponseMessage response = await client.GetAsync($"{_registryUrl}/subjects", cancellationToken).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
                 {
                     Console.WriteLine("[KafkaWithSchemaRegistry] Schema Registry is ready");
@@ -364,7 +364,7 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
         int partitions = 1,
         IReadOnlyDictionary<string, string>? configs = null)
     {
-        var topicName = $"test-topic-{Guid.NewGuid():N}";
+        string topicName = $"test-topic-{Guid.NewGuid():N}";
         await CreateTopicAsync(topicName, partitions, configs: configs).ConfigureAwait(false);
         return topicName;
     }
@@ -387,7 +387,7 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
 
         if (!string.IsNullOrEmpty(_bootstrapServers))
         {
-            await using var adminClient = Kafka.CreateAdminClient()
+            await using IAdminClient adminClient = Kafka.CreateAdminClient()
                 .WithBootstrapServers(_bootstrapServers)
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                 .Build();
@@ -438,9 +438,9 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
 
     private async ValueTask DisposeLocalContainersAsync()
     {
-        var schemaRegistry = _schemaRegistryContainer;
-        var kafka = _kafkaContainer;
-        var network = _network;
+        IContainer? schemaRegistry = _schemaRegistryContainer;
+        KafkaContainer? kafka = _kafkaContainer;
+        INetwork? network = _network;
         _schemaRegistryContainer = null;
         _kafkaContainer = null;
         _network = null;

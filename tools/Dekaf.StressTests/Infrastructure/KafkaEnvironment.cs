@@ -130,13 +130,13 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     // (or b) suffix, case-insensitive, e.g. "6g" or "512m".
     internal static long? ParseByteSize(string? value)
     {
-        var trimmed = value?.Trim();
+        string? trimmed = value?.Trim();
         if (string.IsNullOrEmpty(trimmed))
         {
             return null;
         }
 
-        var multiplier = char.ToLowerInvariant(trimmed[^1]) switch
+        long multiplier = char.ToLowerInvariant(trimmed[^1]) switch
         {
             'k' => 1024L,
             'm' => 1024L * 1024,
@@ -144,13 +144,13 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
             'b' => 1L,
             _ => 0L
         };
-        var digits = multiplier == 0 ? trimmed : trimmed[..^1];
+        string digits = multiplier == 0 ? trimmed : trimmed[..^1];
         if (multiplier == 0)
         {
             multiplier = 1;
         }
 
-        return long.TryParse(digits, out var number) && number > 0 ? number * multiplier : null;
+        return long.TryParse(digits, out long number) && number > 0 ? number * multiplier : null;
     }
 
     public string BootstrapServers
@@ -218,7 +218,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
             throw new ArgumentException("The hosted-share lane requires one broker.", nameof(brokerCount));
         }
 
-        var externalBootstrap = Environment.GetEnvironmentVariable("KAFKA_BOOTSTRAP_SERVERS");
+        string? externalBootstrap = Environment.GetEnvironmentVariable("KAFKA_BOOTSTRAP_SERVERS");
         if (!string.IsNullOrEmpty(externalBootstrap))
         {
             if (enableFollowerRecovery)
@@ -296,7 +296,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                     .WithEnvironment("KAFKA_SHARE_COORDINATOR_STATE_TOPIC_NUM_PARTITIONS", "3");
             }
 
-            foreach (var (key, value) in RetentionConfig)
+            foreach ((string key, string value) in RetentionConfig)
             {
                 builder = builder.WithEnvironment(key, value);
             }
@@ -306,11 +306,11 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                 builder = builder.WithCreateParameterModifier(modifier);
             }
 
-            var container = ownedContainer = builder.Build();
+            KafkaContainer container = ownedContainer = builder.Build();
 
             await container.StartAsync().ConfigureAwait(false);
 
-            var bootstrapServers = container.GetBootstrapAddress();
+            string bootstrapServers = container.GetBootstrapAddress();
 
             Console.WriteLine($"Kafka started at {bootstrapServers}");
             await WaitForKafkaAsync(bootstrapServers).ConfigureAwait(false);
@@ -347,26 +347,26 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     {
         Console.WriteLine($"Starting {brokerCount}-broker KRaft cluster via Testcontainers...");
 
-        var network = new NetworkBuilder()
+        INetwork network = new NetworkBuilder()
             .WithName($"kafka-stress-{Guid.NewGuid():N}")
             .Build();
 
         await network.CreateAsync().ConfigureAwait(false);
 
         // Build controller quorum voters string: 1@kafka-1:9093,2@kafka-2:9093,...
-        var quorumVoters = string.Join(",",
+        string quorumVoters = string.Join(",",
             Enumerable.Range(1, brokerCount).Select(id => $"{id}@kafka-{id}:9093"));
 
         var containers = new List<IContainer>(brokerCount);
         var startTasks = new List<Task>(brokerCount);
 
-        for (var i = 1; i <= brokerCount; i++)
+        for (int i = 1; i <= brokerCount; i++)
         {
-            var nodeId = i;
-            var hostname = $"kafka-{nodeId}";
-            var externalPort = 29091 + nodeId; // 29092, 29093, 29094
+            int nodeId = i;
+            string hostname = $"kafka-{nodeId}";
+            int externalPort = 29091 + nodeId; // 29092, 29093, 29094
 
-            var containerBuilder = new ContainerBuilder(KafkaImage)
+            ContainerBuilder containerBuilder = new ContainerBuilder(KafkaImage)
                 .WithName($"{hostname}-{Guid.NewGuid():N}")
                 .WithHostname(hostname)
                 .WithNetwork(network)
@@ -395,7 +395,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                     .WithEnvironment("KAFKA_REPLICA_SELECTOR_CLASS", "org.apache.kafka.common.replica.RackAwareReplicaSelector");
             }
 
-            foreach (var (key, value) in RetentionConfig)
+            foreach ((string key, string value) in RetentionConfig)
             {
                 containerBuilder = containerBuilder.WithEnvironment(key, value);
             }
@@ -405,7 +405,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                 containerBuilder = containerBuilder.WithCreateParameterModifier(modifier);
             }
 
-            var container = containerBuilder.Build();
+            IContainer container = containerBuilder.Build();
 
             containers.Add(container);
             startTasks.Add(container.StartAsync());
@@ -418,7 +418,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         catch
         {
             // Clean up already-started containers and network on partial startup failure
-            foreach (var c in containers)
+            foreach (IContainer c in containers)
             {
                 try
                 {
@@ -432,7 +432,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         }
 
         // Bootstrap servers = all external ports
-        var bootstrapServers = string.Join(",",
+        string bootstrapServers = string.Join(",",
             Enumerable.Range(1, brokerCount).Select(id => $"localhost:{29091 + id}"));
 
         Console.WriteLine($"KRaft cluster started at {bootstrapServers}");
@@ -445,11 +445,11 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     {
         Console.WriteLine("Waiting for Kafka to be ready...");
 
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             try
             {
-                await using var producer = await Kafka.CreateProducer<string, string>()
+                await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                     .WithLoggerFactory(StressClientLogging.LoggerFactory)
                     .WithBootstrapServers(bootstrapServers)
                     .WithClientId("kafka-ready-check")
@@ -505,9 +505,9 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
     public async Task CreateFollowerRecoveryTopicAsync(string topic, int partitions, IReadOnlyDictionary<string, string> configs)
     {
-        await using var admin = CreateAdminClient(BootstrapServers);
+        await using IAdminClient admin = CreateAdminClient(BootstrapServers);
         var assignments = new Dictionary<int, IReadOnlyList<int>>(partitions);
-        for (var p = 0; p < partitions; p++)
+        for (int p = 0; p < partitions; p++)
         {
             assignments.Add(p, [1, 2]);
         }
@@ -523,7 +523,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         while (true)
         {
-            var descriptions = await admin.DescribeTopicsAsync([topic], timeout.Token).ConfigureAwait(false);
+            IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], timeout.Token).ConfigureAwait(false);
             if (descriptions[topic].Partitions.Count == partitions
                 && descriptions[topic].Partitions.All(static p => p.LeaderId == 1
                     && p.ReplicaNodes.SequenceEqual([1, 2]) && p.IsrNodes.Contains(1) && p.IsrNodes.Contains(2)))
@@ -549,7 +549,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
     private static async Task AdminDeleteTopicAsync(string bootstrapServers, string topic)
     {
-        await using var adminClient = CreateAdminClient(bootstrapServers);
+        await using IAdminClient adminClient = CreateAdminClient(bootstrapServers);
 
         try
         {
@@ -565,7 +565,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     private static async Task ExecDeleteTopicAsync(
         IContainer container, string executablePath, string bootstrapServer, string topic)
     {
-        var result = await container.ExecAsync([
+        ExecResult result = await container.ExecAsync([
             executablePath,
             "--bootstrap-server", bootstrapServer,
             "--delete",
@@ -595,7 +595,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         string bootstrapServers, string topic, int partitions, int replicationFactor,
         IReadOnlyDictionary<string, string>? configs)
     {
-        await using var adminClient = CreateAdminClient(bootstrapServers);
+        await using IAdminClient adminClient = CreateAdminClient(bootstrapServers);
 
         try
         {
@@ -635,14 +635,14 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
         if (configs is not null)
         {
-            foreach (var (key, value) in configs)
+            foreach ((string key, string value) in configs)
             {
                 command.Add("--config");
                 command.Add($"{key}={value}");
             }
         }
 
-        var result = await container.ExecAsync(command).ConfigureAwait(false);
+        ExecResult result = await container.ExecAsync(command).ConfigureAwait(false);
 
         if (result.ExitCode != 0)
         {
@@ -666,7 +666,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         // dying words, e.g. "No space left on device".
         try
         {
-            var df = await container.ExecAsync(["df", "-h", KafkaLogDir]).ConfigureAwait(false);
+            ExecResult df = await container.ExecAsync(["df", "-h", KafkaLogDir]).ConfigureAwait(false);
             Console.WriteLine($"[{name}] log-dir usage:");
             Console.WriteLine(df.Stdout.TrimEnd());
         }
@@ -677,13 +677,13 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
         try
         {
-            var (stdout, stderr) = await container.GetLogsAsync(timestampsEnabled: false).ConfigureAwait(false);
+            (string? stdout, string? stderr) = await container.GetLogsAsync(timestampsEnabled: false).ConfigureAwait(false);
 
             // Bounded scan instead of concat+Split: broker logs can be tens of MB after
             // a 15-minute run and several containers dispose concurrently.
             const int maxLines = 30;
             var interesting = new Queue<string>(maxLines);
-            foreach (var line in EnumerateLines(stdout).Concat(EnumerateLines(stderr)))
+            foreach (string line in EnumerateLines(stdout).Concat(EnumerateLines(stderr)))
             {
                 if (!IsInterestingLogLine(line))
                 {
@@ -701,7 +701,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
             if (interesting.Count > 0)
             {
                 Console.WriteLine($"[{name}] broker errors/storage events (last {interesting.Count}):");
-                foreach (var line in interesting)
+                foreach (string line in interesting)
                 {
                     Console.WriteLine($"  {line}");
                 }
@@ -766,7 +766,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         if (_clusterContainers is not null)
         {
             Console.WriteLine($"Stopping {_clusterContainers.Count}-broker cluster...");
-            var disposeTasks = _clusterContainers.Select(async c =>
+            IEnumerable<Task<Exception?>> disposeTasks = _clusterContainers.Select(async c =>
             {
                 try
                 {

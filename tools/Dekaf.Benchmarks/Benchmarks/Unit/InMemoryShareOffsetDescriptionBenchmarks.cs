@@ -23,12 +23,12 @@ public class InMemoryShareOffsetDescriptionBenchmarks
         cluster.CreateTopic("orders");
         _admin = new(cluster);
         _groups = new string[Groups];
-        for (var index = 0; index < Groups; index++)
+        for (int index = 0; index < Groups; index++)
         {
-            var group = _groups[index] = $"group-{index}";
+            string group = _groups[index] = $"group-{index}";
             await _admin.AlterShareGroupOffsetsAsync(group,
                 [new() { TopicPartition = new("orders", 0), StartOffset = 0 }]).ConfigureAwait(false);
-            var result = await _admin.DescribeShareGroupOffsetsAsync(group).ConfigureAwait(false);
+            IReadOnlyList<ShareGroupOffsetDescription> result = await _admin.DescribeShareGroupOffsetsAsync(group).ConfigureAwait(false);
             if (result.Count != 1 || result[0].TopicPartition != new TopicPartition("orders", 0)
                 || result[0].StartOffset != 0 || result[0].LeaderEpoch != 0 || result[0].Lag != 0)
             {
@@ -40,8 +40,8 @@ public class InMemoryShareOffsetDescriptionBenchmarks
     [Benchmark]
     public async ValueTask<int> Describe()
     {
-        var completed = 0;
-        foreach (var group in _groups)
+        int completed = 0;
+        foreach (string group in _groups)
         {
             completed += (await _admin.DescribeShareGroupOffsetsAsync(group).ConfigureAwait(false)).Count;
         }

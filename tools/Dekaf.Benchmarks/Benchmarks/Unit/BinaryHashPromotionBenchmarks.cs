@@ -36,12 +36,12 @@ public class BinaryHashPromotionBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var distinctCount = ExistingLanes + 9;
+        int distinctCount = ExistingLanes + 9;
         _records = new ConsumeResult<ReadOnlyMemory<byte>, string>[distinctCount + (RepeatExistingKeys ? ExistingLanes : 0)];
-        for (var offset = 0; offset < _records.Length; offset++)
+        for (int offset = 0; offset < _records.Length; offset++)
         {
-            var identity = offset < distinctCount ? offset : offset - distinctCount;
-            var key = new byte[KeySize];
+            int identity = offset < distinctCount ? offset : offset - distinctCount;
+            byte[] key = new byte[KeySize];
             // Existing keys differ in the sampled suffix; the final nine differ
             // outside the sample and reach the expensive-collision threshold.
             BinaryPrimitives.WriteInt32LittleEndian(

@@ -31,7 +31,7 @@ public class ClusterMetadataSnapshotRebuildBenchmarks
     public void Setup()
     {
         var brokers = new BrokerMetadata[BrokerCount];
-        for (var i = 0; i < brokers.Length; i++)
+        for (int i = 0; i < brokers.Length; i++)
         {
             brokers[i] = new BrokerMetadata
             {
@@ -43,12 +43,12 @@ public class ClusterMetadataSnapshotRebuildBenchmarks
         }
 
         var topics = new TopicMetadata[TopicCount];
-        for (var t = 0; t < topics.Length; t++)
+        for (int t = 0; t < topics.Length; t++)
         {
             var partitions = new PartitionMetadata[PartitionsPerTopic];
-            for (var p = 0; p < partitions.Length; p++)
+            for (int p = 0; p < partitions.Length; p++)
             {
-                var leader = p % BrokerCount + 1;
+                int leader = p % BrokerCount + 1;
                 partitions[p] = new PartitionMetadata
                 {
                     ErrorCode = ErrorCode.None,
@@ -81,7 +81,7 @@ public class ClusterMetadataSnapshotRebuildBenchmarks
     [Benchmark]
     public bool LeaderHint()
     {
-        var epoch = ++_leaderEpoch;
+        int epoch = ++_leaderEpoch;
         return _metadata.TryUpdatePartitionLeader(
             "topic-0",
             partition: 0,

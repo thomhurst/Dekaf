@@ -20,16 +20,16 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
     [Timeout(90_000)]
     public async Task Consumer_DefaultDisposition_ReprocessesFailedRecordAndCommitsAfterSuccess(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"hosted-redeliver-{Guid.NewGuid():N}";
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"hosted-redeliver-{Guid.NewGuid():N}";
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
-        for (var index = 0; index < 3; index++)
+        for (int index = 0; index < 3; index++)
         {
             await producer.ProduceAsync(topic, "key", $"value-{index}", cancellationToken);
         }
 
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -51,13 +51,13 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
 
         // The redelivered record committed only after it succeeded: nothing remains for the group.
         await producer.ProduceAsync(topic, "key", "sentinel", cancellationToken);
-        await using var verifier = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> verifier = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .BuildAsync(cancellationToken);
         verifier.Subscribe(topic);
-        var next = await verifier.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        ConsumeResult<string, string>? next = await verifier.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
         await Assert.That(next).IsNotNull();
         await Assert.That(next!.Value.Value).IsEqualTo("sentinel");
     }
@@ -69,16 +69,16 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
     {
         // On-delivery staging stores offset + 1 before processing. The redelivery seek must replace it,
         // so the final explicit commit during shutdown publishes the failed offset, not the next one.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"hosted-redeliver-ondelivery-{Guid.NewGuid():N}";
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"hosted-redeliver-ondelivery-{Guid.NewGuid():N}";
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
-        for (var index = 0; index < 3; index++)
+        for (int index = 0; index < 3; index++)
         {
             await producer.ProduceAsync(topic, "key", $"value-{index}", cancellationToken);
         }
 
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -99,11 +99,11 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         await Assert.That(service.Successes).IsEquivalentTo(["value-0"]);
-        await using var offsetProbe = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> offsetProbe = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .BuildAsync(cancellationToken);
-        var committed = await offsetProbe.GetCommittedOffsetAsync(new TopicPartition(topic, 0), cancellationToken);
+        long? committed = await offsetProbe.GetCommittedOffsetAsync(new TopicPartition(topic, 0), cancellationToken);
         await Assert.That(committed).IsEqualTo(1);
     }
 
@@ -115,27 +115,27 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
         // The record's processing outlasts the max poll interval, so the member loses the partition
         // and another member processes and commits it. The late failure must not rewind the
         // partition: a seek would store the failed offset for this member's next commit.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var partition = new TopicPartition(topic, 0);
-        var group = $"hosted-redeliver-lost-{Guid.NewGuid():N}";
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string group = $"hosted-redeliver-lost-{Guid.NewGuid():N}";
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
-        for (var index = 0; index < 3; index++)
+        for (int index = 0; index < 3; index++)
         {
             await producer.ProduceAsync(topic, "key", $"value-{index}", cancellationToken);
         }
 
-        await using var admin = Kafka.CreateAdminClient()
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
 
-        var stalledConsumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> stalledConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithMaxPollInterval(TimeSpan.FromSeconds(2))
             .BuildAsync(cancellationToken);
         var stalled = new StalledFirstRecordConsumerService(stalledConsumer, topic);
-        await using var newOwner = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> newOwner = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -148,7 +148,7 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
 
             // The new owner gets the partition once the stalled member is evicted.
             newOwner.Subscribe(topic);
-            for (var consumed = 0; consumed < 3;)
+            for (int consumed = 0; consumed < 3;)
             {
                 if (await newOwner.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken) is not null)
                 {
@@ -175,11 +175,11 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
             await stalled.DisposeAsync();
         }
 
-        await using var offsetProbe = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> offsetProbe = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .BuildAsync(cancellationToken);
-        var committed = await offsetProbe.GetCommittedOffsetAsync(partition, cancellationToken);
+        long? committed = await offsetProbe.GetCommittedOffsetAsync(partition, cancellationToken);
         await Assert.That(committed).IsEqualTo(3);
     }
 
@@ -197,13 +197,13 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
         // handler, nor produce a DLQ or retry-topic copy the new owner would duplicate, nor store
         // or commit an offset for the lost partition. The revocation is synchronized before the
         // handler fails, so the documented produce-window duplicate cannot occur here.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         // Only the stalled member subscribes to this topic, so it keeps a partition after it
         // rejoins. Its sentinel record is processed once the failed record's handling is over,
         // with or without the ownership checks: the test waits on that, never on a timeout.
-        var sideTopic = await KafkaContainer.CreateTestTopicAsync();
+        string sideTopic = await KafkaContainer.CreateTestTopicAsync();
         var partition = new TopicPartition(topic, 0);
-        var group = $"hosted-lost-routing-{Guid.NewGuid():N}";
+        string group = $"hosted-lost-routing-{Guid.NewGuid():N}";
         string? routingTarget = failureHandling switch
         {
             "deadLetter" => topic + ".DLQ",
@@ -220,17 +220,17 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
             await KafkaContainer.CreateTopicAsync(sideTopic + "-retry-5m", partitions: 1);
         }
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
-        for (var index = 0; index < 3; index++)
+        for (int index = 0; index < 3; index++)
         {
             await producer.ProduceAsync(topic, "key", $"value-{index}", cancellationToken);
         }
 
-        await using var admin = Kafka.CreateAdminClient()
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
 
-        var stalledConsumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> stalledConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -252,7 +252,7 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
                 },
                 _ => null
             });
-        await using var newOwner = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> newOwner = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -298,14 +298,14 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
         {
             // Routed copies are awaited before the loop moves on to the sentinel, so every copy
             // from the stalled member is below the high watermark now.
-            await using var routedProbe = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> routedProbe = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
                 .BuildAsync(cancellationToken);
             var routedPartition = new TopicPartition(routingTarget, 0);
-            var high = (await routedProbe.QueryWatermarkOffsetsAsync(routedPartition, cancellationToken)).High;
+            long high = (await routedProbe.QueryWatermarkOffsetsAsync(routedPartition, cancellationToken)).High;
             routedProbe.Assign(routedPartition);
-            var routedCopies = 0;
+            int routedCopies = 0;
             while (routedCopies < high
                 && await routedProbe.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken) is not null)
             {
@@ -315,11 +315,11 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
             await Assert.That(routedCopies).IsEqualTo(0);
         }
 
-        await using var offsetProbe = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> offsetProbe = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .BuildAsync(cancellationToken);
-        var committed = await offsetProbe.GetCommittedOffsetAsync(partition, cancellationToken);
+        long? committed = await offsetProbe.GetCommittedOffsetAsync(partition, cancellationToken);
         await Assert.That(committed).IsEqualTo(3);
     }
 
@@ -338,23 +338,23 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
     [NotInParallel("ShareConsumerKafka42")]
     public async Task ShareConsumer_DefaultDisposition_ReleasesAndReprocessesWithoutStopping(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"hosted-share-redeliver-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"hosted-share-redeliver-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
                 [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
         }, cancellationToken: cancellationToken);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
-        for (var index = 0; index < 3; index++)
+        for (int index = 0; index < 3; index++)
         {
             await producer.ProduceAsync(topic, "key", $"value-{index}", cancellationToken);
         }
 
-        var consumer = Kafka.CreateShareConsumer<string, string>()
+        IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).Build();
         var service = new RedeliveringShareConsumerService(consumer, topic, expected: 3);
@@ -405,7 +405,7 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
 
         protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken)
         {
-            var attempt = Attempts.AddOrUpdate(result.Value!, 1, static (_, count) => count + 1);
+            int attempt = Attempts.AddOrUpdate(result.Value!, 1, static (_, count) => count + 1);
             if (result.Value == "value-1" && attempt <= failuresBeforeSuccess)
             {
                 FirstFailure.TrySetResult();
@@ -523,7 +523,7 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
         protected override async ValueTask<MessageFailureDisposition> GetFailureDispositionAsync(
             MessageFailureContext<string, string> context, CancellationToken cancellationToken)
         {
-            var disposition = await base.GetFailureDispositionAsync(context, cancellationToken);
+            MessageFailureDisposition disposition = await base.GetFailureDispositionAsync(context, cancellationToken);
             FailureResolved.TrySetResult();
             return disposition;
         }

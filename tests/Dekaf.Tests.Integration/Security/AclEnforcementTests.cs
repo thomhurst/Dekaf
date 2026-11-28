@@ -33,15 +33,15 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
         int maxRetries = 30,
         int initialDelayMs = 100)
     {
-        for (var i = 0; i < maxRetries; i++)
+        for (int i = 0; i < maxRetries; i++)
         {
-            var acls = await admin.DescribeAclsAsync(filter);
+            IReadOnlyList<AclBinding> acls = await admin.DescribeAclsAsync(filter);
             if (predicate(acls.Count))
             {
                 return;
             }
 
-            var delayMs = Math.Min(initialDelayMs * (i + 1), 2000);
+            int delayMs = Math.Min(initialDelayMs * (i + 1), 2000);
             await Task.Delay(delayMs);
         }
 
@@ -77,14 +77,14 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
     public async Task Producer_WithoutWritePermission_ThrowsAuthorizationException()
     {
         // Arrange: create topic as admin, then try to produce as testuser (no ACLs)
-        var topic = await kafka.CreateTestTopicAsync();
+        string topic = await kafka.CreateTestTopicAsync();
 
         // Act & Assert: producing without WRITE permission should fail. The denial can surface
         // either when the idempotent producer initializes (ClusterAuthorizationFailed) or when it
         // produces to the topic (TopicAuthorizationFailed), so the build is inside the assertion.
-        var exception = await Assert.ThrowsAsync<AuthorizationException>(async () =>
+        AuthorizationException? exception = await Assert.ThrowsAsync<AuthorizationException>(async () =>
         {
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(kafka.BootstrapServers)
                 .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
                 .WithClientId("acl-test-producer-denied")
@@ -111,9 +111,9 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
     public async Task Producer_WithWritePermission_SucceedsAfterAclCreated()
     {
         // Arrange: create topic and grant WRITE + DESCRIBE permissions to testuser
-        var topic = await kafka.CreateTestTopicAsync();
+        string topic = await kafka.CreateTestTopicAsync();
 
-        await using var admin = kafka.CreateAdminClient();
+        await using IAdminClient admin = kafka.CreateAdminClient();
 
         // Grant WRITE on the topic (required for producing)
         await admin.CreateAclsAsync([
@@ -135,7 +135,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
             expectedCount: 2);
 
         // Act: produce as testuser with the new ACLs
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
             .WithClientId("acl-test-producer-allowed")
@@ -144,7 +144,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key",
@@ -164,10 +164,10 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
     public async Task Consumer_WithoutReadPermissionOnTopic_ThrowsAuthorizationException()
     {
         // Arrange: create topic and produce a message as admin
-        var topic = await kafka.CreateTestTopicAsync();
-        var groupId = $"acl-test-group-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"acl-test-group-{Guid.NewGuid():N}";
 
-        await using (var adminProducer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> adminProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslPlain(AclKafkaContainer.AdminUsername, AclKafkaContainer.AdminPassword)
             .WithClientId("acl-test-admin-producer")
@@ -183,7 +183,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
 
         // Grant READ on the group (so the group authorization doesn't fail first)
         // but do NOT grant READ on the topic
-        await using var admin = kafka.CreateAdminClient();
+        await using IAdminClient admin = kafka.CreateAdminClient();
         await admin.CreateAclsAsync([
             AclBinding.Allow(
                 ResourcePattern.Group(groupId),
@@ -198,7 +198,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
             expectedCount: 1);
 
         // Act & Assert: consuming without READ permission on topic should fail
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
             .WithClientId("acl-test-consumer-topic-denied")
@@ -208,13 +208,13 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
 
         consumer.Subscribe(topic);
 
-        var exceptionThrown = false;
-        var messageReceived = false;
+        bool exceptionThrown = false;
+        bool messageReceived = false;
 
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
             {
                 // If we receive a message, ACL enforcement is broken
                 messageReceived = true;
@@ -245,9 +245,9 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
     {
         // Arrange: DESCRIBE lets metadata succeed, so the first failure is the Fetch partition
         // error TOPIC_AUTHORIZATION_FAILED, which must end the consume stream (#3718).
-        var topic = await kafka.CreateTestTopicAsync();
+        string topic = await kafka.CreateTestTopicAsync();
 
-        await using var admin = kafka.CreateAdminClient();
+        await using IAdminClient admin = kafka.CreateAdminClient();
         await admin.CreateAclsAsync([
             AclBinding.Allow(
                 ResourcePattern.Topic(topic),
@@ -260,7 +260,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
             AclBindingFilter.ForResource(ResourceType.Topic, topic),
             expectedCount: 1);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
             .WithClientId("acl-test-assigned-consumer-fetch-denied")
@@ -270,9 +270,9 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
 
         // Act & Assert: before the fix the stream returned nothing until cancellation.
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var exception = await Assert.That(async () =>
+        AuthorizationException? exception = await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
             {
             }
         }).Throws<AuthorizationException>();
@@ -288,11 +288,11 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
     public async Task Consumer_WithoutReadPermissionOnGroup_ThrowsAuthorizationException()
     {
         // Arrange: create topic as admin
-        var topic = await kafka.CreateTestTopicAsync();
-        var groupId = $"acl-test-group-denied-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"acl-test-group-denied-{Guid.NewGuid():N}";
 
         // Grant READ on the topic but NOT on the consumer group
-        await using var admin = kafka.CreateAdminClient();
+        await using IAdminClient admin = kafka.CreateAdminClient();
         await admin.CreateAclsAsync([
             AclBinding.Allow(
                 ResourcePattern.Topic(topic),
@@ -311,7 +311,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
             expectedCount: 2);
 
         // Act & Assert: joining consumer group without READ permission should fail
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
             .WithClientId("acl-test-consumer-group-denied")
@@ -321,13 +321,13 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
 
         consumer.Subscribe(topic);
 
-        var exceptionThrown = false;
-        var messageReceived = false;
+        bool exceptionThrown = false;
+        bool messageReceived = false;
 
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
             {
                 // If we receive a message, ACL enforcement is broken
                 messageReceived = true;
@@ -361,10 +361,10 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
     public async Task Consumer_WithReadPermission_SucceedsAfterAclCreated()
     {
         // Arrange: create topic and produce message as admin
-        var topic = await kafka.CreateTestTopicAsync();
-        var groupId = $"acl-test-group-allowed-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"acl-test-group-allowed-{Guid.NewGuid():N}";
 
-        await using (var adminProducer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> adminProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslPlain(AclKafkaContainer.AdminUsername, AclKafkaContainer.AdminPassword)
             .WithClientId("acl-test-admin-producer-for-consumer")
@@ -379,7 +379,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
         }
 
         // Grant READ on both topic and group
-        await using var admin = kafka.CreateAdminClient();
+        await using IAdminClient admin = kafka.CreateAdminClient();
         await admin.CreateAclsAsync([
             AclBinding.Allow(
                 ResourcePattern.Topic(topic),
@@ -406,7 +406,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
             expectedCount: 1);
 
         // Act: consume as testuser with proper ACLs
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
             .WithClientId("acl-test-consumer-allowed")
@@ -418,7 +418,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
 
         // Assert: should successfully consume the message
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
         await Assert.That(consumed).IsNotNull();
         await Assert.That(consumed!.Value.Key).IsEqualTo("test-key");
@@ -435,18 +435,18 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
     public async Task AdminClient_WithoutAlterPermission_FailsOnConfigChange(bool incremental)
     {
         // Arrange: create topic as admin
-        var topic = await kafka.CreateTestTopicAsync();
+        string topic = await kafka.CreateTestTopicAsync();
 
         // Connect as testuser (no ALTER permission on topic configs)
         // AdminClientBuilder uses synchronous Build() (connection is established lazily on first operation)
-        await using var restrictedAdmin = Kafka.CreateAdminClient()
+        await using IAdminClient restrictedAdmin = Kafka.CreateAdminClient()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
             .WithClientId("acl-test-restricted-admin")
             .Build();
 
         // Act & Assert: altering topic config without ALTER permission should fail
-        var exception = await Assert.ThrowsAsync<AuthorizationException>(async () =>
+        AuthorizationException? exception = await Assert.ThrowsAsync<AuthorizationException>(async () =>
         {
             if (incremental)
             {
@@ -480,11 +480,11 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
     public async Task AdminClient_WithoutDescribePermission_FailsOnDescribeTopics()
     {
         // Arrange: create topic as admin
-        var topic = await kafka.CreateTestTopicAsync();
+        string topic = await kafka.CreateTestTopicAsync();
 
         // Connect as testuser (no DESCRIBE permission)
         // AdminClientBuilder uses synchronous Build() (connection is established lazily on first operation)
-        await using var restrictedAdmin = Kafka.CreateAdminClient()
+        await using IAdminClient restrictedAdmin = Kafka.CreateAdminClient()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
             .WithClientId("acl-test-restricted-admin-describe")
@@ -492,9 +492,9 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
 
         // Act & Assert: describing a topic without DESCRIBE permission reports the per-topic
         // authorization failure on the description rather than failing the whole batch.
-        var descriptions = await restrictedAdmin.DescribeTopicsAsync([topic]);
+        IReadOnlyDictionary<string, TopicDescription> descriptions = await restrictedAdmin.DescribeTopicsAsync([topic]);
 
-        await Assert.That(descriptions.TryGetValue(topic, out var description)).IsTrue();
+        await Assert.That(descriptions.TryGetValue(topic, out TopicDescription? description)).IsTrue();
         await Assert.That(description!.ErrorCode).IsEqualTo(Dekaf.Protocol.ErrorCode.TopicAuthorizationFailed);
     }
 
@@ -510,14 +510,14 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
         // 2. Grant ACL -> allowed
         // 3. Revoke ACL -> denied again
 
-        var topic = await kafka.CreateTestTopicAsync();
+        string topic = await kafka.CreateTestTopicAsync();
 
         // Step 1: Verify access is denied without ACLs
         {
-            var denied = false;
+            bool denied = false;
             try
             {
-                await using var producer = await Kafka.CreateProducer<string, string>()
+                await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                     .WithBootstrapServers(kafka.BootstrapServers)
                     .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
                     .WithClientId("acl-lifecycle-denied-1")
@@ -542,7 +542,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
         }
 
         // Step 2: Grant WRITE + DESCRIBE ACLs and verify access is allowed
-        await using var admin = kafka.CreateAdminClient();
+        await using IAdminClient admin = kafka.CreateAdminClient();
 
         await admin.CreateAclsAsync([
             AclBinding.Allow(
@@ -560,7 +560,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
         await WaitForAclPropagationAsync(admin, topicFilter, expectedCount: 2);
 
         {
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(kafka.BootstrapServers)
                 .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
                 .WithClientId("acl-lifecycle-allowed")
@@ -569,7 +569,7 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                 .BuildAsync();
 
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = "key",
@@ -592,11 +592,11 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
         await WaitForAclDeletionAsync(admin, topicFilter);
 
         {
-            var deniedAgain = false;
+            bool deniedAgain = false;
             try
             {
                 // Create a fresh producer to avoid cached authorization state from step 2
-                await using var producer = await Kafka.CreateProducer<string, string>()
+                await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                     .WithBootstrapServers(kafka.BootstrapServers)
                     .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
                     .WithClientId("acl-lifecycle-denied-2")

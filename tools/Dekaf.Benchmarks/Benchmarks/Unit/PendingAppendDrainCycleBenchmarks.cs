@@ -46,7 +46,7 @@ public class PendingAppendDrainCycleBenchmarks
         }
 
         // Warm the PendingAppend pool, partition deque and batch pools.
-        for (var i = 0; i < 8; i++)
+        for (int i = 0; i < 8; i++)
         {
             DrainCycle();
         }
@@ -61,17 +61,17 @@ public class PendingAppendDrainCycleBenchmarks
     [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public void DrainCycle()
     {
-        for (var i = 0; i < OperationsPerInvoke; i++)
+        for (int i = 0; i < OperationsPerInvoke; i++)
         {
             // Sealing a batch refunds its estimate-versus-encoded difference; take that slack
             // back so every append meets a full buffer.
-            var free = BufferMemory - _accumulator.BufferedBytes;
+            long free = BufferMemory - _accumulator.BufferedBytes;
             if (free > 0 && !_accumulator.TryReserveMemoryForTest((int)free))
             {
                 throw new InvalidOperationException("Could not refill BufferMemory.");
             }
 
-            var append = _accumulator.AppendAsync(
+            ValueTask<bool> append = _accumulator.AppendAsync(
                 Topic,
                 0,
                 0,
@@ -99,7 +99,7 @@ public class PendingAppendDrainCycleBenchmarks
         // pipeline exit) so the pooled ReadyBatch leaves the in-flight list before reuse, but
         // keep their memory reserved: it becomes the fill that keeps the next invocation on
         // the backpressure path.
-        while (_accumulator.TryDrainBatch(Partition, out var batch))
+        while (_accumulator.TryDrainBatch(Partition, out ReadyBatch? batch))
         {
             _accumulator.MarkBatchDeliveryComplete(batch);
             batch.CompleteSend(0, DateTimeOffset.UnixEpoch);

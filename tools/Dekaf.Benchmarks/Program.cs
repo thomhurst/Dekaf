@@ -6,13 +6,13 @@ using BenchmarkDotNet.Loggers;
 using BenchmarkDotNet.Running;
 using Dekaf.Benchmarks.Infrastructure;
 
-var config = DefaultConfig.Instance
+ManualConfig config = DefaultConfig.Instance
     .WithOptions(ConfigOptions.DisableOptimizationsValidator);
-var benchmarkArguments = BenchmarkJobSelection.ExpandResponseFiles(args);
+string[] benchmarkArguments = BenchmarkJobSelection.ExpandResponseFiles(args);
 
 if (BenchmarkJobSelection.GetExplicitJob(benchmarkArguments) is { } selectedJob)
 {
-    var baseJob = selectedJob switch
+    Job baseJob = selectedJob switch
     {
         BenchmarkJob.Dry => Job.Dry,
         BenchmarkJob.Short => Job.ShortRun,
@@ -23,14 +23,14 @@ if (BenchmarkJobSelection.GetExplicitJob(benchmarkArguments) is { } selectedJob)
         _ => throw new System.Diagnostics.UnreachableException()
     };
 
-    var (parsed, commandLineConfig, _) = ConfigParser.Parse(benchmarkArguments, NullLogger.Instance);
-    var configuredJobs = parsed && commandLineConfig is not null ? commandLineConfig.GetJobs().ToArray() : [];
+    (bool parsed, IConfig? commandLineConfig, _) = ConfigParser.Parse(benchmarkArguments, NullLogger.Instance);
+    Job[] configuredJobs = parsed && commandLineConfig is not null ? commandLineConfig.GetJobs().ToArray() : [];
 
     // BenchmarkDotNet applies customized CLI jobs as mutators to class jobs, so injecting the
     // unmodified preset in that case would duplicate cases and discard the requested settings.
     if (parsed && configuredJobs.All(job => !job.Meta.IsMutator))
     {
-        var jobs = configuredJobs.Length == 0 ? [baseJob] : configuredJobs;
+        Job[] jobs = configuredJobs.Length == 0 ? [baseJob] : configuredJobs;
         var jobIds = jobs.Select(job => job.ResolvedId).ToHashSet(StringComparer.Ordinal);
 
         config = config.AddJob(jobs);
@@ -47,7 +47,7 @@ if (BenchmarkJobSelection.GetExplicitJob(benchmarkArguments) is { } selectedJob)
 //   dotnet run -c Release -- --filter "*Producer*" --job Dry (override class jobs)
 //   dotnet run -c Release                          (run all benchmarks)
 
-var summaries = BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly)
+IEnumerable<BenchmarkDotNet.Reports.Summary> summaries = BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly)
     .Run(benchmarkArguments, config);
 
 // A later launch can fail after earlier launches produced valid statistics.

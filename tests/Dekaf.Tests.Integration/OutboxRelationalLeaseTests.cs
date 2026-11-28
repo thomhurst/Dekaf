@@ -21,8 +21,8 @@ public sealed class OutboxRelationalLeaseTests
     [Test]
     public async Task SqlServer_StatementsOfTheRoundAStopCancelled_DoNotUndoTheRelease()
     {
-        var password = $"Dekaf-{Guid.NewGuid():N}!";
-        await using var database = new ContainerBuilder("mcr.microsoft.com/mssql/server:2022-latest")
+        string password = $"Dekaf-{Guid.NewGuid():N}!";
+        await using DotNet.Testcontainers.Containers.IContainer database = new ContainerBuilder("mcr.microsoft.com/mssql/server:2022-latest")
             .WithEnvironment("ACCEPT_EULA", "Y")
             .WithEnvironment("MSSQL_SA_PASSWORD", password)
             .WithPortBinding(1433, true)
@@ -30,7 +30,7 @@ public sealed class OutboxRelationalLeaseTests
             .Build();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         await database.StartAsync(timeout.Token);
-        var connection = new SqlConnectionStringBuilder
+        string connection = new SqlConnectionStringBuilder
         {
             DataSource = $"{database.Hostname},{database.GetMappedPublicPort(1433)}",
             InitialCatalog = "outbox_leases",
@@ -42,7 +42,7 @@ public sealed class OutboxRelationalLeaseTests
         var gate = new GatedStatement();
         var factory = new PooledDbContextFactory<Context>(
             new DbContextOptionsBuilder<Context>().UseSqlServer(connection).AddInterceptors(gate).Options);
-        await using (var context = await factory.CreateDbContextAsync(timeout.Token))
+        await using (Context context = await factory.CreateDbContextAsync(timeout.Token))
         {
             await context.Database.EnsureCreatedAsync(timeout.Token);
         }
@@ -69,15 +69,15 @@ public sealed class OutboxRelationalLeaseTests
 
         async Task AssertStragglerRefusedAsync(EfCoreOutboxStore<Context> store, string relayId)
         {
-            var cancelledRound = store.AcquireBucketLeasesAsync(Request(relayId), timeout.Token).AsTask();
+            Task<IReadOnlyList<int>> cancelledRound = store.AcquireBucketLeasesAsync(Request(relayId), timeout.Token).AsTask();
             await gate.Held.WaitAsync(timeout.Token);
             await store.ReleaseBucketLeasesAsync(Request(relayId), [], timeout.Token);
             gate.Open();
 
             await Assert.That(await cancelledRound).IsEmpty();
             await Assert.That(gate.Affected).IsEqualTo(0);
-            await using var context = await factory.CreateDbContextAsync(timeout.Token);
-            var relay = await context.Set<OutboxRelayInstance>().AsNoTracking()
+            await using Context context = await factory.CreateDbContextAsync(timeout.Token);
+            OutboxRelayInstance relay = await context.Set<OutboxRelayInstance>().AsNoTracking()
                 .SingleAsync(r => r.RelayId == relayId, timeout.Token);
             await Assert.That(relay.StoppedAtUtc).IsNotNull();
             await Assert.That(await context.Set<OutboxLease>().CountAsync(l => l.Owner == relayId, timeout.Token))

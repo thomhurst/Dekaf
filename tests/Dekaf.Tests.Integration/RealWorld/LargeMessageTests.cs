@@ -17,17 +17,17 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
     public async Task RoundTrip_MessageWith50Headers_AllHeadersPreserved()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-50-headers")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         var headers = new Headers();
-        for (var i = 0; i < 50; i++)
+        for (int i = 0; i < 50; i++)
         {
             headers.Add($"header-{i:D2}", Encoding.UTF8.GetBytes($"header-value-{i:D2}"));
         }
@@ -42,7 +42,7 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
         }, CancellationToken.None).ConfigureAwait(false);
 
         // Consume back
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-50-headers")
             .WithGroupId(groupId)
@@ -52,16 +52,16 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
 
         // Assert
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Headers.Count).IsGreaterThanOrEqualTo(50);
 
         // Verify each header
-        for (var i = 0; i < 50; i++)
+        for (int i = 0; i < 50; i++)
         {
-            var header = result.Value.Headers.FirstOrDefault(h => h.Key == $"header-{i:D2}");
+            Header header = result.Value.Headers.FirstOrDefault(h => h.Key == $"header-{i:D2}");
             await Assert.That(header.Key).IsNotNull();
             await Assert.That(Encoding.UTF8.GetString(header.Value.Span)).IsEqualTo($"header-value-{i:D2}");
         }
@@ -71,11 +71,11 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
     public async Task RoundTrip_HeaderWithLargeValue_PreservedCorrectly()
     {
         // Arrange - header with 10KB value
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
-        var largeHeaderValue = new string('H', 10_000); // 10KB
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
+        string largeHeaderValue = new string('H', 10_000); // 10KB
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-large-header")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -96,7 +96,7 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
         }, CancellationToken.None).ConfigureAwait(false);
 
         // Consume
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-large-header")
             .WithGroupId(groupId)
@@ -106,11 +106,11 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var header = result!.Value.Headers.First(h => h.Key == "large-header");
+        Header header = result!.Value.Headers.First(h => h.Key == "large-header");
         await Assert.That(Encoding.UTF8.GetString(header.Value.Span)).IsEqualTo(largeHeaderValue);
     }
 
@@ -118,11 +118,11 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
     public async Task RoundTrip_ManySmallMessages_AllDelivered()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         const int messageCount = 2_000;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-10k")
             .WithIdempotence(false)
@@ -132,7 +132,7 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
             .BuildAsync();
 
         // Act - produce 10K small messages using fire-and-forget for speed
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.FireAsync(topic, $"k{i}", $"v{i}");
         }
@@ -140,7 +140,7 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
         await producer.FlushWithTimeoutAsync();
 
         // Consume all back
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-10k")
             .WithGroupId(groupId)
@@ -149,10 +149,10 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
 
         consumer.Subscribe(topic);
 
-        var consumedCount = 0;
+        int consumedCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
         {
             consumedCount++;
             if (consumedCount >= messageCount)
@@ -169,17 +169,17 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
     public async Task MultiPartition_20Partitions_AllPartitionsReceiveMessages()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 20).ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 20).ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-20-partitions")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce to each partition explicitly
-        for (var partition = 0; partition < 20; partition++)
+        for (int partition = 0; partition < 20; partition++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -191,7 +191,7 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
         }
 
         // Act - consume all
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-20-partitions")
             .WithGroupId(groupId)
@@ -204,7 +204,7 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
         var consumed = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
         {
             consumed.Add(msg);
             partitionsSeen.Add(msg.Partition);
@@ -223,13 +223,13 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
     public async Task RoundTrip_MessageWithUnicodeContent_PreservedCorrectly()
     {
         // Arrange - unicode in keys, values, and headers
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
-        var unicodeKey = "键-Ключ-キー-مفتاح-열쇠";
-        var unicodeValue = "值-Значение-値-قيمة-값-🎉🚀💡🌍🎶";
-        var unicodeHeaderValue = "Заголовок-ヘッダー-رأس-헤더";
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
+        string unicodeKey = "键-Ключ-キー-مفتاح-열쇠";
+        string unicodeValue = "值-Значение-値-قيمة-값-🎉🚀💡🌍🎶";
+        string unicodeHeaderValue = "Заголовок-ヘッダー-رأس-헤더";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-unicode")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -250,7 +250,7 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
         }, CancellationToken.None).ConfigureAwait(false);
 
         // Consume
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-unicode")
             .WithGroupId(groupId)
@@ -260,15 +260,15 @@ public sealed class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrati
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         await Assert.That(r.Key).IsEqualTo(unicodeKey);
         await Assert.That(r.Value).IsEqualTo(unicodeValue);
 
-        var header = r.Headers.First(h => h.Key == "unicode-header");
+        Header header = r.Headers.First(h => h.Key == "unicode-header");
         await Assert.That(Encoding.UTF8.GetString(header.Value.Span)).IsEqualTo(unicodeHeaderValue);
     }
 }

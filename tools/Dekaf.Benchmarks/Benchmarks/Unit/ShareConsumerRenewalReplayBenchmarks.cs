@@ -39,10 +39,10 @@ public class ShareConsumerRenewalReplayBenchmarks
     {
         _recordCount = RecordsPerBatch * BatchCount;
         var bytes = new ArrayBufferWriter<byte>();
-        for (var batchIndex = 0; batchIndex < BatchCount; batchIndex++)
+        for (int batchIndex = 0; batchIndex < BatchCount; batchIndex++)
         {
             var records = new Record[RecordsPerBatch];
-            for (var index = 0; index < records.Length; index++)
+            for (int index = 0; index < records.Length; index++)
             {
                 records[index] = new Record { OffsetDelta = index, IsKeyNull = true, Value = new byte[32] };
             }
@@ -57,8 +57,8 @@ public class ShareConsumerRenewalReplayBenchmarks
             GroupId = "renewal-benchmark",
             AcknowledgementMode = ShareAcknowledgementMode.Explicit
         }, Serializers.Int32, Serializers.RawBytes);
-        var type = _consumer.GetType();
-        var parse = type.GetMethod("ParsePartitionRecords", BindingFlags.Instance | BindingFlags.NonPublic)!
+        Type type = _consumer.GetType();
+        Func<TopicInfo, ShareFetchResponsePartition, int, List<ShareConsumeResult<int, ReadOnlyMemory<byte>>>> parse = type.GetMethod("ParsePartitionRecords", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Func<TopicInfo, ShareFetchResponsePartition, int,
                 List<ShareConsumeResult<int, ReadOnlyMemory<byte>>>>>(_consumer);
         var partition = new ShareFetchResponsePartition
@@ -75,15 +75,15 @@ public class ShareConsumerRenewalReplayBenchmarks
         };
         using (_consumer.BeginRecordBatchScope())
         {
-            var parsed = parse(new TopicInfo { Name = "renewal-benchmark", Partitions = [] }, partition, _recordCount);
+            List<ShareConsumeResult<int, ReadOnlyMemory<byte>>> parsed = parse(new TopicInfo { Name = "renewal-benchmark", Partitions = [] }, partition, _recordCount);
             if (parsed.Count != _recordCount || parsed[0].BatchOwner is null)
             {
                 throw new InvalidOperationException("Renewal replay requires actual borrowed batch ownership.");
             }
             // Interleave batches to expose deduplication that only remembers the last owner.
-            for (var index = 0; index < RecordsPerBatch; index++)
+            for (int index = 0; index < RecordsPerBatch; index++)
             {
-                for (var batchIndex = 0; batchIndex < BatchCount; batchIndex++)
+                for (int batchIndex = 0; batchIndex < BatchCount; batchIndex++)
                 {
                     _consumer.Acknowledge(parsed[batchIndex * RecordsPerBatch + index], AcknowledgeType.Renew);
                 }
@@ -92,7 +92,7 @@ public class ShareConsumerRenewalReplayBenchmarks
 
         var tracker = (AcknowledgementTracker)type.GetField("_ackTracker", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(_consumer)!;
-        var acknowledgements = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements = tracker.Flush();
         type.GetMethod("ApplySuccessfulAcknowledgements", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(_consumer, [acknowledgements, 0L]);
         _replay = type.GetMethod("GetActiveRenewedRecords", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -107,10 +107,10 @@ public class ShareConsumerRenewalReplayBenchmarks
     [Benchmark]
     public long Replay()
     {
-        using var scope = _consumer.BeginRecordBatchScope();
-        var records = _replay(_assignment, _recordCount);
+        using KafkaShareConsumer<int, ReadOnlyMemory<byte>>.RecordBatchScope scope = _consumer.BeginRecordBatchScope();
+        List<ShareConsumeResult<int, ReadOnlyMemory<byte>>> records = _replay(_assignment, _recordCount);
         long bytes = 0;
-        foreach (var record in records)
+        foreach (ShareConsumeResult<int, ReadOnlyMemory<byte>> record in records)
         {
             bytes += record.Value.Length;
         }

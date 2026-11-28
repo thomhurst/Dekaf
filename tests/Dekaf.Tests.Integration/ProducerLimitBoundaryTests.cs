@@ -23,8 +23,8 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
     [Arguments(true)]
     public async Task BufferMemory_OversizedRecordFailsLocally_ProducerStillDelivers(bool fireAndForget)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<byte[], byte[]>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<byte[], byte[]> producer = await Kafka.CreateProducer<byte[], byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("buffer-memory-boundary-producer")
             .WithBufferMemory(4096)
@@ -36,7 +36,7 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
 
         // The timeout is only a deadlock guard: the expected failure is MessageTooLarge,
         // never cancellation or MaxBlockMs. Both records fit BatchSize and MaxRequestSize.
-        var exception = await Assert.That(async () =>
+        ProduceException? exception = await Assert.That(async () =>
         {
             if (fireAndForget)
             {
@@ -70,10 +70,10 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
         await Assert.That(exception.Partition).IsEqualTo(0);
         await Assert.That(exception.Message).Contains("BufferMemory");
 
-        var firstValue = new byte[] { 0x12 };
-        var secondValue = new byte[] { 0x34 };
-        var first = await producer.ProduceAsync(topic, null, firstValue);
-        var second = await producer.ProduceAsync(topic, null, secondValue);
+        byte[] firstValue = new byte[] { 0x12 };
+        byte[] secondValue = new byte[] { 0x34 };
+        RecordMetadata first = await producer.ProduceAsync(topic, null, firstValue);
+        RecordMetadata second = await producer.ProduceAsync(topic, null, secondValue);
         await Assert.That(first.Offset).IsEqualTo(0);
         await Assert.That(second.Offset).IsEqualTo(1);
         await AssertOnlyExpectedRecords(topic, firstValue, secondValue);
@@ -82,16 +82,16 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task MaxRequestSize_ExactRequestSucceeds_OneByteOverIsRejectedLocallyWithoutDrop()
     {
-        using var activityListener = ListenToDekafActivities();
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var maxEncodedBatchSize = ProduceRequestSizeCalculator.GetMaxEncodedBatchSize(
+        using ActivityListener activityListener = ListenToDekafActivities();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        int maxEncodedBatchSize = ProduceRequestSizeCalculator.GetMaxEncodedBatchSize(
             BoundarySize,
             transactionalId: null,
             topic);
-        var exactPayload = CreatePayloadForEncodedBatchSize(maxEncodedBatchSize);
-        var oversizedPayload = new byte[exactPayload.Length + 1];
+        byte[] exactPayload = CreatePayloadForEncodedBatchSize(maxEncodedBatchSize);
+        byte[] oversizedPayload = new byte[exactPayload.Length + 1];
         oversizedPayload.AsSpan().Fill(0x2A);
-        var sentinel = new byte[] { 0x7F };
+        byte[] sentinel = new byte[] { 0x7F };
 
         await Assert.That(ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
             transactionalId: null,
@@ -102,7 +102,7 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
             topic,
             GetEncodedBatchSize(oversizedPayload.Length))).IsEqualTo(BoundarySize + 1);
 
-        await using var producer = await Kafka.CreateProducer<byte[], byte[]>()
+        await using IKafkaProducer<byte[], byte[]> producer = await Kafka.CreateProducer<byte[], byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("request-boundary-producer")
             .WithAcks(Acks.All)
@@ -111,14 +111,14 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var exactResult = await producer.ProduceAsync(topic, null, exactPayload);
+        RecordMetadata exactResult = await producer.ProduceAsync(topic, null, exactPayload);
 
-        var exception = await Assert.That(async () =>
+        ProduceException? exception = await Assert.That(async () =>
         {
             await producer.ProduceAsync(topic, null, oversizedPayload);
         }).Throws<ProduceException>();
 
-        var sentinelResult = await producer.ProduceAsync(topic, null, sentinel);
+        RecordMetadata sentinelResult = await producer.ProduceAsync(topic, null, sentinel);
 
         await Assert.That(exactResult.Offset).IsEqualTo(0);
         await Assert.That(sentinelResult.Offset).IsEqualTo(1);
@@ -133,9 +133,9 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task BrokerMessageMaxBytes_ExactBatchSucceeds_OneByteOverIsRejectedWithoutDrop()
     {
-        using var activityListener = ListenToDekafActivities();
-        var topic = $"broker-size-boundary-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient()
+        using ActivityListener activityListener = ListenToDekafActivities();
+        string topic = $"broker-size-boundary-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
@@ -153,12 +153,12 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
             }
         ]);
 
-        var exactPayload = CreatePayloadForEncodedBatchSize(BoundarySize);
-        var oversizedPayload = new byte[exactPayload.Length + 1];
+        byte[] exactPayload = CreatePayloadForEncodedBatchSize(BoundarySize);
+        byte[] oversizedPayload = new byte[exactPayload.Length + 1];
         oversizedPayload.AsSpan().Fill(0x3B);
-        var sentinel = new byte[] { 0x6E };
+        byte[] sentinel = new byte[] { 0x6E };
 
-        await using var producer = await Kafka.CreateProducer<byte[], byte[]>()
+        await using IKafkaProducer<byte[], byte[]> producer = await Kafka.CreateProducer<byte[], byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("broker-boundary-producer")
             .WithAcks(Acks.All)
@@ -167,14 +167,14 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var exactResult = await producer.ProduceAsync(topic, null, exactPayload);
+        RecordMetadata exactResult = await producer.ProduceAsync(topic, null, exactPayload);
 
-        var exception = await Assert.That(async () =>
+        ProduceException? exception = await Assert.That(async () =>
         {
             await producer.ProduceAsync(topic, null, oversizedPayload);
         }).Throws<ProduceException>();
 
-        var sentinelResult = await producer.ProduceAsync(topic, null, sentinel);
+        RecordMetadata sentinelResult = await producer.ProduceAsync(topic, null, sentinel);
 
         await Assert.That(exactResult.Offset).IsEqualTo(0);
         await Assert.That(sentinelResult.Offset).IsEqualTo(1);
@@ -188,7 +188,7 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
 
     private async Task AssertOnlyExpectedRecords(string topic, byte[] firstValue, byte[] secondValue)
     {
-        await using var consumer = await Kafka.CreateConsumer<byte[], byte[]>()
+        await using IKafkaConsumer<byte[], byte[]> consumer = await Kafka.CreateConsumer<byte[], byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"boundary-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -197,9 +197,9 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
 
         consumer.Subscribe(topic);
 
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
-        var second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
-        var unexpected = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<byte[], byte[]>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+        ConsumeResult<byte[], byte[]>? second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+        ConsumeResult<byte[], byte[]>? unexpected = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Value).IsEquivalentTo(firstValue);
@@ -210,9 +210,9 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
 
     private static byte[] CreatePayloadForEncodedBatchSize(int targetSize)
     {
-        for (var payloadLength = 0; payloadLength < targetSize; payloadLength++)
+        for (int payloadLength = 0; payloadLength < targetSize; payloadLength++)
         {
-            var encodedSize = GetEncodedBatchSize(payloadLength);
+            int encodedSize = GetEncodedBatchSize(payloadLength);
             if (encodedSize == targetSize)
             {
                 return new byte[payloadLength];
@@ -229,7 +229,7 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
 
     private static int GetEncodedBatchSize(int payloadLength)
     {
-        var bodySize = Record.ComputeBodySize(
+        int bodySize = Record.ComputeBodySize(
             timestampDelta: 0,
             offsetDelta: 0,
             isKeyNull: true,

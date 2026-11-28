@@ -46,8 +46,8 @@ public sealed class SchemaIdentityFramingIntegrationTests(
     [Test]
     public async Task Avro_HeaderFraming_RoundTripsAfterDatumReaderEviction(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
-        using var registry = CreateRegistryClient();
+        string topic = await testInfra.CreateTestTopicAsync();
+        using SchemaRegistryClient registry = CreateRegistryClient();
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             registry,
             new AvroSerializerConfig { SchemaIdStrategy = SchemaIdSerializerStrategy.Header });
@@ -69,12 +69,12 @@ public sealed class SchemaIdentityFramingIntegrationTests(
 
         // Topic names only scope the local GUID cache in this no-rules path. No extra
         // Kafka topics or Schema Registry subjects are needed to exercise eviction.
-        for (var pass = 0; pass < 2; pass++)
+        for (int pass = 0; pass < 2; pass++)
         {
-            for (var i = 0; i < 1100; i++)
+            for (int i = 0; i < 1100; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var value = deserializer.Deserialize(buffer.WrittenMemory, new SerializationContext
+                GenericRecord value = deserializer.Deserialize(buffer.WrittenMemory, new SerializationContext
                 {
                     Topic = $"{topic}-churn-{i}",
                     Component = SerializationComponent.Value,
@@ -85,12 +85,12 @@ public sealed class SchemaIdentityFramingIntegrationTests(
             }
         }
 
-        await using var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithValueSerializer(serializer)
             .BuildAsync(cancellationToken);
         await producer.ProduceAsync(topic, "churn", record, cancellationToken);
-        await using var consumer = await Kafka.CreateConsumer<string, GenericRecord>()
+        await using IKafkaConsumer<string, GenericRecord> consumer = await Kafka.CreateConsumer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"avro-header-churn-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -99,7 +99,7 @@ public sealed class SchemaIdentityFramingIntegrationTests(
         consumer.Subscribe(topic);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        await foreach (var message in consumer.ConsumeAsync(timeout.Token))
+        await foreach (ConsumeResult<string, GenericRecord> message in consumer.ConsumeAsync(timeout.Token))
         {
             await Assert.That((int)message.Value["id"]).IsEqualTo(84);
             await Assert.That((string)message.Value["name"]).IsEqualTo("Cache Churn");
@@ -113,9 +113,9 @@ public sealed class SchemaIdentityFramingIntegrationTests(
     [Test]
     public async Task Avro_RoutedExplicitIdHeaderFraming_RoundTripsWithoutCallerHeaders(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
-        using var registry = CreateRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        string topic = await testInfra.CreateTestTopicAsync();
+        using SchemaRegistryClient registry = CreateRegistryClient();
+        int schemaId = await registry.RegisterSchemaAsync(
             $"{topic}-value",
             new Schema { SchemaType = SchemaType.Avro, SchemaString = AvroSchemaText },
             cancellationToken);
@@ -139,18 +139,18 @@ public sealed class SchemaIdentityFramingIntegrationTests(
         var record = new GenericRecord(schema);
         record.Add("id", 84);
         record.Add("name", "Header Integration");
-        var routingSerializer = new TopicRoutingSerializer<GenericRecord>()
+        TopicRoutingSerializer<GenericRecord> routingSerializer = new TopicRoutingSerializer<GenericRecord>()
             .Register(topic, serializer)
             .Freeze();
 
-        await using var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithValueSerializer(routingSerializer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
         await producer.ProduceAsync(topic, "header", record, cancellationToken);
 
-        await using var consumer = await Kafka.CreateConsumer<string, GenericRecord>()
+        await using IKafkaConsumer<string, GenericRecord> consumer = await Kafka.CreateConsumer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"avro-header-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -160,7 +160,7 @@ public sealed class SchemaIdentityFramingIntegrationTests(
         consumer.Subscribe(topic);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var message in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, GenericRecord> message in consumer.ConsumeAsync(cts.Token))
         {
             await Assert.That((int)message.Value["id"]!).IsEqualTo(84);
             await AssertIdentityHeaderAsync(message.Headers);
@@ -173,9 +173,9 @@ public sealed class SchemaIdentityFramingIntegrationTests(
     [Test]
     public async Task Json_ExplicitIdHeaderFraming_RoundTripsWithoutCallerHeaders(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
-        using var registry = CreateRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        string topic = await testInfra.CreateTestTopicAsync();
+        using SchemaRegistryClient registry = CreateRegistryClient();
+        int schemaId = await registry.RegisterSchemaAsync(
             $"{topic}-value",
             new Schema { SchemaType = SchemaType.Json, SchemaString = JsonSchemaText },
             cancellationToken);
@@ -186,7 +186,7 @@ public sealed class SchemaIdentityFramingIntegrationTests(
             Amount = 15.75m
         };
 
-        await using var producer = await Kafka.CreateProducer<string, TestOrder>()
+        await using IKafkaProducer<string, TestOrder> producer = await Kafka.CreateProducer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseJsonSchemaRegistry(
                 registry,
@@ -202,7 +202,7 @@ public sealed class SchemaIdentityFramingIntegrationTests(
             .BuildAsync(cancellationToken);
         await producer.ProduceAsync(topic, "header", order, cancellationToken);
 
-        await using var consumer = await Kafka.CreateConsumer<string, TestOrder>()
+        await using IKafkaConsumer<string, TestOrder> consumer = await Kafka.CreateConsumer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"json-header-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -218,7 +218,7 @@ public sealed class SchemaIdentityFramingIntegrationTests(
         consumer.Subscribe(topic);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var message in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, TestOrder> message in consumer.ConsumeAsync(cts.Token))
         {
             await Assert.That(message.Value.OrderId).IsEqualTo(order.OrderId);
             await AssertIdentityHeaderAsync(message.Headers);
@@ -231,27 +231,27 @@ public sealed class SchemaIdentityFramingIntegrationTests(
     [Test]
     public async Task AvroPoco_GuidWarmup_AllowsSynchronousBatchConsumption(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
-        using var registry = CreateRegistryClient();
+        string topic = await testInfra.CreateTestTopicAsync();
+        using SchemaRegistryClient registry = CreateRegistryClient();
         var context = new SerializationContext
         {
             Topic = topic,
             Component = SerializationComponent.Value
         };
-        await using var serializer = BatchIdentityRecord.CreateAvroSerializer(
+        await using AvroPocoSchemaRegistrySerializer<BatchIdentityRecord, BatchIdentityRecord.AvroCodec> serializer = BatchIdentityRecord.CreateAvroSerializer(
             registry,
             new AvroSerializerConfig
             {
                 SchemaIdStrategy = SchemaIdSerializerStrategy.Header
             });
-        var schemaId = await serializer.WarmupAsync(topic, cancellationToken: cancellationToken);
-        var registered = await registry.GetSchemaBySubjectAsync(
+        int schemaId = await serializer.WarmupAsync(topic, cancellationToken: cancellationToken);
+        RegisteredSchema registered = await registry.GetSchemaBySubjectAsync(
             $"{topic}-value",
             "latest",
             cancellationToken);
         await Assert.That(registered.Id).IsEqualTo(schemaId);
         var schemaGuid = Guid.Parse(registered.Guid!);
-        await using var deserializer = BatchIdentityRecord.CreateAvroDeserializer(
+        await using AvroPocoSchemaRegistryDeserializer<BatchIdentityRecord, BatchIdentityRecord.AvroCodec> deserializer = BatchIdentityRecord.CreateAvroDeserializer(
             registry,
             new AvroDeserializerConfig
             {
@@ -259,7 +259,7 @@ public sealed class SchemaIdentityFramingIntegrationTests(
             });
         await deserializer.WarmupAsync(schemaGuid, context, cancellationToken);
 
-        await using var producer = await Kafka.CreateProducer<string, BatchIdentityRecord>()
+        await using IKafkaProducer<string, BatchIdentityRecord> producer = await Kafka.CreateProducer<string, BatchIdentityRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithValueSerializer(serializer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -270,7 +270,7 @@ public sealed class SchemaIdentityFramingIntegrationTests(
             new BatchIdentityRecord { Id = 91, Name = "batch-guid" },
             cancellationToken);
 
-        await using var consumer = await Kafka.CreateConsumer<string, BatchIdentityRecord>()
+        await using IKafkaConsumer<string, BatchIdentityRecord> consumer = await Kafka.CreateConsumer<string, BatchIdentityRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"avro-poco-batch-header-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -279,10 +279,10 @@ public sealed class SchemaIdentityFramingIntegrationTests(
             .BuildAsync(cancellationToken);
         consumer.Subscribe(topic);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var batches = consumer.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator(cancellationToken);
+        await using IAsyncEnumerator<ConsumeBatch<string, BatchIdentityRecord>> batches = consumer.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator(cancellationToken);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        var consumed = batches.Current.Single();
+        ConsumeResult<string, BatchIdentityRecord> consumed = batches.Current.Single();
         await Assert.That(consumed.Value.Id).IsEqualTo(91);
         await Assert.That(consumed.Value.Name).IsEqualTo("batch-guid");
     }
@@ -294,28 +294,28 @@ public sealed class SchemaIdentityFramingIntegrationTests(
         SchemaIdDeserializerStrategy strategy,
         CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
-        using var producerRegistry = CreateRegistryClient();
-        using var consumerRegistry = CreateRegistryClient();
-        await using var serializer = BatchIdentityRecord.CreateAvroSerializer(
+        string topic = await testInfra.CreateTestTopicAsync();
+        using SchemaRegistryClient producerRegistry = CreateRegistryClient();
+        using SchemaRegistryClient consumerRegistry = CreateRegistryClient();
+        await using AvroPocoSchemaRegistrySerializer<BatchIdentityRecord, BatchIdentityRecord.AvroCodec> serializer = BatchIdentityRecord.CreateAvroSerializer(
             producerRegistry,
             new AvroSerializerConfig
             {
                 SchemaIdStrategy = SchemaIdSerializerStrategy.Header
             });
-        await using var deserializer = BatchIdentityRecord.CreateAvroDeserializer(
+        await using AvroPocoSchemaRegistryDeserializer<BatchIdentityRecord, BatchIdentityRecord.AvroCodec> deserializer = BatchIdentityRecord.CreateAvroDeserializer(
             consumerRegistry,
             new AvroDeserializerConfig
             {
                 SchemaIdStrategy = strategy
             });
 
-        await using var producer = await Kafka.CreateProducer<string, BatchIdentityRecord>()
+        await using IKafkaProducer<string, BatchIdentityRecord> producer = await Kafka.CreateProducer<string, BatchIdentityRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithValueSerializer(serializer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
-        await using var consumer = await Kafka.CreateShareConsumer<string, BatchIdentityRecord>()
+        await using IKafkaShareConsumer<string, BatchIdentityRecord> consumer = await Kafka.CreateShareConsumer<string, BatchIdentityRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"avro-poco-share-guid-{strategy}-{Guid.NewGuid():N}")
             .WithValueDeserializer(new RecordHeaderDeserializerDecorator<BatchIdentityRecord>(deserializer))
@@ -331,7 +331,7 @@ public sealed class SchemaIdentityFramingIntegrationTests(
             cancellationToken);
 
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var consumed in consumer.PollAsync(cancellation.Token))
+        await foreach (ShareConsumeResult<string, BatchIdentityRecord> consumed in consumer.PollAsync(cancellation.Token))
         {
             await Assert.That(consumed.Value.Id).IsEqualTo(92);
             await Assert.That(consumed.Value.Name).IsEqualTo("cold-share-guid");
@@ -396,7 +396,7 @@ public sealed class SchemaIdentityFramingIntegrationTests(
         IKafkaShareConsumer<TKey, TValue> consumer)
     {
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var polling = PollUntilCanceledAsync(consumer, cancellation.Token);
+        Task polling = PollUntilCanceledAsync(consumer, cancellation.Token);
 
         while (consumer.MemberId is null || consumer.Assignment.Count == 0)
         {
@@ -414,7 +414,7 @@ public sealed class SchemaIdentityFramingIntegrationTests(
     {
         try
         {
-            await foreach (var _ in consumer.PollAsync(cancellationToken))
+            await foreach (ShareConsumeResult<TKey, TValue> _ in consumer.PollAsync(cancellationToken))
             {
                 continue;
             }
@@ -429,7 +429,7 @@ public sealed class SchemaIdentityFramingIntegrationTests(
     {
         await Assert.That(headers.Count).IsGreaterThan(0);
         Dekaf.Serialization.Header? identityHeader = null;
-        for (var index = headers.Count - 1; index >= 0; index--)
+        for (int index = headers.Count - 1; index >= 0; index--)
         {
             if (headers[index].Key == SchemaIdentityHeaderNames.Value)
             {

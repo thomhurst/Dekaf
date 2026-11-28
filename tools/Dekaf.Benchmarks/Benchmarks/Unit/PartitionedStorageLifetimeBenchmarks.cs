@@ -26,7 +26,7 @@ public class PartitionedStorageLifetimeBenchmarks
         _pending.EagerParseAll();
         var batch = new ConsumeBatch<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>(
             _pending, Serializers.RawBytes, Serializers.RawBytes);
-        var enumerator = batch.GetEnumerator();
+        ConsumeBatch<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>.Enumerator enumerator = batch.GetEnumerator();
         enumerator.MoveNext();
         _record = enumerator.Current;
         _lane = new PartitionLane<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>(
@@ -57,7 +57,7 @@ public class PartitionedStorageLifetimeBenchmarks
     [Benchmark(OperationsPerInvoke = 1024)]
     public void QueueAndComplete()
     {
-        for (var index = 0; index < 1024; index++)
+        for (int index = 0; index < 1024; index++)
         {
             if (!_lane.TryEnqueue(_record, completionBatch: null))
             {
@@ -65,9 +65,9 @@ public class PartitionedStorageLifetimeBenchmarks
             }
         }
 
-        for (var index = 0; index < 1024; index++)
+        for (int index = 0; index < 1024; index++)
         {
-            if (!_lane.TryReadMessage(out var message))
+            if (!_lane.TryReadMessage(out ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> message))
             {
                 throw new InvalidOperationException("The queue lost a published record.");
             }
@@ -80,7 +80,7 @@ public class PartitionedStorageLifetimeBenchmarks
     public void QueueAndCompleteConcurrent()
     {
         _start.Set();
-        for (var index = 0; index < 1024; index++)
+        for (int index = 0; index < 1024; index++)
         {
             while (!_lane.TryEnqueue(_record, completionBatch: null))
             {
@@ -114,7 +114,7 @@ public class PartitionedStorageLifetimeBenchmarks
                 return;
             }
 
-            for (var index = 0; index < 1024; index++)
+            for (int index = 0; index < 1024; index++)
             {
                 ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> message;
                 while (!_lane.TryReadMessage(out message))

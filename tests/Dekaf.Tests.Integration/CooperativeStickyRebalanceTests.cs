@@ -13,9 +13,9 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task IncrementalAssign_AddPartitions_AllPartitionsAssigned()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -32,12 +32,12 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
         ]);
 
         // Produce to all 4 partitions
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -52,7 +52,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 4)
@@ -70,9 +70,9 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task IncrementalUnassign_RemovePartitions_RemainingPartitionsStillActive()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -91,12 +91,12 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
         ]);
 
         // Produce to partitions 0 and 1 only
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -111,7 +111,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 2)
@@ -133,10 +133,10 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
     [Arguments(true)]
     public async Task Unassign_WhileGroupSubscribed_ThrowsAndKeepsCoordinatorAssignment(bool incremental)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
         var listener = new TestRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -149,7 +149,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
             Partition = 0
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"incremental-unassign-subscribed-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -160,7 +160,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
 
         // Consuming the first record proves the member joined and received its assignment.
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
         await Assert.That(first).IsNotNull();
         await Assert.That(() => consumer.Assignment.Count)
             .Eventually(x => x.IsEqualTo(2), TimeSpan.FromSeconds(30));
@@ -190,7 +190,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
             Partition = 1
         }, CancellationToken.None);
 
-        var second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
         await Assert.That(second).IsNotNull();
         await Assert.That(second!.Value.Partition).IsEqualTo(1);
         await Assert.That(listener.RevokedCallCount).IsEqualTo(0);
@@ -199,18 +199,18 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task CooperativeRebalance_TwoConsumers_PartitionsRedistributed()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"coop-rebalance-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"coop-rebalance-{Guid.NewGuid():N}";
         var listener1 = new TestRebalanceListener();
         var listener2 = new TestRebalanceListener();
 
         // Produce messages to all partitions
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -223,7 +223,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
 
         // First consumer joins
         // The KIP-848 group coordinator assigns partitions incrementally on the server
-        await using var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -238,7 +238,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
         {
             try
             {
-                await foreach (var _ in consumer1.ConsumeAsync(cts1.Token))
+                await foreach (ConsumeResult<string, string> _ in consumer1.ConsumeAsync(cts1.Token))
                 {
                     // Keep consuming to drive rebalance state machine
                 }
@@ -251,7 +251,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
             .Eventually(x => x.IsGreaterThanOrEqualTo(1), TimeSpan.FromSeconds(30));
 
         // Second consumer joins the same group
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -266,7 +266,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
         {
             try
             {
-                await foreach (var _ in consumer2.ConsumeAsync(cts2.Token))
+                await foreach (ConsumeResult<string, string> _ in consumer2.ConsumeAsync(cts2.Token))
                 {
                     // Keep consuming to drive rebalance state machine
                 }
@@ -296,19 +296,19 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task CooperativeRebalance_WithPrefetch_DoesNotEmitRevokedPartitionRecordsAfterAssignmentChanges()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"prefetch-revoke-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"prefetch-revoke-{Guid.NewGuid():N}";
         var afterRebalanceMessages = new ConcurrentQueue<ConsumeResult<string, string>>();
-        var collectAfterRebalance = 0;
+        int collectAfterRebalance = 0;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var partition = 0; partition < 4; partition++)
+        for (int partition = 0; partition < 4; partition++)
         {
-            for (var i = 0; i < 80; i++)
+            for (int i = 0; i < 80; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -320,7 +320,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
             }
         }
 
-        await using var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -335,7 +335,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
         {
             try
             {
-                await foreach (var message in consumer1.ConsumeAsync(cts1.Token))
+                await foreach (ConsumeResult<string, string> message in consumer1.ConsumeAsync(cts1.Token))
                 {
                     if (Volatile.Read(ref collectAfterRebalance) != 0)
                     {
@@ -351,7 +351,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
         await Assert.That(() => consumer1.Assignment.ToArray().Count(tp => tp.Topic == topic))
             .Eventually(x => x.IsEqualTo(4), TimeSpan.FromSeconds(30));
 
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -366,7 +366,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
         {
             try
             {
-                await foreach (var _ in consumer2.ConsumeAsync(cts2.Token))
+                await foreach (ConsumeResult<string, string> _ in consumer2.ConsumeAsync(cts2.Token))
                 {
                 }
             }
@@ -390,9 +390,9 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
 
             Volatile.Write(ref collectAfterRebalance, 1);
 
-            foreach (var partition in retainedPartitions)
+            foreach (int partition in retainedPartitions)
             {
-                for (var i = 0; i < 10; i++)
+                for (int i = 0; i < 10; i++)
                 {
                     await producer.ProduceAsync(new ProducerMessage<string, string>
                     {
@@ -428,12 +428,12 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task OnPartitionsLost_ShortSessionTimeout_CallbackFires()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"partitions-lost-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"partitions-lost-{Guid.NewGuid():N}";
         var listener = new TestRebalanceListener();
 
         // Produce a message
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -445,7 +445,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
             Value = "value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)

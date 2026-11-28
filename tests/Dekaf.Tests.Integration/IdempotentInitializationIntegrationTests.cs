@@ -22,8 +22,8 @@ public sealed class IdempotentInitializationIntegrationTests(RackAwareKafkaConta
     public async Task InitializeAsync_FirstKnownBrokerOffline_ObtainsIdAndProduces(
         int dnsFailureMode, CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateReplicatedTopicAsync();
-        var bootstrapServers = kafka.BootstrapServers.Split(',');
+        string topic = await kafka.CreateReplicatedTopicAsync();
+        string[] bootstrapServers = kafka.BootstrapServers.Split(',');
         await using var pool = new ConnectionPool(
             "idempotent-init-failover",
             new ConnectionOptions
@@ -39,8 +39,8 @@ public sealed class IdempotentInitializationIntegrationTests(RackAwareKafkaConta
 
         // Cache the real cluster view, then stop exactly the broker initialization will
         // select first. Disabling background refresh keeps the stale view deterministic.
-        var firstBroker = metadata.Metadata.GetBrokers()[0];
-        var previousLeader = await kafka.GetPartitionLeaderIdAsync(topic, cancellationToken);
+        BrokerNode firstBroker = metadata.Metadata.GetBrokers()[0];
+        int previousLeader = await kafka.GetPartitionLeaderIdAsync(topic, cancellationToken);
         try
         {
             await kafka.StopBrokerAsync(firstBroker.NodeId, cancellationToken);
@@ -72,20 +72,20 @@ public sealed class IdempotentInitializationIntegrationTests(RackAwareKafkaConta
                 await Assert.That(metadata.Metadata.GetBrokers()[0].NodeId).IsEqualTo(firstBroker.NodeId);
                 await producer.InitializeAsync(cancellationToken);
                 await Assert.That(producer.RecordAccumulator.ProducerId).IsGreaterThanOrEqualTo(0L);
-                var result = await producer.ProduceAsync(topic, "cached-metadata", "first", cancellationToken);
+                RecordMetadata result = await producer.ProduceAsync(topic, "cached-metadata", "first", cancellationToken);
                 await Assert.That(result.Offset).IsEqualTo(0L);
             }
 
             // Also exercise the public builder's complete bootstrap + initialization path
             // against all original addresses while that broker is still offline.
-            await using var builtProducer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> builtProducer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(kafka.BootstrapServers)
                 .WithIdempotence(true)
                 .WithAcks(Acks.All)
                 .WithRequestTimeout(TimeSpan.FromSeconds(5))
                 .WithDeliveryTimeout(TimeSpan.FromSeconds(45))
                 .BuildAsync(cancellationToken);
-            var builtResult = await builtProducer.ProduceAsync(topic, "build-async", "second", cancellationToken);
+            RecordMetadata builtResult = await builtProducer.ProduceAsync(topic, "build-async", "second", cancellationToken);
             await Assert.That(builtResult.Offset).IsEqualTo(1L);
         }
         finally

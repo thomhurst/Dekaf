@@ -80,7 +80,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
                 "Fault injection supports one or three brokers.");
         }
 
-        var network = new NetworkBuilder()
+        INetwork network = new NetworkBuilder()
             .WithName($"kafka-fault-{Guid.NewGuid():N}")
             .Build();
         await network.CreateAsync(cancellationToken).ConfigureAwait(false);
@@ -100,14 +100,14 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
             toxiproxyConnection = new Connection(
                 toxiproxyContainer.Hostname,
                 toxiproxyContainer.GetMappedPublicPort(ToxiproxyBuilder.ToxiproxyControlPort));
-            var toxiproxyClient = toxiproxyConnection.Client();
+            Client toxiproxyClient = toxiproxyConnection.Client();
             var proxies = new List<Proxy>(brokerCount);
             var bootstrapEndpoints = new List<string>(brokerCount);
 
-            for (var nodeId = 1; nodeId <= brokerCount; nodeId++)
+            for (int nodeId = 1; nodeId <= brokerCount; nodeId++)
             {
-                var proxyPort = checked((ushort)(ToxiproxyBuilder.FirstProxiedPort + nodeId - 1));
-                var proxy = await toxiproxyClient.AddAsync(new Proxy
+                ushort proxyPort = checked((ushort)(ToxiproxyBuilder.FirstProxiedPort + nodeId - 1));
+                Proxy proxy = await toxiproxyClient.AddAsync(new Proxy
                 {
                     Name = $"kafka-{nodeId}",
                     Enabled = true,
@@ -120,19 +120,19 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
                     $"{toxiproxyContainer.Hostname}:{toxiproxyContainer.GetMappedPublicPort(proxyPort)}");
             }
 
-            var advertisedHost = toxiproxyContainer.Hostname;
-            var quorumVoters = string.Join(",",
+            string advertisedHost = toxiproxyContainer.Hostname;
+            string quorumVoters = string.Join(",",
                 Enumerable.Range(1, brokerCount).Select(nodeId => $"{nodeId}@kafka-{nodeId}:{ControllerPort}"));
-            var replicationFactor = Math.Min(3, brokerCount);
-            var minInSyncReplicas = brokerCount == 1 ? 1 : 2;
+            int replicationFactor = Math.Min(3, brokerCount);
+            int minInSyncReplicas = brokerCount == 1 ? 1 : 2;
 
-            for (var nodeId = 1; nodeId <= brokerCount; nodeId++)
+            for (int nodeId = 1; nodeId <= brokerCount; nodeId++)
             {
-                var hostname = $"kafka-{nodeId}";
-                var proxyPort = checked((ushort)(ToxiproxyBuilder.FirstProxiedPort + nodeId - 1));
-                var mappedProxyPort = toxiproxyContainer.GetMappedPublicPort(proxyPort);
+                string hostname = $"kafka-{nodeId}";
+                ushort proxyPort = checked((ushort)(ToxiproxyBuilder.FirstProxiedPort + nodeId - 1));
+                ushort mappedProxyPort = toxiproxyContainer.GetMappedPublicPort(proxyPort);
 
-                var broker = new ContainerBuilder(KafkaEnvironment.KafkaImage)
+                IContainer broker = new ContainerBuilder(KafkaEnvironment.KafkaImage)
                     .WithName($"{hostname}-fault-{Guid.NewGuid():N}")
                     .WithHostname(hostname)
                     .WithNetwork(network)
@@ -165,7 +165,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
             await Task.WhenAll(brokers.Select(broker => broker.StartAsync(cancellationToken)))
                 .ConfigureAwait(false);
 
-            var bootstrapServers = string.Join(",", bootstrapEndpoints);
+            string bootstrapServers = string.Join(",", bootstrapEndpoints);
             await WaitForClusterAsync(bootstrapServers, brokerCount, TimeSpan.FromMinutes(2), cancellationToken)
                 .ConfigureAwait(false);
 
@@ -186,7 +186,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         {
             dockerClient?.Dispose();
             toxiproxyConnection?.Dispose();
-            foreach (var broker in brokers)
+            foreach (IContainer broker in brokers)
             {
                 try
                 {
@@ -211,8 +211,8 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
 
     internal async Task CreateTopicAsync(string topic, int partitionCount, CancellationToken cancellationToken)
     {
-        var replicationFactor = (short)Math.Min(3, BrokerCount);
-        await using var admin = Kafka.CreateAdminClient()
+        short replicationFactor = (short)Math.Min(3, BrokerCount);
+        await using Admin.IAdminClient admin = Kafka.CreateAdminClient()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(BootstrapServers)
             .WithClientId("fault-injection-admin")
@@ -293,9 +293,9 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
                     break;
 
                 case FaultWindowKind.LatencyAndBandwidth:
-                    foreach (var direction in new[] { ToxicDirection.UpStream, ToxicDirection.DownStream })
+                    foreach (ToxicDirection direction in new[] { ToxicDirection.UpStream, ToxicDirection.DownStream })
                     {
-                        var suffix = direction == ToxicDirection.UpStream ? "upstream" : "downstream";
+                        string suffix = direction == ToxicDirection.UpStream ? "upstream" : "downstream";
                         await AddToEveryProxyAsync(() => new LatencyToxic
                         {
                             Name = $"latency-{suffix}",
@@ -334,7 +334,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(faultActivated);
-        var broker = GetBroker(nodeId);
+        IContainer broker = GetBroker(nodeId);
         Console.WriteLine($"  SIGKILL broker {nodeId}");
         await _dockerClient.Containers.KillContainerAsync(
             broker.Id,
@@ -364,8 +364,8 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
             throw new InvalidOperationException("Leader-election fault requires three brokers.");
         }
 
-        var previousLeader = GetLeaderNodeId(topic, partition: 0);
-        var broker = GetBroker(previousLeader);
+        int previousLeader = GetLeaderNodeId(topic, partition: 0);
+        IContainer broker = GetBroker(previousLeader);
         Console.WriteLine($"  Controlled stop of partition-0 leader broker {previousLeader}");
         await broker.StopAsync(cancellationToken).ConfigureAwait(false);
         faultActivated();
@@ -393,10 +393,10 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
             throw new InvalidOperationException("Rolling restart requires three brokers.");
         }
 
-        var activated = false;
-        for (var nodeId = 1; nodeId <= BrokerCount; nodeId++)
+        bool activated = false;
+        for (int nodeId = 1; nodeId <= BrokerCount; nodeId++)
         {
-            var broker = GetBroker(nodeId);
+            IContainer broker = GetBroker(nodeId);
             Console.WriteLine($"  Rolling stop broker {nodeId}");
             await broker.StopAsync(cancellationToken).ConfigureAwait(false);
             if (!activated)
@@ -419,16 +419,16 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
 
     internal async Task WaitForTopicHealthyAsync(string topic, CancellationToken cancellationToken)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(2);
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromMinutes(2);
         Exception? lastError = null;
-        using var admin = CreateMetadataClient(BootstrapServers);
+        using ConfluentAdminClient admin = CreateMetadataClient(BootstrapServers);
         while (DateTime.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var metadata = admin.GetMetadata(topic, TimeSpan.FromSeconds(5));
-                var topicMetadata = metadata.Topics.SingleOrDefault(candidate => candidate.Topic == topic);
+                Confluent.Kafka.Metadata metadata = admin.GetMetadata(topic, TimeSpan.FromSeconds(5));
+                TopicMetadata? topicMetadata = metadata.Topics.SingleOrDefault(candidate => candidate.Topic == topic);
                 if (topicMetadata is not null
                     && !topicMetadata.Error.IsError
                     && topicMetadata.Partitions.Count > 0
@@ -454,9 +454,9 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
     private async Task AddToEveryProxyAsync<T>(Func<T> toxicFactory, CancellationToken cancellationToken)
         where T : ToxicBase
     {
-        foreach (var proxy in _proxies)
+        foreach (Proxy proxy in _proxies)
         {
-            var toxic = toxicFactory();
+            T toxic = toxicFactory();
             await ExecuteToxiproxyToxicAddAsync(
                 proxy,
                 toxic,
@@ -466,7 +466,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
 
     private async Task SetAllProxiesEnabledAsync(bool enabled, CancellationToken cancellationToken)
     {
-        foreach (var proxy in _proxies)
+        foreach (Proxy proxy in _proxies)
         {
             proxy.Enabled = enabled;
             await ExecuteToxiproxyControlPlaneAsync(
@@ -485,7 +485,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         // chain order and hit that three attempts in a row with three proxies. Taking the
         // bandwidth toxic out first lets the rest flush at once. A removal that timed out but
         // still completed is recognised on the retry by the toxic being gone.
-        foreach (var proxy in _proxies)
+        foreach (Proxy proxy in _proxies)
         {
             IEnumerable<ToxicBase> toxics = [];
             await ExecuteToxiproxyControlPlaneAsync(
@@ -493,9 +493,9 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
                 async () => toxics = await proxy.GetAllToxicsAsync().ConfigureAwait(false),
                 CancellationToken.None).ConfigureAwait(false);
 
-            foreach (var toxic in toxics.Reverse())
+            foreach (ToxicBase toxic in toxics.Reverse())
             {
-                var toxicName = toxic.Name;
+                string toxicName = toxic.Name;
                 await ExecuteToxiproxyControlPlaneAsync(
                     $"remove toxic '{toxicName}' from proxy '{proxy.Name}'",
                     () => proxy.RemoveToxicAsync(toxicName),
@@ -527,9 +527,9 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);
         ArgumentNullException.ThrowIfNull(action);
 
-        var delay = retryDelay ?? ToxiproxyControlPlaneRetryDelay;
-        var verifyApplicationBeforeRetry = false;
-        for (var attempt = 1; attempt <= ToxiproxyControlPlaneMaxAttempts; attempt++)
+        TimeSpan delay = retryDelay ?? ToxiproxyControlPlaneRetryDelay;
+        bool verifyApplicationBeforeRetry = false;
+        for (int attempt = 1; attempt <= ToxiproxyControlPlaneMaxAttempts; attempt++)
         {
             try
             {
@@ -584,10 +584,10 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         string toxicName,
         CancellationToken cancellationToken)
     {
-        var toxics = await proxy.GetAllToxicsAsync()
+        IEnumerable<ToxicBase> toxics = await proxy.GetAllToxicsAsync()
             .WaitAsync(cancellationToken)
             .ConfigureAwait(false);
-        foreach (var toxic in toxics)
+        foreach (ToxicBase toxic in toxics)
         {
             if (string.Equals(toxic.Name, toxicName, StringComparison.Ordinal))
             {
@@ -621,14 +621,14 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
 
     private int GetLeaderNodeId(string topic, int partition)
     {
-        using var admin = CreateMetadataClient(BootstrapServers);
+        using ConfluentAdminClient admin = CreateMetadataClient(BootstrapServers);
         return GetLeaderNodeId(admin, topic, partition);
     }
 
     private static int GetLeaderNodeId(ConfluentAdminClient admin, string topic, int partition)
     {
-        var metadata = admin.GetMetadata(topic, TimeSpan.FromSeconds(10));
-        var topicMetadata = metadata.Topics.Single(candidate => candidate.Topic == topic);
+        Confluent.Kafka.Metadata metadata = admin.GetMetadata(topic, TimeSpan.FromSeconds(10));
+        TopicMetadata topicMetadata = metadata.Topics.Single(candidate => candidate.Topic == topic);
         return topicMetadata.Partitions.Single(candidate => candidate.PartitionId == partition).Leader;
     }
 
@@ -637,14 +637,14 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         int previousLeader,
         CancellationToken cancellationToken)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(1);
-        using var admin = CreateMetadataClient(BootstrapServers);
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromMinutes(1);
+        using ConfluentAdminClient admin = CreateMetadataClient(BootstrapServers);
         while (DateTime.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var leader = GetLeaderNodeId(admin, topic, partition: 0);
+                int leader = GetLeaderNodeId(admin, topic, partition: 0);
                 if (leader > 0 && leader != previousLeader)
                 {
                     Console.WriteLine($"  Partition-0 leader moved {previousLeader} -> {leader}");
@@ -667,15 +667,15 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
-        var deadline = DateTime.UtcNow + timeout;
+        DateTime deadline = DateTime.UtcNow + timeout;
         Exception? lastError = null;
-        using var admin = CreateMetadataClient(bootstrapServers);
+        using ConfluentAdminClient admin = CreateMetadataClient(bootstrapServers);
         while (DateTime.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var metadata = admin.GetMetadata(TimeSpan.FromSeconds(5));
+                Confluent.Kafka.Metadata metadata = admin.GetMetadata(TimeSpan.FromSeconds(5));
                 if (metadata.Brokers.Count >= expectedBrokerCount)
                 {
                     return;
@@ -721,7 +721,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
             errors.Add(ex);
         }
 
-        foreach (var broker in _brokers)
+        foreach (IContainer broker in _brokers)
         {
             try
             {

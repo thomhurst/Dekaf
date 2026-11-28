@@ -20,9 +20,9 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
     [Arguments(CompressionType.Snappy)]
     public async Task Compression_AboveProducerPoolCap_RoundTrips(CompressionType compression)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var value = new string('x', 5 * 1024 * 1024);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string value = new string('x', 5 * 1024 * 1024);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseCompression(compression)
             .WithMaxRequestSize(8 * 1024 * 1024)
@@ -36,7 +36,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
             Value = value
         });
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"compression-pool-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -44,7 +44,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
             .BuildAsync();
         consumer.Subscribe(topic);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo(value);
     }
@@ -52,24 +52,24 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
     [Test]
     public async Task MixedCompressionTypes_SameTopic_ConsumerHandlesAll()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         // Produce messages with Gzip compression
-        await using var gzipProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> gzipProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseGzipCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages with Zstd compression
-        await using var zstdProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> zstdProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseZstdCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Send messages with Gzip
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await gzipProducer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -83,7 +83,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
         await gzipProducer.FlushWithTimeoutAsync();
 
         // Send messages with Zstd
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await zstdProducer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -96,7 +96,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
         await zstdProducer.FlushWithTimeoutAsync();
 
         // Consumer should handle both compression types transparently
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"mixed-compression-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -107,7 +107,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 10)
@@ -119,16 +119,16 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
         await Assert.That(messages).Count().IsEqualTo(10);
 
         // Verify all Gzip messages are present and correct
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
-            var gzipMsg = messages.First(m => m.Key == $"gzip-{i}");
+            ConsumeResult<string, string> gzipMsg = messages.First(m => m.Key == $"gzip-{i}");
             await Assert.That(gzipMsg.Value).IsEqualTo($"gzip-value-{i}");
         }
 
         // Verify all Zstd messages are present and correct
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
-            var zstdMsg = messages.First(m => m.Key == $"zstd-{i}");
+            ConsumeResult<string, string> zstdMsg = messages.First(m => m.Key == $"zstd-{i}");
             await Assert.That(zstdMsg.Value).IsEqualTo($"zstd-value-{i}");
         }
     }
@@ -136,23 +136,23 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
     [Test]
     public async Task CompressedAndUncompressed_SameTopic_ConsumerHandlesAll()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         // Producer without compression
-        await using var plainProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> plainProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Producer with Gzip compression
-        await using var gzipProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> gzipProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseGzipCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Send uncompressed messages
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await plainProducer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -165,7 +165,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
         await plainProducer.FlushWithTimeoutAsync();
 
         // Send compressed messages
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await gzipProducer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -178,7 +178,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
         await gzipProducer.FlushWithTimeoutAsync();
 
         // Consumer should handle both compressed and uncompressed batches
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"mixed-plain-compressed-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -189,7 +189,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 10)
@@ -201,16 +201,16 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
         await Assert.That(messages).Count().IsEqualTo(10);
 
         // Verify uncompressed messages
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
-            var plainMsg = messages.First(m => m.Key == $"plain-{i}");
+            ConsumeResult<string, string> plainMsg = messages.First(m => m.Key == $"plain-{i}");
             await Assert.That(plainMsg.Value).IsEqualTo($"plain-value-{i}");
         }
 
         // Verify compressed messages
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
-            var gzipMsg = messages.First(m => m.Key == $"gzip-{i}");
+            ConsumeResult<string, string> gzipMsg = messages.First(m => m.Key == $"gzip-{i}");
             await Assert.That(gzipMsg.Value).IsEqualTo($"gzip-value-{i}");
         }
     }
@@ -218,24 +218,24 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
     [Test]
     public async Task AllCodecsRegistered_ConsumerReadsAnyCompression()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         // Create producers for each proven compression type plus uncompressed.
         // Gzip and Zstd are validated by existing integration tests.
         // Uncompressed is included to verify mixed-codec consumption in one consumer session.
-        await using var gzipProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> gzipProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseGzipCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        await using var zstdProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> zstdProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseZstdCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        await using var plainProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> plainProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -266,7 +266,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
         await plainProducer.FlushWithTimeoutAsync();
 
         // A single consumer with all codecs registered should read all messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"all-codecs-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -277,7 +277,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 3)
@@ -297,10 +297,10 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
     [Test]
     public async Task LargeCompressedBatch_ConsumerDecompressesSuccessfully()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int messageCount = 200;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseZstdCompression()
             .WithLinger(TimeSpan.FromMilliseconds(50)) // Encourage batching
@@ -309,7 +309,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
 
         // Produce many messages to create large compressed batches
         var pendingTasks = new List<ValueTask<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -319,14 +319,14 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
             }, CancellationToken.None));
         }
 
-        foreach (var task in pendingTasks)
+        foreach (ValueTask<RecordMetadata> task in pendingTasks)
         {
             await task;
         }
 
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"large-batch-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -337,7 +337,7 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -350,9 +350,9 @@ public sealed class MixedCompressionTests(KafkaTestContainer kafka) : KafkaInteg
 
         // Verify all messages were decompressed correctly
         var messagesByKey = messages.ToDictionary(m => m.Key!, m => m.Value);
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var key = $"large-batch-{i}";
+            string key = $"large-batch-{i}";
             await Assert.That(messagesByKey.ContainsKey(key)).IsTrue();
             await Assert.That(messagesByKey[key]).StartsWith($"compressed-payload-{i}-");
             await Assert.That(messagesByKey[key].Length).IsEqualTo($"compressed-payload-{i}-".Length + 500);

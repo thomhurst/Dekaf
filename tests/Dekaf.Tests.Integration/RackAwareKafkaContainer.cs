@@ -57,7 +57,7 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         _brokers[1] = CreateBroker(nodeId: 2, rack: GetRack(2), externalPort: _hostPorts[1]);
         _brokers[2] = CreateBroker(nodeId: 3, rack: GetRack(3), externalPort: _hostPorts[2]);
 
-        var initiallyStartedBrokerIds = InitiallyStartedBrokerIds;
+        IReadOnlyList<int> initiallyStartedBrokerIds = InitiallyStartedBrokerIds;
         await Task.WhenAll(initiallyStartedBrokerIds.Select(nodeId => GetBroker(nodeId).StartAsync()))
             .ConfigureAwait(false);
         await WaitForClusterAsync(initiallyStartedBrokerIds.Count).ConfigureAwait(false);
@@ -71,14 +71,14 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
 
     private async ValueTask DisposeClusterAttemptAsync()
     {
-        var brokers = _brokers;
-        var network = _network;
+        IContainer[] brokers = _brokers;
+        INetwork? network = _network;
         _brokers = [];
         _network = null;
         _hostPorts = [];
 
         Exception? firstError = null;
-        foreach (var broker in brokers.AsEnumerable().Reverse())
+        foreach (IContainer broker in brokers.AsEnumerable().Reverse())
         {
             try
             {
@@ -135,8 +135,8 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
     public async Task<string> CreateTopicWithRemoteLeaderAndLocalFollowerAsync(int partitionCount = 1)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(partitionCount, 1);
-        var topic = $"rack-aware-{Guid.NewGuid():N}";
-        await using var admin = CreateAdminClient();
+        string topic = $"rack-aware-{Guid.NewGuid():N}";
+        await using IAdminClient admin = CreateAdminClient();
         var assignments = Enumerable.Range(0, partitionCount)
             .ToDictionary(static partition => partition, static _ => (IReadOnlyList<int>)[1, 2]);
 
@@ -160,8 +160,8 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
 
     public async Task<string> CreateReplicatedTopicAsync(int minInSyncReplicas = 2)
     {
-        var topic = $"replicated-{Guid.NewGuid():N}";
-        await using var admin = CreateAdminClient();
+        string topic = $"replicated-{Guid.NewGuid():N}";
+        await using IAdminClient admin = CreateAdminClient();
 
         await CreateUniqueTopicAsync(
             admin,
@@ -198,8 +198,8 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(excludedLeaderId));
         }
 
-        var topic = $"distributed-{Guid.NewGuid():N}";
-        var eligibleLeaders = Enumerable.Range(1, 3)
+        string topic = $"distributed-{Guid.NewGuid():N}";
+        int[] eligibleLeaders = Enumerable.Range(1, 3)
             .Where(nodeId => nodeId != excludedLeaderId)
             .ToArray();
         var assignments = Enumerable.Range(0, partitionCount)
@@ -207,10 +207,10 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
                 static partition => partition,
                 partition =>
                 {
-                    var leader = eligibleLeaders[partition % eligibleLeaders.Length];
+                    int leader = eligibleLeaders[partition % eligibleLeaders.Length];
                     return (IReadOnlyList<int>)[leader, .. Enumerable.Range(1, 3).Where(id => id != leader)];
                 });
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
 
         await CreateUniqueTopicAsync(
             admin,
@@ -261,24 +261,24 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
             AllowAutoTopicCreation = false
         };
 
-        foreach (var nodeId in AllBrokerNodeIds)
+        foreach (int nodeId in AllBrokerNodeIds)
         {
             if (GetBroker(nodeId).State != TestcontainersStates.Running)
             {
                 continue;
             }
 
-            var port = _hostPorts[nodeId - 1];
+            int port = _hostPorts[nodeId - 1];
             _ = await PollUntilAsync(
                 async token =>
                 {
-                    var connection = await pool.GetConnectionAsync("127.0.0.1", port, token)
+                    IKafkaConnection connection = await pool.GetConnectionAsync("127.0.0.1", port, token)
                         .ConfigureAwait(false);
-                    var response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
+                    MetadataResponse response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
                         request,
                         MetadataRequest.HighestSupportedVersion,
                         token).ConfigureAwait(false);
-                    var metadata = response.Topics.FirstOrDefault(
+                    TopicMetadata? metadata = response.Topics.FirstOrDefault(
                         candidate => string.Equals(candidate.Name, topic, StringComparison.Ordinal));
                     return metadata is { ErrorCode: ErrorCode.None }
                         && metadata.Partitions.Count == expectedPartitionCount
@@ -346,17 +346,17 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
             loggerFactory: null);
         Exception? lastFailure = null;
 
-        for (var attempt = 0; attempt < 60; attempt++)
+        for (int attempt = 0; attempt < 60; attempt++)
         {
-            foreach (var port in _hostPorts)
+            foreach (int port in _hostPorts)
             {
                 try
                 {
-                    var connection = await pool.GetConnectionAsync(
+                    IKafkaConnection connection = await pool.GetConnectionAsync(
                         "127.0.0.1",
                         port,
                         cancellationToken).ConfigureAwait(false);
-                    var response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
+                    FindCoordinatorResponse response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                         new FindCoordinatorRequest
                         {
                             Key = key,
@@ -364,7 +364,7 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
                         },
                         FindCoordinatorRequest.HighestSupportedVersion,
                         cancellationToken).ConfigureAwait(false);
-                    var coordinator = response.Coordinators.SingleOrDefault();
+                    Coordinator? coordinator = response.Coordinators.SingleOrDefault();
                     if (coordinator is not null && coordinator.ErrorCode == ErrorCode.None)
                     {
                         return coordinator.NodeId;
@@ -392,10 +392,10 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         string groupId,
         CancellationToken cancellationToken = default)
     {
-        await using var admin = CreateAdminClient();
-        var groups = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken)
+        await using IAdminClient admin = CreateAdminClient();
+        IReadOnlyDictionary<string, GroupDescription> groups = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken)
             .ConfigureAwait(false);
-        if (!groups.TryGetValue(groupId, out var group) || group.CoordinatorId is not { } coordinatorId)
+        if (!groups.TryGetValue(groupId, out GroupDescription? group) || group.CoordinatorId is not { } coordinatorId)
         {
             throw new InvalidOperationException(
                 $"DescribeConsumerGroups did not return a coordinator for group '{groupId}'.");
@@ -418,8 +418,8 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
 
     public async Task<string> CreateUncleanElectionTopicAsync()
     {
-        var topic = $"unclean-election-{Guid.NewGuid():N}";
-        await using var admin = CreateAdminClient();
+        string topic = $"unclean-election-{Guid.NewGuid():N}";
+        await using IAdminClient admin = CreateAdminClient();
 
         await CreateUniqueTopicAsync(
             admin,
@@ -447,8 +447,8 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         string topic,
         CancellationToken cancellationToken = default)
     {
-        await using var admin = CreateAdminClient();
-        var descriptions = await admin.DescribeTopicsAsync([topic], cancellationToken).ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
+        IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], cancellationToken).ConfigureAwait(false);
         return descriptions[topic].Partitions.Single().LeaderId;
     }
 
@@ -465,8 +465,8 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
     /// </summary>
     public async Task KillBrokerAsync(int nodeId, CancellationToken cancellationToken = default)
     {
-        var broker = GetBroker(nodeId);
-        using var dockerClient = new DockerClientBuilder().Build();
+        IContainer broker = GetBroker(nodeId);
+        using DockerClient dockerClient = new DockerClientBuilder().Build();
         await dockerClient.Containers.KillContainerAsync(
             broker.Id,
             new ContainerKillParameters { Signal = "SIGKILL" },
@@ -490,7 +490,7 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         int nodeId,
         CancellationToken cancellationToken = default)
     {
-        var broker = GetBroker(nodeId);
+        IContainer broker = GetBroker(nodeId);
         if (broker.State == TestcontainersStates.Running)
         {
             return;
@@ -533,8 +533,8 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         _ = await PollUntilAsync(
             async token =>
             {
-                await using var admin = CreateAdminClient();
-                var descriptions = await admin.DescribeTopicsAsync([topic], token).ConfigureAwait(false);
+                await using IAdminClient admin = CreateAdminClient();
+                IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], token).ConfigureAwait(false);
                 // Every partition must restore its replicas; the smallest ISR decides.
                 return descriptions[topic].Partitions.Min(static partition => partition.IsrNodes.Count);
             },
@@ -547,7 +547,7 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
 
     private IContainer CreateBroker(int nodeId, string rack, int externalPort)
     {
-        var brokerAlias = BrokerAlias(nodeId);
+        string brokerAlias = BrokerAlias(nodeId);
 
         return new ContainerBuilder(Image)
             .WithName($"dekaf-rack-{_resourceSuffix}-{brokerAlias}")
@@ -562,15 +562,15 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
 
     private async ValueTask RecreateBrokerAsync(int nodeId)
     {
-        var brokerIndex = nodeId - 1;
-        var broker = GetBroker(nodeId);
+        int brokerIndex = nodeId - 1;
+        IContainer broker = GetBroker(nodeId);
         try
         {
             await broker.DisposeAsync().ConfigureAwait(false);
         }
         finally
         {
-            var externalPort = GetFreeTcpPorts(1)[0];
+            int externalPort = GetFreeTcpPorts(1)[0];
             _hostPorts[brokerIndex] = externalPort;
             _brokers[brokerIndex] = CreateBroker(nodeId, GetRack(nodeId), externalPort);
         }
@@ -578,7 +578,7 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
 
     private static IReadOnlyDictionary<string, string> CreateBrokerEnvironment(int nodeId, string rack, int externalPort)
     {
-        var environment = CreateBaseBrokerEnvironment(nodeId, rack, externalPort);
+        Dictionary<string, string> environment = CreateBaseBrokerEnvironment(nodeId, rack, externalPort);
         if (SupportsShareGroups)
         {
             // Share groups (KIP-932), so share-consumer tests can move partition leadership.
@@ -635,8 +635,8 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         _ = await PollUntilAsync(
             async token =>
             {
-                await using var admin = CreateAdminClient();
-                var cluster = await admin.DescribeClusterAsync(token).ConfigureAwait(false);
+                await using IAdminClient admin = CreateAdminClient();
+                ClusterDescription cluster = await admin.DescribeClusterAsync(token).ConfigureAwait(false);
                 return cluster.Nodes.Count;
             },
             isComplete: nodeCount => nodeCount == expectedBrokerCount,
@@ -664,12 +664,12 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         _ = await PollUntilAsync(
             async token =>
             {
-                var descriptions = await admin.DescribeTopicsAsync([topic], token).ConfigureAwait(false);
+                IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], token).ConfigureAwait(false);
                 return descriptions[topic].Partitions;
             },
             partitions => partitions.Count == expectedAssignments.Count
                 && partitions.All(partition =>
-                    expectedAssignments.TryGetValue(partition.PartitionIndex, out var expectedReplicas)
+                    expectedAssignments.TryGetValue(partition.PartitionIndex, out IReadOnlyList<int>? expectedReplicas)
                     && (expectedLeaderId is null || partition.LeaderId == expectedLeaderId)
                     && expectedReplicas.Contains(partition.LeaderId)
                     && partition.ReplicaNodes.SequenceEqual(expectedReplicas)
@@ -689,8 +689,8 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         _ = await PollUntilAsync(
             async token =>
             {
-                var descriptions = await admin.DescribeTopicsAsync([topic], token).ConfigureAwait(false);
-                var partition = descriptions[topic].Partitions.Single();
+                IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], token).ConfigureAwait(false);
+                Metadata.PartitionInfo partition = descriptions[topic].Partitions.Single();
                 return partition.LeaderId == 1
                     && partition.ReplicaNodes.SequenceEqual(expectedReplicas)
                     && expectedReplicas.All(partition.IsrNodes.Contains);
@@ -711,12 +711,12 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         Exception? lastError = null;
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var result = await probeAsync(cancellationToken).ConfigureAwait(false);
+                T? result = await probeAsync(cancellationToken).ConfigureAwait(false);
                 if (isComplete(result))
                 {
                     return result;
@@ -754,7 +754,7 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         var listeners = new TcpListener[count];
         try
         {
-            for (var i = 0; i < count; i++)
+            for (int i = 0; i < count; i++)
             {
                 listeners[i] = new TcpListener(IPAddress.Loopback, 0);
                 listeners[i].Start();
@@ -766,7 +766,7 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
         }
         finally
         {
-            foreach (var listener in listeners)
+            foreach (TcpListener listener in listeners)
             {
                 listener?.Stop();
             }

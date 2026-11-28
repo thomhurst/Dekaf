@@ -19,12 +19,12 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
 
     public async Task<StressTestResult> RunAsync(StressTestOptions options, CancellationToken cancellationToken)
     {
-        var messageValue = new string('x', options.MessageSizeBytes);
-        var runId = $"tx-{Guid.NewGuid():N}";
+        string messageValue = new string('x', options.MessageSizeBytes);
+        string runId = $"tx-{Guid.NewGuid():N}";
         var throughput = new ThroughputTracker();
-        var startedAt = DateTime.UtcNow;
+        DateTime startedAt = DateTime.UtcNow;
 
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(options.BootstrapServers)
             .WithClientId("stress-producer-transactional-dekaf")
@@ -43,7 +43,7 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
         };
 
         StressTestHelpers.ConfigureProducerDeliveryDiagnostics(builder, options);
-        var producer = await builder.BuildAsync(cancellationToken).ConfigureAwait(false);
+        IKafkaProducer<string, string> producer = await builder.BuildAsync(cancellationToken).ConfigureAwait(false);
         await producer.InitTransactionsAsync(cancellationToken).ConfigureAwait(false);
         await WarmUpAsync(producer, options.Topic, cancellationToken).ConfigureAwait(false);
         StressTestHelpers.ResetProducerDeliveryDiagnostics(producer);
@@ -64,28 +64,28 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
 
         throughput.Start();
         var progress = new PeriodicProgressReporter(throughput);
-        var samplerTask = StressTestHelpers.RunSamplerAsync(throughput, runCts.Token);
-        var resourceMonitorTask = StressTestHelpers.RunResourceMonitorAsync(runCts.Token);
-        var committedMessages = 0L;
-        var abortedMessages = 0L;
-        var failedCommitMessages = 0L;
-        var transactionIndex = 0L;
+        Task samplerTask = StressTestHelpers.RunSamplerAsync(throughput, runCts.Token);
+        Task resourceMonitorTask = StressTestHelpers.RunResourceMonitorAsync(runCts.Token);
+        long committedMessages = 0L;
+        long abortedMessages = 0L;
+        long failedCommitMessages = 0L;
+        long transactionIndex = 0L;
 
         while (!runCts.IsCancellationRequested)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var shouldCommit = transactionIndex % AbortEveryTransactions != AbortEveryTransactions - 1;
-            var transactionAccepted = 0L;
-            await using var transaction = producer.BeginTransaction();
+            bool shouldCommit = transactionIndex % AbortEveryTransactions != AbortEveryTransactions - 1;
+            long transactionAccepted = 0L;
+            await using ITransaction<string, string> transaction = producer.BeginTransaction();
 
             try
             {
-                for (var recordIndex = 0; recordIndex < RecordsPerTransaction; recordIndex++)
+                for (int recordIndex = 0; recordIndex < RecordsPerTransaction; recordIndex++)
                 {
-                    var ordinal = shouldCommit
+                    long ordinal = shouldCommit
                         ? committedMessages + transactionAccepted
                         : abortedMessages + transactionAccepted;
-                    var key = shouldCommit
+                    string key = shouldCommit
                         ? TransactionalSequenceOracle.CommittedKey(runId, ordinal)
                         : TransactionalSequenceOracle.AbortedKey(runId, ordinal);
 
@@ -156,16 +156,16 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
             $"failedCommitAborts={failedCommitMessages:N0}, transactions={transactionIndex:N0}");
         StressTestHelpers.LogResourceUsage("Final");
 
-        var sentinelsCommitted = await CommitPartitionSentinelsAsync(
+        bool sentinelsCommitted = await CommitPartitionSentinelsAsync(
             producer,
             options,
             runId,
             throughput,
             cancellationToken).ConfigureAwait(false);
-        var producerDiagnostics = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options);
+        ProducerDeliveryDiagnosticsSnapshot? producerDiagnostics = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options);
         await DisposeProducerAsync(producer, throughput).ConfigureAwait(false);
 
-        var verification = await VerifyReadCommittedAsync(
+        TransactionVerificationSnapshot verification = await VerifyReadCommittedAsync(
             options,
             runId,
             throughput.MessageCount,
@@ -208,7 +208,7 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
         CancellationToken cancellationToken)
     {
         Console.WriteLine("  Warming up Dekaf transactional producer...");
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync(topic, "transactional-warmup", "warmup", cancellationToken)
             .ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -223,8 +223,8 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
     {
         try
         {
-            await using var transaction = producer.BeginTransaction();
-            for (var partition = 0; partition < options.Partitions; partition++)
+            await using ITransaction<string, string> transaction = producer.BeginTransaction();
+            for (int partition = 0; partition < options.Partitions; partition++)
             {
                 await transaction.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -284,12 +284,12 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
 
         var verificationProgress = new ThroughputTracker();
         verificationProgress.Start();
-        using var verificationWatchdog = options.ProgressWatchdog.Track(
+        using IDisposable verificationWatchdog = options.ProgressWatchdog.Track(
             verificationProgress,
             client: "Dekaf",
             scenario: "producer-transactional-read-committed-verification");
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(options.BootstrapServers)
             .WithClientId("stress-transaction-verifier")
@@ -297,18 +297,18 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
             .WithIsolationLevel(IsolationLevel.ReadCommitted)
             .BuildAsync(cancellationToken).ConfigureAwait(false);
 
-        var partitions = Enumerable.Range(0, options.Partitions)
+        TopicPartition[] partitions = Enumerable.Range(0, options.Partitions)
             .Select(partition => new TopicPartition(options.Topic, partition))
             .ToArray();
         consumer.Assign(partitions);
 
-        var verificationMinutes = Math.Clamp(options.DurationMinutes, 2, 30);
+        int verificationMinutes = Math.Clamp(options.DurationMinutes, 2, 30);
         using var verificationCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         verificationCts.CancelAfter(TimeSpan.FromMinutes(verificationMinutes));
 
         try
         {
-            await foreach (var record in consumer.ConsumeAsync(verificationCts.Token).ConfigureAwait(false))
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(verificationCts.Token).ConfigureAwait(false))
             {
                 verificationProgress.RecordMessage(0);
                 oracle.Observe(record.Key);

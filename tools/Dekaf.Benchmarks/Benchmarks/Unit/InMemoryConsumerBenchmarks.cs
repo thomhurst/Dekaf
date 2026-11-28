@@ -159,7 +159,7 @@ public class InMemoryConsumerBenchmarks
                 OffsetCommitMode = OffsetCommitMode.Auto
             });
         _manualStoreNoFaultConsumer.Subscribe(Topic);
-        for (var partition = 1; partition <= 1024; partition++)
+        for (int partition = 1; partition <= 1024; partition++)
         {
             _manualStoreNoFaultConsumer.StoreOffset(
                 new TopicPartitionOffset("other-topic", partition, 1));
@@ -188,7 +188,7 @@ public class InMemoryConsumerBenchmarks
                 OffsetCommitMode = OffsetCommitMode.Auto
             });
         _customPlanStoredOffsetConsumer.Subscribe(Topic);
-        for (var partition = 1; partition <= 1024; partition++)
+        for (int partition = 1; partition <= 1024; partition++)
         {
             _customPlanStoredOffsetConsumer.StoreOffset(
                 new TopicPartitionOffset("other-topic", partition, 1));
@@ -198,7 +198,7 @@ public class InMemoryConsumerBenchmarks
 
         var snapshotCluster = new InMemoryKafkaCluster();
         var snapshotProducer = new InMemoryProducer<Ignore, Ignore>(snapshotCluster);
-        for (var i = 0; i < SnapshotRecordCount; i++)
+        for (int i = 0; i < SnapshotRecordCount; i++)
         {
             snapshotProducer.ProduceAsync(Topic, default, default).GetAwaiter().GetResult();
         }
@@ -225,7 +225,7 @@ public class InMemoryConsumerBenchmarks
         var offsets = new TopicPartitionOffset[8];
         var firstFourOffsets = new Dictionary<TopicPartition, TopicPartitionOffset>();
         _multiPartitionCommitOffsets = [];
-        for (var partition = 0; partition < assignment.Length; partition++)
+        for (int partition = 0; partition < assignment.Length; partition++)
         {
             var topicPartition = new TopicPartition(MultiPartitionTopic, partition);
             var offset = new TopicPartitionOffset(MultiPartitionTopic, partition, 1);
@@ -242,9 +242,9 @@ public class InMemoryConsumerBenchmarks
         // runs up to six tiering (jitting) iterations before warmup, so 16 invocations over
         // jitting, warmup and measurement need far more than 128 consumers.
         _multiPartitionCommitConsumers = new InMemoryConsumer<Ignore, Ignore>[1024];
-        for (var consumerIndex = 0; consumerIndex < _multiPartitionCommitConsumers.Length; consumerIndex++)
+        for (int consumerIndex = 0; consumerIndex < _multiPartitionCommitConsumers.Length; consumerIndex++)
         {
-            var groupId = $"{GroupId}-{consumerIndex}";
+            string groupId = $"{GroupId}-{consumerIndex}";
             multiPartitionCluster.CommitOffsets(groupId, offsets);
             var consumer = new InMemoryConsumer<Ignore, Ignore>(
                 multiPartitionCluster,
@@ -267,7 +267,7 @@ public class InMemoryConsumerBenchmarks
     public void ConsumeOneNoFault()
     {
         _consumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
-        var operation = _consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ValueTask<ConsumeResult<Ignore, Ignore>?> operation = _consumer.ConsumeOneAsync(TimeSpan.Zero);
         if (!operation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("No-fault consume did not complete synchronously.");
@@ -281,7 +281,7 @@ public class InMemoryConsumerBenchmarks
     public void ConsumeOneUnrelatedFault()
     {
         _unrelatedFaultConsumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
-        var operation = _unrelatedFaultConsumer.ConsumeOneAsync(TimeSpan.Zero);
+        ValueTask<ConsumeResult<Ignore, Ignore>?> operation = _unrelatedFaultConsumer.ConsumeOneAsync(TimeSpan.Zero);
         if (!operation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("Unrelated-fault consume did not complete synchronously.");
@@ -295,7 +295,7 @@ public class InMemoryConsumerBenchmarks
     public void ConsumeOneManualCommitFault()
     {
         _manualCommitFaultConsumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
-        var operation = _manualCommitFaultConsumer.ConsumeOneAsync(TimeSpan.Zero);
+        ValueTask<ConsumeResult<Ignore, Ignore>?> operation = _manualCommitFaultConsumer.ConsumeOneAsync(TimeSpan.Zero);
         if (!operation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("Manual commit fault consume did not complete synchronously.");
@@ -309,7 +309,7 @@ public class InMemoryConsumerBenchmarks
     public void ConsumeOneAsyncAutoCommitNoFault()
     {
         _asyncAutoCommitConsumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
-        var operation = _asyncAutoCommitConsumer.ConsumeOneAsync(TimeSpan.Zero);
+        ValueTask<ConsumeResult<Ignore, Ignore>?> operation = _asyncAutoCommitConsumer.ConsumeOneAsync(TimeSpan.Zero);
         if (!operation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("Async auto-commit consume did not complete synchronously.");
@@ -331,7 +331,7 @@ public class InMemoryConsumerBenchmarks
     public void ConsumeOneAsyncAutoCommitUnrelatedFault()
     {
         _asyncAutoCommitUnrelatedFaultConsumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
-        var operation = _asyncAutoCommitUnrelatedFaultConsumer.ConsumeOneAsync(TimeSpan.Zero);
+        ValueTask<ConsumeResult<Ignore, Ignore>?> operation = _asyncAutoCommitUnrelatedFaultConsumer.ConsumeOneAsync(TimeSpan.Zero);
         if (!operation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("Async auto-commit unrelated-fault consume did not complete synchronously.");
@@ -345,7 +345,7 @@ public class InMemoryConsumerBenchmarks
     public void ConsumeOneAutoCommitNoStoredOffset()
     {
         _noStoreCommitFaultConsumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
-        var operation = _noStoreCommitFaultConsumer.ConsumeOneAsync(TimeSpan.Zero);
+        ValueTask<ConsumeResult<Ignore, Ignore>?> operation = _noStoreCommitFaultConsumer.ConsumeOneAsync(TimeSpan.Zero);
         if (!operation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("No-stored-offset consume did not complete synchronously.");
@@ -360,7 +360,7 @@ public class InMemoryConsumerBenchmarks
     {
         _manualStoreNoFaultConsumer.StoreOffset(StoredOffset);
         _manualStoreNoFaultConsumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
-        var operation = _manualStoreNoFaultConsumer.ConsumeOneAsync(TimeSpan.Zero);
+        ValueTask<ConsumeResult<Ignore, Ignore>?> operation = _manualStoreNoFaultConsumer.ConsumeOneAsync(TimeSpan.Zero);
         if (!operation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("Manual-store no-fault consume did not complete synchronously.");
@@ -374,7 +374,7 @@ public class InMemoryConsumerBenchmarks
     public void ConsumeOneCustomPlanStoredOffset()
     {
         _customPlanStoredOffsetConsumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
-        var operation = _customPlanStoredOffsetConsumer.ConsumeOneAsync(TimeSpan.Zero);
+        ValueTask<ConsumeResult<Ignore, Ignore>?> operation = _customPlanStoredOffsetConsumer.ConsumeOneAsync(TimeSpan.Zero);
         if (!operation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("Custom-plan consume did not complete synchronously.");
@@ -387,8 +387,8 @@ public class InMemoryConsumerBenchmarks
     public async Task<int> ConsumeSnapshotNoFault()
     {
         _snapshotConsumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
-        var count = 0;
-        await foreach (var result in _snapshotConsumer.ConsumeSnapshotAsync().ConfigureAwait(false))
+        int count = 0;
+        await foreach (ConsumeResult<Ignore, Ignore> result in _snapshotConsumer.ConsumeSnapshotAsync().ConfigureAwait(false))
         {
             _result = result;
             count++;
@@ -420,7 +420,7 @@ public class InMemoryConsumerBenchmarks
     [InvocationCount(131072)]
     public void CommitExplicitNoFault()
     {
-        var operation = _consumer.CommitAsync(ExplicitOffsets);
+        ValueTask operation = _consumer.CommitAsync(ExplicitOffsets);
         if (!operation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("No-fault commit did not complete synchronously.");

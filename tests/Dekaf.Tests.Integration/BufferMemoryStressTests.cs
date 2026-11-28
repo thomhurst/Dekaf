@@ -23,11 +23,11 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task SustainedLoad_DoesNotCauseUnboundedMemoryGrowth()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1).ConfigureAwait(false);
 
         // Use small 8MB buffer to make the test more sensitive to leaks
         // Smaller buffer = leak more obvious relative to expected memory footprint
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("memory-stress-test")
             .WithIdempotence(false)
@@ -40,13 +40,13 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Process.WorkingSet64 because working set captures memory from ALL concurrent tests
         // (32 parallel threads), causing false positives of 14GB+ "growth" when other tests
         // allocate heavily. Managed heap with forced collection isolates this test's allocations.
-        var initialMemory = GC.GetTotalMemory(forceFullCollection: true);
+        long initialMemory = GC.GetTotalMemory(forceFullCollection: true);
         // 15 seconds is sufficient to detect the bug (original showed 18GB/90s = ~3GB in 15s)
         // while being CI-friendly (reduces resource pressure with other Resilience tests)
         var testDuration = TimeSpan.FromSeconds(15);
-        var startTime = DateTime.UtcNow;
-        var messageCount = 0;
-        var lastLogTime = startTime;
+        DateTime startTime = DateTime.UtcNow;
+        int messageCount = 0;
+        DateTime lastLogTime = startTime;
 
         Console.WriteLine($"[BufferMemoryStressTest] Starting sustained load test");
         Console.WriteLine($"[BufferMemoryStressTest] Initial memory (managed heap): {initialMemory / 1_000_000.0:F1} MB");
@@ -56,7 +56,7 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Using the same key ensures messages go to the same partition, triggering the arena fast path
         // Use Send() (fire-and-forget) instead of ProduceAsync to avoid blocking on network I/O
         // This matches real high-throughput producer patterns and allows clean test termination
-        var deadline = startTime + testDuration;
+        DateTime deadline = startTime + testDuration;
 
         while (DateTime.UtcNow < deadline)
         {
@@ -77,12 +77,12 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
             messageCount++;
 
             // Log memory every 10 seconds
-            var elapsed = DateTime.UtcNow - lastLogTime;
+            TimeSpan elapsed = DateTime.UtcNow - lastLogTime;
             if (elapsed.TotalSeconds >= 10)
             {
-                var currentMemory = GC.GetTotalMemory(forceFullCollection: false);
-                var growthMB = (currentMemory - initialMemory) / 1_000_000.0;
-                var rate = messageCount / (DateTime.UtcNow - startTime).TotalSeconds;
+                long currentMemory = GC.GetTotalMemory(forceFullCollection: false);
+                double growthMB = (currentMemory - initialMemory) / 1_000_000.0;
+                double rate = messageCount / (DateTime.UtcNow - startTime).TotalSeconds;
                 Console.WriteLine($"[BufferMemoryStressTest] {(DateTime.UtcNow - startTime).TotalSeconds:F0}s: " +
                                  $"{messageCount:N0} messages ({rate:F0} msg/s), Memory growth: {growthMB:F1} MB");
                 lastLogTime = DateTime.UtcNow;
@@ -103,8 +103,8 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         // Force full GC and measure final managed heap
-        var finalMemory = GC.GetTotalMemory(forceFullCollection: true);
-        var totalGrowthMB = (finalMemory - initialMemory) / 1_000_000.0;
+        long finalMemory = GC.GetTotalMemory(forceFullCollection: true);
+        double totalGrowthMB = (finalMemory - initialMemory) / 1_000_000.0;
 
         Console.WriteLine($"[BufferMemoryStressTest] Test complete");
         Console.WriteLine($"[BufferMemoryStressTest] Messages sent: {messageCount:N0}");
@@ -131,9 +131,9 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task BufferedBytes_StaysWithinReasonableBounds_UnderLoad()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4).ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("buffered-bytes-test")
             .WithIdempotence(false)
@@ -142,9 +142,9 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var messageValue = new string('x', 1000); // 1KB messages
-        var messageCount = 100; // Reduced from 1000 - enough to test without being slow
-        var maxObservedMemoryMB = 0.0;
+        string messageValue = new string('x', 1000); // 1KB messages
+        int messageCount = 100; // Reduced from 1000 - enough to test without being slow
+        double maxObservedMemoryMB = 0.0;
 
         Console.WriteLine($"[BufferedBytesTest] Sending {messageCount} messages");
 
@@ -153,7 +153,7 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         for (int i = 0; i < messageCount; i++)
         {
-            var sendTask = producer.ProduceAsync(new ProducerMessage<string, string>
+            Task<RecordMetadata> sendTask = producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"key-{i % 10}", // Distribute across partitions
@@ -165,7 +165,7 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
             // Sample memory periodically
             if (i % 20 == 0)
             {
-                var currentMemory = GC.GetTotalMemory(forceFullCollection: false) / 1_000_000.0;
+                double currentMemory = GC.GetTotalMemory(forceFullCollection: false) / 1_000_000.0;
                 if (currentMemory > maxObservedMemoryMB)
                 {
                     maxObservedMemoryMB = currentMemory;
@@ -175,8 +175,8 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         // Wait for all messages with timeout to prevent hanging
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var allTasksTask = Task.WhenAll(tasks);
-        var completedTask = await Task.WhenAny(allTasksTask, Task.Delay(Timeout.Infinite, cts.Token)).ConfigureAwait(false);
+        Task<RecordMetadata[]> allTasksTask = Task.WhenAll(tasks);
+        Task completedTask = await Task.WhenAny(allTasksTask, Task.Delay(Timeout.Infinite, cts.Token)).ConfigureAwait(false);
 
         if (completedTask != allTasksTask)
         {
@@ -190,7 +190,7 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         // Assert: All messages delivered successfully
         await Assert.That(tasks.Count).IsEqualTo(messageCount);
-        foreach (var task in tasks)
+        foreach (Task<RecordMetadata> task in tasks)
         {
             await Assert.That(task.IsCompletedSuccessfully).IsTrue();
             await Assert.That(task.Result.Offset).IsGreaterThanOrEqualTo(0);
@@ -208,25 +208,25 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Send_TightLoopToNewTopic_DoesNotTimeout(CancellationToken testTimeout)
     {
         // Arrange: create topic before producer so it exists in Kafka but not in producer cache
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
 
         // Use default buffer size (256 MB) and timeout (60s) — matching the CI stress test
         // configuration. The key validation is that Send() goes through the sync metadata path
         // instead of launching async tasks per message (thundering herd).
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("send-metadata-test")
             .WithAcks(Acks.Leader)
             .BuildAsync(testTimeout);
 
-        var messageValue = new string('x', 1000); // 1 KB messages
+        string messageValue = new string('x', 1000); // 1 KB messages
 
         // Act: tight Send() loop without intermediate flushes — this is the exact
         // pattern that caused KafkaTimeoutException in the consumer stress test.
         // 10K messages is enough to validate the metadata path without being
         // bottlenecked by single-partition sender throughput.
         const int messageCount = 10_000;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.FireAsync(topic, $"key-{i % 100}", messageValue);
         }
@@ -234,7 +234,7 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
         await producer.FlushAsync(testTimeout);
 
         // Assert: consume messages to verify they were all delivered
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -242,10 +242,10 @@ public class BufferMemoryStressTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         consumer.Subscribe(topic);
 
-        var received = 0;
+        int received = 0;
         try
         {
-            await foreach (var msg in consumer.ConsumeAsync(testTimeout))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(testTimeout))
             {
                 received++;
                 if (received >= messageCount)

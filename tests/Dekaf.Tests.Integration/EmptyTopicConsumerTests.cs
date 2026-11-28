@@ -14,10 +14,10 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Consumer_SubscribesToEmptyTopic_ReceivesMessageWhenProduced()
     {
         // Arrange - create an empty topic, subscribe a consumer, then produce a message
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -35,7 +35,7 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
         {
             try
             {
-                await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
                 {
                     receivedMessages.Add(msg);
                     if (receivedMessages.Count >= 1)
@@ -60,7 +60,7 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         // Now produce a message to the previously empty topic
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -86,10 +86,10 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Consumer_AutoOffsetResetLatest_OnEmptyTopic_ReceivesOnlyNewMessages()
     {
         // Arrange - subscribe with Latest on empty topic, then produce messages
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -107,7 +107,7 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
         {
             try
             {
-                await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
                 {
                     receivedMessages.Add(msg);
                     if (receivedMessages.Count >= 2)
@@ -135,7 +135,7 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
         await Task.Delay(500);
 
         // Now produce messages after consumer is positioned at Latest
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -170,10 +170,10 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Consumer_AutoOffsetResetEarliest_OnEmptyTopic_ReceivesAllMessagesOnceProduced()
     {
         // Arrange - subscribe with Earliest on empty topic, then produce messages
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -191,7 +191,7 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
         {
             try
             {
-                await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
                 {
                     receivedMessages.Add(msg);
                     if (receivedMessages.Count >= 3)
@@ -216,13 +216,13 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         // Produce messages after consumer is subscribed and assigned
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -247,10 +247,10 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Consumer_LongPollingOnEmptyTopic_RespectsTimeout()
     {
         // Arrange - create an empty topic and attempt to consume with a short timeout
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -267,7 +267,7 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Trigger the group join by starting to consume; use a short timeout
         // ConsumeOneAsync with a short poll timeout on an empty topic should return null
         var pollTimeout = TimeSpan.FromSeconds(5);
-        var result = await consumer.ConsumeOneAsync(pollTimeout, assignCts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(pollTimeout, assignCts.Token);
 
         // Assert - no messages on empty topic, should return null within timeout
         await Assert.That(result).IsNull();
@@ -280,11 +280,11 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Consumer_MultipleConsumersOnEmptyTopic_RebalanceBeforeMessages()
     {
         // Arrange - two consumers subscribe to the same empty topic before any messages exist
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
         // First consumer
-        await using var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-1")
             .WithGroupId(groupId)
@@ -302,7 +302,7 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
         {
             try
             {
-                await foreach (var msg in consumer1.ConsumeAsync(cts1.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts1.Token))
                 {
                     received1.Add(msg);
                     if (received1.Count >= 2)
@@ -327,7 +327,7 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         // Second consumer joins the same group on the empty topic
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-2")
             .WithGroupId(groupId)
@@ -345,7 +345,7 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
         {
             try
             {
-                await foreach (var msg in consumer2.ConsumeAsync(cts2.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer2.ConsumeAsync(cts2.Token))
                 {
                     received2.Add(msg);
                     if (received2.Count >= 2)
@@ -368,13 +368,13 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
             .Eventually(x => x.IsEqualTo(4), TimeSpan.FromSeconds(30));
 
         // Now produce messages - they should be distributed across consumers
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -389,7 +389,7 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
         await Task.WhenAll(consumeTask1, consumeTask2);
 
         // Assert - messages should be distributed between the two consumers
-        var totalReceived = received1.Count + received2.Count;
+        int totalReceived = received1.Count + received2.Count;
         await Assert.That(totalReceived).IsEqualTo(4);
         await Assert.That(received1.Count).IsGreaterThanOrEqualTo(1);
         await Assert.That(received2.Count).IsGreaterThanOrEqualTo(1);

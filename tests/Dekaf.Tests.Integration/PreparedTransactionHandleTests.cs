@@ -15,9 +15,9 @@ public class PreparedTransactionHandleTests(KafkaTestContainer kafka) : Transact
     [Test]
     public async Task CompletedThroughProducer_StaleHandleDisposal_LeavesTheNextTransactionOpen()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"txn-2pc-stale-handle-{Guid.NewGuid():N}")
             .WithTwoPhaseCommit()
@@ -27,17 +27,17 @@ public class PreparedTransactionHandleTests(KafkaTestContainer kafka) : Transact
 
         await InitTwoPhaseCommitOrSkipAsync(producer);
 
-        var first = producer.BeginTransaction();
+        ITransaction<string, string> first = producer.BeginTransaction();
         await first.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "a",
             Value = "first"
         }, CancellationToken.None);
-        var prepared = await first.PrepareAsync();
+        PreparedTransactionState prepared = await first.PrepareAsync();
         await producer.CompletePreparedTransactionAsync(prepared, committed: true);
 
-        await using (var second = producer.BeginTransaction())
+        await using (ITransaction<string, string> second = producer.BeginTransaction())
         {
             await second.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -53,7 +53,7 @@ public class PreparedTransactionHandleTests(KafkaTestContainer kafka) : Transact
             await second.CommitAsync();
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-2pc-stale-handle-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -63,7 +63,7 @@ public class PreparedTransactionHandleTests(KafkaTestContainer kafka) : Transact
 
         consumer.Subscribe(topic);
 
-        var messages = await ConsumeMessagesAsync(consumer, 2);
+        List<Consumer.ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, 2);
 
         await Assert.That(messages).Count().IsEqualTo(2);
         await Assert.That(messages[0].Value).IsEqualTo("first");

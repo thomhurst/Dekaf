@@ -12,7 +12,7 @@ public class RestoreModule : Module<CommandResult>
 {
     protected override async Task<CommandResult> ExecuteAsync(IModuleContext context, CancellationToken cancellationToken)
     {
-        var solutionFile = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.FindFile(x => x.Name == "Dekaf.sln");
+        ModularPipelines.FileSystem.FilePath? solutionFile = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.FindFile(x => x.Name == "Dekaf.sln");
         if (solutionFile is null)
         {
             throw new InvalidOperationException("Dekaf.sln not found");

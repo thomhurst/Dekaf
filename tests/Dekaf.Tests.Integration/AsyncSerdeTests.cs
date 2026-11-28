@@ -43,9 +43,9 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
             CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _serializeCalls);
-            var key = await FetchKeyAsync(cancellationToken);
-            var bytes = Encoding.UTF8.GetBytes(value);
-            for (var i = 0; i < bytes.Length; i++)
+            byte key = await FetchKeyAsync(cancellationToken);
+            byte[] bytes = Encoding.UTF8.GetBytes(value);
+            for (int i = 0; i < bytes.Length; i++)
             {
                 bytes[i] ^= key;
             }
@@ -59,9 +59,9 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
             CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _deserializeCalls);
-            var key = await FetchKeyAsync(cancellationToken);
-            var bytes = data.ToArray();
-            for (var i = 0; i < bytes.Length; i++)
+            byte key = await FetchKeyAsync(cancellationToken);
+            byte[] bytes = data.ToArray();
+            for (int i = 0; i < bytes.Length; i++)
             {
                 bytes[i] ^= key;
             }
@@ -104,23 +104,23 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
     [Test]
     public async Task AsyncSerde_ProduceAsyncAndConsumeAsync_RoundTrips()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         var producerSerde = new XorEncryptionStringSerde();
         var consumerSerde = new XorEncryptionStringSerde();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithKeySerializer(producerSerde)
             .WithValueSerializer(producerSerde)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(topic, "secret-key", "secret-value");
+        RecordMetadata metadata = await producer.ProduceAsync(topic, "secret-key", "secret-value");
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
         await Assert.That(producerSerde.SerializeCalls).IsEqualTo(2);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -132,7 +132,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             await Assert.That(result.Key).IsEqualTo("secret-key");
             await Assert.That(result.Value).IsEqualTo("secret-value");
@@ -145,10 +145,10 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
     [Test]
     public async Task AsyncSerde_ConsumeOneAsync_RoundTrips()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithValueSerializer(new XorEncryptionStringSerde())
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -156,7 +156,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
 
         await producer.ProduceAsync(topic, "k1", "consume-one-value");
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -167,7 +167,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         // Mixed configuration: key uses the built-in sync string deserializer, value the async serde.
@@ -178,11 +178,11 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
     [Test]
     public async Task AsyncSerde_ProduceAllAsync_DeliversAllMessages()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         const int messageCount = 50;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithValueSerializer(new XorEncryptionStringSerde())
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -197,10 +197,10 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
             })
             .ToList();
 
-        var results = await producer.ProduceAllAsync(messages);
+        RecordMetadata[] results = await producer.ProduceAllAsync(messages);
         await Assert.That(results.Length).IsEqualTo(messageCount);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -212,7 +212,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
 
         var seen = new HashSet<string>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             seen.Add(result.Value);
             if (seen.Count == messageCount)
@@ -222,7 +222,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
         }
 
         await Assert.That(seen.Count).IsEqualTo(messageCount);
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(seen.Contains($"value-{i}")).IsTrue();
         }
@@ -231,10 +231,10 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
     [Test]
     public async Task AsyncSerde_FireAsync_DeliversMessage()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithValueSerializer(new XorEncryptionStringSerde())
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -243,7 +243,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
         await producer.FireAsync(topic, "fire-key", "fire-value");
         await producer.FlushAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -254,7 +254,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("fire-value");
@@ -263,10 +263,10 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
     [Test]
     public async Task AsyncPreparer_FireAsync_PreparesAndDeliversMessage()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var serializer = new PreparingStringSerializer();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithValueSerializer(serializer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -277,7 +277,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
 
         await Assert.That(serializer.PrepareCalls).IsEqualTo(1);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -286,7 +286,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
 
         consumer.Subscribe(topic);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("prepared-value");
@@ -295,18 +295,18 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
     [Test]
     public async Task AsyncSerde_MixedPreparer_ProduceAsync_PreparesAndDeliversMessage()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var keySerializer = new XorEncryptionStringSerde();
         var valueSerializer = new PreparingStringSerializer();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithKeySerializer(keySerializer)
             .WithValueSerializer(valueSerializer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(topic, "mixed-key", "prepared-value");
+        RecordMetadata metadata = await producer.ProduceAsync(topic, "mixed-key", "prepared-value");
 
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
         await Assert.That(keySerializer.SerializeCalls).IsEqualTo(1);
@@ -316,9 +316,9 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
     [Test]
     public async Task AsyncSerde_FireAsyncWithDeliveryHandler_InvokesHandler()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithValueSerializer(new XorEncryptionStringSerde())
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -332,7 +332,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
             (metadata, error) => delivered.TrySetResult((metadata, error)));
         await producer.FlushAsync();
 
-        var (recordMetadata, exception) = await delivered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        (RecordMetadata recordMetadata, Exception? exception) = await delivered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await Assert.That(exception).IsNull();
         await Assert.That(recordMetadata.Offset).IsGreaterThanOrEqualTo(0);
         await Assert.That(recordMetadata.Topic).IsEqualTo(topic);
@@ -341,10 +341,10 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
     [Test]
     public async Task AsyncSerde_NullValue_RoundTripsAsTombstone()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string?>()
+        await using IKafkaProducer<string, string?> producer = await Kafka.CreateProducer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithValueSerializer(new XorEncryptionStringSerde()!)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -352,7 +352,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
 
         await producer.ProduceAsync(topic, "tombstone-key", null);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string?>()
+        await using IKafkaConsumer<string, string?> consumer = await Kafka.CreateConsumer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -363,7 +363,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string?>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("tombstone-key");

@@ -23,11 +23,11 @@ public sealed class PartitionedRecordLifetimeIntegrationTests(KafkaTestContainer
     private async Task VerifyTurnoverAsync<T>(PartitionedProcessingOrder ordering,
         IDeserializer<T> deserializer, Func<T, string> decode)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .BuildAsync();
-        await using var consumer = await Kafka.CreateConsumer<T, T>()
+        await using IKafkaConsumer<T, T> consumer = await Kafka.CreateConsumer<T, T>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithKeyDeserializer(deserializer)
             .WithValueDeserializer(deserializer)
@@ -52,12 +52,12 @@ public sealed class PartitionedRecordLifetimeIntegrationTests(KafkaTestContainer
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-        var started = NewSignal();
-        var turnover = NewSignal();
-        var release = NewSignal();
-        var verified = NewSignal();
-        var turnedOverRecords = 0;
-        var run = consumer.RunPartitionedAsync(async (_, message, token) =>
+        TaskCompletionSource started = NewSignal();
+        TaskCompletionSource turnover = NewSignal();
+        TaskCompletionSource release = NewSignal();
+        TaskCompletionSource verified = NewSignal();
+        int turnedOverRecords = 0;
+        Task run = consumer.RunPartitionedAsync(async (_, message, token) =>
         {
             if (message.Partition == 0)
             {
@@ -86,8 +86,8 @@ public sealed class PartitionedRecordLifetimeIntegrationTests(KafkaTestContainer
             await started.Task.WaitAsync(timeout.Token);
             // Produce only after the original fetch reaches its suspended handler. One MiB
             // through 64 KiB fetches forces fresh broker responses while it remains active.
-            var value = new string('X', 32 * 1024);
-            for (var index = 0; index < 32; index++)
+            string value = new string('X', 32 * 1024);
+            for (int index = 0; index < 32; index++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {

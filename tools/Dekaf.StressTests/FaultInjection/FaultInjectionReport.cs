@@ -48,13 +48,13 @@ internal sealed class FaultInjectionReport
 
     internal async Task SaveAsync(string path, CancellationToken cancellationToken)
     {
-        var directory = Path.GetDirectoryName(path);
+        string? directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))
         {
             Directory.CreateDirectory(directory);
         }
 
-        await using var stream = File.Create(path);
+        await using FileStream stream = File.Create(path);
         await JsonSerializer.SerializeAsync(stream, this, SerializerOptions, cancellationToken)
             .ConfigureAwait(false);
     }

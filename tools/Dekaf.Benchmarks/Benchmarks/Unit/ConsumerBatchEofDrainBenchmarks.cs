@@ -53,7 +53,7 @@ public class ConsumerBatchEofDrainBenchmarks
     public async Task Setup()
     {
         _records = [new Record[RecordsPerFetch]];
-        for (var i = 0; i < RecordsPerFetch; i++)
+        for (int i = 0; i < RecordsPerFetch; i++)
         {
             _records[0][i] = new Record { OffsetDelta = i, IsKeyNull = true, Value = new byte[16] };
         }
@@ -67,13 +67,13 @@ public class ConsumerBatchEofDrainBenchmarks
         }, Serializers.Ignore, Serializers.RawBytes);
         BufferedConsumerHarness.InitializeForBufferedFastPath(_consumer, Topic, 0);
         _partitions = new TopicPartition[PartitionCount];
-        for (var i = 0; i < PartitionCount; i++)
+        for (int i = 0; i < PartitionCount; i++)
         {
             _partitions[i] = new TopicPartition(Topic, i);
         }
 
         _consumer.Assign(_partitions);
-        foreach (var partition in _partitions)
+        foreach (TopicPartition partition in _partitions)
         {
             BufferedConsumerHarness.GetFetchPositions(_consumer)[partition] = 0;
         }
@@ -100,7 +100,7 @@ public class ConsumerBatchEofDrainBenchmarks
     {
         BufferedConsumerHarness.DrainPendingFetches(_consumer);
         _eofEvents.Clear();
-        for (var i = 0; i < PartitionCount; i++)
+        for (int i = 0; i < PartitionCount; i++)
         {
             BufferedConsumerHarness.AppendPendingFetch(
                 _consumer, Topic, i, _records, 1, RecordsPerFetch, baseOffset: 0);
@@ -113,7 +113,7 @@ public class ConsumerBatchEofDrainBenchmarks
         Seed();
         long batches = 0;
         long eofs = 0;
-        await foreach (var batch in _consumer.ConsumeBatchAsync())
+        await foreach (ConsumeBatch<Ignore, ReadOnlyMemory<byte>> batch in _consumer.ConsumeBatchAsync())
         {
             if (batch.IsPartitionEof)
             {
@@ -121,7 +121,7 @@ public class ConsumerBatchEofDrainBenchmarks
             }
             else if (batch.Partition >= Skipped)
             {
-                foreach (var _ in batch)
+                foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> _ in batch)
                 {
                 }
             }
@@ -142,7 +142,7 @@ public class ConsumerBatchEofDrainBenchmarks
         Seed();
         long batches = 0;
         long eofs = 0;
-        await foreach (var batch in _consumer.ConsumeRawBatchAsync())
+        await foreach (ConsumeRawBatch batch in _consumer.ConsumeRawBatchAsync())
         {
             if (batch.IsPartitionEof)
             {
@@ -150,7 +150,7 @@ public class ConsumerBatchEofDrainBenchmarks
             }
             else if (batch.Partition >= Skipped)
             {
-                foreach (var _ in batch)
+                foreach (ConsumeRawRecord _ in batch)
                 {
                 }
             }

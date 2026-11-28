@@ -131,8 +131,8 @@ public class SchemaRegistryHeaderPreparationBenchmarks
         var avroHeader = new Header(
             SchemaIdentityHeaderNames.Value,
             SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid));
-        var protobufIdentity = SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid);
-        var protobufHeaderValue = new byte[protobufIdentity.Length + 1];
+        byte[] protobufIdentity = SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid);
+        byte[] protobufHeaderValue = new byte[protobufIdentity.Length + 1];
         protobufIdentity.CopyTo(protobufHeaderValue, 0);
         var protobufHeader = new Header(SchemaIdentityHeaderNames.Value, protobufHeaderValue);
         _avroContext = CreateContext(avroHeader);
@@ -205,7 +205,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
             AvroPrefixPayload,
             _avroPrefixContext,
             in _avroPrefixHeaders,
-            out var value))
+            out GenericRecord value))
         {
             throw new InvalidOperationException("Avro deserializer was not prepared.");
         }
@@ -220,7 +220,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
             AvroPrefixPayload,
             _avroPrefixContext,
             in _avroPrefixHeaders,
-            out var value);
+            out GenericRecord value);
         return value;
     }
 
@@ -231,7 +231,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
                 AvroPayload,
                 _avroContext,
                 in _avroValidationHeaders,
-                out var value))
+                out GenericRecord value))
         {
             throw new InvalidOperationException("Avro validation deserializer was not prepared.");
         }
@@ -252,7 +252,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
                 AvroPocoPayload,
                 _avroContext,
                 in _avroPocoValidationHeaders,
-                out var value))
+                out PocoWriterUnionBenchmarkRecord value))
         {
             throw new InvalidOperationException("Avro POCO validation deserializer was not prepared.");
         }
@@ -267,7 +267,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
             ProtobufPrefixPayload,
             _protobufPrefixContext,
             in _protobufPrefixHeaders,
-            out var value))
+            out StringValue value))
         {
             throw new InvalidOperationException("Protobuf deserializer was not prepared.");
         }
@@ -282,7 +282,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
             ProtobufPrefixPayload,
             _protobufPrefixContext,
             in _protobufPrefixHeaders,
-            out var value);
+            out StringValue value);
         return value;
     }
 
@@ -299,7 +299,7 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     private static RecordHeaderRoutingLookup CreateLookup<T>(IDeserializer<T> deserializer, Header? identityHeader)
     {
         Header[]? headers = identityHeader is null ? null : [identityHeader.Value];
-        var plan = RecordHeaderRoutingPlan.Create<string, T>(null, deserializer)!;
+        RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create<string, T>(null, deserializer)!;
         return new RecordHeaderRoutingLookup(
             plan,
             headers,
@@ -318,10 +318,10 @@ public class SchemaRegistryHeaderPreparationBenchmarks
             in RecordHeaderRoutingLookup headers,
             out T value)
         {
-            var headerName = context.Component == SerializationComponent.Key
+            string headerName = context.Component == SerializationComponent.Key
                 ? SchemaIdentityHeaderNames.Key
                 : SchemaIdentityHeaderNames.Value;
-            var hasIdentityHeader = headers.TryGetLast(headerName, out var identityHeader);
+            bool hasIdentityHeader = headers.TryGetLast(headerName, out Header identityHeader);
             _ = SchemaIdentityFraming.Read(
                 data.Span,
                 hasIdentityHeader ? identityHeader : null,

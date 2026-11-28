@@ -13,9 +13,9 @@ public sealed class AdminControlPlaneVersionTests(KafkaTestContainer kafka) : Ka
     [SupportsKafka(410)]
     public async Task ListConfigResourcesAsync_V1Broker_ReturnsTypedBrokerResources()
     {
-        await using var admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
 
-        var resources = await admin.ListConfigResourcesAsync(new ListConfigResourcesOptions
+        IReadOnlyList<ConfigResourceListing> resources = await admin.ListConfigResourcesAsync(new ListConfigResourcesOptions
         {
             ResourceTypes = [ConfigResourceType.Broker]
         });
@@ -23,17 +23,17 @@ public sealed class AdminControlPlaneVersionTests(KafkaTestContainer kafka) : Ka
         await Assert.That(resources).IsNotEmpty();
         await Assert.That(resources.All(static resource => resource.Type == ConfigResourceType.Broker)).IsTrue();
 
-        var clientMetricsResources = await admin.ListClientMetricsResourcesAsync();
+        IReadOnlyList<ClientMetricsResourceListing> clientMetricsResources = await admin.ListClientMetricsResourcesAsync();
         await Assert.That(clientMetricsResources).IsNotNull();
     }
 
     [Test]
     public async Task DescribeConsumerGroupsAsync_V6MissingGroup_SurfacesGroupIdNotFound()
     {
-        await using var admin = KafkaContainer.CreateAdminClient();
-        var missingGroupId = $"missing-group-{Guid.NewGuid():N}";
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        string missingGroupId = $"missing-group-{Guid.NewGuid():N}";
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DescribeConsumerGroupsAsync([missingGroupId]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);

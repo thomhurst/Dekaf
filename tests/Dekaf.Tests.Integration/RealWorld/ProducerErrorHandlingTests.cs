@@ -17,16 +17,16 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
     {
         // Null values represent tombstones in Kafka (used for log compaction deletion)
         // The producer skips serialization for null values, producing a proper null record
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string?>()
+        await using IKafkaProducer<string, string?> producer = await Kafka.CreateProducer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-null-value")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string?>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string?>
         {
             Topic = topic,
             Key = "tombstone-key",
@@ -38,8 +38,8 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
 
         // Verify by consuming - use Serializers.Null for deserialization since the value is null
-        var nullSerde = Serializers.Null<string>();
-        await using var consumer = await Kafka.CreateConsumer<string, string?>()
+        ISerde<string?> nullSerde = Serializers.Null<string>();
+        await using IKafkaConsumer<string, string?> consumer = await Kafka.CreateConsumer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-null-value")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -50,7 +50,7 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string?>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("tombstone-key");
@@ -61,16 +61,16 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
     public async Task Producer_EmptyStringKeyAndValue_ProducesSuccessfully()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-empty")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = string.Empty,
@@ -82,7 +82,7 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
 
         // Verify round-trip
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-empty")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -92,7 +92,7 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo(string.Empty);
@@ -103,17 +103,17 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
     public async Task Producer_VeryLargeMessage_1MB_ProducesSuccessfully()
     {
         // Arrange - 1MB message body (default max.request.size is 1MB)
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var largeValue = new string('x', 900_000); // ~900KB to stay under 1MB with overhead
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string largeValue = new string('x', 900_000); // ~900KB to stay under 1MB with overhead
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-large-1mb")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "large-key",
@@ -125,7 +125,7 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
 
         // Verify by consuming
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-large-1mb")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -135,7 +135,7 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo(largeValue);
@@ -145,9 +145,9 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
     public async Task Producer_ProduceAfterDispose_ThrowsObjectDisposedException()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-disposed")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -171,10 +171,10 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
     public async Task Producer_SendWithCallback_ReceivesMetadata()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         var callbackInvoked = new TaskCompletionSource<(RecordMetadata Metadata, Exception? Error)>();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-callback")
             .WithIdempotence(false)
@@ -196,7 +196,7 @@ public sealed class ProducerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         cts.Token.Register(() => callbackInvoked.TrySetCanceled());
 
-        var (resultMetadata, resultError) = await callbackInvoked.Task.ConfigureAwait(false);
+        (RecordMetadata resultMetadata, Exception? resultError) = await callbackInvoked.Task.ConfigureAwait(false);
 
         // Assert
         await Assert.That(resultError).IsNull();

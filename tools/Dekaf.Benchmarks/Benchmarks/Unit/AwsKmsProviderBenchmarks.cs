@@ -40,7 +40,7 @@ public class AwsKmsProviderBenchmarks
             DecryptRequest request,
             CancellationToken cancellationToken = default)
         {
-            var plaintext = new byte[] { 1, 2, 3 };
+            byte[] plaintext = new byte[] { 1, 2, 3 };
             return Task.FromResult(new DecryptResponse { Plaintext = new MemoryStream(plaintext) });
         }
     }

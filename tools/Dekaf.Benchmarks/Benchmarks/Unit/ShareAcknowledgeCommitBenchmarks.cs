@@ -43,7 +43,7 @@ public class ShareAcknowledgeCommitBenchmarks
 
         _nonMatchingCluster = new InMemoryKafkaCluster();
         _nonMatchingCluster.CreateTopic(Topic, partitionCount: 2);
-        for (var index = 0; index < NonMatchingSelectorCount; index++)
+        for (int index = 0; index < NonMatchingSelectorCount; index++)
         {
             _nonMatchingCluster.FaultPlan.FailPersistently(
                 new KafkaFaultScope(KafkaFaultOperation.ShareAcknowledge, Topic, 1, GroupId),
@@ -59,7 +59,7 @@ public class ShareAcknowledgeCommitBenchmarks
         _emptyConsumer = CreateConsumer(_emptyCluster);
 
         Prepare(_matchingProducer, _matchingConsumer);
-        var barrier = _matchingCluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = _matchingCluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.ShareAcknowledge, Topic, 0, GroupId));
         barrier.Release();
         _matchingConsumer.CommitAsync().GetAwaiter().GetResult();
@@ -75,7 +75,7 @@ public class ShareAcknowledgeCommitBenchmarks
     public void SetupMatchingPlan()
     {
         Prepare(_matchingProducer, _matchingConsumer);
-        var barrier = _matchingCluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = _matchingCluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.ShareAcknowledge, Topic, 0, GroupId));
         barrier.Release();
     }
@@ -137,15 +137,15 @@ public class ShareAcknowledgeCommitBenchmarks
         InMemoryProducer<string, string> producer,
         InMemoryShareConsumer<string, string> consumer)
     {
-        for (var index = 0; index < BatchSize; index++)
+        for (int index = 0; index < BatchSize; index++)
         {
             producer.ProduceAsync(Message).GetAwaiter().GetResult();
         }
 
-        var enumerator = consumer.PollAsync().GetAsyncEnumerator();
+        IAsyncEnumerator<ShareConsumer.ShareConsumeResult<string, string>> enumerator = consumer.PollAsync().GetAsyncEnumerator();
         try
         {
-            for (var index = 0; index < BatchSize; index++)
+            for (int index = 0; index < BatchSize; index++)
             {
                 if (!enumerator.MoveNextAsync().AsTask().GetAwaiter().GetResult())
                 {

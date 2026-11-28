@@ -44,8 +44,8 @@ public class CompressionBenchmarks
 
         var registry = new CompressionCodecRegistry();
         registry.AddZstd().AddLz4().AddSnappy();
-        var data1MB = GenerateMixedData(1024 * 1024);
-        var data5MB = GenerateMixedData(5 * 1024 * 1024);
+        byte[] data1MB = GenerateMixedData(1024 * 1024);
+        byte[] data5MB = GenerateMixedData(5 * 1024 * 1024);
         _batch1MB = new RecordBatch();
         _batch1MB.SetPreEncodedRecords(data1MB);
         _batch5MB = new RecordBatch();
@@ -145,7 +145,7 @@ public class CompressionBenchmarks
     private static int PreCompressAndReturn(RecordBatch batch, Action preCompress)
     {
         preCompress();
-        var length = batch.PreCompressedLength;
+        int length = batch.PreCompressedLength;
         batch.ReturnPreCompressedBuffer();
         return length;
     }
@@ -162,36 +162,36 @@ public class CompressionBenchmarks
     {
         var scratch = new ArrayBufferWriter<byte>();
         registry.GetCodec(compression).Compress(new ReadOnlySequence<byte>(data), scratch);
-        var ratio = (double)scratch.WrittenCount / data.Length;
+        double ratio = (double)scratch.WrittenCount / data.Length;
 
         // Bind once so the gate can compile this fixture against the pre-estimate baseline.
         // Both revisions measure one cached delegate call; no reflection runs per batch.
-        var estimatedMethod = typeof(RecordBatch).GetMethod("PreCompress", BindingFlags.Instance | BindingFlags.NonPublic,
+        MethodInfo? estimatedMethod = typeof(RecordBatch).GetMethod("PreCompress", BindingFlags.Instance | BindingFlags.NonPublic,
             null, [typeof(CompressionType), typeof(CompressionCodecRegistry), typeof(double)], null);
         if (estimatedMethod is not null)
         {
             var estimator = new CompressionRatioEstimator();
-            for (var i = 0; i < 200; i++)
+            for (int i = 0; i < 200; i++)
             {
                 estimator.Update("benchmark", compression, ratio);
             }
 
-            var compress = estimatedMethod.CreateDelegate<Action<CompressionType, CompressionCodecRegistry, double>>(batch);
+            Action<CompressionType, CompressionCodecRegistry, double> compress = estimatedMethod.CreateDelegate<Action<CompressionType, CompressionCodecRegistry, double>>(batch);
             return () => compress(compression, registry, estimator.Get("benchmark", compression));
         }
 
-        var method = typeof(RecordBatch).GetMethod("PreCompress", BindingFlags.Instance | BindingFlags.NonPublic,
+        MethodInfo method = typeof(RecordBatch).GetMethod("PreCompress", BindingFlags.Instance | BindingFlags.NonPublic,
             null, [typeof(CompressionType), typeof(CompressionCodecRegistry)], null)!;
-        var baselineCompress = method.CreateDelegate<Action<CompressionType, CompressionCodecRegistry>>(batch);
+        Action<CompressionType, CompressionCodecRegistry> baselineCompress = method.CreateDelegate<Action<CompressionType, CompressionCodecRegistry>>(batch);
         return () => baselineCompress(compression, registry);
     }
 
     private static byte[] GenerateMixedData(int size)
     {
-        var data = new byte[size];
+        byte[] data = new byte[size];
         var random = new Random(3827);
         // Independent random quarters mixed with repeated bytes model a roughly 25% ratio.
-        for (var offset = 0; offset < data.Length; offset += 4096)
+        for (int offset = 0; offset < data.Length; offset += 4096)
         {
             random.NextBytes(data.AsSpan(offset, Math.Min(1024, data.Length - offset)));
         }
@@ -201,12 +201,12 @@ public class CompressionBenchmarks
 
     private static byte[] GenerateTestData(int size)
     {
-        var pattern = System.Text.Encoding.UTF8.GetBytes(
+        byte[] pattern = System.Text.Encoding.UTF8.GetBytes(
             """{"id":12345,"name":"test-message","timestamp":1234567890123,"data":"sample payload content here"}"""
         );
 
-        var data = new byte[size];
-        for (var i = 0; i < size; i++)
+        byte[] data = new byte[size];
+        for (int i = 0; i < size; i++)
         {
             data[i] = pattern[i % pattern.Length];
         }

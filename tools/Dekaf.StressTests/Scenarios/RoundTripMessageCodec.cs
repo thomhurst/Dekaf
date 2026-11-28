@@ -52,7 +52,7 @@ internal sealed class RoundTripMessageFactory
             .ToArray();
         _partitionKeyChecksums = new uint[partitionCount];
         _payloadBuffers = new byte[partitionCount][];
-        for (var partition = 0; partition < partitionCount; partition++)
+        for (int partition = 0; partition < partitionCount; partition++)
         {
             _partitionKeyChecksums[partition] = RoundTripMessageCodec.ComputeUtf8Checksum(_partitionKeys[partition]);
             _payloadBuffers[partition] = new byte[payloadSize];
@@ -78,12 +78,12 @@ internal sealed class RoundTripMessageFactory
         ArgumentOutOfRangeException.ThrowIfNegative(partition);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(partition, _partitionCount);
 
-        var key = _partitionKeys[partition];
-        var sequence = _nextSequences[partition]++;
-        var ordinal = checked((sequence * _partitionCount) + partition);
+        string key = _partitionKeys[partition];
+        long sequence = _nextSequences[partition]++;
+        long ordinal = checked((sequence * _partitionCount) + partition);
         _expectedPerPartition[partition]++;
 
-        var payload = _payloadBuffers[partition];
+        byte[] payload = _payloadBuffers[partition];
         RoundTripMessageCodec.EncodeInto(payload, _partitionKeyChecksums[partition], partition, sequence, ordinal);
         return new RoundTripMessage(key, payload, partition, sequence);
     }
@@ -111,9 +111,9 @@ internal static class RoundTripMessageCodec
         ArgumentOutOfRangeException.ThrowIfNegative(partition);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(partition, partitionCount);
 
-        for (var candidate = 0L; ; candidate++)
+        for (long candidate = 0L; ; candidate++)
         {
-            var key = $"roundtrip-{runId}-p{partition:D4}-{candidate:D8}";
+            string key = $"roundtrip-{runId}-p{partition:D4}-{candidate:D8}";
             if (GetExpectedPartition(key, partitionCount) == partition)
             {
                 return key;
@@ -125,7 +125,7 @@ internal static class RoundTripMessageCodec
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(partitionCount, 1);
 
-        var byteCount = Encoding.UTF8.GetByteCount(key);
+        int byteCount = Encoding.UTF8.GetByteCount(key);
         byte[]? rented = null;
         Span<byte> keyBytes = byteCount <= 256
             ? stackalloc byte[byteCount]
@@ -133,7 +133,7 @@ internal static class RoundTripMessageCodec
 
         try
         {
-            var written = Encoding.UTF8.GetBytes(key, keyBytes);
+            int written = Encoding.UTF8.GetBytes(key, keyBytes);
             return GetMurmur2Partition(keyBytes[..written], partitionCount);
         }
         finally
@@ -147,13 +147,13 @@ internal static class RoundTripMessageCodec
 
     private static int GetMurmur2Partition(ReadOnlySpan<byte> key, int partitionCount)
     {
-        var remaining = key.Length;
-        var hash = Murmur2Seed ^ (uint)remaining;
-        var offset = 0;
+        int remaining = key.Length;
+        uint hash = Murmur2Seed ^ (uint)remaining;
+        int offset = 0;
 
         while (remaining >= sizeof(uint))
         {
-            var value = BinaryPrimitives.ReadUInt32LittleEndian(key[offset..]);
+            uint value = BinaryPrimitives.ReadUInt32LittleEndian(key[offset..]);
             value *= Murmur2Multiplier;
             value ^= value >> Murmur2Shift;
             value *= Murmur2Multiplier;
@@ -222,11 +222,11 @@ internal static class RoundTripMessageCodec
         BinaryPrimitives.WriteInt64LittleEndian(payload[OrdinalOffset..], ordinal);
         BinaryPrimitives.WriteUInt32LittleEndian(payload[KeyChecksumOffset..], keyChecksum);
 
-        var checksumOffset = payload.Length - ChecksumSize;
+        int checksumOffset = payload.Length - ChecksumSize;
         // Filler byte at index i is (ordinal*31 + partition*13 + i*17) mod 256; the
         // running accumulator is the strength-reduced form of that same expression.
-        var filler = unchecked((byte)((ordinal * 31) + (partition * 13) + (HeaderSize * 17)));
-        for (var index = HeaderSize; index < checksumOffset; index++)
+        byte filler = unchecked((byte)((ordinal * 31) + (partition * 13) + (HeaderSize * 17)));
+        for (int index = HeaderSize; index < checksumOffset; index++)
         {
             payload[index] = filler;
             filler = unchecked((byte)(filler + 17));
@@ -248,20 +248,20 @@ internal static class RoundTripMessageCodec
             return false;
         }
 
-        var span = payload.AsSpan();
+        Span<byte> span = payload.AsSpan();
         if (BinaryPrimitives.ReadUInt32LittleEndian(span) != Magic || span[sizeof(uint)] != Version)
         {
             return false;
         }
 
-        var checksumOffset = span.Length - ChecksumSize;
-        var expectedPayloadChecksum = BinaryPrimitives.ReadUInt32LittleEndian(span[checksumOffset..]);
+        int checksumOffset = span.Length - ChecksumSize;
+        uint expectedPayloadChecksum = BinaryPrimitives.ReadUInt32LittleEndian(span[checksumOffset..]);
         if (Crc32.HashToUInt32(span[..checksumOffset]) != expectedPayloadChecksum)
         {
             return false;
         }
 
-        var expectedKeyChecksum = BinaryPrimitives.ReadUInt32LittleEndian(span[KeyChecksumOffset..]);
+        uint expectedKeyChecksum = BinaryPrimitives.ReadUInt32LittleEndian(span[KeyChecksumOffset..]);
         if (ComputeUtf8Checksum(key) != expectedKeyChecksum)
         {
             return false;
@@ -276,7 +276,7 @@ internal static class RoundTripMessageCodec
 
     internal static uint ComputeUtf8Checksum(string value)
     {
-        var byteCount = Encoding.UTF8.GetByteCount(value);
+        int byteCount = Encoding.UTF8.GetByteCount(value);
         byte[]? rented = null;
         Span<byte> bytes = byteCount <= 256
             ? stackalloc byte[byteCount]
@@ -284,7 +284,7 @@ internal static class RoundTripMessageCodec
 
         try
         {
-            var written = Encoding.UTF8.GetBytes(value, bytes);
+            int written = Encoding.UTF8.GetBytes(value, bytes);
             return Crc32.HashToUInt32(bytes[..written]);
         }
         finally
@@ -325,9 +325,9 @@ internal sealed class RoundTripValidator
         Array.Fill(_lastSequence, -1);
         Array.Fill(_lastOffset, -1);
 
-        for (var partition = 0; partition < _expectedPerPartition.Length; partition++)
+        for (int partition = 0; partition < _expectedPerPartition.Length; partition++)
         {
-            var expected = checked((int)_expectedPerPartition[partition]);
+            int expected = checked((int)_expectedPerPartition[partition]);
             _seen[partition] = new ulong[(expected + 63) >> 6];
         }
     }
@@ -336,7 +336,7 @@ internal sealed class RoundTripValidator
     {
         _consumedMessages++;
 
-        if (!RoundTripMessageCodec.TryDecode(key, payload, out var message))
+        if (!RoundTripMessageCodec.TryDecode(key, payload, out RoundTripMessageMetadata message))
         {
             _corruptMessages++;
             return;
@@ -349,23 +349,23 @@ internal sealed class RoundTripValidator
             return;
         }
 
-        var expectedOrdinal = checked((message.Sequence * _expectedPerPartition.Length) + message.Partition);
+        long expectedOrdinal = checked((message.Sequence * _expectedPerPartition.Length) + message.Partition);
         if (message.Ordinal != expectedOrdinal)
         {
             _corruptMessages++;
             return;
         }
 
-        var expectedPartition = RoundTripMessageCodec.GetExpectedPartition(key!, _expectedPerPartition.Length);
-        var actualPartitionInRange = actualPartition >= 0 && actualPartition < _expectedPerPartition.Length;
+        int expectedPartition = RoundTripMessageCodec.GetExpectedPartition(key!, _expectedPerPartition.Length);
+        bool actualPartitionInRange = actualPartition >= 0 && actualPartition < _expectedPerPartition.Length;
         if (message.Partition != expectedPartition || actualPartition != expectedPartition)
         {
             _mispartitionedMessages++;
         }
 
-        var sequence = checked((int)message.Sequence);
-        ref var seenWord = ref _seen[message.Partition][sequence >> 6];
-        var seenBit = 1UL << (sequence & 63);
+        int sequence = checked((int)message.Sequence);
+        ref ulong seenWord = ref _seen[message.Partition][sequence >> 6];
+        ulong seenBit = 1UL << (sequence & 63);
         if ((seenWord & seenBit) != 0)
         {
             _duplicateMessages++;
@@ -396,7 +396,7 @@ internal sealed class RoundTripValidator
 
     public RoundTripValidationSnapshot CreateSnapshot(bool timedOut)
     {
-        var expectedMessages = _expectedPerPartition.Sum();
+        long expectedMessages = _expectedPerPartition.Sum();
         return new RoundTripValidationSnapshot
         {
             ExpectedMessages = expectedMessages,
@@ -432,7 +432,7 @@ internal sealed class RoundTripCompletionTracker
         _endOffsets = [.. endOffsets];
         _completed = new bool[startOffsets.Length];
 
-        for (var partition = 0; partition < startOffsets.Length; partition++)
+        for (int partition = 0; partition < startOffsets.Length; partition++)
         {
             if (startOffsets[partition] < 0 || endOffsets[partition] < startOffsets[partition])
             {
@@ -468,7 +468,7 @@ internal sealed class RoundTripCompletionTracker
             return false;
         }
 
-        var inRange = offset >= _startOffsets[partition] && offset < _endOffsets[partition];
+        bool inRange = offset >= _startOffsets[partition] && offset < _endOffsets[partition];
         if (!_completed[partition] && inRange && offset >= _endOffsets[partition] - 1)
         {
             _completed[partition] = true;

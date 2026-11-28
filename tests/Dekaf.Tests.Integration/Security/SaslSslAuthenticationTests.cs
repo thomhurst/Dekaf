@@ -18,9 +18,9 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
     [Test]
     public async Task Producer_WithSaslPlainOverSsl_SuccessfullyProduces()
     {
-        var topic = await saslSsl.CreateTestTopicAsync();
+        string topic = await saslSsl.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslSsl.BootstrapServers)
             .WithClientId("saslssl-plain-producer")
             .UseTls(saslSsl.DefaultTlsConfig)
@@ -29,7 +29,7 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "k",
@@ -43,9 +43,9 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
     [Test]
     public async Task Producer_WithSaslScramSha256OverSsl_SuccessfullyProduces()
     {
-        var topic = await saslSsl.CreateTestTopicAsync();
+        string topic = await saslSsl.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslSsl.BootstrapServers)
             .WithClientId("saslssl-scram256-producer")
             .UseTls(saslSsl.DefaultTlsConfig)
@@ -54,7 +54,7 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "k",
@@ -68,9 +68,9 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
     [Test]
     public async Task Producer_WithSaslScramSha512OverSsl_SuccessfullyProduces()
     {
-        var topic = await saslSsl.CreateTestTopicAsync();
+        string topic = await saslSsl.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslSsl.BootstrapServers)
             .WithClientId("saslssl-scram512-producer")
             .UseTls(saslSsl.DefaultTlsConfig)
@@ -79,7 +79,7 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "k",
@@ -93,9 +93,9 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
     [Test]
     public async Task Producer_WithOAuthBearerOverSsl_SuccessfullyProduces()
     {
-        var topic = await saslSsl.CreateTestTopicAsync();
+        string topic = await saslSsl.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslSsl.BootstrapServers)
             .WithClientId("saslssl-oauth-producer")
             .UseTls(saslSsl.DefaultTlsConfig)
@@ -104,7 +104,7 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "k",
@@ -118,10 +118,10 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
     [Test]
     public async Task ProduceAndConsume_WithSaslPlainOverSsl_RoundTrips()
     {
-        var topic = await saslSsl.CreateTestTopicAsync();
-        var groupId = $"saslssl-roundtrip-{Guid.NewGuid():N}";
+        string topic = await saslSsl.CreateTestTopicAsync();
+        string groupId = $"saslssl-roundtrip-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslSsl.BootstrapServers)
             .WithClientId("saslssl-roundtrip-producer")
             .UseTls(saslSsl.DefaultTlsConfig)
@@ -136,7 +136,7 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
             Value = "rt-value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(saslSsl.BootstrapServers)
             .WithClientId("saslssl-roundtrip-consumer")
             .WithGroupId(groupId)
@@ -148,10 +148,10 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
-        var record = result!.Value;
+        ConsumeResult<string, string> record = result!.Value;
         await Assert.That(record.Key).IsEqualTo("rt-key");
         await Assert.That(record.Value).IsEqualTo("rt-value");
     }
@@ -159,9 +159,9 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
     [Test]
     public async Task AdminClient_WithSaslScramSha256OverSsl_ListsTopics()
     {
-        var topic = await saslSsl.CreateTestTopicAsync();
+        string topic = await saslSsl.CreateTestTopicAsync();
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(saslSsl.BootstrapServers)
             .WithClientId("saslssl-admin")
             .UseTls(saslSsl.DefaultTlsConfig)
@@ -169,7 +169,7 @@ public class SaslSslAuthenticationTests(SaslSslKafkaContainer saslSsl)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
 
-        var topics = await adminClient.ListTopicsAsync();
+        IReadOnlyList<Admin.TopicListing> topics = await adminClient.ListTopicsAsync();
 
         await Assert.That(topics.Select(t => t.Name)).Contains(topic);
     }

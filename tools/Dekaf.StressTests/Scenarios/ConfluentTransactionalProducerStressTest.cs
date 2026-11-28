@@ -13,10 +13,10 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
         StressTestOptions options,
         CancellationToken cancellationToken)
     {
-        var messageValue = new string('x', options.MessageSizeBytes);
-        var runId = $"tx-{Guid.NewGuid():N}";
+        string messageValue = new string('x', options.MessageSizeBytes);
+        string runId = $"tx-{Guid.NewGuid():N}";
         var throughput = new ThroughputTracker();
-        var startedAt = DateTime.UtcNow;
+        DateTime startedAt = DateTime.UtcNow;
         var config = new ConfluentKafka.ProducerConfig
         {
             BootstrapServers = options.BootstrapServers,
@@ -37,7 +37,7 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
             }
         };
 
-        using var producer = new ConfluentKafka.ProducerBuilder<string, string>(config).Build();
+        using ConfluentKafka.IProducer<string, string> producer = new ConfluentKafka.ProducerBuilder<string, string>(config).Build();
         producer.InitTransactions(StressTestHelpers.OperationTimeout);
         await WarmUpAsync(producer, options.Topic, cancellationToken).ConfigureAwait(false);
 
@@ -59,31 +59,31 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
 
         throughput.Start();
         var progress = new PeriodicProgressReporter(throughput);
-        var samplerTask = StressTestHelpers.RunSamplerAsync(throughput, runCts.Token);
-        var resourceMonitorTask = StressTestHelpers.RunResourceMonitorAsync(runCts.Token);
-        var committedMessages = 0L;
-        var abortedMessages = 0L;
-        var failedCommitMessages = 0L;
-        var transactionIndex = 0L;
+        Task samplerTask = StressTestHelpers.RunSamplerAsync(throughput, runCts.Token);
+        Task resourceMonitorTask = StressTestHelpers.RunResourceMonitorAsync(runCts.Token);
+        long committedMessages = 0L;
+        long abortedMessages = 0L;
+        long failedCommitMessages = 0L;
+        long transactionIndex = 0L;
 
         while (!runCts.IsCancellationRequested)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var shouldCommit = transactionIndex % TransactionalProducerStressTest.AbortEveryTransactions !=
+            bool shouldCommit = transactionIndex % TransactionalProducerStressTest.AbortEveryTransactions !=
                                TransactionalProducerStressTest.AbortEveryTransactions - 1;
-            var transactionAccepted = 0L;
+            long transactionAccepted = 0L;
             producer.BeginTransaction();
 
             try
             {
-                for (var recordIndex = 0;
+                for (int recordIndex = 0;
                      recordIndex < TransactionalProducerStressTest.RecordsPerTransaction;
                      recordIndex++)
                 {
-                    var ordinal = shouldCommit
+                    long ordinal = shouldCommit
                         ? committedMessages + transactionAccepted
                         : abortedMessages + transactionAccepted;
-                    var key = shouldCommit
+                    string key = shouldCommit
                         ? TransactionalSequenceOracle.CommittedKey(runId, ordinal)
                         : TransactionalSequenceOracle.AbortedKey(runId, ordinal);
 
@@ -159,13 +159,13 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
             $"failedCommitAborts={failedCommitMessages:N0}, transactions={transactionIndex:N0}");
         StressTestHelpers.LogResourceUsage("Final");
 
-        var sentinelsCommitted = await CommitPartitionSentinelsAsync(
+        bool sentinelsCommitted = await CommitPartitionSentinelsAsync(
             producer,
             options,
             runId,
             throughput,
             cancellationToken).ConfigureAwait(false);
-        var verification = VerifyReadCommitted(
+        TransactionVerificationSnapshot verification = VerifyReadCommitted(
             options,
             runId,
             throughput.MessageCount,
@@ -226,7 +226,7 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
         try
         {
             producer.BeginTransaction();
-            for (var partition = 0; partition < options.Partitions; partition++)
+            for (int partition = 0; partition < options.Partitions; partition++)
             {
                 await producer.ProduceAsync(
                     new ConfluentKafka.TopicPartition(options.Topic, partition),
@@ -271,7 +271,7 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
 
         var verificationProgress = new ThroughputTracker();
         verificationProgress.Start();
-        using var verificationWatchdog = options.ProgressWatchdog.Track(
+        using IDisposable verificationWatchdog = options.ProgressWatchdog.Track(
             verificationProgress,
             client: "Confluent",
             scenario: "producer-transactional-read-committed-verification");
@@ -284,14 +284,14 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
             EnableAutoCommit = false,
             IsolationLevel = ConfluentKafka.IsolationLevel.ReadCommitted
         };
-        using var consumer = new ConfluentKafka.ConsumerBuilder<string, string>(config).Build();
+        using ConfluentKafka.IConsumer<string, string> consumer = new ConfluentKafka.ConsumerBuilder<string, string>(config).Build();
         consumer.Assign(Enumerable.Range(0, options.Partitions).Select(partition =>
             new ConfluentKafka.TopicPartitionOffset(
                 options.Topic,
                 partition,
                 ConfluentKafka.Offset.Beginning)));
 
-        var verificationMinutes = Math.Clamp(options.DurationMinutes, 2, 30);
+        int verificationMinutes = Math.Clamp(options.DurationMinutes, 2, 30);
         using var verificationCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         verificationCts.CancelAfter(TimeSpan.FromMinutes(verificationMinutes));
 
@@ -299,7 +299,7 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
         {
             while (!oracle.AllSentinelsSeen)
             {
-                var record = consumer.Consume(verificationCts.Token);
+                ConfluentKafka.ConsumeResult<string, string> record = consumer.Consume(verificationCts.Token);
                 verificationProgress.RecordMessage(0);
                 oracle.Observe(record.Message.Key);
             }

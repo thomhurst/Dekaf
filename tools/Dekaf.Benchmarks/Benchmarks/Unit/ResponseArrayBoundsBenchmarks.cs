@@ -18,7 +18,7 @@ public class ResponseArrayBoundsBenchmarks
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteUnsignedVarInt(101);
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             writer.WriteInt32(i);
         }
@@ -29,7 +29,7 @@ public class ResponseArrayBoundsBenchmarks
         writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt32(0);
         writer.WriteUnsignedVarInt(101);
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             writer.WriteInt16((short)ErrorCode.None);
             writer.WriteCompactString(string.Empty);
@@ -48,7 +48,7 @@ public class ResponseArrayBoundsBenchmarks
         writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt32(0);
         writer.WriteUnsignedVarInt(101);
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             writer.WriteInt16((short)ErrorCode.None);
             writer.WriteCompactNullableString(null);

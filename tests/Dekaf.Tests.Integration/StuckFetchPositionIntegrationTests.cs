@@ -17,9 +17,9 @@ public sealed class StuckFetchPositionIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task EmptyParsedFetchesAtSameOffset_SurfaceFatalConsumeError()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .BuildAsync())
         {
@@ -73,7 +73,7 @@ public sealed class StuckFetchPositionIntegrationTests(KafkaTestContainer kafka)
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var exception = await Assert.ThrowsAsync<ConsumeException>(async () =>
+        ConsumeException? exception = await Assert.ThrowsAsync<ConsumeException>(async () =>
             await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), timeout.Token));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.CorruptMessage);
@@ -89,10 +89,10 @@ public sealed class StuckFetchPositionIntegrationTests(KafkaTestContainer kafka)
 
         public void Mutate(FetchResponse response)
         {
-            var mutated = false;
-            foreach (var topic in response.Responses)
+            bool mutated = false;
+            foreach (FetchResponseTopic topic in response.Responses)
             {
-                foreach (var partition in topic.Partitions)
+                foreach (FetchResponsePartition partition in topic.Partitions)
                 {
                     if (partition.Records is not List<RecordBatch> records || records.Count == 0)
                     {
@@ -129,7 +129,7 @@ public sealed class StuckFetchPositionIntegrationTests(KafkaTestContainer kafka)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
         {
-            var response = await inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            TResponse response = await inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
             MutateFetchResponse(response);
             return response;
         }
@@ -155,7 +155,7 @@ public sealed class StuckFetchPositionIntegrationTests(KafkaTestContainer kafka)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
         {
-            var response = await inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            TResponse response = await inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
             MutateFetchResponse(response);
             return response;
         }
@@ -181,7 +181,7 @@ public sealed class StuckFetchPositionIntegrationTests(KafkaTestContainer kafka)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
         {
-            var response = await inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
+            TResponse response = await inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
                 request,
                 apiVersion,
                 cancellationToken);

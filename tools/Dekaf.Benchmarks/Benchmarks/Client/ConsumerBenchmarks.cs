@@ -75,10 +75,10 @@ public class ConsumerBenchmarks
         _topic = $"{TopicPrefix}{MessageCount}-{MessageSize}-{Guid.NewGuid():N}";
         _kafka.CreateTopicAsync(_topic, 1).GetAwaiter().GetResult();
 
-        var value = new string('x', MessageSize);
-        var totalMessages = MessageCount + PrimeMessages;
+        string value = new string('x', MessageSize);
+        int totalMessages = MessageCount + PrimeMessages;
         var deliveryTracker = new ConfluentSeedDeliveryTracker();
-        for (var i = 0; i < totalMessages; i++)
+        for (int i = 0; i < totalMessages; i++)
         {
             _confluentProducer.Produce(_topic, new Confluent.Kafka.Message<string, string>
             {
@@ -87,7 +87,7 @@ public class ConsumerBenchmarks
             }, deliveryTracker.Handler);
         }
 
-        var undeliveredMessages = _confluentProducer.Flush(SeedFlushTimeout);
+        int undeliveredMessages = _confluentProducer.Flush(SeedFlushTimeout);
         deliveryTracker.EnsureComplete(totalMessages, undeliveredMessages);
     }
 
@@ -162,12 +162,12 @@ public class ConsumerBenchmarks
     [Benchmark(Baseline = true)]
     public int Confluent_ConsumeAll()
     {
-        var count = 0;
+        int count = 0;
 
-        var deadline = DateTime.UtcNow + ConsumeTimeout;
+        DateTime deadline = DateTime.UtcNow + ConsumeTimeout;
         while (count < MessageCount && DateTime.UtcNow < deadline)
         {
-            var result = _confluentConsumer!.Consume(TimeSpan.FromSeconds(5));
+            Confluent.Kafka.ConsumeResult<string, string> result = _confluentConsumer!.Consume(TimeSpan.FromSeconds(5));
             if (result is not null)
             {
                 count++;
@@ -181,9 +181,9 @@ public class ConsumerBenchmarks
     [Benchmark]
     public async Task<int> Dekaf_ConsumeAll()
     {
-        var count = 0;
+        int count = 0;
 
-        await foreach (var result in _dekafConsumer!.ConsumeAsync(_dekafConsumeCts!.Token).ConfigureAwait(false))
+        await foreach (DekafConsumer.ConsumeResult<string, string> result in _dekafConsumer!.ConsumeAsync(_dekafConsumeCts!.Token).ConfigureAwait(false))
         {
             count++;
             if (count >= MessageCount)

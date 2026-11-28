@@ -15,20 +15,20 @@ public sealed class ConfigBrokerRoutingIntegrationTests(RackAwareKafkaContainer 
     [Timeout(120_000)]
     public async Task DescribeConfigsAsync_ReturnsBrokerAndLoggerConfigsForEveryNode(CancellationToken cancellationToken)
     {
-        await using var admin = kafka.CreateAdminClient();
-        var nodeIds = await GetNodeIdsAsync(admin, cancellationToken);
-        var resources = nodeIds.Select(ConfigResource.Broker)
+        await using IAdminClient admin = kafka.CreateAdminClient();
+        int[] nodeIds = await GetNodeIdsAsync(admin, cancellationToken);
+        ConfigResource[] resources = nodeIds.Select(ConfigResource.Broker)
             .Concat(nodeIds.Select(ConfigResource.BrokerLogger))
             .Append(ConfigResource.ClusterBroker())
             .ToArray();
 
-        var result = await admin.DescribeConfigsAsync(
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> result = await admin.DescribeConfigsAsync(
             resources, new DescribeConfigsOptions { TimeoutMs = 30_000 }, cancellationToken);
 
         await Assert.That(result.Count).IsEqualTo(resources.Length);
-        foreach (var nodeId in nodeIds)
+        foreach (int nodeId in nodeIds)
         {
-            var nodeIdEntry = result[ConfigResource.Broker(nodeId)].Single(static entry => entry.Name == "node.id");
+            ConfigEntry nodeIdEntry = result[ConfigResource.Broker(nodeId)].Single(static entry => entry.Name == "node.id");
             await Assert.That(nodeIdEntry.Value).IsEqualTo(nodeId.ToString(System.Globalization.CultureInfo.InvariantCulture));
             await Assert.That(result[ConfigResource.BrokerLogger(nodeId)]).IsNotEmpty();
         }
@@ -38,8 +38,8 @@ public sealed class ConfigBrokerRoutingIntegrationTests(RackAwareKafkaContainer 
     [Timeout(120_000)]
     public async Task AlterConfigsAsync_ValidatesBrokerAndLoggerResourcesOnEveryNode(CancellationToken cancellationToken)
     {
-        await using var admin = kafka.CreateAdminClient();
-        var nodeIds = await GetNodeIdsAsync(admin, cancellationToken);
+        await using IAdminClient admin = kafka.CreateAdminClient();
+        int[] nodeIds = await GetNodeIdsAsync(admin, cancellationToken);
 
         // ValidateOnly changes nothing, but a broker still rejects a resource for another node ID with INVALID_REQUEST.
         await admin.AlterConfigsAsync(
@@ -63,7 +63,7 @@ public sealed class ConfigBrokerRoutingIntegrationTests(RackAwareKafkaContainer 
 
     private static async Task<int[]> GetNodeIdsAsync(IAdminClient admin, CancellationToken cancellationToken)
     {
-        var cluster = await admin.DescribeClusterAsync(cancellationToken);
+        ClusterDescription cluster = await admin.DescribeClusterAsync(cancellationToken);
         await Assert.That(cluster.Nodes.Count).IsEqualTo(3);
         return cluster.Nodes.Select(static node => node.NodeId).Order().ToArray();
     }

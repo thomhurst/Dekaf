@@ -63,16 +63,16 @@ public class ProduceRequestSegmentationBenchmarks
     [Benchmark]
     public int SerializeSingleBatch()
     {
-        var segmented = _connection.TryPreSerializeSingleBatchProduceRequest(
+        bool segmented = _connection.TryPreSerializeSingleBatchProduceRequest(
             _request,
             correlationId: 123,
             Version,
             ProduceRequest.GetRequestHeaderVersion(Version),
-            out var metadataArray,
-            out var prefixLength,
-            out var encodedRecords,
+            out byte[] metadataArray,
+            out int prefixLength,
+            out System.Buffers.ReadOnlySequence<byte> encodedRecords,
             out _,
-            out var suffixLength);
+            out int suffixLength);
 
         if (!segmented)
         {

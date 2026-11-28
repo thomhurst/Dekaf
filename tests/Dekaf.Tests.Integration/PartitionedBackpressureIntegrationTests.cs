@@ -12,25 +12,25 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
     [Arguments(true)]
     public async Task AwaitCapacity_HandlerCommitsReachBrokerWhileFullOrDraining(bool shutdown)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         var partition = new TopicPartition(topic, 0);
-        var groupId = $"backpressure-{Guid.NewGuid():N}";
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string groupId = $"backpressure-{Guid.NewGuid():N}";
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
-        for (var offset = 0; offset < 3; offset++)
+        for (int offset = 0; offset < 3; offset++)
         {
             await producer.ProduceAsync(topic, "key", offset.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
-        var allowCommit = NewSignal();
-        var firstCommitted = NewSignal();
-        var releaseFirst = NewSignal();
-        var allCommitted = NewSignal();
+        TaskCompletionSource allowCommit = NewSignal();
+        TaskCompletionSource firstCommitted = NewSignal();
+        TaskCompletionSource releaseFirst = NewSignal();
+        TaskCompletionSource allCommitted = NewSignal();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var stop = new CancellationTokenSource();
         using var commitQueued = new ManualResetEventSlim();
-        var thirdRecordRead = NewSignal();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        TaskCompletionSource thirdRecordRead = NewSignal();
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -46,13 +46,13 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
             }
         : null))
             .BuildAsync();
-        await using var admin = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         consumer.Subscribe(topic);
 
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
-            await foreach (var record in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<string, string> record in context.Messages.WithCancellation(token))
             {
                 if (record.Offset == 0)
                 {
@@ -60,7 +60,7 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
                 }
 
                 context.MarkProcessed(record);
-                var committing = context.CommitProcessedAsync(token);
+                ValueTask committing = context.CommitProcessedAsync(token);
                 commitQueued.Set();
                 await committing;
                 if (record.Offset == 0)
@@ -95,14 +95,14 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
             {
                 await Assert.That(async () => await running.WaitAsync(timeout.Token))
                     .Throws<OperationCanceledException>();
-                var offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, timeout.Token);
+                IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, timeout.Token);
                 // Offset 2 was fetched but never appended to the full lane.
                 await Assert.That(offsets[partition]).IsEqualTo(2);
             }
             else
             {
                 await firstCommitted.Task.WaitAsync(timeout.Token);
-                var offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, timeout.Token);
+                IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, timeout.Token);
                 await Assert.That(offsets[partition]).IsEqualTo(1);
                 await Assert.That(allCommitted.Task.IsCompleted).IsFalse();
                 releaseFirst.TrySetResult();
@@ -137,14 +137,14 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
         const int partitionCount = 6;
         const int recordsPerPartition = 50;
         const int handlerLimit = 2;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
-        var groupId = $"consumer-wide-limits-{Guid.NewGuid():N}";
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        string groupId = $"consumer-wide-limits-{Guid.NewGuid():N}";
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync())
         {
-            for (var partition = 0; partition < partitionCount; partition++)
+            for (int partition = 0; partition < partitionCount; partition++)
             {
-                for (var offset = 0; offset < recordsPerPartition; offset++)
+                for (int offset = 0; offset < recordsPerPartition; offset++)
                 {
                     await producer.ProduceAsync(new ProducerMessage<string, string>
                     {
@@ -159,24 +159,24 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         using var stop = new CancellationTokenSource();
-        var allProcessed = NewSignal();
-        var active = 0;
-        var maxActive = 0;
-        var processed = 0;
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        TaskCompletionSource allProcessed = NewSignal();
+        int active = 0;
+        int maxActive = 0;
+        int processed = 0;
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .BuildAsync();
-        await using var admin = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         consumer.Subscribe(topic);
 
-        var running = consumer.RunPartitionedAsync(async (_, _, token) =>
+        Task running = consumer.RunPartitionedAsync(async (_, _, token) =>
         {
-            var now = Interlocked.Increment(ref active);
-            var observed = Volatile.Read(ref maxActive);
+            int now = Interlocked.Increment(ref active);
+            int observed = Volatile.Read(ref maxActive);
             while (now > observed && Interlocked.CompareExchange(ref maxActive, now, observed) != observed)
             {
                 observed = Volatile.Read(ref maxActive);
@@ -216,8 +216,8 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
         }
 
         // Shutdown commits every partition's completed offset, so no paused partition was left behind.
-        var offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, timeout.Token);
-        for (var partition = 0; partition < partitionCount; partition++)
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, timeout.Token);
+        for (int partition = 0; partition < partitionCount; partition++)
         {
             await Assert.That(offsets[new TopicPartition(topic, partition)]).IsEqualTo(recordsPerPartition);
         }

@@ -24,7 +24,7 @@ public class BrokerSenderDiagnosticFormattingBenchmarks
     public void Setup()
     {
         _batches = new ReadyBatch[BatchCount];
-        for (var i = 0; i < BatchCount; i++)
+        for (int i = 0; i < BatchCount; i++)
         {
             _batches[i] = CreateBatch("benchmark-topic", i);
         }
@@ -77,7 +77,7 @@ public class BrokerSenderDisabledDebugLoggingBenchmarks
     public void Setup()
     {
         _batches = new ReadyBatch[BatchCount];
-        for (var i = 0; i < BatchCount; i++)
+        for (int i = 0; i < BatchCount; i++)
         {
             _batches[i] = CreateBatch("benchmark-topic", i);
         }
@@ -86,8 +86,8 @@ public class BrokerSenderDisabledDebugLoggingBenchmarks
     [Benchmark(Baseline = true)]
     public int DisabledOriginalCallSite()
     {
-        var batches = _batches;
-        var count = BatchCount;
+        ReadyBatch[] batches = _batches;
+        int count = BatchCount;
 
         if (_logger.IsEnabled(LogLevel.Debug))
         {
@@ -103,8 +103,8 @@ public class BrokerSenderDisabledDebugLoggingBenchmarks
     [Benchmark]
     public int DisabledCurrentCallSite()
     {
-        var batches = _batches;
-        var count = BatchCount;
+        ReadyBatch[] batches = _batches;
+        int count = BatchCount;
 
         if (_logger.IsEnabled(LogLevel.Debug))
         {

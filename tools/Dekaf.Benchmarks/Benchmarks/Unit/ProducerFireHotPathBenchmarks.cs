@@ -110,7 +110,7 @@ public class ProducerFireHotPathBenchmarks
 
         _value = new string('x', MessageSize);
         _messages = new ProducerMessage<string, string>[100];
-        for (var i = 0; i < _messages.Length; i++)
+        for (int i = 0; i < _messages.Length; i++)
         {
             _messages[i] = new ProducerMessage<string, string>
             {
@@ -146,9 +146,9 @@ public class ProducerFireHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public void FireBatch()
     {
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
-            var result = _producer.FireAsync(_messages[i]);
+            ValueTask result = _producer.FireAsync(_messages[i]);
             if (!result.IsCompletedSuccessfully)
             {
                 throw new InvalidOperationException(
@@ -163,7 +163,7 @@ public class ProducerFireHotPathBenchmarks
         var spinner = new SpinWait();
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (_accumulator.TryDrainBatch(out var batch))
+            if (_accumulator.TryDrainBatch(out ReadyBatch? batch))
             {
                 _accumulator.OnBatchExitsPipeline(batch);
                 _accumulator.ReleaseMemory(batch.DataSize);
@@ -180,7 +180,7 @@ public class ProducerFireHotPathBenchmarks
     private static void SeedMetadata(KafkaProducer<string, string> producer, int partitionCount)
     {
         var partitions = new PartitionMetadata[partitionCount];
-        for (var partition = 0; partition < partitionCount; partition++)
+        for (int partition = 0; partition < partitionCount; partition++)
         {
             partitions[partition] = new PartitionMetadata
             {
@@ -192,7 +192,7 @@ public class ProducerFireHotPathBenchmarks
             };
         }
 
-        var metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers =

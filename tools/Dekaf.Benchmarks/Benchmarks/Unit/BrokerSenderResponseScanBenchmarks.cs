@@ -75,7 +75,7 @@ public class BrokerSenderResponseScanBenchmarks
 
         // Stop the send loop so it cannot scan, time out or claim the entries added below.
         const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
-        var senderType = typeof(BrokerSender);
+        Type senderType = typeof(BrokerSender);
         ((CancellationTokenSource)senderType.GetField("_cts", Instance)!.GetValue(_sender)!).Cancel();
         try
         {
@@ -88,7 +88,7 @@ public class BrokerSenderResponseScanBenchmarks
         _pending = ((List<BrokerSender.PendingResponse>[])senderType
             .GetField("_pendingResponsesByConnection", Instance)!
             .GetValue(_sender)!)[0];
-        for (var i = 0; i < PendingCount; i++)
+        for (int i = 0; i < PendingCount; i++)
         {
             _pending.Add(new BrokerSender.PendingResponse(
                 new PipelinedResponse<ProduceResponse>(_unanswered.Task),

@@ -22,7 +22,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
     [Arguments(true)]
     public async Task JsonWriterOptions_Produce_PreservesConfiguredPayload(bool schemaRegistry, CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig { Url = testInfra.RegistryUrl });
         var options = new JsonSerializerOptions
         {
@@ -30,9 +30,9 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             WriteIndented = true,
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         };
-        var typeInfo = new JsonSchemaRegistryIntegrationJsonContext(options).TestOrder;
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo<TestOrder> typeInfo = new JsonSchemaRegistryIntegrationJsonContext(options).TestOrder;
         var order = new TestOrder { OrderId = 42, CustomerName = "<Alice> é", Amount = 12.50m };
-        var builder = Kafka.CreateProducer<string, TestOrder>()
+        ProducerBuilder<string, TestOrder> builder = Kafka.CreateProducer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory());
         if (schemaRegistry)
@@ -44,7 +44,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             builder.WithValueSerializer(new Dekaf.Serialization.Json.JsonSerializer<TestOrder>(typeInfo));
         }
 
-        await using var producer = await builder.BuildAsync(cancellationToken);
+        await using IKafkaProducer<string, TestOrder> producer = await builder.BuildAsync(cancellationToken);
         await producer.ProduceAsync(new ProducerMessage<string, TestOrder>
         {
             Topic = topic,
@@ -52,7 +52,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Value = order
         }, cancellationToken);
 
-        await using var consumer = await Kafka.CreateConsumer<string, byte[]>()
+        await using IKafkaConsumer<string, byte[]> consumer = await Kafka.CreateConsumer<string, byte[]>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"json-writer-options-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -60,14 +60,14 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             .BuildAsync(cancellationToken);
         consumer.Subscribe(topic);
         byte[]? consumed = null;
-        await foreach (var message in consumer.ConsumeAsync(cancellationToken))
+        await foreach (ConsumeResult<string, byte[]> message in consumer.ConsumeAsync(cancellationToken))
         {
             consumed = message.Value;
             break;
         }
 
         await Assert.That(consumed).IsNotNull();
-        var json = System.Text.Encoding.UTF8.GetString(consumed.AsSpan(schemaRegistry ? 5 : 0));
+        string json = System.Text.Encoding.UTF8.GetString(consumed.AsSpan(schemaRegistry ? 5 : 0));
         await Assert.That(json).IsEqualTo(JsonSerializer.Serialize(order, typeInfo));
     }
 
@@ -77,7 +77,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
     [SkipWhenNativeAot("This regression exercises reflection-based custom converters.")]
     public async Task ReentrantJson_Produce_PreservesOuterAndNestedPayloads(bool schemaRegistry, CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         using var registry = new SchemaRegistryClient(new SchemaRegistryConfig { Url = testInfra.RegistryUrl });
         await using var innerRegistry = new JsonSchemaRegistrySerializer<TestOrder>(registry, TestOrderSchema);
         if (schemaRegistry)
@@ -103,7 +103,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             ? new JsonSchemaRegistrySerializer<TestOrder>(registry, TestOrderSchema, options)
             : new Dekaf.Serialization.Json.JsonSerializer<TestOrder>(options);
         await using var outerLifetime = outer as IAsyncDisposable;
-        await using var producer = await Kafka.CreateProducer<string, TestOrder>()
+        await using IKafkaProducer<string, TestOrder> producer = await Kafka.CreateProducer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithValueSerializer(outer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -114,7 +114,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Key = "reentrant",
             Value = new TestOrder { OrderId = 42, CustomerName = "outer", Amount = 12.5m }
         }, cancellationToken);
-        await using var consumer = await Kafka.CreateConsumer<string, byte[]>()
+        await using IKafkaConsumer<string, byte[]> consumer = await Kafka.CreateConsumer<string, byte[]>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"reentrant-json-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -122,14 +122,14 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             .BuildAsync(cancellationToken);
         consumer.Subscribe(topic);
         byte[]? consumed = null;
-        await foreach (var message in consumer.ConsumeAsync(cancellationToken))
+        await foreach (ConsumeResult<string, byte[]> message in consumer.ConsumeAsync(cancellationToken))
         {
             consumed = message.Value;
             break;
         }
 
         await Assert.That(consumed).IsNotNull();
-        var offset = schemaRegistry ? 5 : 0;
+        int offset = schemaRegistry ? 5 : 0;
         using var outerDocument = JsonDocument.Parse(consumed!.AsMemory(offset));
         using var nestedDocument = JsonDocument.Parse(nestedOutput.WrittenMemory[offset..]);
         await Assert.That(outerDocument.RootElement.GetProperty("OrderId").GetInt32()).IsEqualTo(42);
@@ -185,7 +185,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
     [SkipWhenNativeAot("Reflection-based JSON schema registry serialization is not supported under NativeAOT; use the JsonTypeInfo overload.")]
     public async Task JsonSchemaRegistry_ProduceAndConsume_RoundTrips(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -199,7 +199,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Amount = 99.99m
         };
 
-        await using var producer = await Kafka.CreateProducer<string, TestOrder>()
+        await using IKafkaProducer<string, TestOrder> producer = await Kafka.CreateProducer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseJsonSchemaRegistry(registryClient, TestOrderSchema)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -212,7 +212,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Value = order
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, TestOrder>()
+        await using IKafkaConsumer<string, TestOrder> consumer = await Kafka.CreateConsumer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"json-sr-test-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -224,7 +224,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         TestOrder? consumed = null;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, TestOrder> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed = msg.Value;
             break;
@@ -239,7 +239,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
     [Test]
     public async Task JsonSchemaRegistry_ProduceAndConsume_WithJsonTypeInfo_RoundTrips(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -253,7 +253,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Amount = 42.50m
         };
 
-        await using var producer = await Kafka.CreateProducer<string, TestOrder>()
+        await using IKafkaProducer<string, TestOrder> producer = await Kafka.CreateProducer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseJsonSchemaRegistry(
                 registryClient,
@@ -269,7 +269,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Value = order
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, TestOrder>()
+        await using IKafkaConsumer<string, TestOrder> consumer = await Kafka.CreateConsumer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"json-sr-aot-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -283,7 +283,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         TestOrder? consumed = null;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, TestOrder> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed = msg.Value;
             break;
@@ -298,7 +298,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
     [Test]
     public async Task JsonSchemaValidation_RegisteredSchema_RoundTripsAndRejectsInvalidWrite(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
@@ -307,7 +307,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         {
             ValidatorFactory = new StreamingJsonSchemaValidatorFactory(registryClient)
         };
-        await using var producer = await Kafka.CreateProducer<string, TestOrder>()
+        await using IKafkaProducer<string, TestOrder> producer = await Kafka.CreateProducer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseJsonSchemaRegistry(
                 registryClient,
@@ -324,7 +324,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Value = new TestOrder { OrderId = 4004, CustomerName = "Dana", Amount = 5.25m }
         }, cancellationToken);
 
-        var exception = await Assert.ThrowsAsync<JsonSchemaValidationException>(
+        JsonSchemaValidationException? exception = await Assert.ThrowsAsync<JsonSchemaValidationException>(
             () => producer.ProduceAsync(new ProducerMessage<string, TestOrder>
             {
                 Topic = topic,
@@ -333,7 +333,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             }).AsTask());
         await Assert.That(exception!.SchemaId).IsGreaterThan(0);
 
-        await using var consumer = await Kafka.CreateConsumer<string, TestOrder>()
+        await using IKafkaConsumer<string, TestOrder> consumer = await Kafka.CreateConsumer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"json-sr-validation-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -347,7 +347,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         TestOrder? consumed = null;
 
-        await foreach (var message in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, TestOrder> message in consumer.ConsumeAsync(cts.Token))
         {
             consumed = message.Value;
             break;
@@ -361,7 +361,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
     [SkipWhenNativeAot("Reflection-based JSON schema registry serialization is not supported under NativeAOT; use the JsonTypeInfo overload.")]
     public async Task JsonSchemaRegistry_MultipleMessages_AllRoundTrip(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         const int messageCount = 10;
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -369,13 +369,13 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Url = testInfra.RegistryUrl
         });
 
-        await using var producer = await Kafka.CreateProducer<string, TestOrder>()
+        await using IKafkaProducer<string, TestOrder> producer = await Kafka.CreateProducer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseJsonSchemaRegistry(registryClient, TestOrderSchema)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, TestOrder>
             {
@@ -392,7 +392,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
 
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, TestOrder>()
+        await using IKafkaConsumer<string, TestOrder> consumer = await Kafka.CreateConsumer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"json-sr-multi-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -404,7 +404,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         var consumedOrders = new List<TestOrder>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, TestOrder> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumedOrders.Add(msg.Value!);
             if (consumedOrders.Count >= messageCount)
@@ -415,9 +415,9 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
 
         await Assert.That(consumedOrders).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var order = consumedOrders.First(o => o.OrderId == i);
+            TestOrder order = consumedOrders.First(o => o.OrderId == i);
             await Assert.That(order.CustomerName).IsEqualTo($"Customer {i}");
         }
     }
@@ -426,7 +426,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
     [SkipWhenNativeAot("Reflection-based JSON schema registry serialization is not supported under NativeAOT; use the JsonTypeInfo overload.")]
     public async Task JsonSchemaRegistry_RegistersSchemaInRegistry(CancellationToken cancellationToken)
     {
-        var topic = $"json-sr-schema-{Guid.NewGuid():N}";
+        string topic = $"json-sr-schema-{Guid.NewGuid():N}";
         await testInfra.CreateTopicAsync(topic);
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -434,7 +434,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Url = testInfra.RegistryUrl
         });
 
-        await using var producer = await Kafka.CreateProducer<string, TestOrder>()
+        await using IKafkaProducer<string, TestOrder> producer = await Kafka.CreateProducer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseJsonSchemaRegistry(registryClient, TestOrderSchema)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -447,7 +447,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Value = new TestOrder { OrderId = 1, CustomerName = "Test", Amount = 10.0m }
         }, CancellationToken.None);
 
-        var subjects = await registryClient.GetAllSubjectsAsync(cancellationToken);
+        IReadOnlyList<string> subjects = await registryClient.GetAllSubjectsAsync(cancellationToken);
         await Assert.That(subjects).Contains($"{topic}-value");
     }
 
@@ -455,7 +455,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
     [SkipWhenNativeAot("Reflection-based JSON schema registry serialization is not supported under NativeAOT; use the JsonTypeInfo overload.")]
     public async Task JsonSchemaRegistry_CustomJsonOptions_RespectedDuringSerialization(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -474,7 +474,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Amount = 150.00m
         };
 
-        await using var producer = await Kafka.CreateProducer<string, TestOrder>()
+        await using IKafkaProducer<string, TestOrder> producer = await Kafka.CreateProducer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseJsonSchemaRegistry(registryClient, TestOrderSchema, jsonOptions)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -487,7 +487,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             Value = order
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, TestOrder>()
+        await using IKafkaConsumer<string, TestOrder> consumer = await Kafka.CreateConsumer<string, TestOrder>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"json-sr-options-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -499,7 +499,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         TestOrder? consumed = null;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, TestOrder> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed = msg.Value;
             break;

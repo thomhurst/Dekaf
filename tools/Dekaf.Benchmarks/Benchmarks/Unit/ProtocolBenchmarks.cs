@@ -43,7 +43,7 @@ public class ProtocolBenchmarks
         // Pre-create int32 data for reading
         var tempBuffer = new ArrayBufferWriter<byte>(4096);
         var writer = new KafkaProtocolWriter(tempBuffer);
-        for (var i = 0; i < 1000; i++)
+        for (int i = 0; i < 1000; i++)
         {
             writer.WriteInt32(i);
         }
@@ -53,7 +53,7 @@ public class ProtocolBenchmarks
         // Pre-create varint data for reading
         tempBuffer.Clear();
         writer = new KafkaProtocolWriter(tempBuffer);
-        for (var i = -500; i < 500; i++)
+        for (int i = -500; i < 500; i++)
         {
             writer.WriteVarInt(i);
         }
@@ -109,7 +109,7 @@ public class ProtocolBenchmarks
     {
         buffer.Clear();
         var writer = new KafkaProtocolWriter(buffer);
-        for (var i = 0; i < records.Count; i++)
+        for (int i = 0; i < records.Count; i++)
         {
             records[i].Write(ref writer);
         }
@@ -119,7 +119,7 @@ public class ProtocolBenchmarks
 
     private static RecordBatch CreateThousandRecordBatch(Header[]? headers)
     {
-        var value = new byte[1024];
+        byte[] value = new byte[1024];
         Random.Shared.NextBytes(value);
         return new RecordBatch
         {
@@ -150,7 +150,7 @@ public class ProtocolBenchmarks
     {
         _buffer.Clear();
         var writer = new KafkaProtocolWriter(_buffer);
-        for (var i = 0; i < 1000; i++)
+        for (int i = 0; i < 1000; i++)
         {
             writer.WriteInt32(i);
         }
@@ -161,7 +161,7 @@ public class ProtocolBenchmarks
     {
         _buffer.Clear();
         var writer = new KafkaProtocolWriter(_buffer);
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             writer.WriteString(_testString);
         }
@@ -172,7 +172,7 @@ public class ProtocolBenchmarks
     {
         _buffer.Clear();
         var writer = new KafkaProtocolWriter(_buffer);
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             writer.WriteString(_longString);
         }
@@ -183,8 +183,8 @@ public class ProtocolBenchmarks
     {
         _buffer.Clear();
         var writer = new KafkaProtocolWriter(_buffer);
-        var value = _longString.AsSpan();
-        for (var i = 0; i < 100; i++)
+        ReadOnlySpan<char> value = _longString.AsSpan();
+        for (int i = 0; i < 100; i++)
         {
             writer.WriteString(value);
         }
@@ -195,7 +195,7 @@ public class ProtocolBenchmarks
     {
         _buffer.Clear();
         var writer = new KafkaProtocolWriter(_buffer);
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             writer.WriteCompactString(_testString);
         }
@@ -206,7 +206,7 @@ public class ProtocolBenchmarks
     {
         _buffer.Clear();
         var writer = new KafkaProtocolWriter(_buffer);
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             writer.WriteCompactString(_longString);
         }
@@ -217,8 +217,8 @@ public class ProtocolBenchmarks
     {
         _buffer.Clear();
         var writer = new KafkaProtocolWriter(_buffer);
-        var value = _longString.AsSpan();
-        for (var i = 0; i < 100; i++)
+        ReadOnlySpan<char> value = _longString.AsSpan();
+        for (int i = 0; i < 100; i++)
         {
             writer.WriteCompactString(value);
         }
@@ -229,7 +229,7 @@ public class ProtocolBenchmarks
     {
         _buffer.Clear();
         var writer = new KafkaProtocolWriter(_buffer);
-        for (var i = -500; i < 500; i++)
+        for (int i = -500; i < 500; i++)
         {
             writer.WriteVarInt(i);
         }
@@ -241,8 +241,8 @@ public class ProtocolBenchmarks
     public int ReadInt32_Thousand()
     {
         var reader = new KafkaProtocolReader(_int32Data);
-        var sum = 0;
-        for (var i = 0; i < 1000; i++)
+        int sum = 0;
+        for (int i = 0; i < 1000; i++)
         {
             sum += reader.ReadInt32();
         }
@@ -254,8 +254,8 @@ public class ProtocolBenchmarks
     public int ReadVarInt_Thousand()
     {
         var reader = new KafkaProtocolReader(_varIntData);
-        var sum = 0;
-        for (var i = 0; i < 1000; i++)
+        int sum = 0;
+        for (int i = 0; i < 1000; i++)
         {
             sum += reader.ReadVarInt();
         }
@@ -304,7 +304,7 @@ public class ProtocolBenchmarks
     {
         var reader = new KafkaProtocolReader(_recordBatchBytes);
         var batch = RecordBatch.Read(ref reader);
-        var baseOffset = batch.BaseOffset;
+        long baseOffset = batch.BaseOffset;
         batch.DisposeAndReturnUnownedConsumerBatch();
         return baseOffset;
     }
@@ -314,7 +314,7 @@ public class ProtocolBenchmarks
     {
         var reader = new KafkaProtocolReader(_compressedRecordBatchBytes);
         var batch = RecordBatch.Read(ref reader);
-        var baseOffset = batch.BaseOffset;
+        long baseOffset = batch.BaseOffset;
         batch.DisposeAndReturnUnownedConsumerBatch();
         return baseOffset;
     }
@@ -361,7 +361,7 @@ public class ProtocolBenchmarks
 
     private static int ReadRecords(ref KafkaProtocolReader reader)
     {
-        var sum = 0;
+        int sum = 0;
         while (!reader.End)
         {
             sum += Record.Read(ref reader).OffsetDelta;
@@ -374,8 +374,8 @@ public class ProtocolBenchmarks
     {
         var reader = new KafkaProtocolReader(batchBytes);
         var batch = RecordBatch.Read(ref reader);
-        var sum = 0;
-        for (var i = 0; i < batch.Records.Count; i++)
+        int sum = 0;
+        for (int i = 0; i < batch.Records.Count; i++)
         {
             sum += batch.Records[i].OffsetDelta;
         }

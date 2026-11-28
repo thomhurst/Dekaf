@@ -28,7 +28,7 @@ public class BrokerUnackedByteBudgetBenchmarks
     [Benchmark(OperationsPerInvoke = Operations)]
     public long ReserveAndRelease()
     {
-        for (var i = 0; i < Operations; i++)
+        for (int i = 0; i < Operations; i++)
         {
             if (!_budget.TryReserve(1_024, out _))
             {
@@ -44,9 +44,9 @@ public class BrokerUnackedByteBudgetBenchmarks
     [Benchmark(OperationsPerInvoke = Operations)]
     public long RecordAcknowledgements()
     {
-        for (var i = 0; i < Operations; i++)
+        for (int i = 0; i < Operations; i++)
         {
-            var snapshotAtSend = _budget.SnapshotDelivery(
+            BrokerUnackedByteBudget.DeliverySnapshot snapshotAtSend = _budget.SnapshotDelivery(
                 _timestamp,
                 appLimited: false,
                 oldestBatchTimestamp: _timestamp - RttTicks,
@@ -67,11 +67,11 @@ public class BrokerUnackedByteBudgetBenchmarks
     public long RecordAcknowledgementPasses()
     {
         const int acksPerPass = 5;
-        for (var i = 0; i < Operations / acksPerPass; i++)
+        for (int i = 0; i < Operations / acksPerPass; i++)
         {
-            for (var j = 0; j < acksPerPass; j++)
+            for (int j = 0; j < acksPerPass; j++)
             {
-                var snapshotAtSend = _budget.SnapshotDelivery(
+                BrokerUnackedByteBudget.DeliverySnapshot snapshotAtSend = _budget.SnapshotDelivery(
                     _timestamp,
                     appLimited: false,
                     oldestBatchTimestamp: _timestamp - RttTicks,

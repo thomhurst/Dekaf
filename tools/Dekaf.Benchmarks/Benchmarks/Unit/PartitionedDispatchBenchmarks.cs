@@ -37,7 +37,7 @@ public class PartitionedDispatchBenchmarks
     [GlobalSetup]
     public async Task Setup()
     {
-        var distinct = Scenario is DispatchScenario.KeyRecordsDistinct or DispatchScenario.KeyBatchesDistinct;
+        bool distinct = Scenario is DispatchScenario.KeyRecordsDistinct or DispatchScenario.KeyBatchesDistinct;
         _records = PartitionedBenchmarkInput.CreateRecords(RecordCount, distinct);
         var options = new PartitionedProcessingOptions
         {
@@ -47,9 +47,9 @@ public class PartitionedDispatchBenchmarks
             MaxConcurrentHandlersPerPartition = 1,
             MaxHandlerBatchSize = 16
         };
-        var batches = Scenario is DispatchScenario.PartitionBatches
+        bool batches = Scenario is DispatchScenario.PartitionBatches
             or DispatchScenario.KeyBatchesRepeated or DispatchScenario.KeyBatchesDistinct;
-        var factory = typeof(PartitionedConsumerExtensions).GetMethod(
+        MethodInfo factory = typeof(PartitionedConsumerExtensions).GetMethod(
             batches ? "CreateBatchProcessor" : "CreateRecordProcessor", BindingFlags.NonPublic | BindingFlags.Static)!
             .MakeGenericMethod(typeof(int), typeof(int));
         Delegate handler = batches
@@ -77,14 +77,14 @@ public class PartitionedDispatchBenchmarks
         // the benchmark thread. An asynchronous resume races a thread-pool worker against the
         // wait below and makes the suspend cases bimodal on hosted runners (#3688).
         _release = SuspendFirstHandler ? new TaskCompletionSource() : null;
-        var lane = PartitionedBenchmarkInput.CreateLane(RecordCount);
+        PartitionLane<int, int> lane = PartitionedBenchmarkInput.CreateLane(RecordCount);
         PartitionedBenchmarkInput.EnqueueRecords(lane, _records);
 
         // Complete the input without starting PartitionLane's Task.Run wrapper. The actual
         // processor factories still own handler dispatch, storage release and commit tracking.
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
-        var processing = _processor(new PartitionProcessorContext<int, int>(lane), CancellationToken.None);
-        var suspended = !processing.IsCompleted && _handled != 0;
+        ValueTask processing = _processor(new PartitionProcessorContext<int, int>(lane), CancellationToken.None);
+        bool suspended = !processing.IsCompleted && _handled != 0;
         _release?.TrySetResult();
         if (SuspendFirstHandler && !processing.IsCompleted)
         {
@@ -97,7 +97,7 @@ public class PartitionedDispatchBenchmarks
             throw new InvalidOperationException("The first handler did not suspend dispatch.");
         }
 
-        var checkpoint = lane.GetCommitOffset();
+        TopicPartitionOffset? checkpoint = lane.GetCommitOffset();
         if (_handled != RecordCount || checkpoint is not { Offset: RecordCount, LeaderEpoch: 7 }
             || lane.TryReadMessage(out _))
         {
@@ -110,7 +110,7 @@ public class PartitionedDispatchBenchmarks
     private ValueTask HandleRecord(PartitionRecordProcessorContext<int, int> context,
         ConsumeResult<int, int> record, CancellationToken cancellationToken)
     {
-        var first = _handled == 0;
+        bool first = _handled == 0;
         Observe(record);
         return first && _release is not null ? new ValueTask(_release.Task) : default;
     }
@@ -118,8 +118,8 @@ public class PartitionedDispatchBenchmarks
     private ValueTask HandleBatch(PartitionBatchProcessorContext<int, int> context,
         IReadOnlyList<ConsumeResult<int, int>> records, CancellationToken cancellationToken)
     {
-        var first = _handled == 0;
-        for (var index = 0; index < records.Count; index++)
+        bool first = _handled == 0;
+        for (int index = 0; index < records.Count; index++)
         {
             Observe(records[index]);
         }
@@ -129,7 +129,7 @@ public class PartitionedDispatchBenchmarks
 
     private void Observe(ConsumeResult<int, int> record)
     {
-        var offset = checked((int)record.Offset);
+        int offset = checked((int)record.Offset);
         if (_seen[offset] || record.Offset <= _lastByKey[record.Key])
         {
             throw new InvalidOperationException("A record was duplicated or its key was processed out of order.");
@@ -175,8 +175,8 @@ public class PartitionedOffsetTrackingBenchmarks
     [Benchmark(OperationsPerInvoke = RecordCount)]
     public long CompleteInOrder()
     {
-        var lane = CreateDeliveredLane();
-        foreach (var record in _delivered)
+        PartitionLane<int, int> lane = CreateDeliveredLane();
+        foreach (ConsumeResult<int, int> record in _delivered)
         {
             lane.MarkProcessed(record);
         }
@@ -187,11 +187,11 @@ public class PartitionedOffsetTrackingBenchmarks
     [Benchmark(OperationsPerInvoke = RecordCount)]
     public long CompleteOutOfOrder()
     {
-        var lane = CreateDeliveredLane();
+        PartitionLane<int, int> lane = CreateDeliveredLane();
         // Establish the low watermark, then leave offset 1 outstanding until all later
         // completions have accumulated. This exercises the real gap-tracking collections.
         lane.MarkProcessed(_delivered[0]);
-        for (var index = RecordCount - 1; index >= 1; index--)
+        for (int index = RecordCount - 1; index >= 1; index--)
         {
             lane.MarkProcessed(_delivered[index]);
         }
@@ -201,12 +201,12 @@ public class PartitionedOffsetTrackingBenchmarks
 
     private PartitionLane<int, int> CreateDeliveredLane()
     {
-        var lane = PartitionedBenchmarkInput.CreateLane(RecordCount);
+        PartitionLane<int, int> lane = PartitionedBenchmarkInput.CreateLane(RecordCount);
         // Completion requires the owner and predecessor index stamped by publication.
         // Include reservation and queue delivery in both tracking rows; the reusable
         // output array is fixture storage and does not add a per-invocation allocation.
         PartitionedBenchmarkInput.EnqueueRecords(lane, _records);
-        for (var index = 0; index < RecordCount; index++)
+        for (int index = 0; index < RecordCount; index++)
         {
             if (!lane.TryReadMessage(out _delivered[index]))
             {
@@ -219,7 +219,7 @@ public class PartitionedOffsetTrackingBenchmarks
 
     private static long CheckCheckpoint(PartitionLane<int, int> lane)
     {
-        var checkpoint = lane.GetCommitOffset();
+        TopicPartitionOffset? checkpoint = lane.GetCommitOffset();
         if (checkpoint is not { Offset: RecordCount, LeaderEpoch: 7 })
         {
             throw new InvalidOperationException("Completion tracking produced an incorrect checkpoint.");
@@ -244,11 +244,11 @@ internal static class PartitionedBenchmarkInput
 
     internal static void EnqueueRecords(PartitionLane<int, int> lane, ConsumeResult<int, int>[] records)
     {
-        var batch = lane.CreateCompletionBatch(records.Length);
-        var published = 0;
+        OffsetCompletionBatch? batch = lane.CreateCompletionBatch(records.Length);
+        int published = 0;
         try
         {
-            foreach (var record in records)
+            foreach (ConsumeResult<int, int> record in records)
             {
                 if (!lane.TryEnqueue(record, batch))
                 {
@@ -267,9 +267,9 @@ internal static class PartitionedBenchmarkInput
     internal static ConsumeResult<int, int>[] CreateRecords(int count, bool distinct)
     {
         var records = new ConsumeResult<int, int>[count];
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
-            var key = new byte[sizeof(int)];
+            byte[] key = new byte[sizeof(int)];
             BinaryPrimitives.WriteInt32BigEndian(key, distinct ? index : 0);
             records[index] = new ConsumeResult<int, int>("dispatch", 0, index,
                 key, false, key, false, null, 0, TimestampType.CreateTime, 7,

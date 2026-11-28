@@ -10,7 +10,7 @@ public sealed class RecordBoundaryRoundTripTests(KafkaTestContainer kafka) : Kaf
     [Test]
     public async Task ProduceConsume_NullKeyValueAndZeroHeaders_PreservesBoundaries()
     {
-        var consumed = await RoundTripAsync(null, null, new Headers());
+        (string? Key, string? Value, Header[] Headers) consumed = await RoundTripAsync(null, null, new Headers());
 
         await Assert.That(consumed.Key).IsNull();
         await Assert.That(consumed.Value).IsNull();
@@ -20,14 +20,14 @@ public sealed class RecordBoundaryRoundTripTests(KafkaTestContainer kafka) : Kaf
     [Test]
     public async Task ProduceConsume_EmptyKeyValueAndHeaderValue_PreservesBoundaries()
     {
-        var consumed = await RoundTripAsync(
+        (string? Key, string? Value, Header[] Headers) consumed = await RoundTripAsync(
             string.Empty,
             string.Empty,
             new Headers().Add("boundary-single", Array.Empty<byte>()));
 
         await Assert.That(consumed.Key).IsEqualTo(string.Empty);
         await Assert.That(consumed.Value).IsEqualTo(string.Empty);
-        var header = UserHeaders(consumed.Headers).Single();
+        Header header = UserHeaders(consumed.Headers).Single();
         await Assert.That(header.Key).IsEqualTo("boundary-single");
         await Assert.That(header.IsValueNull).IsFalse();
         await Assert.That(header.Value.Length).IsEqualTo(0);
@@ -36,7 +36,7 @@ public sealed class RecordBoundaryRoundTripTests(KafkaTestContainer kafka) : Kaf
     [Test]
     public async Task ProduceConsume_DuplicateHeaderKeys_PreservesValues()
     {
-        var consumed = await RoundTripAsync(
+        (string? Key, string? Value, Header[] Headers) consumed = await RoundTripAsync(
             "duplicates",
             "duplicates",
             new Headers()
@@ -44,7 +44,7 @@ public sealed class RecordBoundaryRoundTripTests(KafkaTestContainer kafka) : Kaf
                 .Add("boundary-duplicate", Array.Empty<byte>())
                 .Add("boundary-duplicate", "present"));
 
-        var headers = consumed.Headers
+        Header[] headers = consumed.Headers
             .Where(header => header.Key == "boundary-duplicate")
             .ToArray();
         await Assert.That(headers.Length).IsEqualTo(3);
@@ -61,19 +61,19 @@ public sealed class RecordBoundaryRoundTripTests(KafkaTestContainer kafka) : Kaf
         // Reuse one key so this count boundary does not fill the process-global header-key cache.
         const string repeatedHeaderKey = "boundary-high";
         var headers = new Headers(highHeaderCount);
-        for (var i = 0; i < highHeaderCount; i++)
+        for (int i = 0; i < highHeaderCount; i++)
         {
             headers.Add(repeatedHeaderKey, [(byte)(i % 251)]);
         }
 
-        var consumed = await RoundTripAsync("many", "headers", headers);
+        (string? Key, string? Value, Header[] Headers) consumed = await RoundTripAsync("many", "headers", headers);
 
-        var actualHeaders = consumed.Headers
+        Header[] actualHeaders = consumed.Headers
             .Where(header => header.Key == repeatedHeaderKey)
             .ToArray();
         await Assert.That(actualHeaders.Length).IsEqualTo(highHeaderCount);
-        var actualValues = actualHeaders.Select(header => header.Value.Span[0]);
-        var expectedValues = Enumerable.Range(0, highHeaderCount).Select(i => (byte)(i % 251));
+        IEnumerable<byte> actualValues = actualHeaders.Select(header => header.Value.Span[0]);
+        IEnumerable<byte> expectedValues = Enumerable.Range(0, highHeaderCount).Select(i => (byte)(i % 251));
         await Assert.That(actualValues.SequenceEqual(expectedValues)).IsTrue();
     }
 
@@ -82,9 +82,9 @@ public sealed class RecordBoundaryRoundTripTests(KafkaTestContainer kafka) : Kaf
         string? value,
         Headers headers)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string?, string?>()
+        await using IKafkaProducer<string?, string?> producer = await Kafka.CreateProducer<string?, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithKeySerializer(Serializers.NullableString)
             .WithValueSerializer(Serializers.NullableString)
@@ -100,7 +100,7 @@ public sealed class RecordBoundaryRoundTripTests(KafkaTestContainer kafka) : Kaf
             Headers = headers
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string?, string?>()
+        await using IKafkaConsumer<string?, string?> consumer = await Kafka.CreateConsumer<string?, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithKeyDeserializer(Serializers.NullableString)
@@ -111,11 +111,11 @@ public sealed class RecordBoundaryRoundTripTests(KafkaTestContainer kafka) : Kaf
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string?, string?>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
         await Assert.That(result).IsNotNull();
-        var record = result!.Value;
+        ConsumeResult<string?, string?> record = result!.Value;
         // Header values reference pooled fetch memory; copy before disposing the consumer.
-        var copiedHeaders = record.Headers?
+        Header[] copiedHeaders = record.Headers?
             .Select(header => new Header(
                 header.Key,
                 header.IsValueNull ? null : header.Value.ToArray()))

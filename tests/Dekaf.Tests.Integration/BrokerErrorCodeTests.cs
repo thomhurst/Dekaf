@@ -19,9 +19,9 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
     {
         // The test broker runs with auto.create.topics.enable=true, so only the client's
         // AllowAutoTopicCreation flag stops the producer's metadata lookup creating the topic.
-        var nonExistentTopic = $"non-existent-topic-{Guid.NewGuid():N}";
+        string nonExistentTopic = $"non-existent-topic-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-no-topic")
             .WithAcks(Acks.All)
@@ -45,9 +45,9 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
     public async Task ProduceToNonExistentTopic_AutoCreateAllowed_BrokerCreatesTopic()
     {
         // Control for the test above: with the default setting, the same lookup creates the topic.
-        var topic = $"auto-created-topic-{Guid.NewGuid():N}";
+        string topic = $"auto-created-topic-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-auto-create")
             .WithAcks(Acks.All)
@@ -68,15 +68,15 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task DescribeTopicsByName_AutoCreateDisabled_ReportsMissingTopicWithoutCreatingIt()
     {
-        var missingTopic = $"describe-only-{Guid.NewGuid():N}";
+        string missingTopic = $"describe-only-{Guid.NewGuid():N}";
         const string invalidTopic = "invalid topic name";
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
 
-        var result = await adminClient.DescribeTopicsAsync(
+        IReadOnlyDictionary<string, TopicDescription> result = await adminClient.DescribeTopicsAsync(
             [missingTopic, invalidTopic],
             new DescribeTopicsOptions { AllowAutoTopicCreation = false });
 
@@ -87,12 +87,12 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
 
     private async Task<bool> TopicExistsAsync(string topic)
     {
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
 
-        var topics = await adminClient.ListTopicsAsync();
+        IReadOnlyList<TopicListing> topics = await adminClient.ListTopicsAsync();
         return topics.Any(listing => listing.Name == topic);
     }
 
@@ -100,9 +100,9 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
     public async Task MessageTooLarge_PropagatedWithClearError()
     {
         // Arrange - create a topic with a very small max.message.bytes so we can easily exceed it.
-        var topicName = $"test-topic-small-max-{Guid.NewGuid():N}";
+        string topicName = $"test-topic-small-max-{Guid.NewGuid():N}";
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
@@ -124,7 +124,7 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
         // Wait for topic metadata to propagate
         await Task.Delay(3000);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-msg-too-large")
             .WithAcks(Acks.All)
@@ -132,7 +132,7 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
             .BuildAsync();
 
         // Create a message that clearly exceeds the topic's 512-byte max.message.bytes
-        var oversizedValue = new string('X', 4096);
+        string oversizedValue = new string('X', 4096);
 
         // Act & Assert - the broker should reject with MessageTooLarge error code
         Exception? caughtException = null;
@@ -166,16 +166,16 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
     {
         // Arrange - produce some messages, then seek to an invalid high offset.
         // With AutoOffsetReset.Earliest, the consumer should recover and start from offset 0.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-offset-reset-earliest")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 3 messages
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -188,7 +188,7 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
         await producer.FlushWithTimeoutAsync();
 
         // Create consumer with AutoOffsetReset.Earliest and manual assignment
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-offset-reset-earliest")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -202,7 +202,7 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
 
         // Act - consume should auto-reset to earliest and return the first message
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert - should have recovered and consumed from the beginning
         await Assert.That(result).IsNotNull();
@@ -220,16 +220,16 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
         // 1. Recover by resetting to the end and only see new messages, or
         // 2. Throw a KafkaException indicating the offset is out of range.
         // Both are valid broker error code handling behaviors.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-offset-reset-latest")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 3 messages before consumer starts
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -242,7 +242,7 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
         await producer.FlushWithTimeoutAsync();
 
         // Create consumer with AutoOffsetReset.Latest and manual assignment
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-offset-reset-latest")
             .WithAutoOffsetReset(AutoOffsetReset.Latest)
@@ -295,9 +295,9 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
         // Arrange - subscribe to a topic that does not exist.
         // The consumer should handle this gracefully: either return no messages or throw
         // a clear exception, but not crash or hang indefinitely.
-        var nonExistentTopic = $"does-not-exist-{Guid.NewGuid():N}";
+        string nonExistentTopic = $"does-not-exist-{Guid.NewGuid():N}";
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-no-topic")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")

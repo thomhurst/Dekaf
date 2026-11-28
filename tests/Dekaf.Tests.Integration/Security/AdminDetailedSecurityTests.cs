@@ -18,9 +18,9 @@ public sealed class AdminDetailedSecurityTests(AclKafkaContainer kafka)
     [Arguments(AclOperation.TwoPhaseCommit, true)]
     public async Task Acls_Kafka4OperationsRespectBrokerSupport(AclOperation operation, bool detailed)
     {
-        await using var admin = kafka.CreateAdminClient();
-        var name = $"acl-kafka4-{Guid.NewGuid():N}";
-        var pattern = operation == AclOperation.TwoPhaseCommit
+        await using IAdminClient admin = kafka.CreateAdminClient();
+        string name = $"acl-kafka4-{Guid.NewGuid():N}";
+        ResourcePattern pattern = operation == AclOperation.TwoPhaseCommit
             ? ResourcePattern.TransactionalId(name) : ResourcePattern.User(name);
         var binding = AclBinding.Allow(pattern, "User:svc-gateway", operation);
         var filter = AclBindingFilter.ForResource(pattern.Type, name);
@@ -29,7 +29,7 @@ public sealed class AdminDetailedSecurityTests(AclKafkaContainer kafka)
         {
             if (detailed)
             {
-                var results = await admin.CreateAclsDetailedAsync([binding], cancellationToken: timeout.Token);
+                IReadOnlyList<AclCreationOutcome> results = await admin.CreateAclsDetailedAsync([binding], cancellationToken: timeout.Token);
                 if (operation == AclOperation.TwoPhaseCommit)
                 {
                     // This fixture pins Kafka 4.0.2, which predates TWO_PHASE_COMMIT.
@@ -43,7 +43,7 @@ public sealed class AdminDetailedSecurityTests(AclKafkaContainer kafka)
             {
                 if (operation == AclOperation.TwoPhaseCommit)
                 {
-                    var error = await Assert.ThrowsAsync<KafkaException>(() =>
+                    KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() =>
                         admin.CreateAclsAsync([binding], cancellationToken: timeout.Token).AsTask());
                     await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidRequest);
                     return;
@@ -64,7 +64,7 @@ public sealed class AdminDetailedSecurityTests(AclKafkaContainer kafka)
             } while (described.Count == 0);
             await AssertBindingAsync(described.Single(), binding);
 
-            var deleted = await admin.DeleteAclsAsync([filter], cancellationToken: timeout.Token);
+            IReadOnlyList<AclBinding> deleted = await admin.DeleteAclsAsync([filter], cancellationToken: timeout.Token);
             await AssertBindingAsync(deleted.Single(), binding);
         }
         finally
@@ -87,11 +87,11 @@ public sealed class AdminDetailedSecurityTests(AclKafkaContainer kafka)
     [Test]
     public async Task Acls_MixedOutcomesKeepBindingIdentity()
     {
-        await using var admin = kafka.CreateAdminClient();
-        var name = $"detailed-acl-{Guid.NewGuid():N}";
+        await using IAdminClient admin = kafka.CreateAdminClient();
+        string name = $"detailed-acl-{Guid.NewGuid():N}";
         var good = AclBinding.Allow(ResourcePattern.Topic(name), "User:detailed", AclOperation.Read);
         var invalid = AclBinding.Allow(ResourcePattern.Topic(name), "invalid-principal", AclOperation.Read);
-        var results = await admin.CreateAclsDetailedAsync([good, invalid, good]);
+        IReadOnlyList<AclCreationOutcome> results = await admin.CreateAclsDetailedAsync([good, invalid, good]);
         await Assert.That(results.Count).IsEqualTo(3);
         await Assert.That(results[0].Binding).IsSameReferenceAs(good);
         await Assert.That(results[0].Result.IsSuccess).IsTrue();
@@ -103,18 +103,18 @@ public sealed class AdminDetailedSecurityTests(AclKafkaContainer kafka)
     [Test]
     public async Task Scram_MixedUsersPreservePerUserAtomicity()
     {
-        await using var admin = kafka.CreateAdminClient();
-        var user = $"scram-atomic-{Guid.NewGuid():N}";
-        var good = $"scram-good-{Guid.NewGuid():N}";
-        var initial = await admin.AlterUserScramCredentialsDetailedAsync([Upsert(user, 4096)]);
+        await using IAdminClient admin = kafka.CreateAdminClient();
+        string user = $"scram-atomic-{Guid.NewGuid():N}";
+        string good = $"scram-good-{Guid.NewGuid():N}";
+        IReadOnlyDictionary<string, AdminMutationResult> initial = await admin.AlterUserScramCredentialsDetailedAsync([Upsert(user, 4096)]);
         await Assert.That(initial[user].IsSuccess).IsTrue();
         try
         {
-            var results = await admin.AlterUserScramCredentialsDetailedAsync([
+            IReadOnlyDictionary<string, AdminMutationResult> results = await admin.AlterUserScramCredentialsDetailedAsync([
                 Upsert(user, 8192), new UserScramCredentialDeletion { User = user, Mechanism = ScramMechanism.ScramSha512 }, Upsert(good, 4096)]);
             await Assert.That(results[user].ErrorCode).IsEqualTo(ErrorCode.ResourceNotFound);
             await Assert.That(results[good].IsSuccess).IsTrue();
-            var described = await admin.DescribeUserScramCredentialsAsync([user, good]);
+            IReadOnlyDictionary<string, IReadOnlyList<ScramCredentialInfo>> described = await admin.DescribeUserScramCredentialsAsync([user, good]);
             await Assert.That(described[user].Single().Iterations).IsEqualTo(4096);
             await Assert.That(described[good].Single().Mechanism).IsEqualTo(ScramMechanism.ScramSha256);
         }
@@ -129,11 +129,11 @@ public sealed class AdminDetailedSecurityTests(AclKafkaContainer kafka)
     [Test]
     public async Task UnauthorizedCaller_GetsConfirmedFailures()
     {
-        await using var admin = Kafka.CreateAdminClient().WithBootstrapServers(kafka.BootstrapServers)
+        await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(kafka.BootstrapServers)
             .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword).Build();
-        var acl = await admin.CreateAclsDetailedAsync([AclBinding.Allow(ResourcePattern.Topic("detailed-denied"), "User:denied", AclOperation.Read)]);
+        IReadOnlyList<AclCreationOutcome> acl = await admin.CreateAclsDetailedAsync([AclBinding.Allow(ResourcePattern.Topic("detailed-denied"), "User:denied", AclOperation.Read)]);
         await Assert.That(acl.Single().Result.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
-        var scram = await admin.AlterUserScramCredentialsDetailedAsync([Upsert("detailed-denied", 4096)]);
+        IReadOnlyDictionary<string, AdminMutationResult> scram = await admin.AlterUserScramCredentialsDetailedAsync([Upsert("detailed-denied", 4096)]);
         await Assert.That(scram["detailed-denied"].ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
     }
 

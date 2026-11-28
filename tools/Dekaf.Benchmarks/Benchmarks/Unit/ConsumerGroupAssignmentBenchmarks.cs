@@ -32,7 +32,7 @@ public class ConsumerGroupAssignmentBenchmarks
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt16(0);
         writer.WriteInt32(EmptyTopics + (IncludePartition ? 1 : 0));
-        for (var i = 0; i < EmptyTopics; i++)
+        for (int i = 0; i < EmptyTopics; i++)
         {
             writer.WriteString("t");
             writer.WriteInt32(0);
@@ -51,7 +51,7 @@ public class ConsumerGroupAssignmentBenchmarks
             BindingFlags.NonPublic | BindingFlags.Static)!
             .CreateDelegate<Func<byte[]?, IReadOnlyList<TopicPartition>?>>();
 
-        var result = Decode();
+        IReadOnlyList<TopicPartition>? result = Decode();
         if (result is null || result.Count != (IncludePartition ? 1 : 0) ||
             (IncludePartition && result[0] != new TopicPartition("topic", 2)))
         {

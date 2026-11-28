@@ -12,8 +12,8 @@ public static class Program
             return;
         }
 
-        var target = Environment.GetEnvironmentVariable("DEKAF_FUZZ_TARGET");
-        var useRecordBatchTarget = target switch
+        string? target = Environment.GetEnvironmentVariable("DEKAF_FUZZ_TARGET");
+        bool useRecordBatchTarget = target switch
         {
             null or "kafka-protocol" => false,
             "record-batch" => true,
@@ -22,7 +22,7 @@ public static class Program
 
         if (args is [var inputPath])
         {
-            var input = File.ReadAllBytes(inputPath);
+            byte[] input = File.ReadAllBytes(inputPath);
             if (useRecordBatchTarget)
             {
                 RecordBatchFuzzTarget.Run(input);

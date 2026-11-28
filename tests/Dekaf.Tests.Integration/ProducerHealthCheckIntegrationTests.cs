@@ -17,8 +17,8 @@ public sealed class ProducerHealthCheckIntegrationTests(ProducerHealthKafkaConta
     [Test]
     public async Task RejectedDelivery_DrainsQueue_AndLaterDeliverySucceeds()
     {
-        var topic = $"health-rejected-{Guid.NewGuid():N}";
-        await using var admin = kafka.CreateAdminClient();
+        string topic = $"health-rejected-{Guid.NewGuid():N}";
+        await using IAdminClient admin = kafka.CreateAdminClient();
         await admin.CreateTopicsAsync([
             new NewTopic
             {
@@ -28,18 +28,18 @@ public sealed class ProducerHealthCheckIntegrationTests(ProducerHealthKafkaConta
                 Configs = new Dictionary<string, string> { ["max.message.bytes"] = "1024" }
             }
         ]);
-        await using var producer = await CreateProducerAsync();
-        var health = CreateHealthCheck(producer);
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync();
+        DekafProducerHealthCheck<string, string> health = CreateHealthCheck(producer);
 
-        var failure = await Assert.ThrowsAsync<ProduceException>(async () =>
+        ProduceException? failure = await Assert.ThrowsAsync<ProduceException>(async () =>
             await producer.ProduceAsync(topic, "key", new string('x', 8192)));
         await Assert.That(failure!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
 
         // A broker-rejected batch has left the real accumulator despite failed delivery.
-        var drainedAfterFailure = await health.CheckHealthAsync(new HealthCheckContext());
+        HealthCheckResult drainedAfterFailure = await health.CheckHealthAsync(new HealthCheckContext());
         await AssertFlushCheckpointAsync(drainedAfterFailure);
 
-        var delivered = await producer.ProduceAsync(topic, "key", "accepted");
+        RecordMetadata delivered = await producer.ProduceAsync(topic, "key", "accepted");
         await Assert.That(delivered.Offset).IsEqualTo(0L);
         await AssertFlushCheckpointAsync(await health.CheckHealthAsync(new HealthCheckContext()));
     }
@@ -47,12 +47,12 @@ public sealed class ProducerHealthCheckIntegrationTests(ProducerHealthKafkaConta
     [Test]
     public async Task SuccessfulDelivery_DrainsQueue()
     {
-        var topic = await kafka.CreateTestTopicAsync();
-        await using var producer = await CreateProducerAsync();
-        var delivery = producer.ProduceAsync(topic, "key", "accepted");
+        string topic = await kafka.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync();
+        ValueTask<RecordMetadata> delivery = producer.ProduceAsync(topic, "key", "accepted");
 
-        var drained = await CreateHealthCheck(producer).CheckHealthAsync(new HealthCheckContext());
-        var delivered = await delivery;
+        HealthCheckResult drained = await CreateHealthCheck(producer).CheckHealthAsync(new HealthCheckContext());
+        RecordMetadata delivered = await delivery;
 
         await Assert.That(delivered.Offset).IsEqualTo(0L);
         await AssertFlushCheckpointAsync(drained);
@@ -61,9 +61,9 @@ public sealed class ProducerHealthCheckIntegrationTests(ProducerHealthKafkaConta
     [Test]
     public async Task IdleQueue_WhenBrokerUnavailable_DrainsWithoutClaimingConnectivity()
     {
-        await using var producer = await CreateProducerAsync();
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync();
         // A fresh admin must contact the broker, rather than reuse initialized metadata.
-        await using var admin = kafka.CreateAdminClient();
+        await using IAdminClient admin = kafka.CreateAdminClient();
         var connectivity = new DekafBrokerHealthCheck(admin,
             new DekafBrokerHealthCheckOptions { Timeout = TimeSpan.FromSeconds(1) });
 
@@ -72,7 +72,7 @@ public sealed class ProducerHealthCheckIntegrationTests(ProducerHealthKafkaConta
         {
             await AssertFlushCheckpointAsync(await CreateHealthCheck(producer)
                 .CheckHealthAsync(new HealthCheckContext()));
-            var brokerResult = await connectivity.CheckHealthAsync(new HealthCheckContext());
+            HealthCheckResult brokerResult = await connectivity.CheckHealthAsync(new HealthCheckContext());
             await Assert.That(brokerResult.Status).IsEqualTo(HealthStatus.Unhealthy);
         }
         finally
@@ -112,8 +112,8 @@ public sealed class ProducerHealthKafkaContainer : KafkaContainerDefault
 {
     public async Task SetPausedAsync(bool paused)
     {
-        using var client = new DockerClientBuilder().Build();
-        var containerId = ContainerInstance!.Id;
+        using DockerClient client = new DockerClientBuilder().Build();
+        string containerId = ContainerInstance!.Id;
         if (paused)
         {
             await client.Containers.PauseContainerAsync(containerId);

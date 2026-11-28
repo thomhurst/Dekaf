@@ -17,7 +17,7 @@ public static class ProtocolReaderFuzzTarget
             return;
         }
 
-        var selector = input[0];
+        byte selector = input[0];
         if (GetOperation(selector) is not { } operation)
         {
             return;
@@ -46,10 +46,10 @@ public static class ProtocolReaderFuzzTarget
 
     internal static ProtocolReaderOperation? GetOperation(byte selector)
     {
-        var operationSelector = selector & ~SegmentedInputMask;
+        int operationSelector = selector & ~SegmentedInputMask;
         // Preserve the original corpus's modulo-22 selectors. Appended operations use the
         // 0x40 lane so extending the enum cannot silently retarget existing seeds.
-        var operationValue = (operationSelector & ExtendedOperationMask) == 0
+        int operationValue = (operationSelector & ExtendedOperationMask) == 0
             ? operationSelector % LegacyOperationCount
             : LegacyOperationCount + (operationSelector & ~ExtendedOperationMask);
 
@@ -60,13 +60,13 @@ public static class ProtocolReaderFuzzTarget
 
     internal static byte GetSelector(ProtocolReaderOperation operation, bool segmented = false)
     {
-        var operationValue = (int)operation;
+        int operationValue = (int)operation;
         if ((uint)operationValue >= (uint)OperationCount)
         {
             throw new ArgumentOutOfRangeException(nameof(operation));
         }
 
-        var selector = operationValue < LegacyOperationCount
+        byte selector = operationValue < LegacyOperationCount
             ? (byte)operationValue
             : (byte)(ExtendedOperationMask + operationValue - LegacyOperationCount);
         return segmented ? (byte)(selector | SegmentedInputMask) : selector;
@@ -86,7 +86,7 @@ public static class ProtocolReaderFuzzTarget
             return;
         }
 
-        var sequence = SegmentedFuzzInput.Create(input);
+        System.Buffers.ReadOnlySequence<byte> sequence = SegmentedFuzzInput.Create(input);
         var reader = new KafkaProtocolReader(sequence);
         Execute(operation, ref reader);
     }

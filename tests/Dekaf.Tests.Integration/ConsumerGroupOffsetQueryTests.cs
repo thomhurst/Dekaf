@@ -9,15 +9,15 @@ public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : Tr
     [Test]
     public async Task CompleteOffsets_RoundTripMetadataEpochAndAbsentCommit(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var group = $"offset-query-{Guid.NewGuid():N}";
-        var emptyGroup = $"empty-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string group = $"offset-query-{Guid.NewGuid():N}";
+        string emptyGroup = $"empty-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await WaitForGroupCoordinatorAsync(admin, group, cancellationToken);
         await WaitForGroupCoordinatorAsync(admin, emptyGroup, cancellationToken);
         var checkpoint = new TopicPartitionOffset(topic, 0, 42, 0) { Metadata = "resume-checkpoint" };
         await admin.AlterConsumerGroupOffsetsAsync(group, [checkpoint], cancellationToken);
-        var results = await admin.ListConsumerGroupOffsetsAsync(new Dictionary<string, ListConsumerGroupOffsetsSpec>
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await admin.ListConsumerGroupOffsetsAsync(new Dictionary<string, ListConsumerGroupOffsetsSpec>
         {
             [group] = new() { TopicPartitions = [new(topic, 0), new(topic, 1)] },
             [emptyGroup] = new()
@@ -27,7 +27,7 @@ public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : Tr
         await Assert.That(results[group].Offsets[new(topic, 1)].ErrorCode).IsEqualTo(Protocol.ErrorCode.None);
         await Assert.That(results[emptyGroup].ErrorCode).IsEqualTo(Protocol.ErrorCode.None);
         await Assert.That(results[emptyGroup].Offsets).IsEmpty();
-        var legacy = await admin.ListConsumerGroupOffsetsAsync(group, cancellationToken);
+        IReadOnlyDictionary<TopicPartition, long> legacy = await admin.ListConsumerGroupOffsetsAsync(group, cancellationToken);
         await Assert.That(legacy.Count).IsEqualTo(1);
         await Assert.That(legacy[new(topic, 0)]).IsEqualTo(42);
     }
@@ -37,32 +37,32 @@ public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : Tr
     [Arguments(false)]
     public async Task StableOffsets_WaitForPendingTransactionAndObserveCommitOrAbort(bool commit, CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"stable-offset-query-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"stable-offset-query-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await WaitForGroupCoordinatorAsync(admin, group, cancellationToken);
         var before = new TopicPartitionOffset(topic, 0, 5, 0) { Metadata = "before" };
         var after = new TopicPartitionOffset(topic, 0, 9, 0) { Metadata = "transaction" };
         await admin.AlterConsumerGroupOffsetsAsync(group, [before], cancellationToken);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"offset-query-txn-{Guid.NewGuid():N}")
             .BuildAsync(cancellationToken);
         await producer.InitTransactionsAsync(cancellationToken);
-        await using var transaction = producer.BeginTransaction();
+        await using Producer.ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync([after], group, cancellationToken);
 
         var specs = new Dictionary<string, ListConsumerGroupOffsetsSpec>
         {
             [group] = new() { TopicPartitions = [new(topic, 0)] }
         };
-        var unstable = await admin.ListConsumerGroupOffsetsAsync(specs, cancellationToken: cancellationToken);
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> unstable = await admin.ListConsumerGroupOffsetsAsync(specs, cancellationToken: cancellationToken);
         await Assert.That(unstable[group].Offsets[new(topic, 0)].Offset).IsEqualTo(before);
         await Assert.That(async () => await admin.ListConsumerGroupOffsetsAsync(specs,
             new ListConsumerGroupOffsetsOptions { RequireStable = true, TimeoutMs = 250 }, cancellationToken))
             .Throws<KafkaTimeoutException>();
 
-        var pending = admin.ListConsumerGroupOffsetsAsync(specs,
+        Task<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(specs,
             new ListConsumerGroupOffsetsOptions { RequireStable = true }, cancellationToken).AsTask();
         if (commit)
         {
@@ -73,7 +73,7 @@ public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : Tr
             await transaction.AbortAsync(cancellationToken);
         }
 
-        var stable = await pending;
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> stable = await pending;
         await Assert.That(stable[group].Offsets[new(topic, 0)].Offset).IsEqualTo(commit ? after : before);
         await Assert.That(stable[group].Offsets[new(topic, 0)].ErrorCode).IsEqualTo(Protocol.ErrorCode.None);
     }
@@ -94,7 +94,7 @@ public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : Tr
             {
                 try
                 {
-                    var groups = await admin.DescribeConsumerGroupsAsync([group], readiness.Token);
+                    IReadOnlyDictionary<string, GroupDescription> groups = await admin.DescribeConsumerGroupsAsync([group], readiness.Token);
                     if (!groups.ContainsKey(group))
                     {
                         throw new InvalidOperationException($"Coordinator description omitted group '{group}'.");

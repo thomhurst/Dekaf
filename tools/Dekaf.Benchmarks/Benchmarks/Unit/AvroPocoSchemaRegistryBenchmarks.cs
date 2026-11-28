@@ -453,7 +453,7 @@ public class AvroPocoSchemaRegistryDeserializationBenchmarks
     [Benchmark(Description = "Check prepared then deserialize generated POCO")]
     public PocoBenchmarkRecord PrepareThenDeserializePoco()
     {
-        if (!_pocoPreparer.TryDeserialize(_wireData, _context, out var value))
+        if (!_pocoPreparer.TryDeserialize(_wireData, _context, out PocoBenchmarkRecord value))
         {
             throw new InvalidOperationException("Benchmark deserializer was not prepared.");
         }
@@ -563,7 +563,7 @@ public class AvroPocoSchemaRegistryDeserializationBenchmarks
         writer.Write(record, encoder);
         encoder.Flush();
 
-        var wireData = new byte[5 + payload.Length];
+        byte[] wireData = new byte[5 + payload.Length];
         wireData[0] = 0;
         BinaryPrimitives.WriteInt32BigEndian(wireData.AsSpan(1, 4), SchemaId);
         payload.GetBuffer().AsSpan(0, (int)payload.Length).CopyTo(wireData.AsSpan(5));
@@ -573,10 +573,10 @@ public class AvroPocoSchemaRegistryDeserializationBenchmarks
     private static byte[] CreateTimeSpanWireData()
     {
         const long microseconds = 43_200_000_000L;
-        var encoded = (ulong)(microseconds << 1);
-        var wireData = new byte[15];
+        ulong encoded = (ulong)(microseconds << 1);
+        byte[]? wireData = new byte[15];
         BinaryPrimitives.WriteInt32BigEndian(wireData.AsSpan(1, 4), SchemaId);
-        var position = 5;
+        int position = 5;
         while ((encoded & ~0x7FUL) != 0)
         {
             wireData[position++] = (byte)((encoded & 0x7F) | 0x80);
@@ -859,12 +859,12 @@ public class AvroPocoPreparedConsumerBenchmarks
         _plainConsumer = CreateConsumer(new PlainDeserializer(_plainDeserializer));
         _preparedConsumer = CreateConsumer(_preparedDeserializer);
 
-        var wireData = new byte[] { 0, 0, 0, 0, 1, 84, 6, (byte)'A', (byte)'d', (byte)'a' };
+        byte[] wireData = new byte[] { 0, 0, 0, 0, 1, 84, 6, (byte)'A', (byte)'d', (byte)'a' };
         _recordArrays = new Record[10][];
-        for (var batchIndex = 0; batchIndex < _recordArrays.Length; batchIndex++)
+        for (int batchIndex = 0; batchIndex < _recordArrays.Length; batchIndex++)
         {
             var records = new Record[RecordsPerBatch];
-            for (var recordIndex = 0; recordIndex < records.Length; recordIndex++)
+            for (int recordIndex = 0; recordIndex < records.Length; recordIndex++)
             {
                 records[recordIndex] = new Record
                 {
@@ -1613,7 +1613,7 @@ public class AvroPocoZeroWidthSkipBenchmarks
 
     private static byte[] CreateZeroWidthPayload()
     {
-        var payload = new byte[16];
+        byte[] payload = new byte[16];
         var writer = new AvroValueWriter(payload);
         writer.WriteBlockCount(1_048_576);
         writer.WriteBlockEnd();

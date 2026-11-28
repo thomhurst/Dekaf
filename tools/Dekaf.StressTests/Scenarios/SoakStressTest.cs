@@ -24,14 +24,14 @@ internal sealed class SoakStressTest : IStressTestScenario
 
     public async Task<StressTestResult> RunAsync(StressTestOptions options, CancellationToken cancellationToken)
     {
-        var messageValue = new string('x', options.MessageSizeBytes);
+        string messageValue = new string('x', options.MessageSizeBytes);
         var throughput = new ThroughputTracker();
         var consumerThroughput = new ThroughputTracker();
         var warmupSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var measurementActive = 0;
-        var consumedMessages = 0L;
+        int measurementActive = 0;
+        long consumedMessages = 0L;
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(options.BootstrapServers)
             .WithClientId("soak-consumer-dekaf")
@@ -44,7 +44,7 @@ internal sealed class SoakStressTest : IStressTestScenario
                 .ToArray());
 
         using var consumerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var consumerTask = ConsumeAsync(
+        Task consumerTask = ConsumeAsync(
             consumer,
             throughput,
             warmupSeen,
@@ -56,7 +56,7 @@ internal sealed class SoakStressTest : IStressTestScenario
             },
             consumerCts.Token);
 
-        var producerBuilder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> producerBuilder = Kafka.CreateProducer<string, string>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(options.BootstrapServers)
             .WithClientId("soak-producer-dekaf")
@@ -76,8 +76,8 @@ internal sealed class SoakStressTest : IStressTestScenario
         };
 
         StressTestHelpers.ConfigureProducerDeliveryDiagnostics(producerBuilder, options);
-        var producer = await producerBuilder.BuildAsync(cancellationToken);
-        var producerDisposeAttempted = false;
+        IKafkaProducer<string, string> producer = await producerBuilder.BuildAsync(cancellationToken);
+        bool producerDisposeAttempted = false;
 
         try
         {
@@ -85,7 +85,7 @@ internal sealed class SoakStressTest : IStressTestScenario
             await producer.FlushAsync(cancellationToken).ConfigureAwait(false);
             await warmupSeen.Task.WaitAsync(WarmupTimeout, cancellationToken).ConfigureAwait(false);
 
-            var startOffset = await StressTestHelpers.QueryTotalEndOffsetAsync(
+            long? startOffset = await StressTestHelpers.QueryTotalEndOffsetAsync(
                 options.BootstrapServers,
                 options.Topic,
                 options.Partitions).ConfigureAwait(false);
@@ -102,7 +102,7 @@ internal sealed class SoakStressTest : IStressTestScenario
                 () => Interlocked.Read(ref consumedMessages),
                 TimeSpan.FromSeconds(options.ResourceSampleIntervalSeconds));
 
-            var startedAt = DateTime.UtcNow;
+            DateTime startedAt = DateTime.UtcNow;
             Console.WriteLine(
                 $"  Running mixed Dekaf soak for {options.DurationMinutes:N0} minutes at " +
                 (options.SoakUnbounded ? "unbounded rate..." : $"{options.SoakMessagesPerSecond:N0} msg/s..."));
@@ -113,16 +113,16 @@ internal sealed class SoakStressTest : IStressTestScenario
             throughput.Start();
             consumerThroughput.Start();
             Volatile.Write(ref measurementActive, 1);
-            var samplerTask = StressTestHelpers.RunSamplerAsync(throughput, measurementCts.Token);
-            var monitorTask = monitor.RunAsync(measurementCts.Token);
+            Task samplerTask = StressTestHelpers.RunSamplerAsync(throughput, measurementCts.Token);
+            Task monitorTask = monitor.RunAsync(measurementCts.Token);
 
-            using var consumerProgressWatchdog = options.ProgressWatchdog.CreateSibling();
-            using (var measurementWatchdog = TrackMeasurementProgress(
+            using ProgressWatchdog consumerProgressWatchdog = options.ProgressWatchdog.CreateSibling();
+            using (IDisposable measurementWatchdog = TrackMeasurementProgress(
                        options.ProgressWatchdog,
                        throughput,
                        () => StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options),
                        () => StressTestHelpers.CaptureConsumerDiagnostics(consumer)))
-            using (var consumerMeasurementWatchdog = TrackConsumerMeasurementProgress(
+            using (IDisposable consumerMeasurementWatchdog = TrackConsumerMeasurementProgress(
                        consumerProgressWatchdog,
                        consumerThroughput,
                        () => StressTestHelpers.CaptureConsumerDiagnostics(consumer)))
@@ -148,11 +148,11 @@ internal sealed class SoakStressTest : IStressTestScenario
             throughput.Stop();
             gcStats.Capture();
 
-            var acceptedMessages = throughput.MessageCount;
-            var acceptedRate = throughput.GetAverageMessagesPerSecond();
+            long acceptedMessages = throughput.MessageCount;
+            double acceptedRate = throughput.GetAverageMessagesPerSecond();
             if (!options.SoakUnbounded && !MeetsMinimumPacingRate(acceptedRate, options.SoakMessagesPerSecond))
             {
-                var minimumRate = options.SoakMessagesPerSecond * MinimumPacingRateRatio;
+                double minimumRate = options.SoakMessagesPerSecond * MinimumPacingRateRatio;
                 throughput.RecordError(
                     "SoakTargetRateMiss",
                     $"Accepted rate {acceptedRate:N0} msg/s was below the required {minimumRate:N0} msg/s.",
@@ -162,12 +162,12 @@ internal sealed class SoakStressTest : IStressTestScenario
             await samplerTask.ConfigureAwait(false);
             await monitorTask.ConfigureAwait(false);
 
-            var completedAt = DateTime.UtcNow;
-            var producerDiagnostics = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options);
+            DateTime completedAt = DateTime.UtcNow;
+            ProducerDeliveryDiagnosticsSnapshot? producerDiagnostics = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options);
             producerDisposeAttempted = true;
             await StressTestHelpers.DisposeWithTimeoutAsync(producer, throughput).ConfigureAwait(false);
 
-            var endOffset = await StressTestHelpers.QueryTotalEndOffsetAfterProducerDrainAsync(
+            long? endOffset = await StressTestHelpers.QueryTotalEndOffsetAfterProducerDrainAsync(
                 options.BootstrapServers,
                 options.Topic,
                 options.Partitions,
@@ -175,7 +175,7 @@ internal sealed class SoakStressTest : IStressTestScenario
                 acceptedMessages,
                 throughput,
                 "Post-run drain").ConfigureAwait(false);
-            var deliveredMessages = StressTestHelpers.ComputeDelivered(startOffset, endOffset, throughput);
+            long deliveredMessages = StressTestHelpers.ComputeDelivered(startOffset, endOffset, throughput);
 
             if (!IsBrokerDeliveryExact(acceptedMessages, deliveredMessages))
             {
@@ -194,7 +194,7 @@ internal sealed class SoakStressTest : IStressTestScenario
                     cancellationToken).ConfigureAwait(false);
             }
 
-            var finalConsumedMessages = Interlocked.Read(ref consumedMessages);
+            long finalConsumedMessages = Interlocked.Read(ref consumedMessages);
             if (options.SoakUnbounded)
             {
                 // The unbounded producer outruns both the consumer and broker byte-bounded
@@ -221,7 +221,7 @@ internal sealed class SoakStressTest : IStressTestScenario
             consumerCts.Cancel();
             await consumerTask.ConfigureAwait(false);
 
-            var resourceTrend = monitor.GetSnapshot(options.ResourceTrendThresholds);
+            ResourceTrendSnapshot resourceTrend = monitor.GetSnapshot(options.ResourceTrendThresholds);
             PrintTrendAnalysis(resourceTrend.Analysis);
 
             return new StressTestResult
@@ -303,7 +303,7 @@ internal sealed class SoakStressTest : IStressTestScenario
     {
         try
         {
-            await foreach (var record in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
             {
                 if (string.Equals(record.Key, WarmupKey, StringComparison.Ordinal))
                 {
@@ -335,7 +335,7 @@ internal sealed class SoakStressTest : IStressTestScenario
         ThroughputTracker throughput,
         CancellationToken cancellationToken)
     {
-        var messageIndex = 0L;
+        long messageIndex = 0L;
         while (!cancellationToken.IsCancellationRequested)
         {
             try
@@ -373,25 +373,25 @@ internal sealed class SoakStressTest : IStressTestScenario
         CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
-        var attemptedMessages = 0L;
-        var nextPacingTick = ProducerPacingInterval;
-        var maximumBurst = Math.Max(1, options.SoakMessagesPerSecond / 2);
+        long attemptedMessages = 0L;
+        TimeSpan nextPacingTick = ProducerPacingInterval;
+        int maximumBurst = Math.Max(1, options.SoakMessagesPerSecond / 2);
 
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                var delay = nextPacingTick - stopwatch.Elapsed;
+                TimeSpan delay = nextPacingTick - stopwatch.Elapsed;
                 if (delay > TimeSpan.Zero)
                 {
                     await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
                 }
 
-                var expectedMessages = (long)(stopwatch.Elapsed.TotalSeconds * options.SoakMessagesPerSecond);
-                var messagesThisTick = Math.Min(expectedMessages - attemptedMessages, maximumBurst);
-                for (var i = 0L; i < messagesThisTick; i++)
+                long expectedMessages = (long)(stopwatch.Elapsed.TotalSeconds * options.SoakMessagesPerSecond);
+                long messagesThisTick = Math.Min(expectedMessages - attemptedMessages, maximumBurst);
+                for (long i = 0L; i < messagesThisTick; i++)
                 {
-                    var messageIndex = attemptedMessages++;
+                    long messageIndex = attemptedMessages++;
                     try
                     {
                         await producer.FireAsync(
@@ -447,7 +447,7 @@ internal sealed class SoakStressTest : IStressTestScenario
             $"Produced={analysis.ProducedThroughputSlopePercentPerHour:N2}%/h, " +
             $"Consumed={analysis.ConsumedThroughputSlopePercentPerHour:N2}%/h");
 
-        foreach (var failure in analysis.Failures)
+        foreach (string failure in analysis.Failures)
         {
             Console.WriteLine($"  TREND FAILURE: {failure}");
         }

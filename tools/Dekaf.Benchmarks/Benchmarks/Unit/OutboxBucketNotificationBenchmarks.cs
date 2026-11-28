@@ -28,9 +28,9 @@ public class OutboxBucketNotificationBenchmarks
         var services = new ServiceCollection();
         services.AddDekafOutboxRelay();
         _provider = services.BuildServiceProvider();
-        var notifier = _provider.GetRequiredService<IOutboxNotifier>();
+        IOutboxNotifier notifier = _provider.GetRequiredService<IOutboxNotifier>();
         _notifySingle = ((IOutboxBucketNotifier)notifier).NotifyCommitted;
-        var capability = typeof(IOutboxNotifier).Assembly.GetType("Dekaf.Outbox.IOutboxBucketNotifier");
+        Type? capability = typeof(IOutboxNotifier).Assembly.GetType("Dekaf.Outbox.IOutboxBucketNotifier");
         if (capability is null)
         {
             _notify = _ => notifier.NotifyCommitted();

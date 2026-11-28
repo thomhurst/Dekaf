@@ -21,7 +21,7 @@ public class TransactionResponseArrayBoundsBenchmarks
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt32(0);
         writer.WriteUnsignedVarInt(101);
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             writer.WriteCompactString(string.Empty);
             writer.WriteUnsignedVarInt(1);
@@ -41,7 +41,7 @@ public class TransactionResponseArrayBoundsBenchmarks
         writer.WriteUnsignedVarInt(0);
         writer.WriteUnsignedVarInt(1 + (NodeEndpointCount * NodeEndpointMinSize));
         writer.WriteUnsignedVarInt(NodeEndpointCount + 1);
-        for (var i = 0; i < NodeEndpointCount; i++)
+        for (int i = 0; i < NodeEndpointCount; i++)
         {
             writer.WriteInt32(i);
             writer.WriteCompactString(string.Empty);
@@ -66,7 +66,7 @@ public class TransactionResponseArrayBoundsBenchmarks
     {
         var reader = new KafkaProtocolReader(_fetchPayload);
         var response = (FetchResponse)FetchResponse.Read(ref reader, version: 16);
-        var count = response.NodeEndpoints.Length;
+        int count = response.NodeEndpoints.Length;
         response.ReturnToPool();
         return count;
     }

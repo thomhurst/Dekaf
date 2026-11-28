@@ -32,9 +32,9 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
 
     internal async Task ConfigureAsync(string bootstrapServers, CancellationToken cancellationToken)
     {
-        await using var admin = Kafka.CreateAdminClient().WithBootstrapServers(bootstrapServers).Build();
+        await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(bootstrapServers).Build();
         var configs = new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>();
-        foreach (var client in ClientIds)
+        foreach (string client in ClientIds)
         {
             configs.Add(new ConfigResource { Type = ConfigResourceType.ClientMetrics, Name = client },
                 [ConfigAlter.Set("metrics", string.Join(',', RequestedMetrics)),
@@ -44,8 +44,8 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
 
         await admin.IncrementalAlterConfigsAsync(configs, cancellationToken: cancellationToken).ConfigureAwait(false);
         // Acknowledging the config write does not prove the broker has applied it.
-        var address = BootstrapServerList.Parse(bootstrapServers);
-        foreach (var client in ClientIds)
+        BootstrapServerList.Endpoint address = BootstrapServerList.Parse(bootstrapServers);
+        foreach (string client in ClientIds)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -54,7 +54,7 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
             await connection.ConnectAsync(timeout.Token).ConfigureAwait(false);
             while (true)
             {
-                var subscription = await connection.SendAsync<GetTelemetrySubscriptionsRequest, GetTelemetrySubscriptionsResponse>(
+                GetTelemetrySubscriptionsResponse subscription = await connection.SendAsync<GetTelemetrySubscriptionsRequest, GetTelemetrySubscriptionsResponse>(
                     new GetTelemetrySubscriptionsRequest { ClientInstanceId = Guid.Empty }, 0, timeout.Token).ConfigureAwait(false);
                 if (subscription.ErrorCode != ErrorCode.None)
                 {
@@ -87,7 +87,7 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
         // A failed workload must remain failed even if its diagnostics cannot be read.
         try
         {
-            var raw = await _http.GetStringAsync("payloads").ConfigureAwait(false);
+            string raw = await _http.GetStringAsync("payloads").ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(outputDirectory, "telemetry-failure.tsv"), raw).ConfigureAwait(false);
         }
         catch (Exception error)
@@ -102,10 +102,10 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         while (true)
         {
-            var raw = await _http.GetStringAsync("payloads", timeout.Token).ConfigureAwait(false);
+            string raw = await _http.GetStringAsync("payloads", timeout.Token).ConfigureAwait(false);
             // Preserve even incomplete evidence if a later read/validation times out.
             await File.WriteAllTextAsync(Path.Combine(outputDirectory, terminating ? "telemetry-final.tsv" : "telemetry-warmup.tsv"), raw, timeout.Token).ConfigureAwait(false);
-            var snapshot = Inspect(raw, ClientIds, _identities, terminating);
+            ShareTelemetrySnapshot? snapshot = Inspect(raw, ClientIds, _identities, terminating);
             if (snapshot is not null)
             {
                 return snapshot;
@@ -123,28 +123,28 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
             throw new InvalidDataException("Telemetry requires two distinct nonempty worker identities.");
         }
 
-        var rows = raw.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string[] rows = raw.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         if (rows.Length > MaximumPayloads)
         {
             throw new InvalidDataException("Telemetry receiver exceeded its history bound.");
         }
 
         var observations = new ShareTelemetryWorkerSnapshot[clients.Length];
-        for (var i = 0; i < clients.Length; i++)
+        for (int i = 0; i < clients.Length; i++)
         {
             observations[i] = new() { ClientId = clients[i], ClientInstanceId = identities[i] };
         }
 
-        foreach (var row in rows)
+        foreach (string row in rows)
         {
-            var fields = row.Split('\t');
+            string[] fields = row.Split('\t');
             if (fields.Length != 5)
             {
                 throw new InvalidDataException("Malformed telemetry receiver row.");
             }
 
-            var client = Encoding.UTF8.GetString(Convert.FromBase64String(fields[2]));
-            var worker = Array.IndexOf(clients, client);
+            string client = Encoding.UTF8.GetString(Convert.FromBase64String(fields[2]));
+            int worker = Array.IndexOf(clients, client);
             if (worker < 0)
             {
                 throw new InvalidDataException("Unexpected client exported telemetry.");
@@ -160,17 +160,17 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
                 throw new InvalidDataException("Unexpected telemetry content type.");
             }
 
-            var bytes = Convert.FromBase64String(fields[4]);
+            byte[] bytes = Convert.FromBase64String(fields[4]);
             if (bytes.Length == 0 || bytes.Length > MaximumPayloadBytes)
             {
                 throw new InvalidDataException("Invalid telemetry payload size.");
             }
 
-            var metrics = MetricsData.Parser.ParseFrom(bytes).ResourceMetrics.SelectMany(resource => resource.ScopeMetrics)
+            Metric[] metrics = MetricsData.Parser.ParseFrom(bytes).ResourceMetrics.SelectMany(resource => resource.ScopeMetrics)
                 .SelectMany(scope => scope.Metrics).ToArray();
-            var observation = observations[worker];
-            var terminating = bool.Parse(fields[1]);
-            var application = metrics.SingleOrDefault(metric => metric.Name == ApplicationMetric);
+            ShareTelemetryWorkerSnapshot observation = observations[worker];
+            bool terminating = bool.Parse(fields[1]);
+            Metric? application = metrics.SingleOrDefault(metric => metric.Name == ApplicationMetric);
             if (application?.Gauge?.DataPoints.Count != 1 || application.Gauge.DataPoints[0].AsDouble != worker + 1)
             {
                 throw new InvalidDataException("Subscribed application gauge is missing or incorrect.");

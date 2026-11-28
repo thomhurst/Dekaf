@@ -43,9 +43,9 @@ public class AdminMultiGroupOffsetQueryBenchmarks
         var unstableGroups = new OffsetFetchResponseGroup[Groups];
         var coordinators = new Coordinator[Groups];
         _specs = new(Groups, StringComparer.Ordinal);
-        for (var i = 0; i < Groups; i++)
+        for (int i = 0; i < Groups; i++)
         {
-            var groupId = $"group-{i}";
+            string groupId = $"group-{i}";
             _specs.Add(groupId, new());
             coordinators[i] = new() { Key = groupId, NodeId = 1, Host = "localhost", Port = 9092, ErrorCode = ErrorCode.None };
             stableGroups[i] = new()
@@ -83,13 +83,13 @@ public class AdminMultiGroupOffsetQueryBenchmarks
         }, pool, _metadata);
         // Populate coordinator caches before measurement, then verify the chosen response shape.
         _admin.ListConsumerGroupOffsetsAsync(_specs, _stable).GetAwaiter().GetResult();
-        var results = Query().GetAwaiter().GetResult();
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = Query().GetAwaiter().GetResult();
         if (results.Count != Groups || (UnstableFirstResponse && _connection.Fetches != 2))
         {
             throw new InvalidOperationException("Expected all groups and exactly one unstable retry.");
         }
 
-        foreach (var result in results.Values)
+        foreach (ConsumerGroupOffsetsResult result in results.Values)
         {
             if (result.ErrorCode != ErrorCode.None || result.Offsets[new("orders", 0)].Offset?.Offset != 42)
             {

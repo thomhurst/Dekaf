@@ -21,9 +21,9 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
 
         var throughput = new ThroughputTracker();
         var factory = new RoundTripMessageFactory(Guid.NewGuid().ToString("N"), options.Partitions, options.MessageSizeBytes);
-        var startedAt = DateTime.UtcNow;
+        DateTime startedAt = DateTime.UtcNow;
 
-        await using var consumer = await Kafka.CreateConsumer<string, byte[]>()
+        await using IKafkaConsumer<string, byte[]> consumer = await Kafka.CreateConsumer<string, byte[]>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(options.BootstrapServers)
             .WithClientId("stress-roundtrip-consumer-dekaf")
@@ -35,7 +35,7 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .BuildAsync(cancellationToken);
 
-        var builder = Kafka.CreateProducer<string, byte[]>()
+        ProducerBuilder<string, byte[]> builder = Kafka.CreateProducer<string, byte[]>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(options.BootstrapServers)
             .WithClientId("stress-roundtrip-producer-dekaf")
@@ -61,8 +61,8 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
         };
         StressTestHelpers.ConfigureProducerDeliveryDiagnostics(builder, options);
 
-        using var deliveryErrorListener = CreateDeliveryErrorListener(throughput);
-        await using var producer = await builder.BuildAsync(cancellationToken);
+        using DekafDeliveryErrorListener deliveryErrorListener = CreateDeliveryErrorListener(throughput);
+        await using IKafkaProducer<string, byte[]> producer = await builder.BuildAsync(cancellationToken);
         _ = await StressTestHelpers.WarmUpProducerAndQueryStartOffsetAsync(
             producer,
             options,
@@ -71,7 +71,7 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
             "warmup",
             new byte[options.MessageSizeBytes],
             cancellationToken).ConfigureAwait(false);
-        var startOffsets = await StressTestHelpers.QueryEndOffsetsAsync(
+        long[] startOffsets = await StressTestHelpers.QueryEndOffsetsAsync(
             consumer,
             options.Topic,
             options.Partitions,
@@ -84,7 +84,7 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
 
         using var gcStats = new GcStats();
         throughput.Start();
-        await using var sampler = StressTestHelpers.StartSampler(throughput, cancellationToken);
+        await using StressTestHelpers.ThroughputSampler sampler = StressTestHelpers.StartSampler(throughput, cancellationToken);
         var produceTimer = Stopwatch.StartNew();
 
         using (options.ProgressWatchdog.Track(
@@ -97,7 +97,7 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
             produceTimeout.CancelAfter(RoundTripScenarioHelpers.GetTimeout(options));
 
             Console.WriteLine(RoundTripScenarioHelpers.GetProduceDescription(options, "Dekaf"));
-            var estimatedLogBytes = 0L;
+            long estimatedLogBytes = 0L;
             int ordinal;
             for (ordinal = 0;
                  !RoundTripScenarioHelpers.HasReachedProduceLimit(
@@ -118,7 +118,7 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
 
                 // Safe to reuse the factory's per-partition buffer: FireAsync copies
                 // key/value before its ValueTask completes (#2472).
-                var message = factory.Create(ordinal % options.Partitions);
+                RoundTripMessage message = factory.Create(ordinal % options.Partitions);
                 estimatedLogBytes += RoundTripScenarioHelpers.EstimateLogBytes(message);
                 try
                 {
@@ -144,10 +144,10 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
         }
 
         produceTimer.Stop();
-        var producerDiagnostics = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options);
+        ProducerDeliveryDiagnosticsSnapshot? producerDiagnostics = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options);
         await sampler.StopAsync().ConfigureAwait(false);
 
-        var queriedEndOffsets = await RoundTripScenarioHelpers.TryQueryEndOffsetsAsync(
+        long[]? queriedEndOffsets = await RoundTripScenarioHelpers.TryQueryEndOffsetsAsync(
             token => StressTestHelpers.QueryEndOffsetsAsync(
                 consumer,
                 options.Topic,
@@ -158,13 +158,13 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
             cancellationToken).ConfigureAwait(false);
         // Empty ranges let reporting preserve the produce/flush errors and delivery
         // diagnostics; timedOut below still makes the unverifiable validation fail.
-        var endOffsets = queriedEndOffsets ?? startOffsets;
-        var delivered = RoundTripScenarioHelpers.CountRecords(startOffsets, endOffsets);
+        long[] endOffsets = queriedEndOffsets ?? startOffsets;
+        long delivered = RoundTripScenarioHelpers.CountRecords(startOffsets, endOffsets);
         var validator = new RoundTripValidator(factory.ExpectedPerPartition);
         var consumeProgress = new ThroughputTracker();
         consumeProgress.Start();
         var consumeTimer = Stopwatch.StartNew();
-        using var consumeWatchdog = options.ProgressWatchdog.Track(
+        using IDisposable consumeWatchdog = options.ProgressWatchdog.Track(
             consumeProgress,
             Client,
             $"{Name}-consume",
@@ -192,7 +192,7 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
         throughput.Stop();
 
         gcStats.Capture();
-        var validation = validator.CreateSnapshot(timedOut);
+        RoundTripValidationSnapshot validation = validator.CreateSnapshot(timedOut);
         RoundTripScenarioHelpers.LogValidation(validation);
 
         return RoundTripScenarioHelpers.CreateResult(
@@ -246,10 +246,10 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
             // ConsumeAsync is intentional: ConsumeOneAsync and ConsumeBatchAsync currently
             // violate per-partition order across buffered fetches (#1813), which would make
             // this strict validator report false client correctness failures.
-            await foreach (var record in consumer.ConsumeAsync(timeout.Token).ConfigureAwait(false))
+            await foreach (ConsumeResult<string, byte[]> record in consumer.ConsumeAsync(timeout.Token).ConfigureAwait(false))
             {
                 recordProgress?.Invoke();
-                var partition = record.Partition;
+                int partition = record.Partition;
                 if (completion.Record(partition, record.Offset))
                 {
                     validator.Record(record.Key, record.Value, partition, record.Offset);
@@ -290,7 +290,7 @@ internal sealed class ConfluentProducerRoundTripStressTest : IStressTestScenario
 
         var throughput = new ThroughputTracker();
         var factory = new RoundTripMessageFactory(Guid.NewGuid().ToString("N"), options.Partitions, options.MessageSizeBytes);
-        var startedAt = DateTime.UtcNow;
+        DateTime startedAt = DateTime.UtcNow;
 
         var consumerConfig = new ConfluentKafka.ConsumerConfig
         {
@@ -301,7 +301,7 @@ internal sealed class ConfluentProducerRoundTripStressTest : IStressTestScenario
             EnableAutoCommit = false
         };
 
-        using var consumer = new ConfluentKafka.ConsumerBuilder<string, byte[]>(consumerConfig).Build();
+        using ConfluentKafka.IConsumer<string, byte[]> consumer = new ConfluentKafka.ConsumerBuilder<string, byte[]>(consumerConfig).Build();
         var producerConfig = new ConfluentKafka.ProducerConfig
         {
             BootstrapServers = options.BootstrapServers,
@@ -323,7 +323,7 @@ internal sealed class ConfluentProducerRoundTripStressTest : IStressTestScenario
             }
         };
 
-        using var producer = new ConfluentKafka.ProducerBuilder<string, byte[]>(producerConfig).Build();
+        using ConfluentKafka.IProducer<string, byte[]> producer = new ConfluentKafka.ProducerBuilder<string, byte[]>(producerConfig).Build();
         _ = await ConfluentStressTestHelpers.WarmUpProducerAndQueryStartOffsetAsync(
             producer,
             options,
@@ -331,7 +331,7 @@ internal sealed class ConfluentProducerRoundTripStressTest : IStressTestScenario
             throughput,
             "warmup",
             new byte[options.MessageSizeBytes]).ConfigureAwait(false);
-        var startOffsets = ConfluentStressTestHelpers.QueryEndOffsets(
+        long[] startOffsets = ConfluentStressTestHelpers.QueryEndOffsets(
             consumer,
             options.Topic,
             options.Partitions,
@@ -343,10 +343,10 @@ internal sealed class ConfluentProducerRoundTripStressTest : IStressTestScenario
 
         using var gcStats = new GcStats();
         throughput.Start();
-        await using var sampler = StressTestHelpers.StartSampler(throughput, cancellationToken);
+        await using StressTestHelpers.ThroughputSampler sampler = StressTestHelpers.StartSampler(throughput, cancellationToken);
         var produceTimer = Stopwatch.StartNew();
 
-        using var watchdog = options.ProgressWatchdog.Track(throughput, Client, Name);
+        using IDisposable watchdog = options.ProgressWatchdog.Track(throughput, Client, Name);
         using var produceTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         produceTimeout.CancelAfter(RoundTripScenarioHelpers.GetTimeout(options));
 
@@ -359,7 +359,7 @@ internal sealed class ConfluentProducerRoundTripStressTest : IStressTestScenario
         // the envelope nor the factory's reused payload buffer needs a fresh allocation
         // per message (#2472).
         var envelope = new ConfluentKafka.Message<string, byte[]>();
-        var estimatedLogBytes = 0L;
+        long estimatedLogBytes = 0L;
         int ordinal;
         for (ordinal = 0;
              !RoundTripScenarioHelpers.HasReachedProduceLimit(
@@ -378,7 +378,7 @@ internal sealed class ConfluentProducerRoundTripStressTest : IStressTestScenario
                 break;
             }
 
-            var message = factory.Create(ordinal % options.Partitions);
+            RoundTripMessage message = factory.Create(ordinal % options.Partitions);
             estimatedLogBytes += RoundTripScenarioHelpers.EstimateLogBytes(message);
             envelope.Key = message.Key;
             envelope.Value = message.Value;
@@ -422,15 +422,15 @@ internal sealed class ConfluentProducerRoundTripStressTest : IStressTestScenario
         produceTimer.Stop();
         await sampler.StopAsync().ConfigureAwait(false);
 
-        var endOffsets = ConfluentStressTestHelpers.QueryEndOffsets(
+        long[] endOffsets = ConfluentStressTestHelpers.QueryEndOffsets(
             consumer,
             options.Topic,
             options.Partitions,
             TimeSpan.FromSeconds(30));
-        var delivered = RoundTripScenarioHelpers.CountRecords(startOffsets, endOffsets);
+        long delivered = RoundTripScenarioHelpers.CountRecords(startOffsets, endOffsets);
         var validator = new RoundTripValidator(factory.ExpectedPerPartition);
         var consumeTimer = Stopwatch.StartNew();
-        var timedOut = ConsumeAndValidate(
+        bool timedOut = ConsumeAndValidate(
             consumer,
             options,
             startOffsets,
@@ -443,7 +443,7 @@ internal sealed class ConfluentProducerRoundTripStressTest : IStressTestScenario
         throughput.Stop();
 
         gcStats.Capture();
-        var validation = validator.CreateSnapshot(timedOut);
+        RoundTripValidationSnapshot validation = validator.CreateSnapshot(timedOut);
         RoundTripScenarioHelpers.LogValidation(validation);
 
         return RoundTripScenarioHelpers.CreateResult(
@@ -484,20 +484,20 @@ internal sealed class ConfluentProducerRoundTripStressTest : IStressTestScenario
                 partition,
                 startOffsets[partition])));
 
-        var deadline = DateTime.UtcNow + RoundTripScenarioHelpers.GetTimeout(options);
+        DateTime deadline = DateTime.UtcNow + RoundTripScenarioHelpers.GetTimeout(options);
         while (!completion.IsComplete && DateTime.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var record = consumer.Consume(TimeSpan.FromMilliseconds(100));
+                ConfluentKafka.ConsumeResult<string, byte[]> record = consumer.Consume(TimeSpan.FromMilliseconds(100));
                 if (record is null)
                 {
                     continue;
                 }
 
-                var partition = record.Partition.Value;
-                var offset = record.Offset.Value;
+                int partition = record.Partition.Value;
+                long offset = record.Offset.Value;
                 if (completion.Record(partition, offset))
                 {
                     validator.Record(record.Message.Key, record.Message.Value, partition, offset);
@@ -652,8 +652,8 @@ internal static class RoundTripScenarioHelpers
             throw new ArgumentException("Start and end offset arrays must have the same length.");
         }
 
-        var count = 0L;
-        for (var partition = 0; partition < startOffsets.Length; partition++)
+        long count = 0L;
+        for (int partition = 0; partition < startOffsets.Length; partition++)
         {
             if (startOffsets[partition] < 0 || endOffsets[partition] < startOffsets[partition])
             {
