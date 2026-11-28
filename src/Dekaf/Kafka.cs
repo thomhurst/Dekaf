@@ -35,7 +35,7 @@ public static class Kafka
     {
         ArgumentNullException.ThrowIfNull(configure);
 
-        var builder = new KafkaClientBuilder()
+        KafkaClientBuilder builder = new KafkaClientBuilder()
             .WithBootstrapServers(bootstrapServers);
         configure(builder);
         return builder.Build();

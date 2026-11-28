@@ -36,13 +36,13 @@ public sealed class DescribeQuorumResponse : IKafkaResponse
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = version >= 2 ? reader.ReadCompactString() : null;
-        var topics = reader.ReadCompactArray(
+        string? errorMessage = version >= 2 ? reader.ReadCompactString() : null;
+        DescribeQuorumResponseTopic[] topics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DescribeQuorumResponseTopic.Read(ref r, v),
             version,
             minElementSize: 3,
             maxCount: MaxTopicCount);
-        var nodes = version >= 2
+        DescribeQuorumResponseNode[] nodes = version >= 2
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r) => DescribeQuorumResponseNode.Read(ref r),
                 minElementSize: 6,
@@ -74,8 +74,8 @@ public sealed class DescribeQuorumResponseTopic
 
     public static DescribeQuorumResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var topicName = reader.ReadCompactString() ?? string.Empty;
-        var partitions = reader.ReadCompactArray(
+        string topicName = reader.ReadCompactString() ?? string.Empty;
+        DescribeQuorumResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DescribeQuorumResponsePartition.Read(ref r, v),
             version,
             minElementSize: version >= 2 ? 26 : 25,
@@ -128,24 +128,24 @@ public sealed class DescribeQuorumResponsePartition
 
     public static DescribeQuorumResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = version >= 2 ? reader.ReadCompactString() : null;
-        var leaderId = reader.ReadInt32();
-        var leaderEpoch = reader.ReadInt32();
-        var highWatermark = reader.ReadInt64();
-        var minReplicaSize = version switch
+        string? errorMessage = version >= 2 ? reader.ReadCompactString() : null;
+        int leaderId = reader.ReadInt32();
+        int leaderEpoch = reader.ReadInt32();
+        long highWatermark = reader.ReadInt64();
+        int minReplicaSize = version switch
         {
             >= 2 => 45,
             >= 1 => 29,
             _ => 13
         };
-        var currentVoters = reader.ReadCompactArray(
+        DescribeQuorumReplicaState[] currentVoters = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DescribeQuorumReplicaState.Read(ref r, v),
             version,
             minElementSize: minReplicaSize,
             maxCount: DescribeQuorumResponse.MaxReplicaCount);
-        var observers = reader.ReadCompactArray(
+        DescribeQuorumReplicaState[] observers = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DescribeQuorumReplicaState.Read(ref r, v),
             version,
             minElementSize: minReplicaSize,
@@ -192,11 +192,11 @@ public sealed class DescribeQuorumReplicaState
 
     public static DescribeQuorumReplicaState Read(ref KafkaProtocolReader reader, short version)
     {
-        var replicaId = reader.ReadInt32();
+        int replicaId = reader.ReadInt32();
         Guid? replicaDirectoryId = version >= 2 ? reader.ReadUuid() : null;
-        var logEndOffset = reader.ReadInt64();
-        var lastFetchTimestamp = version >= 1 ? reader.ReadInt64() : -1;
-        var lastCaughtUpTimestamp = version >= 1 ? reader.ReadInt64() : -1;
+        long logEndOffset = reader.ReadInt64();
+        long lastFetchTimestamp = version >= 1 ? reader.ReadInt64() : -1;
+        long lastCaughtUpTimestamp = version >= 1 ? reader.ReadInt64() : -1;
 
         reader.SkipTaggedFields();
 
@@ -224,8 +224,8 @@ public sealed class DescribeQuorumResponseNode
 
     public static DescribeQuorumResponseNode Read(ref KafkaProtocolReader reader)
     {
-        var nodeId = reader.ReadInt32();
-        var listeners = reader.ReadCompactArray(
+        int nodeId = reader.ReadInt32();
+        RaftVoterEndpointData[] listeners = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => RaftVoterEndpointData.Read(ref r),
             minElementSize: 5,
             maxCount: DescribeQuorumResponse.MaxListenerCount);

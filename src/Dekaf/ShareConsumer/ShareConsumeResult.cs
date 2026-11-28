@@ -59,7 +59,7 @@ public sealed class ShareConsumeResult<TKey, TValue>
             return null;
         }
 
-        var generation = owner.Generation;
+        uint generation = owner.Generation;
         if (generation == 0)
         {
             owner = owner.RefreshGeneration();

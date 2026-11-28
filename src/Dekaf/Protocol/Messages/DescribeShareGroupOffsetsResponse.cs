@@ -33,9 +33,9 @@ public sealed class DescribeShareGroupOffsetsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
-        var groups = reader.ReadCompactArray(
+        DescribeShareGroupOffsetsResponseGroup[] groups = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DescribeShareGroupOffsetsResponseGroup.Read(ref r, v),
             version,
             minElementSize: 6,
@@ -105,16 +105,16 @@ public sealed class DescribeShareGroupOffsetsResponseGroup
 
     public static DescribeShareGroupOffsetsResponseGroup Read(ref KafkaProtocolReader reader, short version)
     {
-        var groupId = reader.ReadCompactNonNullableString();
+        string groupId = reader.ReadCompactNonNullableString();
 
-        var topics = reader.ReadCompactArray(
+        DescribeShareGroupOffsetsResponseTopic[] topics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DescribeShareGroupOffsetsResponseTopic.Read(ref r, v),
             version,
             minElementSize: 19,
             maxCount: DescribeShareGroupOffsetsResponse.MaxTopicCount);
 
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 
@@ -172,10 +172,10 @@ public sealed class DescribeShareGroupOffsetsResponseTopic
 
     public static DescribeShareGroupOffsetsResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var topicName = reader.ReadCompactNonNullableString();
-        var topicId = reader.ReadUuid();
+        string topicName = reader.ReadCompactNonNullableString();
+        Guid topicId = reader.ReadUuid();
 
-        var partitions = reader.ReadCompactArray(
+        DescribeShareGroupOffsetsResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DescribeShareGroupOffsetsResponsePartition.Read(ref r, v),
             version,
             minElementSize: version >= 1 ? 28 : 20,
@@ -264,9 +264,9 @@ public sealed class DescribeShareGroupOffsetsResponsePartition
 
     public static DescribeShareGroupOffsetsResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
-        var startOffset = reader.ReadInt64();
-        var leaderEpoch = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
+        long startOffset = reader.ReadInt64();
+        int leaderEpoch = reader.ReadInt32();
 
         long lag = -1;
         if (version >= 1)
@@ -275,7 +275,7 @@ public sealed class DescribeShareGroupOffsetsResponsePartition
         }
 
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 

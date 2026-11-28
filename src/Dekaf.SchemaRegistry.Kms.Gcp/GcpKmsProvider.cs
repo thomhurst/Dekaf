@@ -68,7 +68,7 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
             throw new SchemaRegistryKmsException("Google Cloud KMS wrap failed. Key material cannot be empty.");
         }
 
-        var keyName = ResolveKeyName(keyReference);
+        CryptoKeyName keyName = ResolveKeyName(keyReference);
         try
         {
             var request = new EncryptRequest
@@ -77,7 +77,7 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
                 Plaintext = UnsafeByteOperations.UnsafeWrap(keyMaterial),
                 PlaintextCrc32C = GcpCrc32C.Compute(keyMaterial.Span)
             };
-            var response = await _client
+            EncryptResponse response = await _client
                 .EncryptAsync(request, cancellationToken)
                 .ConfigureAwait(false);
             if (!response.VerifiedPlaintextCrc32C)
@@ -126,7 +126,7 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
                 "Google Cloud KMS unwrap failed. Encrypted key material cannot be empty.");
         }
 
-        var keyName = ResolveKeyName(keyReference);
+        CryptoKeyName keyName = ResolveKeyName(keyReference);
         try
         {
             var request = new DecryptRequest
@@ -135,7 +135,7 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
                 Ciphertext = UnsafeByteOperations.UnsafeWrap(encryptedKeyMaterial),
                 CiphertextCrc32C = GcpCrc32C.Compute(encryptedKeyMaterial.Span)
             };
-            var response = await _client
+            DecryptResponse response = await _client
                 .DecryptAsync(request, cancellationToken)
                 .ConfigureAwait(false);
             return CopyVerifyAndClearMaterial(
@@ -166,7 +166,7 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
                 $"Google Cloud KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.");
         }
 
-        var keyId = keyReference.KmsKeyId;
+        string keyId = keyReference.KmsKeyId;
         if (string.IsNullOrWhiteSpace(keyId))
         {
             throw new SchemaRegistryKmsException("Google Cloud KMS key identifier cannot be null or whitespace.");
@@ -177,7 +177,7 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
             keyId = keyId[KeyUriPrefix.Length..];
         }
 
-        if (!CryptoKeyName.TryParse(keyId, out var keyName))
+        if (!CryptoKeyName.TryParse(keyId, out CryptoKeyName keyName))
         {
             throw new SchemaRegistryKmsException(
                 "Google Cloud KMS key identifier must use "
@@ -216,7 +216,7 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
 
     private static bool IsVersionOfKey(string versionName, string keyName)
     {
-        var prefixLength = keyName.Length + "/cryptoKeyVersions/".Length;
+        int prefixLength = keyName.Length + "/cryptoKeyVersions/".Length;
         return versionName.Length > prefixLength
             && versionName.StartsWith(keyName, StringComparison.Ordinal)
             && versionName.AsSpan(keyName.Length).StartsWith("/cryptoKeyVersions/", StringComparison.Ordinal);
@@ -224,7 +224,7 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
 
     private static void ClearMaterial(ByteString material)
     {
-        if (MemoryMarshal.TryGetArray(material.Memory, out var segment)
+        if (MemoryMarshal.TryGetArray(material.Memory, out ArraySegment<byte> segment)
             && segment.Array is not null)
         {
             CryptographicOperations.ZeroMemory(segment.Array.AsSpan(segment.Offset, segment.Count));
@@ -238,8 +238,8 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
 
         internal static long Compute(ReadOnlySpan<byte> data)
         {
-            var crc = uint.MaxValue;
-            foreach (var value in data)
+            uint crc = uint.MaxValue;
+            foreach (byte value in data)
             {
                 crc = Table[(crc ^ value) & 0xff] ^ (crc >> 8);
             }
@@ -249,11 +249,11 @@ public sealed class GcpKmsProvider : ISchemaRegistryKmsProvider
 
         private static uint[] CreateTable()
         {
-            var table = new uint[256];
-            for (var index = 0; index < table.Length; index++)
+            uint[] table = new uint[256];
+            for (int index = 0; index < table.Length; index++)
             {
-                var crc = (uint)index;
-                for (var bit = 0; bit < 8; bit++)
+                uint crc = (uint)index;
+                for (int bit = 0; bit < 8; bit++)
                 {
                     crc = (crc & 1) == 0
                         ? crc >> 1

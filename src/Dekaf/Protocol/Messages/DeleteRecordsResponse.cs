@@ -29,9 +29,9 @@ public sealed class DeleteRecordsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
-        var topics = reader.ReadCompactArray(
+        DeleteRecordsResponseTopic[] topics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DeleteRecordsResponseTopic.Read(ref r, v),
             version,
             minElementSize: 3,
@@ -70,9 +70,9 @@ public sealed class DeleteRecordsResponseTopic
 
     public static DeleteRecordsResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = reader.ReadCompactString() ?? string.Empty;
+        string name = reader.ReadCompactString() ?? string.Empty;
 
-        var partitions = reader.ReadCompactArray(
+        DeleteRecordsResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DeleteRecordsResponsePartition.Read(ref r, v),
             version,
             minElementSize: 15,
@@ -119,8 +119,8 @@ public sealed class DeleteRecordsResponsePartition
 
     public static DeleteRecordsResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
-        var lowWatermark = reader.ReadInt64();
+        int partitionIndex = reader.ReadInt32();
+        long lowWatermark = reader.ReadInt64();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         reader.SkipTaggedFields();

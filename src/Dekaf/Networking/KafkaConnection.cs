@@ -38,13 +38,13 @@ internal static class ConnectionHelper
     /// </summary>
     public static (int value, int bytesRead, bool success) ReadUnsignedVarInt(ReadOnlySpan<byte> span)
     {
-        var result = 0;
-        var shift = 0;
-        var bytesRead = 0;
+        int result = 0;
+        int shift = 0;
+        int bytesRead = 0;
 
         while (bytesRead < span.Length && shift < 35)
         {
-            var b = span[bytesRead++];
+            byte b = span[bytesRead++];
             result |= (b & 0x7F) << shift;
 
             if ((b & 0x80) == 0)
@@ -347,7 +347,7 @@ public sealed partial class KafkaConnection :
         _clientId = clientId;
         _options = options ?? new ConnectionOptions();
         _reauthenticationGate = _options.SaslMechanism == SaslMechanism.None ? null : new SaslReauthenticationGate();
-        var connectionSizes = PoolSizing.ForConnection(_options.MaxInFlightRequestsPerConnection);
+        PoolSizing.ConnectionPoolSizes connectionSizes = PoolSizing.ForConnection(_options.MaxInFlightRequestsPerConnection);
         _pendingRequestShards = CreatePendingRequestShards(connectionSizes.PendingRequests);
         _pendingRequestSlots = new SemaphoreSlim(connectionSizes.PendingRequests, connectionSizes.PendingRequests);
         _pendingRequestPool = new PendingRequestPool(connectionSizes.PendingRequests);
@@ -421,11 +421,11 @@ public sealed partial class KafkaConnection :
 
     private static PendingRequestShard[] CreatePendingRequestShards(int capacity)
     {
-        var shardCount = Math.Min(PendingRequestShardCount, capacity);
-        var capacityPerShard = Math.Max(1, (capacity + shardCount - 1) / shardCount);
+        int shardCount = Math.Min(PendingRequestShardCount, capacity);
+        int capacityPerShard = Math.Max(1, (capacity + shardCount - 1) / shardCount);
         var shards = new PendingRequestShard[shardCount];
 
-        for (var i = 0; i < shards.Length; i++)
+        for (int i = 0; i < shards.Length; i++)
         {
             shards[i] = new PendingRequestShard(capacityPerShard);
         }
@@ -486,7 +486,7 @@ public sealed partial class KafkaConnection :
 
         using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         connectTimeoutCts.CancelAfter(connectionTimeout);
-        var setupCancellationToken = connectTimeoutCts.Token;
+        CancellationToken setupCancellationToken = connectTimeoutCts.Token;
         (Socket socket, string targetHost) socketResult;
         try
         {
@@ -497,7 +497,7 @@ public sealed partial class KafkaConnection :
             throw new OperationCanceledException("DNS resolution was cancelled.", ex, cancellationToken);
         }
 
-        var (socket, targetHost) = socketResult;
+        (Socket socket, string targetHost) = socketResult;
         _socket = socket;
         _resolvedTargetHost = targetHost;
 
@@ -520,7 +520,7 @@ public sealed partial class KafkaConnection :
                 await AuthenticateAsClientNetStandardAsync(sslStream, targetHost, setupCancellationToken)
                     .ConfigureAwait(false);
 #else
-                var sslOptions = BuildSslClientAuthenticationOptions(targetHost);
+                SslClientAuthenticationOptions sslOptions = BuildSslClientAuthenticationOptions(targetHost);
                 await sslStream.AuthenticateAsClientAsync(sslOptions, setupCancellationToken).ConfigureAwait(false);
 #endif
             }
@@ -540,8 +540,8 @@ public sealed partial class KafkaConnection :
                 // Wrap as a Dekaf AuthenticationException (a KafkaException) so callers can catch it
                 // and metadata refresh treats it as fatal instead of masking it behind a generic
                 // "failed to refresh metadata" error.
-                var validationFailure = _tlsCertificateValidationFailure;
-                var message = string.IsNullOrWhiteSpace(validationFailure)
+                string? validationFailure = _tlsCertificateValidationFailure;
+                string message = string.IsNullOrWhiteSpace(validationFailure)
                     ? $"TLS handshake failed: {authenticationException.Message}"
                     : $"TLS handshake failed: {authenticationException.Message} Certificate validation: {validationFailure}";
                 throw AuthenticationException.FromTlsHandshake(message, authenticationException);
@@ -583,7 +583,7 @@ public sealed partial class KafkaConnection :
             _pipeMemoryPool = new PipeMemoryPool();
         }
 
-        var readBufferSize = _options.ReceiveBufferSize > 0 ? _options.ReceiveBufferSize : 65536;
+        int readBufferSize = _options.ReceiveBufferSize > 0 ? _options.ReceiveBufferSize : 65536;
 
         // Plain TCP reads bypass the Stream abstraction and receive directly from the
         // Socket; TLS reads must go through the SslStream for decryption. Either way the
@@ -601,11 +601,11 @@ public sealed partial class KafkaConnection :
         _receiveCts = new CancellationTokenSource();
         _receiveTask = ReceiveLoopAsync(_receiveCts.Token);
 
-        var capabilities = await NegotiateCapabilitiesAsync(connectTimeoutCts.Token).ConfigureAwait(false);
+        KafkaConnectionCapabilities capabilities = await NegotiateCapabilitiesAsync(connectTimeoutCts.Token).ConfigureAwait(false);
         _capabilitiesObserver?.Invoke(capabilities);
         Volatile.Write(ref _capabilities, capabilities);
 
-        var connectedTimestampMs = Dekaf.MonotonicClock.GetMilliseconds();
+        long connectedTimestampMs = Dekaf.MonotonicClock.GetMilliseconds();
         Touch(connectedTimestampMs);
         Volatile.Write(ref _lastConnectionStateChangeTimestampMs, connectedTimestampMs);
         Volatile.Write(ref _connected, 1);
@@ -649,11 +649,11 @@ public sealed partial class KafkaConnection :
         }
 
         Exception? lastException = null;
-        foreach (var endpoint in endpoints)
+        foreach (ClientDnsEndpoint endpoint in endpoints)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var socket = CreateSocket(endpoint.Address.AddressFamily);
+            Socket socket = CreateSocket(endpoint.Address.AddressFamily);
             try
             {
                 await socket.ConnectAsync(new IPEndPoint(endpoint.Address, endpoint.Port), cancellationToken)
@@ -1034,7 +1034,7 @@ public sealed partial class KafkaConnection :
 
             try
             {
-                using var operation = TrackOperation();
+                using TrackedOperation operation = TrackOperation();
 
                 if (requireReady ? !IsConnected : !(_socket?.Connected ?? false))
                 {
@@ -1042,13 +1042,13 @@ public sealed partial class KafkaConnection :
                 }
 
                 Touch();
-                var correlationId = Interlocked.Increment(ref s_globalCorrelationId);
-                var headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
-                var responseHeaderVersion = KafkaMessageMetadata<TRequest, TResponse>.GetResponseHeaderVersion(apiVersion);
+                int correlationId = Interlocked.Increment(ref s_globalCorrelationId);
+                short headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
+                short responseHeaderVersion = KafkaMessageMetadata<TRequest, TResponse>.GetResponseHeaderVersion(apiVersion);
 
                 await ReservePendingRequestSlotAsync(cancellationToken).ConfigureAwait(false);
-                var pending = _pendingRequestPool.Rent();
-                var responseMemoryPool = request is FetchRequest fetchRequest
+                PooledPendingRequest pending = _pendingRequestPool.Rent();
+                IResponseMemoryPool? responseMemoryPool = request is FetchRequest fetchRequest
                     ? fetchRequest.ResponseMemoryPool
                     : null;
                 pending.Initialize(
@@ -1073,7 +1073,7 @@ public sealed partial class KafkaConnection :
 
                 try
                 {
-                    var telemetryStartTimestamp = GetTelemetryMetricCollector(request, observation.TelemetryMetricCollector) is null
+                    long telemetryStartTimestamp = GetTelemetryMetricCollector(request, observation.TelemetryMetricCollector) is null
                         ? 0 : Stopwatch.GetTimestamp();
 
                     // Write phase
@@ -1094,7 +1094,7 @@ public sealed partial class KafkaConnection :
                     cancellationToken = observation.AfterWriteStarts(cancellationToken);
 
                     // Response phase: await response with timeout and parse
-                    var response = await AwaitAndParseResponseAsync<TRequest, TResponse>(
+                    TResponse response = await AwaitAndParseResponseAsync<TRequest, TResponse>(
                         pending, correlationId, apiVersion, callerOwnsTimeout: false, cancellationToken).ConfigureAwait(false);
                     TouchSuccessful();
                     RecordClientTelemetry<TRequest, TResponse>(
@@ -1107,7 +1107,7 @@ public sealed partial class KafkaConnection :
                     // Clean up pending request on any failure (write lock cancelled, write failed,
                     // or response error). AwaitAndParseResponseAsync has its own finally that also
                     // tries TryRemove — the second attempt harmlessly returns false.
-                    if (TryRemovePendingRequest(correlationId, out var removed))
+                    if (TryRemovePendingRequest(correlationId, out PendingRequestEntry removed))
                     {
                         _pendingRequestPool.Return(removed.Request);
                     }
@@ -1133,7 +1133,7 @@ public sealed partial class KafkaConnection :
         CancellationToken cancellationToken)
     {
         const short broadlyCompatibleApiVersionsVersion = 3;
-        var expectedIdentity = _metadataClusterIdentity?.GetExpectedBrokerIdentity(BrokerId);
+        ExpectedBrokerIdentity? expectedIdentity = _metadataClusterIdentity?.GetExpectedBrokerIdentity(BrokerId);
         var request = new ApiVersionsRequest
         {
             ClientSoftwareName = "dekaf",
@@ -1148,11 +1148,11 @@ public sealed partial class KafkaConnection :
         // maximum, start there: a pre-KIP-1242 broker skips the fallback, and a server that
         // drops the connection on an unknown version is never sent one. Without an identity,
         // the broadly-compatible v3 probe avoids a fallback round trip on older brokers.
-        var initialVersion = broadlyCompatibleApiVersionsVersion;
+        short initialVersion = broadlyCompatibleApiVersionsVersion;
         if (expectedIdentity is not null)
         {
             initialVersion = ApiVersionsRequest.HighestSupportedVersion;
-            if (_metadataClusterIdentity!.TryGetApiVersionsMaxVersion(BrokerId, out var knownMaxVersion)
+            if (_metadataClusterIdentity!.TryGetApiVersionsMaxVersion(BrokerId, out short knownMaxVersion)
                 && knownMaxVersion >= ApiVersionsRequest.LowestSupportedVersion
                 && knownMaxVersion < initialVersion)
             {
@@ -1173,7 +1173,7 @@ public sealed partial class KafkaConnection :
 
             if (response.ErrorCode == ErrorCode.UnsupportedVersion)
             {
-                var retryVersion = GetApiVersionsRetryVersion(response, initialVersion);
+                short retryVersion = GetApiVersionsRetryVersion(response, initialVersion);
                 response = await SendAsyncCore<ApiVersionsRequest, ApiVersionsResponse>(
                     request,
                     retryVersion,
@@ -1211,7 +1211,7 @@ public sealed partial class KafkaConnection :
         MetadataClusterIdentity identity,
         ApiVersionsResponse response)
     {
-        foreach (var apiVersion in response.ApiKeys)
+        foreach (ApiVersion apiVersion in response.ApiKeys)
         {
             if (apiVersion.ApiKey == ApiKey.ApiVersions)
             {
@@ -1238,7 +1238,7 @@ public sealed partial class KafkaConnection :
     private short GetApiVersionsRetryVersion(ApiVersionsResponse response, short rejectedVersion)
     {
         ApiVersion? brokerRange = null;
-        foreach (var apiVersion in response.ApiKeys)
+        foreach (ApiVersion apiVersion in response.ApiKeys)
         {
             if (apiVersion.ApiKey != ApiKey.ApiVersions)
             {
@@ -1267,7 +1267,7 @@ public sealed partial class KafkaConnection :
                 range.MaxVersion,
                 ApiVersionsRequest.LowestSupportedVersion,
                 ApiVersionsRequest.HighestSupportedVersion,
-                out var retryVersion))
+                out short retryVersion))
         {
             throw new BrokerVersionException(
                 $"Broker {_host}:{_port} supports ApiVersions [{range.MinVersion}, {range.MaxVersion}], " +
@@ -1354,7 +1354,7 @@ public sealed partial class KafkaConnection :
 
         try
         {
-            using var operation = TrackOperation();
+            using TrackedOperation operation = TrackOperation();
 
             if (!IsConnected)
             {
@@ -1362,8 +1362,8 @@ public sealed partial class KafkaConnection :
             }
 
             Touch();
-            var correlationId = Interlocked.Increment(ref s_globalCorrelationId);
-            var headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
+            int correlationId = Interlocked.Increment(ref s_globalCorrelationId);
+            short headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
 
             // Don't register a pending request - we won't receive a response
 
@@ -1484,7 +1484,7 @@ public sealed partial class KafkaConnection :
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
     {
-        var responseTask = await SendPipelinedAfterWriteCoreAsync<TRequest, TResponse>(
+        PipelinedResponse<TResponse> responseTask = await SendPipelinedAfterWriteCoreAsync<TRequest, TResponse>(
             request,
             apiVersion,
             callerOwnsTimeout,
@@ -1544,7 +1544,7 @@ public sealed partial class KafkaConnection :
 
             try
             {
-                using var operation = TrackOperation();
+                using TrackedOperation operation = TrackOperation();
 
                 if (!IsConnected)
                 {
@@ -1552,13 +1552,13 @@ public sealed partial class KafkaConnection :
                 }
 
                 Touch();
-                var correlationId = Interlocked.Increment(ref s_globalCorrelationId);
-                var headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
-                var responseHeaderVersion = KafkaMessageMetadata<TRequest, TResponse>.GetResponseHeaderVersion(apiVersion);
+                int correlationId = Interlocked.Increment(ref s_globalCorrelationId);
+                short headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
+                short responseHeaderVersion = KafkaMessageMetadata<TRequest, TResponse>.GetResponseHeaderVersion(apiVersion);
 
                 await ReservePendingRequestSlotAsync(cancellationToken).ConfigureAwait(false);
-                var pending = _pendingRequestPool.Rent();
-                var responseMemoryPool = request is FetchRequest fetchRequest
+                PooledPendingRequest pending = _pendingRequestPool.Rent();
+                IResponseMemoryPool? responseMemoryPool = request is FetchRequest fetchRequest
                     ? fetchRequest.ResponseMemoryPool
                     : null;
                 // The pipelined wrapper performs bounded internal parsing, then only signals the
@@ -1586,7 +1586,7 @@ public sealed partial class KafkaConnection :
 
                 try
                 {
-                    var telemetryStartTimestamp = GetTelemetryMetricCollector(request, observation.TelemetryMetricCollector) is null ? 0 : Stopwatch.GetTimestamp();
+                    long telemetryStartTimestamp = GetTelemetryMetricCollector(request, observation.TelemetryMetricCollector) is null ? 0 : Stopwatch.GetTimestamp();
 
                     await PreSerializeAndWriteCoreAsync<TRequest, TResponse, TObservation>(
                             request,
@@ -1611,7 +1611,7 @@ public sealed partial class KafkaConnection :
                 catch
                 {
                     // On failure, ensure we clean up the pending request
-                    if (TryRemovePendingRequest(correlationId, out var removed))
+                    if (TryRemovePendingRequest(correlationId, out PendingRequestEntry removed))
                     {
                         _pendingRequestPool.Return(removed.Request);
                     }
@@ -1638,7 +1638,7 @@ public sealed partial class KafkaConnection :
         int correlationId,
         bool responseReceived)
     {
-        if (!TryRemovePendingRequest(correlationId, out var removed))
+        if (!TryRemovePendingRequest(correlationId, out PendingRequestEntry removed))
         {
             return;
         }
@@ -1731,7 +1731,7 @@ public sealed partial class KafkaConnection :
             ClientTelemetryMetricCollector? telemetryMetricCollector,
             CancellationToken cancellationToken)
         {
-            var operation = Pool.Rent();
+            PooledPipelinedResponse<TRequest, TResponse> operation = Pool.Rent();
             Interlocked.Decrement(ref s_poolCount);
 
             operation.Initialize(
@@ -1791,7 +1791,7 @@ public sealed partial class KafkaConnection :
             }
 
             _pendingTask = pending.AsValueTask();
-            var awaiter = _pendingTask.GetAwaiter();
+            ValueTaskAwaiter<PooledResponseBuffer> awaiter = _pendingTask.GetAwaiter();
             if (awaiter.IsCompleted)
             {
                 CompletePendingResponse();
@@ -1804,15 +1804,15 @@ public sealed partial class KafkaConnection :
 
         private void CompletePendingResponse()
         {
-            var connection = _connection!;
-            var pending = _pending!;
-            var responseReceived = false;
+            KafkaConnection connection = _connection!;
+            PooledPendingRequest pending = _pending!;
+            bool responseReceived = false;
             TResponse response = default!;
             Exception? exception = null;
 
             try
             {
-                var pooledBuffer = _pendingTask.GetAwaiter().GetResult();
+                PooledResponseBuffer pooledBuffer = _pendingTask.GetAwaiter().GetResult();
                 responseReceived = true;
                 connection.LogResponseReceived(_correlationId);
 
@@ -1855,11 +1855,11 @@ public sealed partial class KafkaConnection :
                 connection.CompletePipelinedResponse(pending, _correlationId, responseReceived);
             }
 
-            var returnAbandoned = Interlocked.CompareExchange(
+            bool returnAbandoned = Interlocked.CompareExchange(
                 ref _consumerState,
                 ConsumerReturned,
                 ConsumerAbandoned) == ConsumerAbandoned;
-            var token = _core.Version;
+            short token = _core.Version;
             Volatile.Read(ref PipelinedResponseBeforePublishTestHook)?.Invoke();
             if (exception is null)
             {
@@ -1912,16 +1912,16 @@ public sealed partial class KafkaConnection :
 
         public bool TryRetainExternalOwner(int generation)
         {
-            var state = Volatile.Read(ref _returnState);
+            int state = Volatile.Read(ref _returnState);
             while (GetReturnGeneration(state) == generation)
             {
-                var readiness = GetReturnReadiness(state);
+                int readiness = GetReturnReadiness(state);
                 if ((readiness & (ConsumerReady | ExternalOwnerRetained)) != 0)
                 {
                     return false;
                 }
 
-                var observed = Interlocked.CompareExchange(
+                int observed = Interlocked.CompareExchange(
                     ref _returnState,
                     state | ExternalOwnerRetained,
                     state);
@@ -1938,18 +1938,18 @@ public sealed partial class KafkaConnection :
 
         public bool TryReleaseExternalOwner(int generation)
         {
-            var state = Volatile.Read(ref _returnState);
+            int state = Volatile.Read(ref _returnState);
             while (GetReturnGeneration(state) == generation)
             {
-                var readiness = GetReturnReadiness(state);
+                int readiness = GetReturnReadiness(state);
                 if ((readiness & ExternalOwnerRetained) == 0
                     || (readiness & ExternalOwnerReady) != 0)
                 {
                     return false;
                 }
 
-                var updated = state | ExternalOwnerReady;
-                var observed = Interlocked.CompareExchange(ref _returnState, updated, state);
+                int updated = state | ExternalOwnerReady;
+                int observed = Interlocked.CompareExchange(ref _returnState, updated, state);
                 if (observed == state)
                 {
                     ReturnIfReady(state, updated);
@@ -1987,15 +1987,15 @@ public sealed partial class KafkaConnection :
 
         private void SignalReturnReady(int readiness)
         {
-            var previous = Interlocked.Or(ref _returnState, readiness);
+            int previous = Interlocked.Or(ref _returnState, readiness);
             ReturnIfReady(previous, previous | readiness);
         }
 
         private void ReturnIfReady(int previousState, int state)
         {
-            var previous = GetReturnReadiness(previousState);
-            var readiness = GetReturnReadiness(state);
-            var required = ReturnReady;
+            int previous = GetReturnReadiness(previousState);
+            int readiness = GetReturnReadiness(state);
+            int required = ReturnReady;
             if ((readiness & ExternalOwnerRetained) != 0)
             {
                 required |= ExternalOwnerReady;
@@ -2098,7 +2098,7 @@ public sealed partial class KafkaConnection :
 
         ValueTaskSourceStatus IValueTaskSource<TResponse>.GetStatus(short token)
         {
-            var status = _core.GetStatus(token);
+            ValueTaskSourceStatus status = _core.GetStatus(token);
             return _canceled && status == ValueTaskSourceStatus.Faulted
                 ? ValueTaskSourceStatus.Canceled
                 : status;
@@ -2130,7 +2130,7 @@ public sealed partial class KafkaConnection :
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
     {
-        var responseReceived = false;
+        bool responseReceived = false;
         try
         {
             LogWaitingForResponse(correlationId);
@@ -2154,9 +2154,9 @@ public sealed partial class KafkaConnection :
             }
             else
             {
-                using var timeoutCts = _timeoutCtsPool.Rent();
+                using CancellationTokenSource timeoutCts = _timeoutCtsPool.Rent();
                 timeoutCts.CancelAfter(_options.RequestTimeout);
-                using var reg = cancellationToken.CanBeCanceled
+                using CancellationTokenRegistration reg = cancellationToken.CanBeCanceled
                     ? cancellationToken.Register(static s => ((CancellationTokenSource)s!).Cancel(), timeoutCts)
                     : default;
                 pending.RegisterCancellation(timeoutCts.Token, cancellationToken);
@@ -2183,7 +2183,7 @@ public sealed partial class KafkaConnection :
 
             LogResponseReceived(correlationId);
 
-            var response = ParsePipelinedResponse<TRequest, TResponse>(
+            TResponse response = ParsePipelinedResponse<TRequest, TResponse>(
                 pooledBuffer,
                 apiVersion,
                 pending.CheckCrcs,
@@ -2207,7 +2207,7 @@ public sealed partial class KafkaConnection :
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
     {
-        var apiKey = KafkaMessageMetadata<TRequest, TResponse>.ApiKey;
+        ApiKey apiKey = KafkaMessageMetadata<TRequest, TResponse>.ApiKey;
         // Managed unpooled ShareFetch views already keep their array alive. Only
         // pooled storage or an active budget reservation needs a retained owner.
         if (apiKey == ApiKey.Fetch || (apiKey == ApiKey.ShareFetch && (pooledBuffer.IsPooled || reservation is not null)))
@@ -2264,17 +2264,17 @@ public sealed partial class KafkaConnection :
             return (TResponse)(object)ParseShareFetchResponse(pooledBuffer, apiVersion, reservation);
         }
 
-        var memoryOwner = pooledBuffer.TransferOwnership(reservation);
-        using var parsingScope = ResponseParsingContext.SetPooledMemory(memoryOwner, checkCrcs);
+        PooledResponseMemory memoryOwner = pooledBuffer.TransferOwnership(reservation);
+        using ResponseParsingContext.ParsingScope parsingScope = ResponseParsingContext.SetPooledMemory(memoryOwner, checkCrcs);
 
         try
         {
             var reader = new KafkaProtocolReader(pooledBuffer.Data);
-            var response = KafkaMessageMetadata<TRequest, TResponse>.ReadResponse(ref reader, apiVersion);
+            TResponse response = KafkaMessageMetadata<TRequest, TResponse>.ReadResponse(ref reader, apiVersion);
 
             if (ResponseParsingContext.WasMemoryUsed)
             {
-                var takenMemory = ResponseParsingContext.TakePooledMemory();
+                IPooledMemory? takenMemory = ResponseParsingContext.TakePooledMemory();
                 if (response is FetchResponse fetchResponse && takenMemory is not null)
                 {
                     fetchResponse.PooledMemoryOwner = takenMemory;
@@ -2301,7 +2301,7 @@ public sealed partial class KafkaConnection :
     private static ShareFetchResponse ParseShareFetchResponse(
         PooledResponseBuffer pooledBuffer, short apiVersion, IResponseMemoryReservation? reservation)
     {
-        var transferred = false;
+        bool transferred = false;
         try
         {
             var reader = new KafkaProtocolReader(pooledBuffer.Data);
@@ -2372,7 +2372,7 @@ public sealed partial class KafkaConnection :
 
         // Backpatch the 4-byte size prefix at the start of the rented array.
         // DetachBuffer transfers ownership to the caller; Dispose becomes a no-op.
-        var (rentedArray, totalLength) = writer.DetachBuffer();
+        (byte[] rentedArray, int totalLength) = writer.DetachBuffer();
         BinaryPrimitives.WriteInt32BigEndian(rentedArray, bodyWriter.BytesWritten);
 
         return (rentedArray, totalLength);
@@ -2386,7 +2386,7 @@ public sealed partial class KafkaConnection :
             return DefaultPreSerializeInitialCapacity;
         }
 
-        var hintedCapacity = Math.Min(
+        long hintedCapacity = Math.Min(
             (long)Array.MaxLength - MessageSizePrefixLength,
             (long)sizeHint.RequestBodySizeHint + RequestHeaderSizeSlack);
 
@@ -2439,11 +2439,11 @@ public sealed partial class KafkaConnection :
                 correlationId,
                 apiVersion,
                 headerVersion,
-                out var metadataArray,
-                out var prefixLength,
-                out var encodedRecords,
-                out var suffixOffset,
-                out var suffixLength))
+                out byte[] metadataArray,
+                out int prefixLength,
+                out ReadOnlySequence<byte> encodedRecords,
+                out int suffixOffset,
+                out int suffixLength))
         {
             try
             {
@@ -2459,7 +2459,7 @@ public sealed partial class KafkaConnection :
                 throw;
             }
 
-            var segmentedWriteTask = WriteSegmentedFrameHoldingLockAsync(
+            Task segmentedWriteTask = WriteSegmentedFrameHoldingLockAsync(
                 metadataArray,
                 prefixLength,
                 encodedRecords,
@@ -2475,8 +2475,8 @@ public sealed partial class KafkaConnection :
             return;
         }
 
-        var (serializedArray, serializedLength) = PreSerializeRequest<TRequest, TResponse>(request, correlationId, apiVersion, headerVersion);
-        var clearSerializedArray = KafkaMessageMetadata<TRequest, TResponse>.ApiKey == ApiKey.SaslAuthenticate;
+        (byte[] serializedArray, int serializedLength) = PreSerializeRequest<TRequest, TResponse>(request, correlationId, apiVersion, headerVersion);
+        bool clearSerializedArray = KafkaMessageMetadata<TRequest, TResponse>.ApiKey == ApiKey.SaslAuthenticate;
         try
         {
             await SemaphoreHelper.AcquireOrThrowDisposedAsync(_writeLock, nameof(KafkaConnection), cancellationToken)
@@ -2492,7 +2492,7 @@ public sealed partial class KafkaConnection :
         // From here the frame write owns both the lock and the buffer; WriteFrameHoldingLockAsync
         // releases them itself so a timed-out caller can abandon the wait without cancelling the
         // socket write mid-frame (see AwaitFrameWriteAsync).
-        var writeTask = WriteFrameHoldingLockAsync(
+        Task writeTask = WriteFrameHoldingLockAsync(
             serializedArray,
             serializedLength,
             clearSerializedArray,
@@ -2518,7 +2518,7 @@ public sealed partial class KafkaConnection :
         suffixOffset = 0;
         suffixLength = 0;
 
-        if (!request.TryGetSingleBatch(out var topic, out var partition, out var batch))
+        if (!request.TryGetSingleBatch(out ProduceRequestTopicData topic, out ProduceRequestPartitionData partition, out RecordBatch batch))
         {
             return false;
         }
@@ -2542,9 +2542,9 @@ public sealed partial class KafkaConnection :
         };
 
         header.Write(ref writer);
-        var headerLength = writer.BytesWritten;
+        int headerLength = writer.BytesWritten;
 
-        var flexible = ProduceRequest.IsFlexibleVersion(apiVersion);
+        bool flexible = ProduceRequest.IsFlexibleVersion(apiVersion);
         if (flexible)
         {
             writer.WriteCompactNullableString(request.TransactionalId);
@@ -2589,7 +2589,7 @@ public sealed partial class KafkaConnection :
 
         writer.WriteInt32(partition.Index);
 
-        var encodedBatchSize = batch.GetEncodedSize(partition.Compression);
+        int encodedBatchSize = batch.GetEncodedSize(partition.Compression);
         if (flexible)
         {
             writer.WriteUnsignedVarInt(checked(encodedBatchSize + 1));
@@ -2608,7 +2608,7 @@ public sealed partial class KafkaConnection :
             return false;
         }
 
-        foreach (var segment in encodedRecords)
+        foreach (ReadOnlyMemory<byte> segment in encodedRecords)
         {
             if (!MemoryMarshal.TryGetArray(segment, out _))
             {
@@ -2617,8 +2617,8 @@ public sealed partial class KafkaConnection :
             }
         }
 
-        var encodedRecordsLength = checked((int)encodedRecords.Length);
-        var segmentedBatchSize = RecordBatch.TotalBatchHeaderSize + encodedRecordsLength;
+        int encodedRecordsLength = checked((int)encodedRecords.Length);
+        int segmentedBatchSize = RecordBatch.TotalBatchHeaderSize + encodedRecordsLength;
         if (encodedBatchSize != segmentedBatchSize)
         {
             throw new KafkaException(
@@ -2640,7 +2640,7 @@ public sealed partial class KafkaConnection :
         suffixOffset = prefixLength;
         suffixLength = metadataWriter.WrittenCount - prefixLength;
 
-        var bodyLength = writer.BytesWritten - headerLength;
+        int bodyLength = writer.BytesWritten - headerLength;
         if (request.RequestBodySizeHint > 0 && bodyLength != request.RequestBodySizeHint)
         {
             throw new KafkaException(
@@ -2648,7 +2648,7 @@ public sealed partial class KafkaConnection :
                 $"PRODUCE segmented body mismatch: size hint {request.RequestBodySizeHint} but serialized {bodyLength} bytes.");
         }
 
-        var totalLength = checked(metadataWriter.WrittenCount + encodedRecordsLength);
+        int totalLength = checked(metadataWriter.WrittenCount + encodedRecordsLength);
         (metadataArray, _) = metadataWriter.DetachBuffer();
         BinaryPrimitives.WriteInt32BigEndian(metadataArray, totalLength - MessageSizePrefixLength);
         return true;
@@ -2662,13 +2662,13 @@ public sealed partial class KafkaConnection :
         int suffixLength,
         Action? requestWriteStarted = null)
     {
-        var scatterGatherSenderLockHeld = false;
+        bool scatterGatherSenderLockHeld = false;
         try
         {
             await _scatterGatherSenderLock.WaitAsync().ConfigureAwait(false);
             scatterGatherSenderLockHeld = true;
 
-            var socket = _socket ?? throw new InvalidOperationException("Not connected");
+            Socket socket = _socket ?? throw new InvalidOperationException("Not connected");
             if (_stream is null)
             {
                 throw new InvalidOperationException("Not connected");
@@ -2679,8 +2679,8 @@ public sealed partial class KafkaConnection :
                 throw new ObjectDisposedException(nameof(KafkaConnection));
             }
 
-            var pendingSegmentCount = suffixLength > 0 ? 2 : 1;
-            foreach (var memory in encodedRecords)
+            int pendingSegmentCount = suffixLength > 0 ? 2 : 1;
+            foreach (ReadOnlyMemory<byte> memory in encodedRecords)
             {
                 if (memory.Length > 0)
                 {
@@ -2688,13 +2688,13 @@ public sealed partial class KafkaConnection :
                 }
             }
 
-            var sender = _scatterGatherSender ??= new SocketScatterGatherSender(pendingSegmentCount);
+            SocketScatterGatherSender sender = _scatterGatherSender ??= new SocketScatterGatherSender(pendingSegmentCount);
             sender.EnsurePendingSegmentCapacity(pendingSegmentCount);
-            var pendingSegments = sender.PendingSegments;
+            List<ArraySegment<byte>> pendingSegments = sender.PendingSegments;
             pendingSegments.Add(new ArraySegment<byte>(metadataArray, 0, prefixLength));
-            foreach (var memory in encodedRecords)
+            foreach (ReadOnlyMemory<byte> memory in encodedRecords)
             {
-                if (memory.Length > 0 && MemoryMarshal.TryGetArray(memory, out var segment))
+                if (memory.Length > 0 && MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> segment))
                 {
                     pendingSegments.Add(segment);
                 }
@@ -2710,7 +2710,7 @@ public sealed partial class KafkaConnection :
             while (sender.HasPendingSegments)
             {
                 sender.LoadSendWindow();
-                var bytesSent = await sender.SendAsync(socket).ConfigureAwait(false);
+                int bytesSent = await sender.SendAsync(socket).ConfigureAwait(false);
                 if (bytesSent <= 0)
                 {
                     throw new IOException("Socket closed while writing a Kafka request frame.");
@@ -2979,7 +2979,7 @@ public sealed partial class KafkaConnection :
     /// </summary>
     private void AbortAfterWriteFailure()
     {
-        var disposeTask = EnsureDisposeStarted();
+        Task disposeTask = EnsureDisposeStarted();
         _ = ObserveWriteAbortDisposeAsync(disposeTask);
     }
 
@@ -2999,7 +2999,7 @@ public sealed partial class KafkaConnection :
     private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
     {
         // Capture the reader so a concurrent reconnect can never swap it mid-loop.
-        var frameReader = _frameReader;
+        ResponseFrameReader? frameReader = _frameReader;
         if (frameReader is null)
         {
             return;
@@ -3214,7 +3214,7 @@ public sealed partial class KafkaConnection :
     {
         LogReceivedResponse(correlationId, responseData.Length);
 
-        if (TryGetPendingRequest(correlationId, out var pending))
+        if (TryGetPendingRequest(correlationId, out PendingRequestEntry pending))
         {
             _hasReceivedResponse = true;
             if (!pending.Request.TryComplete(pending.Version, responseData, reservation))
@@ -3240,15 +3240,15 @@ public sealed partial class KafkaConnection :
 
     private ResponseFrameAdmission GetResponseFrameAdmission(int correlationId)
     {
-        var shard = GetPendingRequestShard(correlationId);
+        PendingRequestShard shard = GetPendingRequestShard(correlationId);
         lock (shard.Gate)
         {
-            if (!shard.Requests.TryGetValue(correlationId, out var pending))
+            if (!shard.Requests.TryGetValue(correlationId, out PendingRequestEntry pending))
             {
                 return ResponseFrameAdmission.Discarded;
             }
 
-            if (!pending.Request.TryGetResponseMemoryPool(pending.Version, out var memoryPool))
+            if (!pending.Request.TryGetResponseMemoryPool(pending.Version, out IResponseMemoryPool? memoryPool))
             {
                 return ResponseFrameAdmission.Discarded;
             }
@@ -3272,7 +3272,7 @@ public sealed partial class KafkaConnection :
     /// </summary>
     private void OnResponseAdmissionWait(bool waiting)
     {
-        var request = _admissionRequest;
+        PendingRequestEntry request = _admissionRequest;
         if (waiting)
         {
             request.Request?.TryBeginAdmissionWait(request.Version);
@@ -3457,7 +3457,7 @@ public sealed partial class KafkaConnection :
 
     private void ExitPendingRequestSlotOperation()
     {
-        var count = Interlocked.Decrement(ref _pendingRequestSlotOperationCount);
+        int count = Interlocked.Decrement(ref _pendingRequestSlotOperationCount);
         Debug.Assert(count >= 0);
 
         if (count == 0 && Volatile.Read(ref _pendingRequestSlotsClosed) != 0)
@@ -3477,7 +3477,7 @@ public sealed partial class KafkaConnection :
 
     private void AddPendingRequest(int correlationId, PooledPendingRequest request)
     {
-        var shard = GetPendingRequestShard(correlationId);
+        PendingRequestShard shard = GetPendingRequestShard(correlationId);
         lock (shard.Gate)
         {
             if (!shard.Requests.TryAdd(correlationId, new PendingRequestEntry(request, request.Version)))
@@ -3492,7 +3492,7 @@ public sealed partial class KafkaConnection :
 
     private bool TryGetPendingRequest(int correlationId, out PendingRequestEntry entry)
     {
-        var shard = GetPendingRequestShard(correlationId);
+        PendingRequestShard shard = GetPendingRequestShard(correlationId);
         lock (shard.Gate)
         {
             return shard.Requests.TryGetValue(correlationId, out entry);
@@ -3502,7 +3502,7 @@ public sealed partial class KafkaConnection :
     private bool TryRemovePendingRequest(int correlationId, out PendingRequestEntry entry)
     {
         bool removed;
-        var shard = GetPendingRequestShard(correlationId);
+        PendingRequestShard shard = GetPendingRequestShard(correlationId);
         lock (shard.Gate)
         {
             removed = shard.Requests.Remove(correlationId, out entry);
@@ -3510,7 +3510,7 @@ public sealed partial class KafkaConnection :
 
         if (removed)
         {
-            var remaining = Interlocked.Decrement(ref _pendingRequestCount);
+            int remaining = Interlocked.Decrement(ref _pendingRequestCount);
             Debug.Assert(remaining >= 0);
 
             if (remaining == 0)
@@ -3580,7 +3580,7 @@ public sealed partial class KafkaConnection :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void TrySignalReauthenticationResponsesDrained()
     {
-        var drained = Volatile.Read(ref _reauthenticationResponsesDrained);
+        TaskCompletionSource? drained = Volatile.Read(ref _reauthenticationResponsesDrained);
         if (drained is not null)
         {
             TryCompleteReauthenticationResponsesDrained(drained);
@@ -3622,7 +3622,7 @@ public sealed partial class KafkaConnection :
 
     private void ReleaseLease()
     {
-        var remaining = Interlocked.Decrement(ref _leaseCount);
+        int remaining = Interlocked.Decrement(ref _leaseCount);
         Debug.Assert(remaining >= 0);
     }
 
@@ -3640,7 +3640,7 @@ public sealed partial class KafkaConnection :
 
     private void EndTrackedOperation()
     {
-        var remaining = Interlocked.Decrement(ref _activeOperationCount);
+        int remaining = Interlocked.Decrement(ref _activeOperationCount);
         Debug.Assert(remaining >= 0);
     }
 
@@ -3701,7 +3701,7 @@ public sealed partial class KafkaConnection :
     {
         Volatile.Write(ref _receiveTimeoutExpired, 0);
         Volatile.Write(ref _receiveTimeoutDeadlineTimestamp, 0);
-        var timer = Volatile.Read(ref _receiveTimeoutTimer);
+        Timer? timer = Volatile.Read(ref _receiveTimeoutTimer);
         if (timer is null)
         {
             return;
@@ -3718,7 +3718,7 @@ public sealed partial class KafkaConnection :
 
     private Timer GetOrCreateReceiveTimeoutTimer()
     {
-        var existing = Volatile.Read(ref _receiveTimeoutTimer);
+        Timer? existing = Volatile.Read(ref _receiveTimeoutTimer);
         if (existing is not null)
         {
             return existing;
@@ -3745,10 +3745,10 @@ public sealed partial class KafkaConnection :
                 return;
             }
 
-            var deadlineTimestamp = Volatile.Read(ref _receiveTimeoutDeadlineTimestamp);
+            long deadlineTimestamp = Volatile.Read(ref _receiveTimeoutDeadlineTimestamp);
             if (HasPendingRequests() && deadlineTimestamp != 0)
             {
-                var remainingTimestamp = deadlineTimestamp - Stopwatch.GetTimestamp();
+                long remainingTimestamp = deadlineTimestamp - Stopwatch.GetTimestamp();
                 if (remainingTimestamp > 0)
                 {
                     // New sends and byte progress only stamp the deadline forward
@@ -3841,7 +3841,7 @@ public sealed partial class KafkaConnection :
 
     private void TouchSuccessful()
     {
-        var timestampMs = Dekaf.MonotonicClock.GetMilliseconds();
+        long timestampMs = Dekaf.MonotonicClock.GetMilliseconds();
         Volatile.Write(ref _lastUsedTimestampMs, timestampMs);
         Volatile.Write(ref _lastSuccessfulRequestTimestampMs, timestampMs);
     }
@@ -3856,7 +3856,7 @@ public sealed partial class KafkaConnection :
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
-            if (TryRemovePendingRequest(correlationId, out var removed))
+            if (TryRemovePendingRequest(correlationId, out PendingRequestEntry removed))
             {
                 _pendingRequestPool.Return(removed.Request);
             }
@@ -3874,7 +3874,7 @@ public sealed partial class KafkaConnection :
         // If we remove here, the awaiter can't find the request in the table,
         // so it never returns it to the pool — causing a pool leak that forces
         // constant allocation of new PooledPendingRequest objects.
-        foreach (var shard in _pendingRequestShards)
+        foreach (PendingRequestShard shard in _pendingRequestShards)
         {
             PendingRequestEntry[] snapshot;
             int count;
@@ -3895,9 +3895,9 @@ public sealed partial class KafkaConnection :
                 // Pipelined completions run inline and remove their entries. Complete
                 // a snapshot outside the lock so no live enumerator can be invalidated
                 // on .NET Framework, and no continuation runs under the shard lock.
-                for (var i = 0; i < count; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    var slot = snapshot[i];
+                    PendingRequestEntry slot = snapshot[i];
                     slot.Request.TrySetException(slot.Version, ex);
                 }
             }
@@ -3914,10 +3914,10 @@ public sealed partial class KafkaConnection :
         string targetHost,
         CancellationToken cancellationToken)
     {
-        var tlsConfig = _options.TlsConfig;
-        var clientCertificates = BuildClientCertificates(tlsConfig);
-        var enabledProtocols = tlsConfig?.EnabledSslProtocols ?? System.Security.Authentication.SslProtocols.None;
-        var checkCertificateRevocation = tlsConfig?.CheckCertificateRevocation ?? false;
+        TlsConfig? tlsConfig = _options.TlsConfig;
+        X509CertificateCollection? clientCertificates = BuildClientCertificates(tlsConfig);
+        System.Security.Authentication.SslProtocols enabledProtocols = tlsConfig?.EnabledSslProtocols ?? System.Security.Authentication.SslProtocols.None;
+        bool checkCertificateRevocation = tlsConfig?.CheckCertificateRevocation ?? false;
 
         await sslStream
             .AuthenticateAsClientAsync(
@@ -3933,7 +3933,7 @@ public sealed partial class KafkaConnection :
 #if !NETSTANDARD2_0
     private SslClientAuthenticationOptions BuildSslClientAuthenticationOptions(string targetHost)
     {
-        var tlsConfig = _options.TlsConfig;
+        TlsConfig? tlsConfig = _options.TlsConfig;
         var options = new SslClientAuthenticationOptions
         {
             TargetHost = tlsConfig?.TargetHost ?? targetHost,
@@ -3955,7 +3955,7 @@ public sealed partial class KafkaConnection :
         }
 
         // Configure client certificate for mTLS
-        var clientCertificates = BuildClientCertificates(tlsConfig);
+        X509CertificateCollection? clientCertificates = BuildClientCertificates(tlsConfig);
         if (clientCertificates is not null)
         {
             options.ClientCertificates = clientCertificates;
@@ -3967,9 +3967,9 @@ public sealed partial class KafkaConnection :
 
     private RemoteCertificateValidationCallback? BuildRemoteCertificateValidationCallback()
     {
-        var tlsConfig = _options.TlsConfig;
-        var callback = _options.RemoteCertificateValidationCallback;
-        var validateServerCertificateHostName = tlsConfig?.ValidateServerCertificateHostName ?? true;
+        TlsConfig? tlsConfig = _options.TlsConfig;
+        RemoteCertificateValidationCallback? callback = _options.RemoteCertificateValidationCallback;
+        bool validateServerCertificateHostName = tlsConfig?.ValidateServerCertificateHostName ?? true;
 
         // Configure server certificate validation
         if (tlsConfig is not null && !tlsConfig.ValidateServerCertificate)
@@ -3989,19 +3989,19 @@ public sealed partial class KafkaConnection :
         if (HasCustomCaCertificate(tlsConfig))
         {
             // Custom CA certificate validation
-            var caCertificates = LoadCaCertificatesWithOwnership(tlsConfig!);
-            var revocationMode = tlsConfig!.CheckCertificateRevocation
+            X509Certificate2Collection caCertificates = LoadCaCertificatesWithOwnership(tlsConfig!);
+            X509RevocationMode revocationMode = tlsConfig!.CheckCertificateRevocation
                 ? X509RevocationMode.Online
                 : X509RevocationMode.NoCheck;
             return (_, certificate, chain, sslPolicyErrors) =>
             {
-                var isValid = ValidateServerCertificate(
+                bool isValid = ValidateServerCertificate(
                     certificate,
                     chain,
                     ApplyServerCertificateHostNamePolicy(sslPolicyErrors, validateServerCertificateHostName),
                     caCertificates,
                     revocationMode,
-                    out var failureDetail);
+                    out string? failureDetail);
                 _tlsCertificateValidationFailure = failureDetail;
                 return isValid;
             };
@@ -4033,7 +4033,7 @@ public sealed partial class KafkaConnection :
             return null;
         }
 
-        var clientCert = LoadClientCertificateWithOwnership(tlsConfig);
+        X509Certificate2? clientCert = LoadClientCertificateWithOwnership(tlsConfig);
         if (clientCert is null)
         {
             return null;
@@ -4054,13 +4054,13 @@ public sealed partial class KafkaConnection :
         TrySetSocketOption(socket, SocketOptionLevel.Socket, SocketOptionName.KeepAlive, 1);
 
 #if !NETSTANDARD2_0
-        var keepAliveTimeSeconds = ToPositiveSeconds(_options.TcpKeepAliveTime);
+        int keepAliveTimeSeconds = ToPositiveSeconds(_options.TcpKeepAliveTime);
         if (keepAliveTimeSeconds > 0)
         {
             TrySetSocketOption(socket, SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, keepAliveTimeSeconds);
         }
 
-        var keepAliveIntervalSeconds = ToPositiveSeconds(_options.TcpKeepAliveInterval);
+        int keepAliveIntervalSeconds = ToPositiveSeconds(_options.TcpKeepAliveInterval);
         if (keepAliveIntervalSeconds > 0)
         {
             TrySetSocketOption(socket, SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, keepAliveIntervalSeconds);
@@ -4134,7 +4134,7 @@ public sealed partial class KafkaConnection :
         if (tlsConfig.CaCertificatePath is not null)
         {
             // Owned - loaded from file, must dispose
-            var collection = LoadCertificatesFromFile(tlsConfig.CaCertificatePath);
+            X509Certificate2Collection collection = LoadCertificatesFromFile(tlsConfig.CaCertificatePath);
             _loadedCaCertificates = collection;
             return collection;
         }
@@ -4145,7 +4145,7 @@ public sealed partial class KafkaConnection :
     private static X509Certificate2Collection LoadCertificatesFromFile(string path)
     {
         var collection = new X509Certificate2Collection();
-        var extension = Path.GetExtension(path).ToLowerInvariant();
+        string extension = Path.GetExtension(path).ToLowerInvariant();
 
         if (extension is ".pfx" or ".p12")
         {
@@ -4187,8 +4187,8 @@ public sealed partial class KafkaConnection :
         // If certificate path is provided, load from file (owned - must dispose)
         if (tlsConfig.ClientCertificatePath is not null)
         {
-            var certPath = tlsConfig.ClientCertificatePath;
-            var extension = Path.GetExtension(certPath).ToLowerInvariant();
+            string certPath = tlsConfig.ClientCertificatePath;
+            string extension = Path.GetExtension(certPath).ToLowerInvariant();
 
             X509Certificate2 cert;
             if (extension is ".pfx" or ".p12")
@@ -4231,7 +4231,7 @@ public sealed partial class KafkaConnection :
                         "Client key path is required when using PEM certificate format");
                 }
 
-                var pemCertificate = string.IsNullOrEmpty(tlsConfig.ClientKeyPassword)
+                X509Certificate2 pemCertificate = string.IsNullOrEmpty(tlsConfig.ClientKeyPassword)
                     ? X509Certificate2.CreateFromPemFile(certPath, tlsConfig.ClientKeyPath)
                     : X509Certificate2.CreateFromEncryptedPemFile(certPath, tlsConfig.ClientKeyPassword, tlsConfig.ClientKeyPath);
                 cert = PreparePemClientCertificate(pemCertificate);
@@ -4289,7 +4289,7 @@ public sealed partial class KafkaConnection :
 #if NETSTANDARD2_0
     private static void ImportCertificatesFromPemFile(X509Certificate2Collection collection, string path)
     {
-        var method = typeof(X509Certificate2Collection).GetMethod(
+        System.Reflection.MethodInfo method = typeof(X509Certificate2Collection).GetMethod(
             "ImportFromPemFile",
             System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
             binder: null,
@@ -4311,7 +4311,7 @@ public sealed partial class KafkaConnection :
 
     private static X509Certificate2 CreateCertificateFromPemFile(string certPath, string keyPath)
     {
-        var method = typeof(X509Certificate2).GetMethod(
+        System.Reflection.MethodInfo method = typeof(X509Certificate2).GetMethod(
             "CreateFromPemFile",
             System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static,
             binder: null,
@@ -4372,7 +4372,7 @@ public sealed partial class KafkaConnection :
             X509Certificate2? ownedCert = null;
             try
             {
-                var cert2 = certificate as X509Certificate2 ?? (ownedCert = new X509Certificate2(certificate));
+                X509Certificate2 cert2 = certificate as X509Certificate2 ?? (ownedCert = new X509Certificate2(certificate));
 
                 // Build a new chain with our custom trust store. Carry over the policy SslStream
                 // applied to the handshake chain: the configured revocation mode and the
@@ -4385,19 +4385,19 @@ public sealed partial class KafkaConnection :
                 // A fresh chain cannot see the intermediates the broker sent in the handshake
                 // (on Linux and macOS they are only in the handshake chain), so pass them in.
                 customChain.ChainPolicy.ExtraStore.AddRange(chain.ChainPolicy.ExtraStore);
-                for (var i = 1; i < chain.ChainElements.Count; i++)
+                for (int i = 1; i < chain.ChainElements.Count; i++)
                 {
                     customChain.ChainPolicy.ExtraStore.Add(chain.ChainElements[i].Certificate);
                 }
 #if NETSTANDARD2_0
-                foreach (var caCert in trustedCaCertificates)
+                foreach (X509Certificate2 caCert in trustedCaCertificates)
                 {
                     customChain.ChainPolicy.ExtraStore.Add(caCert);
                 }
 #else
                 customChain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
 
-                foreach (var caCert in trustedCaCertificates)
+                foreach (X509Certificate2 caCert in trustedCaCertificates)
                 {
                     customChain.ChainPolicy.CustomTrustStore.Add(caCert);
                 }
@@ -4434,7 +4434,7 @@ public sealed partial class KafkaConnection :
         X509Chain chain,
         X509Certificate2Collection trustedCaCertificates)
     {
-        foreach (var status in chain.ChainStatus)
+        foreach (X509ChainStatus status in chain.ChainStatus)
         {
             if (status.Status != X509ChainStatusFlags.UntrustedRoot &&
                 status.Status != X509ChainStatusFlags.NoError)
@@ -4448,8 +4448,8 @@ public sealed partial class KafkaConnection :
             return false;
         }
 
-        var rootCert = chain.ChainElements[chain.ChainElements.Count - 1].Certificate;
-        foreach (var caCert in trustedCaCertificates)
+        X509Certificate2 rootCert = chain.ChainElements[chain.ChainElements.Count - 1].Certificate;
+        foreach (X509Certificate2 caCert in trustedCaCertificates)
         {
             if (string.Equals(rootCert.Thumbprint, caCert.Thumbprint, StringComparison.OrdinalIgnoreCase))
             {
@@ -4469,7 +4469,7 @@ public sealed partial class KafkaConnection :
 
         LogStartingSaslAuthentication(_options.SaslMechanism);
 
-        var sessionLifetimeMs = await PerformSaslExchangeAsync(cancellationToken).ConfigureAwait(false);
+        long sessionLifetimeMs = await PerformSaslExchangeAsync(cancellationToken).ConfigureAwait(false);
 
         LogSaslAuthenticationSuccessful(_options.SaslMechanism);
 
@@ -4484,14 +4484,14 @@ public sealed partial class KafkaConnection :
     private async ValueTask<long> PerformSaslExchangeAsync(CancellationToken cancellationToken)
     {
         // Resolve dynamic credentials once per authentication attempt, then create a fresh authenticator.
-        var authenticator = await CreateSaslAuthenticatorAsync(cancellationToken).ConfigureAwait(false);
+        ISaslAuthenticator authenticator = await CreateSaslAuthenticatorAsync(cancellationToken).ConfigureAwait(false);
 
         long sessionLifetimeMs = 0;
 
         try
         {
             // Step 1: Send SaslHandshake to negotiate mechanism
-            var handshakeResponse = await SendSaslMessageAsync<SaslHandshakeRequest, SaslHandshakeResponse>(
+            SaslHandshakeResponse handshakeResponse = await SendSaslMessageAsync<SaslHandshakeRequest, SaslHandshakeResponse>(
                 new SaslHandshakeRequest { Mechanism = authenticator.MechanismName },
                 1, // Use v1 for SaslHandshake
                 cancellationToken).ConfigureAwait(false);
@@ -4508,14 +4508,14 @@ public sealed partial class KafkaConnection :
             // Step 2: Perform authentication exchanges
             await PrepareSaslAuthenticatorAsync(authenticator, cancellationToken).ConfigureAwait(false);
 
-            var authBytes = authenticator.GetInitialResponse();
+            byte[] authBytes = authenticator.GetInitialResponse();
 
             // Always send the initial client response at least once. Single-round mechanisms
             // (PLAIN, OAUTHBEARER) mark themselves complete in GetInitialResponse, so gating
             // the send on !IsComplete would skip transmitting credentials entirely.
             do
             {
-                var sentAuthBytes = authBytes;
+                byte[] sentAuthBytes = authBytes;
                 SaslAuthenticateResponse authResponse;
                 try
                 {
@@ -4545,8 +4545,8 @@ public sealed partial class KafkaConnection :
                     break;
                 }
 
-                var challenge = authResponse.AuthBytes;
-                var response = authenticator.EvaluateChallenge(challenge);
+                byte[] challenge = authResponse.AuthBytes;
+                byte[]? response = authenticator.EvaluateChallenge(challenge);
 
                 if (response is null)
                 {
@@ -4570,7 +4570,7 @@ public sealed partial class KafkaConnection :
 
     private ValueTask<ISaslAuthenticator> CreateSaslAuthenticatorAsync(CancellationToken cancellationToken)
     {
-        var provider = _options.SaslMechanism is SaslMechanism.Plain
+        Func<CancellationToken, ValueTask<SaslCredentials>>? provider = _options.SaslMechanism is SaslMechanism.Plain
             or SaslMechanism.ScramSha256
             or SaslMechanism.ScramSha512
             ? _options.SaslCredentialProvider
@@ -4584,7 +4584,7 @@ public sealed partial class KafkaConnection :
         Func<CancellationToken, ValueTask<SaslCredentials>> provider,
         CancellationToken cancellationToken)
     {
-        var credentials = await provider(cancellationToken).ConfigureAwait(false);
+        SaslCredentials credentials = await provider(cancellationToken).ConfigureAwait(false);
         if (credentials.Username is null || credentials.Password is null)
         {
             throw new AuthenticationException(
@@ -4628,7 +4628,7 @@ public sealed partial class KafkaConnection :
     /// </summary>
     private void ScheduleReauthentication(long sessionLifetimeMs)
     {
-        var reauthConfig = _options.SaslReauthenticationConfig ?? new SaslReauthenticationConfig();
+        SaslReauthenticationConfig reauthConfig = _options.SaslReauthenticationConfig ?? new SaslReauthenticationConfig();
 
         if (!reauthConfig.Enabled)
         {
@@ -4644,7 +4644,7 @@ public sealed partial class KafkaConnection :
             return;
         }
 
-        var delayMs = _saslSessionState.ReauthenticationDelayMs;
+        long delayMs = _saslSessionState.ReauthenticationDelayMs;
 
         LogSchedulingReauthentication(sessionLifetimeMs, delayMs, _saslSessionState.ReauthenticationDeadline, BrokerId);
 
@@ -4654,7 +4654,7 @@ public sealed partial class KafkaConnection :
     private void ArmReauthenticationTimer(long delayMs)
     {
         // Replace existing timer, disposing old one AFTER assignment to avoid race window
-        var oldTimer = _reauthTimer;
+        Timer? oldTimer = _reauthTimer;
         var timer = new Timer(
             OnReauthenticationTimerElapsed,
             null,
@@ -4681,15 +4681,15 @@ public sealed partial class KafkaConnection :
     /// </summary>
     private long PlanReauthenticationRetry()
     {
-        var expiry = _saslSessionState?.SessionExpiryTime;
+        DateTimeOffset? expiry = _saslSessionState?.SessionExpiryTime;
         if (expiry is null || !IsConnected)
         {
             return 0;
         }
 
-        var failures = ++_reauthFailures;
-        var remainingMs = (long)(expiry.Value - DateTimeOffset.UtcNow).TotalMilliseconds;
-        var delayMs = ComputeReauthenticationRetryDelayMs(
+        int failures = ++_reauthFailures;
+        long remainingMs = (long)(expiry.Value - DateTimeOffset.UtcNow).TotalMilliseconds;
+        long delayMs = ComputeReauthenticationRetryDelayMs(
             remainingMs, (long)_options.RequestTimeout.TotalMilliseconds, failures);
 
         if (delayMs < 0)
@@ -4715,15 +4715,15 @@ public sealed partial class KafkaConnection :
     /// </summary>
     internal static long ComputeReauthenticationRetryDelayMs(long remainingMs, long requestTimeoutMs, int failures)
     {
-        var usableMs = remainingMs - requestTimeoutMs;
-        var backoffMs = ReauthenticationRetryBaseDelayMs << Math.Min(Math.Max(failures - 1, 0), 20);
-        var delayMs = Math.Min(backoffMs, usableMs / 2);
+        long usableMs = remainingMs - requestTimeoutMs;
+        long backoffMs = ReauthenticationRetryBaseDelayMs << Math.Min(Math.Max(failures - 1, 0), 20);
+        long delayMs = Math.Min(backoffMs, usableMs / 2);
         return delayMs < ReauthenticationRetryMinDelayMs ? -1 : delayMs;
     }
 
     private void OnReauthenticationTimerElapsed(object? state)
     {
-        var task = PerformReauthenticationAsync();
+        Task task = PerformReauthenticationAsync();
         if (!task.IsCompleted)
         {
             _ = task.ContinueWith(
@@ -4781,7 +4781,7 @@ public sealed partial class KafkaConnection :
             // Use a timeout for re-authentication to prevent indefinite blocking
             using var timeoutCts = new CancellationTokenSource(_options.RequestTimeout);
 
-            var sessionLifetimeMs = await PerformSaslReauthExchangeAsync(timeoutCts.Token)
+            long sessionLifetimeMs = await PerformSaslReauthExchangeAsync(timeoutCts.Token)
                 .ConfigureAwait(false);
 
             LogSaslReauthenticationSuccessful(BrokerId, sessionLifetimeMs);
@@ -4827,10 +4827,10 @@ public sealed partial class KafkaConnection :
         }
 
         // Resolve dynamic credentials once per re-authentication attempt.
-        var authenticator = await CreateSaslAuthenticatorAsync(cancellationToken).ConfigureAwait(false);
+        ISaslAuthenticator authenticator = await CreateSaslAuthenticatorAsync(cancellationToken).ConfigureAwait(false);
 
         long sessionLifetimeMs = 0;
-        var exchangeStarted = false;
+        bool exchangeStarted = false;
 
         try
         {
@@ -4843,7 +4843,7 @@ public sealed partial class KafkaConnection :
 
             // A broker expects only SASL messages between handshake and authentication completion.
             cancellationToken.ThrowIfCancellationRequested();
-            var handshakeResponse = await SendAsyncCore<SaslHandshakeRequest, SaslHandshakeResponse, ReauthenticationObservation>(
+            SaslHandshakeResponse handshakeResponse = await SendAsyncCore<SaslHandshakeRequest, SaslHandshakeResponse, ReauthenticationObservation>(
                 new SaslHandshakeRequest { Mechanism = authenticator.MechanismName },
                 1, requireReady: true, new ReauthenticationObservation(() => exchangeStarted = true),
                 cancellationToken).ConfigureAwait(false);
@@ -4855,12 +4855,12 @@ public sealed partial class KafkaConnection :
                     $"Supported mechanisms: {string.Join(", ", handshakeResponse.Mechanisms)}");
             }
 
-            var authBytes = authenticator.GetInitialResponse();
+            byte[] authBytes = authenticator.GetInitialResponse();
 
             // Always send the initial client response at least once (see PerformSaslExchangeAsync).
             do
             {
-                var sentAuthBytes = authBytes;
+                byte[] sentAuthBytes = authBytes;
                 SaslAuthenticateResponse authResponse;
                 try
                 {
@@ -4889,8 +4889,8 @@ public sealed partial class KafkaConnection :
                     break;
                 }
 
-                var challenge = authResponse.AuthBytes;
-                var response = authenticator.EvaluateChallenge(challenge);
+                byte[] challenge = authResponse.AuthBytes;
+                byte[]? response = authenticator.EvaluateChallenge(challenge);
 
                 if (response is null)
                 {
@@ -4937,7 +4937,7 @@ public sealed partial class KafkaConnection :
         {
             // Authentication attempts are serialized. Keep the provider (and its token cache
             // and HTTP pool) for the connection lifetime, with a fresh exchange authenticator.
-            var provider = _ownedTokenProvider ??= new OAuthBearerTokenProvider(_options.OAuthBearerConfig);
+            OAuthBearerTokenProvider provider = _ownedTokenProvider ??= new OAuthBearerTokenProvider(_options.OAuthBearerConfig);
             return new OAuthBearerAuthenticator(provider.GetTokenAsync);
         }
 
@@ -4974,17 +4974,17 @@ public sealed partial class KafkaConnection :
             throw new InvalidOperationException("Not connected");
         }
 
-        var correlationId = Interlocked.Increment(ref s_globalCorrelationId);
-        var headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
+        int correlationId = Interlocked.Increment(ref s_globalCorrelationId);
+        short headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
 
         // Write to stream directly (no pipe yet). Use the pooled serializer path instead
         // of the thread-local SASL buffer so credential-bearing requests can be cleared.
-        var (buffer, totalSize) = PreSerializeRequest<TRequest, TResponse>(
+        (byte[] buffer, int totalSize) = PreSerializeRequest<TRequest, TResponse>(
             request,
             correlationId,
             apiVersion,
             headerVersion);
-        var clearSerializedArray = KafkaMessageMetadata<TRequest, TResponse>.ApiKey == ApiKey.SaslAuthenticate;
+        bool clearSerializedArray = KafkaMessageMetadata<TRequest, TResponse>.ApiKey == ApiKey.SaslAuthenticate;
         try
         {
             await _stream.WriteAsync(buffer.AsMemory(0, totalSize), cancellationToken).ConfigureAwait(false);
@@ -4996,20 +4996,20 @@ public sealed partial class KafkaConnection :
         }
 
         // Read response
-        var sizeBuffer = ArrayPool<byte>.Shared.Rent(4);
+        byte[] sizeBuffer = ArrayPool<byte>.Shared.Rent(4);
         try
         {
             await ReadExactlyAsync(_stream, sizeBuffer.AsMemory(0, 4), cancellationToken).ConfigureAwait(false);
-            var responseSize = BinaryPrimitives.ReadInt32BigEndian(sizeBuffer);
+            int responseSize = BinaryPrimitives.ReadInt32BigEndian(sizeBuffer);
             ConnectionHelper.ValidateResponseFrameSize(responseSize, MaxSaslResponseFrameSize);
 
-            var responseBuffer = ArrayPool<byte>.Shared.Rent(responseSize);
+            byte[] responseBuffer = ArrayPool<byte>.Shared.Rent(responseSize);
             try
             {
                 await ReadExactlyAsync(_stream, responseBuffer.AsMemory(0, responseSize), cancellationToken).ConfigureAwait(false);
 
                 // Parse response header
-                var responseCorrelationId = BinaryPrimitives.ReadInt32BigEndian(responseBuffer);
+                int responseCorrelationId = BinaryPrimitives.ReadInt32BigEndian(responseBuffer);
                 if (responseCorrelationId != correlationId)
                 {
                     throw new InvalidOperationException(
@@ -5017,14 +5017,14 @@ public sealed partial class KafkaConnection :
                 }
 
                 // Skip response header and parse body
-                var responseHeaderVersion = KafkaMessageMetadata<TRequest, TResponse>.GetResponseHeaderVersion(apiVersion);
-                var offset = 4; // Correlation ID
+                short responseHeaderVersion = KafkaMessageMetadata<TRequest, TResponse>.GetResponseHeaderVersion(apiVersion);
+                int offset = 4; // Correlation ID
 
                 if (responseHeaderVersion >= 1)
                 {
                     // Skip tagged fields
-                    var span = responseBuffer.AsSpan(offset);
-                    var (tagCount, bytesRead, tagCountSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
+                    Span<byte> span = responseBuffer.AsSpan(offset);
+                    (int tagCount, int bytesRead, bool tagCountSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
                     if (!tagCountSuccess)
                     {
                         throw new InvalidOperationException(
@@ -5033,10 +5033,10 @@ public sealed partial class KafkaConnection :
 
                     offset += bytesRead;
 
-                    for (var i = 0; i < tagCount; i++)
+                    for (int i = 0; i < tagCount; i++)
                     {
                         span = responseBuffer.AsSpan(offset);
-                        var (_, tagBytesRead, tagSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
+                        (_, int tagBytesRead, bool tagSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
                         if (!tagSuccess)
                         {
                             throw new InvalidOperationException(
@@ -5046,7 +5046,7 @@ public sealed partial class KafkaConnection :
                         offset += tagBytesRead;
 
                         span = responseBuffer.AsSpan(offset);
-                        var (size, sizeBytesRead, sizeSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
+                        (int size, int sizeBytesRead, bool sizeSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
                         if (!sizeSuccess)
                         {
                             throw new InvalidOperationException(
@@ -5074,10 +5074,10 @@ public sealed partial class KafkaConnection :
 
     private static async ValueTask ReadExactlyAsync(Stream stream, Memory<byte> buffer, CancellationToken cancellationToken)
     {
-        var totalRead = 0;
+        int totalRead = 0;
         while (totalRead < buffer.Length)
         {
-            var read = await stream.ReadAsync(buffer[totalRead..], cancellationToken).ConfigureAwait(false);
+            int read = await stream.ReadAsync(buffer[totalRead..], cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
                 throw new IOException("Connection closed unexpectedly");
@@ -5133,12 +5133,12 @@ public sealed partial class KafkaConnection :
         public void LoadSendWindow()
         {
             Segments.Clear();
-            var end = Math.Min(
+            int end = Math.Min(
                 PendingSegments.Count,
                 _pendingSegmentIndex + MaximumSegmentsPerSend);
-            for (var i = _pendingSegmentIndex; i < end; i++)
+            for (int i = _pendingSegmentIndex; i < end; i++)
             {
-                var segment = PendingSegments[i];
+                ArraySegment<byte> segment = PendingSegments[i];
                 if (i == _pendingSegmentIndex && _pendingSegmentOffset > 0)
                 {
                     segment = new ArraySegment<byte>(
@@ -5155,8 +5155,8 @@ public sealed partial class KafkaConnection :
         {
             while (bytesSent > 0)
             {
-                var segment = PendingSegments[_pendingSegmentIndex];
-                var remaining = segment.Count - _pendingSegmentOffset;
+                ArraySegment<byte> segment = PendingSegments[_pendingSegmentIndex];
+                int remaining = segment.Count - _pendingSegmentOffset;
                 if (bytesSent < remaining)
                 {
                     _pendingSegmentOffset += bytesSent;
@@ -5183,7 +5183,7 @@ public sealed partial class KafkaConnection :
                     return new ValueTask<int>(this, _core.Version);
                 }
 
-                var bytesTransferred = GetSynchronousResult();
+                int bytesTransferred = GetSynchronousResult();
                 _eventArgs.BufferList = null;
                 return new ValueTask<int>(bytesTransferred);
             }
@@ -5260,12 +5260,12 @@ public sealed partial class KafkaConnection :
     {
         MarkDisposed();
         Volatile.Write(ref _connected, 0);
-        var pendingRequestSlotOperationsDrained = ClosePendingRequestSlotsAsync();
+        Task pendingRequestSlotOperationsDrained = ClosePendingRequestSlotsAsync();
         CancelPendingRequestSlotWaiters();
 
         if (_logger.IsEnabled(LogLevel.Debug))
         {
-            var pendingRequestCount = GetPendingRequestCount();
+            int pendingRequestCount = GetPendingRequestCount();
             LogConnectionDisposing(BrokerId, pendingRequestCount);
         }
 
@@ -5359,7 +5359,7 @@ public sealed partial class KafkaConnection :
         // Dispose certificates loaded from files
         if (_loadedCaCertificates is not null)
         {
-            foreach (var cert in _loadedCaCertificates)
+            foreach (X509Certificate2 cert in _loadedCaCertificates)
             {
                 cert.Dispose();
             }
@@ -5368,7 +5368,7 @@ public sealed partial class KafkaConnection :
         _loadedClientCertificate?.Dispose();
 
         FailAllPendingRequests(new ObjectDisposedException(nameof(KafkaConnection)));
-        var pendingRequestsDrained = WaitForPendingRequestsDrainedAsync();
+        Task pendingRequestsDrained = WaitForPendingRequestsDrainedAsync();
 
         Volatile.Read(ref PendingRequestDrainStartedTestHook)?.Invoke();
 
@@ -5919,7 +5919,7 @@ internal sealed class ResponseBufferPool
         bool monitorNativeMemoryPressure = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(managedArraysPerBucket);
-        var nativeRetentionLimit = maxRetainedNativeBuffers ?? managedArraysPerBucket;
+        int nativeRetentionLimit = maxRetainedNativeBuffers ?? managedArraysPerBucket;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(nativeRetentionLimit);
         MaxArrayLength = maxArrayLength;
         ManagedArraysPerBucket = managedArraysPerBucket;
@@ -5942,8 +5942,8 @@ internal sealed class ResponseBufferPool
         int managedArraysPerBucket = DefaultManagedArraysPerBucket,
         int? maxRetainedNativeBuffers = null)
     {
-        var maxArrayLength = ComputeMaxArrayLength(fetchMaxBytes);
-        var nativeRetentionLimit = maxRetainedNativeBuffers ?? managedArraysPerBucket;
+        int maxArrayLength = ComputeMaxArrayLength(fetchMaxBytes);
+        int nativeRetentionLimit = maxRetainedNativeBuffers ?? managedArraysPerBucket;
         return maxArrayLength == DefaultMaxArrayLength
             && managedArraysPerBucket == DefaultManagedArraysPerBucket
             && nativeRetentionLimit == DefaultManagedArraysPerBucket
@@ -5960,8 +5960,8 @@ internal sealed class ResponseBufferPool
     internal static int ComputeMaxArrayLength(int fetchMaxBytes)
     {
         // Use long arithmetic to avoid silent overflow when fetchMaxBytes is near int.MaxValue
-        var requiredLength = Math.Min((long)fetchMaxBytes + ProtocolOverheadBytes, int.MaxValue);
-        var tieredLength = RoundUpToMiBTier(requiredLength);
+        long requiredLength = Math.Min((long)fetchMaxBytes + ProtocolOverheadBytes, int.MaxValue);
+        int tieredLength = RoundUpToMiBTier(requiredLength);
         return Math.Max(tieredLength, DefaultMaxArrayLength);
     }
 
@@ -5972,17 +5972,17 @@ internal sealed class ResponseBufferPool
             return int.MaxValue;
         }
 
-        var rounded = ((value + SizeTierBytes - 1) / SizeTierBytes) * SizeTierBytes;
+        long rounded = ((value + SizeTierBytes - 1) / SizeTierBytes) * SizeTierBytes;
         return rounded >= int.MaxValue ? int.MaxValue : (int)rounded;
     }
 
     internal NativeResponseBuffer RentNative(int minimumLength)
     {
-        var capacity = RoundUpToPowerOfTwo(minimumLength);
-        var bucket = _nativeBuckets.GetOrAdd(
+        int capacity = RoundUpToPowerOfTwo(minimumLength);
+        NativeBufferBucket bucket = _nativeBuckets.GetOrAdd(
             capacity,
             static _ => new NativeBufferBucket());
-        if (bucket.TryRent(out var pointer))
+        if (bucket.TryRent(out nint pointer))
         {
             Interlocked.Decrement(ref _retainedNativeBufferCount);
             return NativeResponseBuffer.Rent(this, pointer, capacity);
@@ -6009,7 +6009,7 @@ internal sealed class ResponseBufferPool
             return;
         }
 
-        var bucket = _nativeBuckets.GetOrAdd(
+        NativeBufferBucket bucket = _nativeBuckets.GetOrAdd(
             capacity,
             static _ => new NativeBufferBucket());
         bucket.Return(pointer);
@@ -6023,8 +6023,8 @@ internal sealed class ResponseBufferPool
 
     internal int TrimNativeBuffers()
     {
-        var released = 0;
-        foreach (var bucket in _nativeBuckets.Values)
+        int released = 0;
+        foreach (NativeBufferBucket bucket in _nativeBuckets.Values)
         {
             released += bucket.Trim();
         }
@@ -6044,8 +6044,8 @@ internal sealed class ResponseBufferPool
 
     internal void UpdateNativeMemoryPressure(long memoryLoadBytes, long highMemoryLoadThresholdBytes)
     {
-        var isHigh = IsHighMemoryLoad(memoryLoadBytes, highMemoryLoadThresholdBytes);
-        var wasHigh = Interlocked.Exchange(ref _highNativeMemoryPressure, isHigh ? 1 : 0) != 0;
+        bool isHigh = IsHighMemoryLoad(memoryLoadBytes, highMemoryLoadThresholdBytes);
+        bool wasHigh = Interlocked.Exchange(ref _highNativeMemoryPressure, isHigh ? 1 : 0) != 0;
         if (isHigh && !wasHigh)
         {
             TrimNativeBuffers();
@@ -6062,8 +6062,8 @@ internal sealed class ResponseBufferPool
             return;
         }
 
-        var now = Environment.TickCount64;
-        var nextRefresh = Volatile.Read(ref _nextNativeMemoryPressureRefresh);
+        long now = Environment.TickCount64;
+        long nextRefresh = Volatile.Read(ref _nextNativeMemoryPressureRefresh);
         if (now < nextRefresh
             || Interlocked.CompareExchange(
                 ref _nextNativeMemoryPressureRefresh,
@@ -6073,7 +6073,7 @@ internal sealed class ResponseBufferPool
             return;
         }
 
-        var memoryInfo = GC.GetGCMemoryInfo();
+        GCMemoryInfo memoryInfo = GC.GetGCMemoryInfo();
         UpdateNativeMemoryPressure(
             memoryInfo.MemoryLoadBytes,
             memoryInfo.HighMemoryLoadThresholdBytes);
@@ -6087,7 +6087,7 @@ internal sealed class ResponseBufferPool
             return value;
         }
 
-        var rounded = (uint)(value - 1);
+        uint rounded = (uint)(value - 1);
         rounded |= rounded >> 1;
         rounded |= rounded >> 2;
         rounded |= rounded >> 4;
@@ -6113,8 +6113,8 @@ internal sealed class ResponseBufferPool
 
         internal int Trim()
         {
-            var released = 0;
-            while (_buffers.TryPop(out var pointer))
+            int released = 0;
+            while (_buffers.TryPop(out nint pointer))
             {
                 Marshal.FreeHGlobal(pointer);
                 released++;
@@ -6146,7 +6146,7 @@ internal sealed unsafe class NativeResponseBuffer : MemoryManager<byte>
 
     internal static NativeResponseBuffer Rent(ResponseBufferPool pool, IntPtr pointer, int capacity)
     {
-        var buffer = s_pool.Rent();
+        NativeResponseBuffer buffer = s_pool.Rent();
         buffer._pool = pool;
         buffer._pointer = pointer;
         buffer._capacity = capacity;
@@ -6183,9 +6183,9 @@ internal sealed unsafe class NativeResponseBuffer : MemoryManager<byte>
             return;
         }
 
-        var pool = _pool!;
-        var pointer = _pointer;
-        var capacity = _capacity;
+        ResponseBufferPool pool = _pool!;
+        nint pointer = _pointer;
+        int capacity = _capacity;
         _pool = null;
         _pointer = IntPtr.Zero;
         _capacity = 0;
@@ -6334,7 +6334,7 @@ internal sealed class PooledResponseMemory : IPooledMemory
         ResponseBufferPool? pool = null,
         IResponseMemoryReservation? reservation = null)
     {
-        var memory = s_pool.Rent();
+        PooledResponseMemory memory = s_pool.Rent();
         memory.Initialize(buffer, length, isPooled, offset, pool, reservation, pooled: true);
         return memory;
     }
@@ -6345,7 +6345,7 @@ internal sealed class PooledResponseMemory : IPooledMemory
         int offset,
         IResponseMemoryReservation? reservation = null)
     {
-        var memory = s_pool.Rent();
+        PooledResponseMemory memory = s_pool.Rent();
         memory._buffer = null;
         memory._nativeBuffer = buffer;
         memory._length = length;
@@ -6393,9 +6393,9 @@ internal sealed class PooledResponseMemory : IPooledMemory
 
         // The disposal claim above grants exclusive access until this owner returns
         // to the pool. Clearing each field needs no additional atomic operation.
-        var buffer = _buffer;
-        var nativeBuffer = _nativeBuffer;
-        var reservation = _reservation;
+        byte[]? buffer = _buffer;
+        NativeResponseBuffer? nativeBuffer = _nativeBuffer;
+        IResponseMemoryReservation? reservation = _reservation;
         _buffer = null;
         _nativeBuffer = null;
         _reservation = null;
@@ -6475,7 +6475,7 @@ internal sealed class PendingRequestPool
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public PooledPendingRequest Rent()
     {
-        var request = _pool.Rent();
+        PooledPendingRequest request = _pool.Rent();
         Interlocked.Decrement(ref _poolCount);
         return request;
     }
@@ -6600,13 +6600,13 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     {
         _cancellationToken = cancellationToken;
         _callerCancellationToken = callerCancellationToken;
-        var newRegistration = cancellationToken.CanBeCanceled
+        CancellationTokenRegistration newRegistration = cancellationToken.CanBeCanceled
             ? cancellationToken.Register(
                 static state => ((PooledPendingRequest)state!).OnCancelled(),
                 this)
             : default;
 
-        var oldRegistration = _cancellationRegistration;
+        CancellationTokenRegistration oldRegistration = _cancellationRegistration;
         _cancellationRegistration = newRegistration;
         oldRegistration.Dispose();
     }
@@ -6662,8 +6662,8 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
 
     private bool TryDeferTimeoutForAdmission()
     {
-        var version = _core.Version;
-        var callerToken = _callerCancellationToken;
+        short version = _core.Version;
+        CancellationToken callerToken = _callerCancellationToken;
         // Every response on this TCP stream is blocked by the same admission wait, including
         // requests sent after the wait began. Check only on timeout, not on frame dispatch.
         // Once deferred, the connection receive watchdog bounds broker silence after admission.
@@ -6840,7 +6840,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     /// </summary>
     public bool TrySetCanceled(CancellationToken cancellationToken)
     {
-        var version = _core.Version;
+        short version = _core.Version;
         if (!TryClaimCompletion(version))
         {
             return false;
@@ -6856,8 +6856,8 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryClaimCompletion(short expectedVersion)
     {
-        var pendingState = CreateState(expectedVersion, StatePending);
-        var completingState = CreateState(expectedVersion, StateCompleting);
+        int pendingState = CreateState(expectedVersion, StatePending);
+        int completingState = CreateState(expectedVersion, StateCompleting);
         return Interlocked.CompareExchange(ref _state, completingState, pendingState) == pendingState;
     }
 
@@ -6870,8 +6870,8 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     private PooledResponseBuffer ParseAndSliceResponse(PooledResponseBuffer pooledBuffer)
     {
         // Skip the response header (correlation ID already read, skip tagged fields if flexible)
-        var offset = 4; // Correlation ID already parsed
-        var bufferLength = pooledBuffer.Length;
+        int offset = 4; // Correlation ID already parsed
+        int bufferLength = pooledBuffer.Length;
 
         // Bounds check: ensure we have at least the correlation ID
         if (offset > bufferLength)
@@ -6889,8 +6889,8 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
                     $"Response buffer truncated before tagged field count: offset {offset}, buffer length {bufferLength}");
             }
 
-            var span = pooledBuffer.Data.Span[offset..];
-            var (tagCount, bytesRead, tagCountSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
+            ReadOnlySpan<byte> span = pooledBuffer.Data.Span[offset..];
+            (int tagCount, int bytesRead, bool tagCountSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
             if (!tagCountSuccess)
             {
                 throw new InvalidOperationException(
@@ -6906,7 +6906,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
                     $"Unreasonable tagged field count {tagCount} at offset {offset - bytesRead} (buffer length: {bufferLength}). Possible data corruption.");
             }
 
-            for (var i = 0; i < tagCount; i++)
+            for (int i = 0; i < tagCount; i++)
             {
                 if (offset >= bufferLength)
                 {
@@ -6915,7 +6915,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
                 }
 
                 span = pooledBuffer.Data.Span[offset..];
-                var (_, tagBytesRead, tagKeySuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
+                (_, int tagBytesRead, bool tagKeySuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
                 if (!tagKeySuccess)
                 {
                     throw new InvalidOperationException(
@@ -6931,7 +6931,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
                 }
 
                 span = pooledBuffer.Data.Span[offset..];
-                var (size, sizeBytesRead, tagSizeSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
+                (int size, int sizeBytesRead, bool tagSizeSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
                 if (!tagSizeSuccess)
                 {
                     throw new InvalidOperationException(

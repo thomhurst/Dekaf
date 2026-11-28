@@ -213,37 +213,46 @@ public sealed class AdminClientWaitForTopicsTests
         return (admin, requests);
     }
 
-    private static MetadataResponse CreateMetadataResponse(TopicState state) => new()
+    private static MetadataResponse CreateMetadataResponse(TopicState state)
     {
-        Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
-        ClusterId = "test-cluster",
-        ControllerId = 1,
-        Topics = state switch
+        return new()
         {
-            TopicState.Missing => [],
-            TopicState.Unknown => [CreateTopic(ErrorCode.UnknownTopicOrPartition, partitions: [])],
-            TopicState.Unauthorized => [CreateTopic(ErrorCode.TopicAuthorizationFailed, partitions: [])],
-            TopicState.NoLeader => [CreateTopic(ErrorCode.None, [CreatePartition(0, leaderId: 1), CreatePartition(1, leaderId: -1)])],
-            _ => [CreateTopic(ErrorCode.None, [CreatePartition(0, leaderId: 1), CreatePartition(1, leaderId: 1)])],
-        }
-    };
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Topics = state switch
+            {
+                TopicState.Missing => [],
+                TopicState.Unknown => [CreateTopic(ErrorCode.UnknownTopicOrPartition, partitions: [])],
+                TopicState.Unauthorized => [CreateTopic(ErrorCode.TopicAuthorizationFailed, partitions: [])],
+                TopicState.NoLeader => [CreateTopic(ErrorCode.None, [CreatePartition(0, leaderId: 1), CreatePartition(1, leaderId: -1)])],
+                _ => [CreateTopic(ErrorCode.None, [CreatePartition(0, leaderId: 1), CreatePartition(1, leaderId: 1)])],
+            }
+        };
+    }
 
-    private static TopicMetadata CreateTopic(ErrorCode errorCode, IReadOnlyList<PartitionMetadata> partitions, string name = TopicName) => new()
+    private static TopicMetadata CreateTopic(ErrorCode errorCode, IReadOnlyList<PartitionMetadata> partitions, string name = TopicName)
     {
-        Name = name,
-        ErrorCode = errorCode,
-        Partitions = partitions
-    };
+        return new()
+        {
+            Name = name,
+            ErrorCode = errorCode,
+            Partitions = partitions
+        };
+    }
 
-    private static PartitionMetadata CreatePartition(int index, int leaderId) => new()
+    private static PartitionMetadata CreatePartition(int index, int leaderId)
     {
-        PartitionIndex = index,
-        LeaderId = leaderId,
-        // Metadata keeps a cached leader unless the epoch advances, as after a real election.
-        LeaderEpoch = leaderId < 0 ? 1 : 2,
-        ReplicaNodes = [1],
-        IsrNodes = [1],
-        OfflineReplicas = [],
-        ErrorCode = leaderId < 0 ? ErrorCode.LeaderNotAvailable : ErrorCode.None
-    };
+        return new()
+        {
+            PartitionIndex = index,
+            LeaderId = leaderId,
+            // Metadata keeps a cached leader unless the epoch advances, as after a real election.
+            LeaderEpoch = leaderId < 0 ? 1 : 2,
+            ReplicaNodes = [1],
+            IsrNodes = [1],
+            OfflineReplicas = [],
+            ErrorCode = leaderId < 0 ? ErrorCode.LeaderNotAvailable : ErrorCode.None
+        };
+    }
 }

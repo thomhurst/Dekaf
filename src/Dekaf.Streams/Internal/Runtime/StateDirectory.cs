@@ -14,13 +14,13 @@ internal sealed class StateDirectory(string root, string applicationId)
     /// </summary>
     public async ValueTask<TaskDirectory> OpenAsync(TaskId id, CancellationToken cancellationToken)
     {
-        var path = Path.Combine(root, applicationId, id.ToString());
+        string path = Path.Combine(root, applicationId, id.ToString());
         Directory.CreateDirectory(path);
 
         // The previous owner releases the lock before it gives the task up, so waiting is short unless
         // another process on this machine still runs the task.
-        var lockPath = Path.Combine(path, TaskDirectory.LockFile);
-        var deadline = DateTime.UtcNow + LockTimeout;
+        string lockPath = Path.Combine(path, TaskDirectory.LockFile);
+        DateTime deadline = DateTime.UtcNow + LockTimeout;
         FileStream lockFile;
         while (true)
         {
@@ -43,7 +43,7 @@ internal sealed class StateDirectory(string root, string applicationId)
 
         try
         {
-            var checkpointPath = Path.Combine(path, TaskDirectory.CheckpointFile);
+            string checkpointPath = Path.Combine(path, TaskDirectory.CheckpointFile);
             Dictionary<string, long>? checkpoint = null;
             if (File.Exists(checkpointPath))
             {
@@ -55,7 +55,7 @@ internal sealed class StateDirectory(string root, string applicationId)
 
             if (checkpoint is null)
             {
-                foreach (var entry in Directory.EnumerateFileSystemEntries(path))
+                foreach (string entry in Directory.EnumerateFileSystemEntries(path))
                 {
                     if (Path.GetFileName(entry) == TaskDirectory.LockFile)
                     {
@@ -86,11 +86,11 @@ internal sealed class StateDirectory(string root, string applicationId)
     private static Dictionary<string, long>? ReadCheckpoint(string path)
     {
         var checkpoint = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (var line in File.ReadAllLines(path))
+        foreach (string line in File.ReadAllLines(path))
         {
-            var separator = line.IndexOf(' ', StringComparison.Ordinal);
+            int separator = line.IndexOf(' ', StringComparison.Ordinal);
             if (separator <= 0
-                || !long.TryParse(line.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out var offset))
+                || !long.TryParse(line.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out long offset))
             {
                 return null;
             }
@@ -130,14 +130,14 @@ internal sealed class TaskDirectory(string path, FileStream lockFile, Dictionary
             if (offsets is not null)
             {
                 var lines = new List<string>(offsets.Count);
-                foreach (var entry in offsets)
+                foreach (KeyValuePair<string, long> entry in offsets)
                 {
                     lines.Add(string.Create(CultureInfo.InvariantCulture, $"{entry.Value} {entry.Key}"));
                 }
 
                 // Written beside the target and renamed, so a crash never leaves half a checkpoint.
-                var target = System.IO.Path.Combine(Path, CheckpointFile);
-                var temporary = target + ".tmp";
+                string target = System.IO.Path.Combine(Path, CheckpointFile);
+                string temporary = target + ".tmp";
                 File.WriteAllLines(temporary, lines);
                 File.Move(temporary, target, overwrite: true);
             }

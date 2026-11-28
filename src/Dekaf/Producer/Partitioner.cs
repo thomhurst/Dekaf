@@ -91,19 +91,19 @@ internal sealed class StickyPartitionTracker
 
     public int GetOrAssign(string topic, int partitionCount)
     {
-        var state = GetOrCreateAssignedState(topic, partitionCount);
+        StickyPartitionState state = GetOrCreateAssignedState(topic, partitionCount);
 
         while (true)
         {
-            var packedState = Volatile.Read(ref state.PackedState);
-            var partition = UnpackPartition(packedState);
+            long packedState = Volatile.Read(ref state.PackedState);
+            int partition = UnpackPartition(packedState);
             if (partition >= 0 && partition < partitionCount)
             {
                 return partition;
             }
 
-            var nextPartition = NextPartition(topic, partitionCount, currentPartition: null);
-            var nextState = PackState(nextPartition, producedBytes: 0);
+            int nextPartition = NextPartition(topic, partitionCount, currentPartition: null);
+            long nextState = PackState(nextPartition, producedBytes: 0);
             if (Interlocked.CompareExchange(ref state.PackedState, nextState, packedState) == packedState)
             {
                 return nextPartition;
@@ -113,14 +113,14 @@ internal sealed class StickyPartitionTracker
 
     public void Rotate(string topic, int partitionCount)
     {
-        var state = GetOrCreateAssignedState(topic, partitionCount);
+        StickyPartitionState state = GetOrCreateAssignedState(topic, partitionCount);
 
         while (true)
         {
-            var packedState = Volatile.Read(ref state.PackedState);
-            var partition = UnpackPartition(packedState);
-            var nextPartition = NextPartition(topic, partitionCount, partition);
-            var nextState = PackState(nextPartition, producedBytes: 0);
+            long packedState = Volatile.Read(ref state.PackedState);
+            int partition = UnpackPartition(packedState);
+            int nextPartition = NextPartition(topic, partitionCount, partition);
+            long nextState = PackState(nextPartition, producedBytes: 0);
             if (Interlocked.CompareExchange(ref state.PackedState, nextState, packedState) == packedState)
             {
                 return;
@@ -135,19 +135,19 @@ internal sealed class StickyPartitionTracker
             return;
         }
 
-        var state = GetOrCreateStateWithPartition(topic, partition);
+        StickyPartitionState state = GetOrCreateStateWithPartition(topic, partition);
         while (true)
         {
-            var packedState = Volatile.Read(ref state.PackedState);
+            long packedState = Volatile.Read(ref state.PackedState);
             if (UnpackPartition(packedState) != partition)
             {
                 return;
             }
 
-            var producedBytes = SaturatingAdd(UnpackProducedBytes(packedState), bytes);
+            int producedBytes = SaturatingAdd(UnpackProducedBytes(packedState), bytes);
             if (producedBytes < stickyBatchSize)
             {
-                var updatedState = PackState(partition, producedBytes);
+                long updatedState = PackState(partition, producedBytes);
                 if (Interlocked.CompareExchange(ref state.PackedState, updatedState, packedState) == packedState)
                 {
                     return;
@@ -156,8 +156,8 @@ internal sealed class StickyPartitionTracker
                 continue;
             }
 
-            var nextPartition = NextPartition(topic, partitionCount, partition);
-            var nextState = PackState(nextPartition, producedBytes: 0);
+            int nextPartition = NextPartition(topic, partitionCount, partition);
+            long nextState = PackState(nextPartition, producedBytes: 0);
             if (Interlocked.CompareExchange(ref state.PackedState, nextState, packedState) == packedState)
             {
                 return;
@@ -181,15 +181,15 @@ internal sealed class StickyPartitionTracker
     {
         // Like Java's BuiltInPartitioner, choose among partitions that have a leader, and use all
         // partitions only when none (or all) of them have one.
-        var localPartitions = GetRackLocalPartitions(topic, partitionCount);
-        var availablePartitions = GetAvailablePartitions(topic, partitionCount);
-        var adaptivePartition = TryNextAdaptivePartition(
+        int[] localPartitions = GetRackLocalPartitions(topic, partitionCount);
+        int[] availablePartitions = GetAvailablePartitions(topic, partitionCount);
+        int? adaptivePartition = TryNextAdaptivePartition(
             topic,
             partitionCount,
             currentPartition,
             localPartitions,
             availablePartitions,
-            out var useLocalSequential);
+            out bool useLocalSequential);
         if (adaptivePartition is { } selected
             && (currentPartition != selected || (useLocalSequential && localPartitions.Length == 1)))
         {
@@ -197,13 +197,13 @@ internal sealed class StickyPartitionTracker
         }
 
         // Candidate lists avoid the current partition themselves, so a single candidate stays selected.
-        var candidates = useLocalSequential ? localPartitions : availablePartitions;
+        int[] candidates = useLocalSequential ? localPartitions : availablePartitions;
         if (candidates.Length > 0)
         {
             return NextLocalSequentialPartition(candidates, currentPartition);
         }
 
-        var nextPartition = adaptivePartition ?? NextSequentialPartition(partitionCount);
+        int nextPartition = adaptivePartition ?? NextSequentialPartition(partitionCount);
         return partitionCount > 1 && currentPartition == nextPartition
             ? (nextPartition + 1) % partitionCount
             : nextPartition;
@@ -218,7 +218,7 @@ internal sealed class StickyPartitionTracker
         out bool useLocalSequential)
     {
         useLocalSequential = localPartitions.Length > 0;
-        var partitionQueueBytes = _partitionQueueBytes;
+        Func<string, int, long>? partitionQueueBytes = _partitionQueueBytes;
         if (!_adaptivePartitioning || partitionQueueBytes is null || partitionCount < 2)
         {
             return null;
@@ -238,7 +238,7 @@ internal sealed class StickyPartitionTracker
                 out useLocalSequential);
         }
 
-        var rentedQueueSizes = ArrayPool<long>.Shared.Rent(partitionCount);
+        long[] rentedQueueSizes = ArrayPool<long>.Shared.Rent(partitionCount);
         try
         {
             return TryNextAdaptivePartitionCore(
@@ -268,16 +268,16 @@ internal sealed class StickyPartitionTracker
         out bool useLocalSequential)
     {
         useLocalSequential = localPartitions.Length > 0;
-        var eligibleCount = 0;
-        var allEqual = true;
-        var maxQueueSize = 0L;
+        int eligibleCount = 0;
+        bool allEqual = true;
+        long maxQueueSize = 0L;
         long? firstQueueSize = null;
 
         if (localPartitions.Length > 0)
         {
-            for (var i = 0; i < localPartitions.Length; i++)
+            for (int i = 0; i < localPartitions.Length; i++)
             {
-                var partition = localPartitions[i];
+                int partition = localPartitions[i];
                 EvaluateAdaptivePartition(
                     topic,
                     partition,
@@ -333,7 +333,7 @@ internal sealed class StickyPartitionTracker
             // prevents a no-op rotation if the current partition wins.
             if (availablePartitions.Length > 0)
             {
-                for (var i = 0; i < availablePartitions.Length; i++)
+                for (int i = 0; i < availablePartitions.Length; i++)
                 {
                     AddFallbackPartition(
                         topic, availablePartitions[i], partitionQueueBytes, queueSizes,
@@ -342,7 +342,7 @@ internal sealed class StickyPartitionTracker
             }
             else
             {
-                for (var partition = 0; partition < partitionCount; partition++)
+                for (int partition = 0; partition < partitionCount; partition++)
                 {
                     AddFallbackPartition(
                         topic, partition, partitionQueueBytes, queueSizes,
@@ -351,7 +351,7 @@ internal sealed class StickyPartitionTracker
             }
         }
 
-        var candidateCount = useLocalSequential
+        int candidateCount = useLocalSequential
             ? localPartitions.Length
             : availablePartitions.Length > 0 ? availablePartitions.Length : partitionCount;
         if (allEqual && eligibleCount == candidateCount)
@@ -359,18 +359,18 @@ internal sealed class StickyPartitionTracker
             return null;
         }
 
-        var maxWeightSource = maxQueueSize == long.MaxValue ? long.MaxValue : maxQueueSize + 1;
-        var totalWeight = 0L;
+        long maxWeightSource = maxQueueSize == long.MaxValue ? long.MaxValue : maxQueueSize + 1;
+        long totalWeight = 0L;
         if (useLocalSequential)
         {
-            for (var i = 0; i < localPartitions.Length; i++)
+            for (int i = 0; i < localPartitions.Length; i++)
             {
                 AddAdaptiveWeight(localPartitions[i], queueSizes, maxWeightSource, ref totalWeight);
             }
         }
         else
         {
-            for (var partition = 0; partition < partitionCount; partition++)
+            for (int partition = 0; partition < partitionCount; partition++)
             {
                 AddAdaptiveWeight(partition, queueSizes, maxWeightSource, ref totalWeight);
             }
@@ -381,13 +381,13 @@ internal sealed class StickyPartitionTracker
             return null;
         }
 
-        var target = PositiveRandomLong(totalWeight);
-        var cumulative = 0L;
+        long target = PositiveRandomLong(totalWeight);
+        long cumulative = 0L;
         if (useLocalSequential)
         {
-            for (var i = 0; i < localPartitions.Length; i++)
+            for (int i = 0; i < localPartitions.Length; i++)
             {
-                var selected = TrySelectAdaptivePartition(
+                int? selected = TrySelectAdaptivePartition(
                     localPartitions[i], queueSizes, maxWeightSource, target, ref cumulative);
                 if (selected is not null)
                 {
@@ -397,9 +397,9 @@ internal sealed class StickyPartitionTracker
         }
         else
         {
-            for (var partition = 0; partition < partitionCount; partition++)
+            for (int partition = 0; partition < partitionCount; partition++)
             {
-                var selected = TrySelectAdaptivePartition(
+                int? selected = TrySelectAdaptivePartition(
                     partition, queueSizes, maxWeightSource, target, ref cumulative);
                 if (selected is not null)
                 {
@@ -425,7 +425,7 @@ internal sealed class StickyPartitionTracker
     {
         if (availablePartitions.Length == 0)
         {
-            for (var partition = 0; partition < partitionCount; partition++)
+            for (int partition = 0; partition < partitionCount; partition++)
             {
                 EvaluateAdaptivePartition(
                     topic, partition, currentPartition, localPartitionCount: 0, partitionQueueBytes, queueSizes,
@@ -437,7 +437,7 @@ internal sealed class StickyPartitionTracker
 
         // Leaderless partitions stay at -1, so the weighting loops skip them.
         queueSizes.Fill(-1);
-        for (var i = 0; i < availablePartitions.Length; i++)
+        for (int i = 0; i < availablePartitions.Length; i++)
         {
             EvaluateAdaptivePartition(
                 topic, availablePartitions[i], currentPartition, localPartitionCount: 0, partitionQueueBytes, queueSizes,
@@ -455,7 +455,7 @@ internal sealed class StickyPartitionTracker
         ref long maxQueueSize,
         ref long? firstQueueSize)
     {
-        var queueSize = Math.Max(0, partitionQueueBytes(topic, partition));
+        long queueSize = Math.Max(0, partitionQueueBytes(topic, partition));
         queueSizes[partition] = queueSize;
         eligibleCount++;
         firstQueueSize ??= queueSize;
@@ -476,13 +476,13 @@ internal sealed class StickyPartitionTracker
         long maxWeightSource,
         ref long totalWeight)
     {
-        var queueSize = queueSizes[partition];
+        long queueSize = queueSizes[partition];
         if (queueSize < 0)
         {
             return;
         }
 
-        var weight = Math.Max(1L, maxWeightSource - queueSize);
+        long weight = Math.Max(1L, maxWeightSource - queueSize);
         totalWeight = SaturatingAdd(totalWeight, weight);
     }
 
@@ -493,13 +493,13 @@ internal sealed class StickyPartitionTracker
         long target,
         ref long cumulative)
     {
-        var queueSize = queueSizes[partition];
+        long queueSize = queueSizes[partition];
         if (queueSize < 0)
         {
             return null;
         }
 
-        var weight = Math.Max(1L, maxWeightSource - queueSize);
+        long weight = Math.Max(1L, maxWeightSource - queueSize);
         cumulative = SaturatingAdd(cumulative, weight);
         return target < cumulative ? partition : null;
     }
@@ -522,7 +522,7 @@ internal sealed class StickyPartitionTracker
             return;
         }
 
-        var queueSize = Math.Max(0, partitionQueueBytes(topic, partition));
+        long queueSize = Math.Max(0, partitionQueueBytes(topic, partition));
         if (IsUnavailable(topic, partition, queueSize))
         {
             queueSizes[partition] = -1;
@@ -545,8 +545,8 @@ internal sealed class StickyPartitionTracker
 
     private int NextLocalSequentialPartition(int[] localPartitions, int? currentPartition)
     {
-        var localOrdinal = NextSequentialPartition(localPartitions.Length);
-        var partition = localPartitions[localOrdinal];
+        int localOrdinal = NextSequentialPartition(localPartitions.Length);
+        int partition = localPartitions[localOrdinal];
         return currentPartition == partition && localPartitions.Length > 1
             ? localPartitions[(localOrdinal + 1) % localPartitions.Length]
             : partition;
@@ -554,7 +554,7 @@ internal sealed class StickyPartitionTracker
 
     private int[] GetRackLocalPartitions(string topic, int partitionCount)
     {
-        var clientRack = _clientRack;
+        string? clientRack = _clientRack;
         return _rackAwarePartitioning
             && clientRack is { Length: > 0 }
             && _rackLocalPartitions is not null
@@ -576,7 +576,7 @@ internal sealed class StickyPartitionTracker
             return cached;
         }
 
-        if (_partitions.TryGetValue(topic, out var state))
+        if (_partitions.TryGetValue(topic, out StickyPartitionState? state))
         {
             CacheState(topic, state);
             return state;
@@ -595,7 +595,7 @@ internal sealed class StickyPartitionTracker
             return cached;
         }
 
-        if (_partitions.TryGetValue(topic, out var state))
+        if (_partitions.TryGetValue(topic, out StickyPartitionState? state))
         {
             CacheState(topic, state);
             return state;
@@ -610,7 +610,7 @@ internal sealed class StickyPartitionTracker
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private StickyPartitionState? TryGetCachedState(string topic)
     {
-        var cachedState = Volatile.Read(ref _stateCache[GetStateCacheIndex(topic)]);
+        StickyPartitionState? cachedState = Volatile.Read(ref _stateCache[GetStateCacheIndex(topic)]);
         return cachedState is not null
             && string.Equals(cachedState.Topic, topic, StringComparison.Ordinal)
                 ? cachedState
@@ -636,15 +636,15 @@ internal sealed class StickyPartitionTracker
             return false;
         }
 
-        var key = (topic, partition);
+        (string topic, int partition) key = (topic, partition);
         if (queueSize <= 0)
         {
             _availability.TryRemove(key, out _);
             return false;
         }
 
-        var state = _availability.GetOrAdd(key, static _ => new PartitionAvailabilityState(Stopwatch.GetTimestamp()));
-        var elapsedMs = (Stopwatch.GetTimestamp() - Volatile.Read(ref state.BusySinceTimestamp)) * 1000 / Stopwatch.Frequency;
+        PartitionAvailabilityState state = _availability.GetOrAdd(key, static _ => new PartitionAvailabilityState(Stopwatch.GetTimestamp()));
+        long elapsedMs = (Stopwatch.GetTimestamp() - Volatile.Read(ref state.BusySinceTimestamp)) * 1000 / Stopwatch.Frequency;
         return elapsedMs >= _availabilityTimeoutMs;
     }
 
@@ -677,7 +677,7 @@ internal sealed class StickyPartitionTracker
 
     private static long SaturatingAdd(long left, long right)
     {
-        var result = left + right;
+        long result = left + right;
         return result < left ? long.MaxValue : result;
     }
 
@@ -1046,7 +1046,7 @@ internal sealed class RandomPartitionSelector
             return 0;
         }
 
-        var value = unchecked((uint)Interlocked.Add(ref _state, GoldenRatioIncrement));
+        uint value = unchecked((uint)Interlocked.Add(ref _state, GoldenRatioIncrement));
         value ^= value >> 16;
         value *= MixMultiplier1;
         value ^= value >> 15;
@@ -1058,7 +1058,7 @@ internal sealed class RandomPartitionSelector
     // SplitMix64 over an atomically advanced Weyl sequence.
     public ulong NextUInt64()
     {
-        var value = unchecked((ulong)Interlocked.Add(ref _state64, GoldenRatioIncrement64));
+        ulong value = unchecked((ulong)Interlocked.Add(ref _state64, GoldenRatioIncrement64));
         value = (value ^ (value >> 30)) * MixMultiplier64A;
         value = (value ^ (value >> 27)) * MixMultiplier64B;
         return value ^ (value >> 31);
@@ -1090,15 +1090,15 @@ internal static class Fnv1A
 
     public static uint Hash(ReadOnlySpan<byte> key)
     {
-        var hash = Offset;
+        uint hash = Offset;
 
-        foreach (var value in key)
+        foreach (byte value in key)
         {
             hash ^= value;
             hash *= Prime;
         }
 
-        var signedHash = unchecked((int)hash);
+        int signedHash = unchecked((int)hash);
         return signedHash < 0
             ? unchecked((uint)-signedHash)
             : hash;
@@ -1122,13 +1122,13 @@ internal static class Murmur2
 
     public static uint Hash(ReadOnlySpan<byte> data)
     {
-        var length = data.Length;
-        var h = Seed ^ (uint)length;
-        var offset = 0;
+        int length = data.Length;
+        uint h = Seed ^ (uint)length;
+        int offset = 0;
 
         while (length >= 4)
         {
-            var k = (uint)BinaryPrimitives.ReadInt32LittleEndian(data[offset..]);
+            uint k = (uint)BinaryPrimitives.ReadInt32LittleEndian(data[offset..]);
 
             k *= M;
             k ^= k >> R;

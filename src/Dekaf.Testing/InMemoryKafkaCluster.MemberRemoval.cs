@@ -11,7 +11,7 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             ValidateConsumerGroupForMemberRemovalUnderLock(groupId);
-            if (!_consumerGroupMembers.TryGetValue(groupId, out var members))
+            if (!_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members))
             {
                 if (_consumerGroupOffsets.ContainsKey(groupId) || _consumerGroupGenerations.ContainsKey(groupId))
                 {
@@ -22,8 +22,8 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             var snapshot = new ConsumerGroupMemberIdentity[members.Count];
-            var index = 0;
-            foreach (var entry in members)
+            int index = 0;
+            foreach (KeyValuePair<string, ConsumerGroupMemberState> entry in members)
             {
                 snapshot[index++] = entry.Value.GroupInstanceId is { } instanceId
                     ? new ConsumerGroupMemberIdentity { GroupInstanceId = instanceId }
@@ -41,13 +41,13 @@ public sealed partial class InMemoryKafkaCluster
         {
             ValidateConsumerGroupForMemberRemovalUnderLock(groupId);
             var results = new ConsumerGroupMemberRemovalResult[requested.Length];
-            _consumerGroupMembers.TryGetValue(groupId, out var members);
+            _consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members);
             // Consumer-group LeaveGroup resolves the entire request before evicting members.
             // A static and dynamic identity may refer to the same member in this snapshot.
-            for (var index = 0; index < requested.Length; index++)
+            for (int index = 0; index < requested.Length; index++)
             {
-                var identity = requested[index];
-                var memberId = identity.MemberId;
+                ConsumerGroupMemberIdentity identity = requested[index];
+                string? memberId = identity.MemberId;
                 if (identity.GroupInstanceId is { } instanceId)
                 {
                     memberId = _staticConsumerGroupMembers?.GetValueOrDefault((groupId, instanceId));
@@ -62,10 +62,10 @@ public sealed partial class InMemoryKafkaCluster
                 };
             }
 
-            var changed = false;
-            foreach (var result in results)
+            bool changed = false;
+            foreach (ConsumerGroupMemberRemovalResult result in results)
             {
-                if (result.Succeeded && members!.Remove(result.MemberId, out var member))
+                if (result.Succeeded && members!.Remove(result.MemberId, out ConsumerGroupMemberState member))
                 {
                     changed = true;
                     if (member.GroupInstanceId is { } removedInstance)

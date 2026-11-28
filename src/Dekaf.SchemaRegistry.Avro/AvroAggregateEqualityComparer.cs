@@ -18,12 +18,12 @@ internal sealed class AvroAggregateEqualityComparerFactory
             return null;
         }
 
-        var requiresDepthGuard = AvroAggregateEqualityComparer.IsRecursive(schema);
+        bool requiresDepthGuard = AvroAggregateEqualityComparer.IsRecursive(schema);
         SchemaGroup? selectedGroup = null;
-        var rawEqualityCompatible = true;
-        for (var index = 0; index < _groups.Count; index++)
+        bool rawEqualityCompatible = true;
+        for (int index = 0; index < _groups.Count; index++)
         {
-            var group = _groups[index];
+            SchemaGroup group = _groups[index];
             if (AvroSchemaLogicalComparer.Instance.Equals(schema, group.Schema) ||
                 AvroValueSchemaComparer.AreCelCompatible(schema, group.Schema))
             {
@@ -44,9 +44,9 @@ internal sealed class AvroAggregateEqualityComparerFactory
             selectedGroup,
             rawEqualityCompatible,
             requiresDepthGuard);
-        for (var index = 0; index < _comparers.Count; index++)
+        for (int index = 0; index < _comparers.Count; index++)
         {
-            var existing = _comparers[index];
+            AvroAggregateEqualityComparer existing = _comparers[index];
             if (AvroSchemaLogicalComparer.Instance.Equals(schema, existing.Schema) ||
                 AvroValueSchemaComparer.AreCelCompatible(schema, existing.Schema))
             {
@@ -140,7 +140,7 @@ internal sealed class AvroAggregateEqualityComparer(
         rightSchema = AvroValueRulePlan.Unwrap(rightSchema);
         if (leftSchema is global::Avro.UnionSchema leftUnion)
         {
-            var branch = left.ReadLong();
+            long branch = left.ReadLong();
             if ((ulong)branch >= (ulong)leftUnion.Count)
             {
                 return false;
@@ -151,7 +151,7 @@ internal sealed class AvroAggregateEqualityComparer(
 
         if (rightSchema is global::Avro.UnionSchema rightUnion)
         {
-            var branch = right.ReadLong();
+            long branch = right.ReadLong();
             if ((ulong)branch >= (ulong)rightUnion.Count)
             {
                 return false;
@@ -226,7 +226,7 @@ internal sealed class AvroAggregateEqualityComparer(
         rightSchema = AvroValueRulePlan.Unwrap(rightSchema);
         if (leftSchema is global::Avro.UnionSchema leftUnion)
         {
-            var branch = left.ReadLong();
+            long branch = left.ReadLong();
             if ((ulong)branch >= (ulong)leftUnion.Count)
             {
                 return false;
@@ -237,7 +237,7 @@ internal sealed class AvroAggregateEqualityComparer(
 
         if (rightSchema is global::Avro.UnionSchema rightUnion)
         {
-            var branch = right.ReadLong();
+            long branch = right.ReadLong();
             if ((ulong)branch >= (ulong)rightUnion.Count)
             {
                 return false;
@@ -302,9 +302,9 @@ internal sealed class AvroAggregateEqualityComparer(
         ref AvroValidationReader left,
         ref AvroValidationReader right)
     {
-        for (var index = 0; index < schema.Fields.Count; index++)
+        for (int index = 0; index < schema.Fields.Count; index++)
         {
-            var fieldSchema = schema.Fields[index].Schema;
+            AvroSchema fieldSchema = schema.Fields[index].Schema;
             if (!AreEqual(fieldSchema, fieldSchema, ref left, ref right))
             {
                 return false;
@@ -326,22 +326,22 @@ internal sealed class AvroAggregateEqualityComparer(
             : (rented = ArrayPool<RecordFieldPayload>.Shared.Rent(rightSchema.Fields.Count));
         try
         {
-            for (var index = 0; index < rightSchema.Fields.Count; index++)
+            for (int index = 0; index < rightSchema.Fields.Count; index++)
             {
-                var start = right.Position;
+                int start = right.Position;
                 AvroValidationValueDecoder.Skip(rightSchema.Fields[index].Schema, ref right);
                 rightFields[index] = new RecordFieldPayload(start, right.Position - start);
             }
 
-            for (var index = 0; index < leftSchema.Fields.Count; index++)
+            for (int index = 0; index < leftSchema.Fields.Count; index++)
             {
-                var leftField = leftSchema.Fields[index];
-                if (!rightSchema.TryGetField(leftField.Name, out var rightField))
+                global::Avro.Field leftField = leftSchema.Fields[index];
+                if (!rightSchema.TryGetField(leftField.Name, out global::Avro.Field rightField))
                 {
                     return false;
                 }
 
-                var payload = rightFields[rightField.Pos];
+                RecordFieldPayload payload = rightFields[rightField.Pos];
                 var rightFieldReader = new AvroValidationReader(
                     right.Source.Slice(payload.Start, payload.Length));
                 if (!AreEqual(
@@ -383,9 +383,9 @@ internal sealed class AvroAggregateEqualityComparer(
                 remainingDepth);
         }
 
-        for (var index = 0; index < leftSchema.Fields.Count; index++)
+        for (int index = 0; index < leftSchema.Fields.Count; index++)
         {
-            var fieldSchema = leftSchema.Fields[index].Schema;
+            AvroSchema fieldSchema = leftSchema.Fields[index].Schema;
             if (!AreEqualGuarded(
                     fieldSchema,
                     fieldSchema,
@@ -413,22 +413,22 @@ internal sealed class AvroAggregateEqualityComparer(
             : (rented = ArrayPool<RecordFieldPayload>.Shared.Rent(rightSchema.Fields.Count));
         try
         {
-            for (var index = 0; index < rightSchema.Fields.Count; index++)
+            for (int index = 0; index < rightSchema.Fields.Count; index++)
             {
-                var start = right.Position;
+                int start = right.Position;
                 SkipGuarded(rightSchema.Fields[index].Schema, ref right, remainingDepth);
                 rightFields[index] = new RecordFieldPayload(start, right.Position - start);
             }
 
-            for (var index = 0; index < leftSchema.Fields.Count; index++)
+            for (int index = 0; index < leftSchema.Fields.Count; index++)
             {
-                var leftField = leftSchema.Fields[index];
-                if (!rightSchema.TryGetField(leftField.Name, out var rightField))
+                global::Avro.Field leftField = leftSchema.Fields[index];
+                if (!rightSchema.TryGetField(leftField.Name, out global::Avro.Field rightField))
                 {
                     return false;
                 }
 
-                var payload = rightFields[rightField.Pos];
+                RecordFieldPayload payload = rightFields[rightField.Pos];
                 var rightFieldReader = new AvroValidationReader(
                     right.Source.Slice(payload.Start, payload.Length));
                 if (!AreEqualGuarded(
@@ -503,7 +503,7 @@ internal sealed class AvroAggregateEqualityComparer(
     {
         if (leftSchema is global::Avro.EnumSchema leftEnumeration)
         {
-            var leftSymbol = left.ReadLong();
+            long leftSymbol = left.ReadLong();
             if ((ulong)leftSymbol >= (ulong)leftEnumeration.Symbols.Count)
             {
                 return false;
@@ -511,7 +511,7 @@ internal sealed class AvroAggregateEqualityComparer(
 
             if (rightSchema is global::Avro.EnumSchema rightEnumeration)
             {
-                var rightSymbol = right.ReadLong();
+                long rightSymbol = right.ReadLong();
                 return (ulong)rightSymbol < (ulong)rightEnumeration.Symbols.Count &&
                     string.Equals(
                         leftEnumeration.Symbols[(int)leftSymbol],
@@ -524,20 +524,20 @@ internal sealed class AvroAggregateEqualityComparer(
                 right.ReadLengthPrefixed().Span);
         }
 
-        var leftValue = left.ReadLengthPrefixed();
+        ReadOnlyMemory<byte> leftValue = left.ReadLengthPrefixed();
         if (rightSchema is not global::Avro.EnumSchema enumeration)
         {
             return leftValue.Span.SequenceEqual(right.ReadLengthPrefixed().Span);
         }
 
-        var symbol = right.ReadLong();
+        long symbol = right.ReadLong();
         return (ulong)symbol < (ulong)enumeration.Symbols.Count &&
             Utf8Equals(enumeration.Symbols[(int)symbol], leftValue.Span);
     }
 
     private static bool Utf8Equals(string text, ReadOnlySpan<byte> value)
     {
-        var byteCount = Encoding.UTF8.GetByteCount(text);
+        int byteCount = Encoding.UTF8.GetByteCount(text);
         if (byteCount != value.Length)
         {
             return false;
@@ -590,7 +590,7 @@ internal sealed class AvroAggregateEqualityComparer(
         global::Avro.RecordSchema record,
         HashSet<AvroSchema> visited)
     {
-        for (var index = 0; index < record.Fields.Count; index++)
+        for (int index = 0; index < record.Fields.Count; index++)
         {
             if (ContainsFloating(record.Fields[index].Schema, visited))
             {
@@ -605,7 +605,7 @@ internal sealed class AvroAggregateEqualityComparer(
         global::Avro.UnionSchema union,
         HashSet<AvroSchema> visited)
     {
-        for (var index = 0; index < union.Count; index++)
+        for (int index = 0; index < union.Count; index++)
         {
             if (ContainsFloating(union[index], visited))
             {
@@ -646,7 +646,7 @@ internal sealed class AvroAggregateEqualityComparer(
         }
 
         active.Add(schema);
-        var recursive = schema switch
+        bool recursive = schema switch
         {
             global::Avro.RecordSchema record => ContainsRecursion(record, active, visited),
             global::Avro.ArraySchema array => ContainsRecursion(array.ItemSchema, active, visited),
@@ -663,7 +663,7 @@ internal sealed class AvroAggregateEqualityComparer(
         HashSet<AvroSchema> active,
         HashSet<AvroSchema> visited)
     {
-        for (var index = 0; index < record.Fields.Count; index++)
+        for (int index = 0; index < record.Fields.Count; index++)
         {
             if (ContainsRecursion(record.Fields[index].Schema, active, visited))
             {
@@ -679,7 +679,7 @@ internal sealed class AvroAggregateEqualityComparer(
         HashSet<AvroSchema> active,
         HashSet<AvroSchema> visited)
     {
-        for (var index = 0; index < union.Count; index++)
+        for (int index = 0; index < union.Count; index++)
         {
             if (ContainsRecursion(union[index], active, visited))
             {
@@ -696,8 +696,8 @@ internal sealed class AvroAggregateEqualityComparer(
         ref AvroValidationReader left,
         ref AvroValidationReader right)
     {
-        var leftRemaining = 0L;
-        var rightRemaining = 0L;
+        long leftRemaining = 0L;
+        long rightRemaining = 0L;
         while (true)
         {
             if (leftRemaining == 0)
@@ -732,8 +732,8 @@ internal sealed class AvroAggregateEqualityComparer(
         ref AvroValidationReader right,
         int remainingDepth)
     {
-        var leftRemaining = 0L;
-        var rightRemaining = 0L;
+        long leftRemaining = 0L;
+        long rightRemaining = 0L;
         while (true)
         {
             if (leftRemaining == 0)
@@ -772,10 +772,10 @@ internal sealed class AvroAggregateEqualityComparer(
         ref AvroValidationReader left,
         ref AvroValidationReader right)
     {
-        var leftPayload = left.Source.Slice(left.Position);
-        var rightPayload = right.Source.Slice(right.Position);
-        var leftCount = CountMapEntries(leftValueSchema, leftPayload);
-        var rightCount = CountMapEntries(rightValueSchema, rightPayload);
+        ReadOnlyMemory<byte> leftPayload = left.Source.Slice(left.Position);
+        ReadOnlyMemory<byte> rightPayload = right.Source.Slice(right.Position);
+        int leftCount = CountMapEntries(leftValueSchema, leftPayload);
+        int rightCount = CountMapEntries(rightValueSchema, rightPayload);
         if (leftCount != rightCount)
         {
             return false;
@@ -792,7 +792,7 @@ internal sealed class AvroAggregateEqualityComparer(
         buckets.Fill(-1);
         try
         {
-            var leftSource = left.Source;
+            ReadOnlyMemory<byte> leftSource = left.Source;
             ReadMapEntries(leftValueSchema, ref left, entries, buckets);
             return MatchMapEntries(
                 leftValueSchema,
@@ -824,10 +824,10 @@ internal sealed class AvroAggregateEqualityComparer(
         ref AvroValidationReader right,
         int remainingDepth)
     {
-        var leftPayload = left.Source.Slice(left.Position);
-        var rightPayload = right.Source.Slice(right.Position);
-        var leftCount = CountMapEntriesGuarded(leftValueSchema, leftPayload, remainingDepth);
-        var rightCount = CountMapEntriesGuarded(rightValueSchema, rightPayload, remainingDepth);
+        ReadOnlyMemory<byte> leftPayload = left.Source.Slice(left.Position);
+        ReadOnlyMemory<byte> rightPayload = right.Source.Slice(right.Position);
+        int leftCount = CountMapEntriesGuarded(leftValueSchema, leftPayload, remainingDepth);
+        int rightCount = CountMapEntriesGuarded(rightValueSchema, rightPayload, remainingDepth);
         if (leftCount != rightCount)
         {
             return false;
@@ -844,7 +844,7 @@ internal sealed class AvroAggregateEqualityComparer(
         buckets.Fill(-1);
         try
         {
-            var leftSource = left.Source;
+            ReadOnlyMemory<byte> leftSource = left.Source;
             ReadMapEntriesGuarded(
                 leftValueSchema,
                 ref left,
@@ -883,7 +883,7 @@ internal sealed class AvroAggregateEqualityComparer(
         schema = AvroValueRulePlan.Unwrap(schema);
         if (schema is global::Avro.UnionSchema union)
         {
-            var branch = reader.ReadLong();
+            long branch = reader.ReadLong();
             if ((ulong)branch >= (ulong)union.Count)
             {
                 throw InvalidPayload($"invalid union index {branch}");
@@ -916,7 +916,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 _ = reader.ReadLong();
                 return;
             case AvroSchema.Type.Enumeration:
-                var symbolIndex = reader.ReadLong();
+                long symbolIndex = reader.ReadLong();
                 if ((ulong)symbolIndex >= (ulong)((global::Avro.EnumSchema)schema).Symbols.Count)
                 {
                     throw InvalidPayload($"invalid enum index {symbolIndex}");
@@ -939,7 +939,7 @@ internal sealed class AvroAggregateEqualityComparer(
             case AvroSchema.Type.Record:
             case AvroSchema.Type.Error:
                 var record = (global::Avro.RecordSchema)schema;
-                for (var index = 0; index < record.Fields.Count; index++)
+                for (int index = 0; index < record.Fields.Count; index++)
                 {
                     SkipGuarded(record.Fields[index].Schema, ref reader, remainingDepth);
                 }
@@ -972,7 +972,7 @@ internal sealed class AvroAggregateEqualityComparer(
     {
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return;
@@ -996,10 +996,10 @@ internal sealed class AvroAggregateEqualityComparer(
         int remainingDepth)
     {
         var reader = new AvroValidationReader(payload);
-        var total = 0L;
+        long total = 0L;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return checked((int)total);
@@ -1023,10 +1023,10 @@ internal sealed class AvroAggregateEqualityComparer(
     private static int CountMapEntries(AvroSchema valueSchema, ReadOnlyMemory<byte> payload)
     {
         var reader = new AvroValidationReader(payload);
-        var total = 0L;
+        long total = 0L;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return checked((int)total);
@@ -1053,10 +1053,10 @@ internal sealed class AvroAggregateEqualityComparer(
         scoped Span<MapEntry> entries,
         scoped Span<int> buckets)
     {
-        var entryIndex = 0;
+        int entryIndex = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return;
@@ -1064,12 +1064,12 @@ internal sealed class AvroAggregateEqualityComparer(
 
             for (long index = 0; index < count; index++)
             {
-                var key = reader.ReadLengthPrefixed();
-                var keyStart = reader.Position - key.Length;
-                var valueStart = reader.Position;
+                ReadOnlyMemory<byte> key = reader.ReadLengthPrefixed();
+                int keyStart = reader.Position - key.Length;
+                int valueStart = reader.Position;
                 AvroValidationValueDecoder.Skip(valueSchema, ref reader);
-                var hash = Hash(key.Span);
-                var bucket = (int)(hash % (uint)buckets.Length);
+                uint hash = Hash(key.Span);
+                int bucket = (int)(hash % (uint)buckets.Length);
                 entries[entryIndex] = new MapEntry(
                     keyStart,
                     key.Length,
@@ -1088,10 +1088,10 @@ internal sealed class AvroAggregateEqualityComparer(
         scoped Span<int> buckets,
         int remainingDepth)
     {
-        var entryIndex = 0;
+        int entryIndex = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return;
@@ -1099,12 +1099,12 @@ internal sealed class AvroAggregateEqualityComparer(
 
             for (long index = 0; index < count; index++)
             {
-                var key = reader.ReadLengthPrefixed();
-                var keyStart = reader.Position - key.Length;
-                var valueStart = reader.Position;
+                ReadOnlyMemory<byte> key = reader.ReadLengthPrefixed();
+                int keyStart = reader.Position - key.Length;
+                int valueStart = reader.Position;
                 SkipGuarded(valueSchema, ref reader, remainingDepth);
-                var hash = Hash(key.Span);
-                var bucket = (int)(hash % (uint)buckets.Length);
+                uint hash = Hash(key.Span);
+                int bucket = (int)(hash % (uint)buckets.Length);
                 entries[entryIndex] = new MapEntry(
                     keyStart,
                     key.Length,
@@ -1125,10 +1125,10 @@ internal sealed class AvroAggregateEqualityComparer(
         scoped Span<MapEntry> entries,
         scoped ReadOnlySpan<int> buckets)
     {
-        var matched = 0;
+        int matched = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return matched == entryCount;
@@ -1136,15 +1136,15 @@ internal sealed class AvroAggregateEqualityComparer(
 
             for (long index = 0; index < count; index++)
             {
-                var key = reader.ReadLengthPrefixed();
-                var valueStart = reader.Position;
+                ReadOnlyMemory<byte> key = reader.ReadLengthPrefixed();
+                int valueStart = reader.Position;
                 AvroValidationValueDecoder.Skip(rightValueSchema, ref reader);
-                var valueLength = reader.Position - valueStart;
-                var bucket = (int)(Hash(key.Span) % (uint)buckets.Length);
-                var entryIndex = buckets[bucket];
+                int valueLength = reader.Position - valueStart;
+                int bucket = (int)(Hash(key.Span) % (uint)buckets.Length);
+                int entryIndex = buckets[bucket];
                 while (entryIndex >= 0)
                 {
-                    ref var entry = ref entries[entryIndex];
+                    ref MapEntry entry = ref entries[entryIndex];
                     if (!entry.Matched && key.Span.SequenceEqual(
                             leftSource.Span.Slice(entry.KeyStart, entry.KeyLength)))
                     {
@@ -1186,10 +1186,10 @@ internal sealed class AvroAggregateEqualityComparer(
         scoped ReadOnlySpan<int> buckets,
         int remainingDepth)
     {
-        var matched = 0;
+        int matched = 0;
         while (true)
         {
-            var count = reader.ReadCollectionCount();
+            long count = reader.ReadCollectionCount();
             if (count == 0)
             {
                 return matched == entryCount;
@@ -1197,15 +1197,15 @@ internal sealed class AvroAggregateEqualityComparer(
 
             for (long index = 0; index < count; index++)
             {
-                var key = reader.ReadLengthPrefixed();
-                var valueStart = reader.Position;
+                ReadOnlyMemory<byte> key = reader.ReadLengthPrefixed();
+                int valueStart = reader.Position;
                 SkipGuarded(rightValueSchema, ref reader, remainingDepth);
-                var valueLength = reader.Position - valueStart;
-                var bucket = (int)(Hash(key.Span) % (uint)buckets.Length);
-                var entryIndex = buckets[bucket];
+                int valueLength = reader.Position - valueStart;
+                int bucket = (int)(Hash(key.Span) % (uint)buckets.Length);
+                int entryIndex = buckets[bucket];
                 while (entryIndex >= 0)
                 {
-                    ref var entry = ref entries[entryIndex];
+                    ref MapEntry entry = ref entries[entryIndex];
                     if (!entry.Matched && key.Span.SequenceEqual(
                             leftSource.Span.Slice(entry.KeyStart, entry.KeyLength)))
                     {
@@ -1240,8 +1240,8 @@ internal sealed class AvroAggregateEqualityComparer(
 
     private static uint Hash(ReadOnlySpan<byte> value)
     {
-        var hash = 2166136261u;
-        for (var index = 0; index < value.Length; index++)
+        uint hash = 2166136261u;
+        for (int index = 0; index < value.Length; index++)
         {
             hash = (hash ^ value[index]) * 16777619u;
         }
@@ -1302,7 +1302,7 @@ internal static class AvroValueSchemaComparer
             return true;
         }
 
-        var pairs = t_pairs ??= new HashSet<AvroSchemaPair>(AvroSchemaPairReferenceComparer.Instance);
+        HashSet<AvroSchemaPair> pairs = t_pairs ??= new HashSet<AvroSchemaPair>(AvroSchemaPairReferenceComparer.Instance);
         pairs.Clear();
         try
         {
@@ -1321,7 +1321,7 @@ internal static class AvroValueSchemaComparer
             return true;
         }
 
-        var pairs = t_pairs ??= new HashSet<AvroSchemaPair>(AvroSchemaPairReferenceComparer.Instance);
+        HashSet<AvroSchemaPair> pairs = t_pairs ??= new HashSet<AvroSchemaPair>(AvroSchemaPairReferenceComparer.Instance);
         pairs.Clear();
         try
         {
@@ -1408,7 +1408,7 @@ internal static class AvroValueSchemaComparer
             return false;
         }
 
-        for (var index = 0; index < left.Fields.Count; index++)
+        for (int index = 0; index < left.Fields.Count; index++)
         {
             if (!string.Equals(
                     left.Fields[index].Name,
@@ -1433,7 +1433,7 @@ internal static class AvroValueSchemaComparer
             return false;
         }
 
-        for (var index = 0; index < left.Count; index++)
+        for (int index = 0; index < left.Count; index++)
         {
             if (!HaveSameEncoding(left[index], right[index], pairs))
             {
@@ -1518,7 +1518,7 @@ internal static class AvroValueSchemaComparer
         AvroSchema other,
         HashSet<AvroSchemaPair> pairs)
     {
-        for (var index = 0; index < union.Count; index++)
+        for (int index = 0; index < union.Count; index++)
         {
             if (AreCelCompatible(union[index], other, pairs))
             {
@@ -1555,10 +1555,10 @@ internal static class AvroValueSchemaComparer
             return false;
         }
 
-        for (var index = 0; index < left.Fields.Count; index++)
+        for (int index = 0; index < left.Fields.Count; index++)
         {
-            var leftField = left.Fields[index];
-            if (!right.TryGetField(leftField.Name, out var rightField) ||
+            global::Avro.Field leftField = left.Fields[index];
+            if (!right.TryGetField(leftField.Name, out global::Avro.Field rightField) ||
                 !AreCelCompatible(leftField.Schema, rightField.Schema, pairs))
             {
                 return false;
@@ -1577,7 +1577,7 @@ internal static class AvroValueSchemaComparer
             return false;
         }
 
-        for (var index = 0; index < left.Symbols.Count; index++)
+        for (int index = 0; index < left.Symbols.Count; index++)
         {
             if (!string.Equals(left.Symbols[index], right.Symbols[index], StringComparison.Ordinal))
             {

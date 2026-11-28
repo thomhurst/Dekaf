@@ -38,9 +38,9 @@ public static class ShareGroupDeadLetterHeaders
     /// </returns>
     public static bool TryParse(IReadOnlyList<Header>? headers, out ShareGroupDeadLetterContext context)
     {
-        if (TryGetPartition(headers, out var partition)
-            && TryGetOffset(headers, out var offset)
-            && TryGetDeliveryCount(headers, out var deliveryCount)
+        if (TryGetPartition(headers, out int partition)
+            && TryGetOffset(headers, out long offset)
+            && TryGetDeliveryCount(headers, out int deliveryCount)
             && GetTopic(headers) is { Length: > 0 } topic
             && GetGroup(headers) is { Length: > 0 } group)
         {
@@ -55,26 +55,26 @@ public static class ShareGroupDeadLetterHeaders
     /// <summary>Gets the source topic, or null when the header is missing.</summary>
     public static string? GetTopic(IReadOnlyList<Header>? headers)
     {
-        return TryFind(headers, TopicKey, out var header) ? header.GetValueAsString() : null;
+        return TryFind(headers, TopicKey, out Header header) ? header.GetValueAsString() : null;
     }
 
     /// <summary>Gets the share group, or null when the header is missing.</summary>
     public static string? GetGroup(IReadOnlyList<Header>? headers)
     {
-        return TryFind(headers, GroupKey, out var header) ? header.GetValueAsString() : null;
+        return TryFind(headers, GroupKey, out Header header) ? header.GetValueAsString() : null;
     }
 
     /// <summary>Gets the broker's dead-letter reason, or null when the header is missing.</summary>
     public static string? GetMessage(IReadOnlyList<Header>? headers)
     {
-        return TryFind(headers, MessageKey, out var header) ? header.GetValueAsString() : null;
+        return TryFind(headers, MessageKey, out Header header) ? header.GetValueAsString() : null;
     }
 
     /// <summary>Gets the source partition without allocating.</summary>
     /// <returns>False when the header is missing, malformed, or negative.</returns>
     public static bool TryGetPartition(IReadOnlyList<Header>? headers, out int partition)
     {
-        var parsed = TryGetNumber(headers, PartitionKey, minimum: 0, int.MaxValue, out var value);
+        bool parsed = TryGetNumber(headers, PartitionKey, minimum: 0, int.MaxValue, out long value);
         partition = (int)value;
         return parsed;
     }
@@ -90,17 +90,17 @@ public static class ShareGroupDeadLetterHeaders
     /// <returns>False when the header is missing, malformed, or not positive.</returns>
     public static bool TryGetDeliveryCount(IReadOnlyList<Header>? headers, out int deliveryCount)
     {
-        var parsed = TryGetNumber(headers, DeliveryCountKey, minimum: 1, int.MaxValue, out var value);
+        bool parsed = TryGetNumber(headers, DeliveryCountKey, minimum: 1, int.MaxValue, out long value);
         deliveryCount = (int)value;
         return parsed;
     }
 
     private static bool TryGetNumber(IReadOnlyList<Header>? headers, string key, long minimum, long maximum, out long value)
     {
-        if (TryFind(headers, key, out var header))
+        if (TryFind(headers, key, out Header header))
         {
-            var bytes = header.Value.Span;
-            if (Utf8Parser.TryParse(bytes, out value, out var consumed)
+            ReadOnlySpan<byte> bytes = header.Value.Span;
+            if (Utf8Parser.TryParse(bytes, out value, out int consumed)
                 && consumed == bytes.Length
                 && value >= minimum
                 && value <= maximum)
@@ -118,7 +118,7 @@ public static class ShareGroupDeadLetterHeaders
     {
         if (headers is not null)
         {
-            for (var i = 0; i < headers.Count; i++)
+            for (int i = 0; i < headers.Count; i++)
             {
                 header = headers[i];
                 if (string.Equals(header.Key, key, StringComparison.Ordinal))

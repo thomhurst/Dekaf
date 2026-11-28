@@ -50,7 +50,7 @@ internal sealed class ProducerStateSource
     internal IEnumerable<Measurement<T>> BudgetValues<T>(Func<BrokerUnackedByteBudget, T> selector)
         where T : struct
     {
-        foreach (var (brokerId, budget) in _accumulator.BrokerUnackedBudgets)
+        foreach ((int brokerId, BrokerUnackedByteBudget? budget) in _accumulator.BrokerUnackedBudgets)
         {
             yield return new Measurement<T>(selector(budget), _clientIdTag, BrokerTag(brokerId));
         }
@@ -58,7 +58,7 @@ internal sealed class ProducerStateSource
 
     internal IEnumerable<Measurement<long>> SenderValues(Func<BrokerSender, long> selector)
     {
-        foreach (var (brokerId, sender) in _brokerSenders)
+        foreach ((int brokerId, BrokerSender? sender) in _brokerSenders)
         {
             yield return new Measurement<long>(selector(sender), _clientIdTag, BrokerTag(brokerId));
         }

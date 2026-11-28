@@ -131,22 +131,22 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
             throw new SchemaRegistryKmsException("Azure Key Vault wrap failed. Key material cannot be empty.");
         }
 
-        var key = ResolveKey(keyReference);
-        var plaintext = GetInputArray(keyMaterial, out var temporaryPlaintext);
-        var client = _clients.GetOrAdd(key.KeyId);
+        KeyReference key = ResolveKey(keyReference);
+        byte[] plaintext = GetInputArray(keyMaterial, out byte[]? temporaryPlaintext);
+        Lazy<CryptographyClient> client = _clients.GetOrAdd(key.KeyId);
         try
         {
-            var result = await client.Value
+            WrapResult result = await client.Value
                 .WrapKeyAsync(KeyWrapAlgorithm.RsaOaep256, plaintext, cancellationToken)
                 .ConfigureAwait(false);
-            var ciphertext = RequireMaterial(result.EncryptedKey, "wrap");
+            byte[] ciphertext = RequireMaterial(result.EncryptedKey, "wrap");
 
             if (!ShouldSaveVersion(keyReference.KmsProps))
             {
                 return ciphertext;
             }
 
-            var resolvedKey = ParseKeyUri(result.KeyId, "Azure Key Vault response key identifier");
+            KeyReference resolvedKey = ParseKeyUri(result.KeyId, "Azure Key Vault response key identifier");
             if (!IsValidVersion(resolvedKey.Version))
             {
                 throw new SchemaRegistryKmsException(
@@ -196,9 +196,9 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
             throw new SchemaRegistryKmsException("Azure Key Vault unwrap failed. Encrypted key material cannot be empty.");
         }
 
-        var key = ResolveKey(keyReference);
-        var wrappedMaterial = encryptedKeyMaterial;
-        var hasEmbeddedVersion = TryReadVersionHeader(encryptedKeyMaterial.Span, out var version);
+        KeyReference key = ResolveKey(keyReference);
+        ReadOnlyMemory<byte> wrappedMaterial = encryptedKeyMaterial;
+        bool hasEmbeddedVersion = TryReadVersionHeader(encryptedKeyMaterial.Span, out string version);
         if (hasEmbeddedVersion)
         {
             key = key.WithVersion(version);
@@ -209,16 +209,16 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
             }
         }
 
-        var ciphertext = GetInputArray(wrappedMaterial, out var temporaryCiphertext);
-        var clientCache = hasEmbeddedVersion ? _embeddedVersionClients : _clients;
-        var client = clientCache.GetOrAdd(key.KeyId);
-        var evictClient = false;
+        byte[] ciphertext = GetInputArray(wrappedMaterial, out byte[]? temporaryCiphertext);
+        BoundedClientCache clientCache = hasEmbeddedVersion ? _embeddedVersionClients : _clients;
+        Lazy<CryptographyClient> client = clientCache.GetOrAdd(key.KeyId);
+        bool evictClient = false;
         try
         {
-            var result = await client.Value
+            UnwrapResult result = await client.Value
                 .UnwrapKeyAsync(KeyWrapAlgorithm.RsaOaep256, ciphertext, cancellationToken)
                 .ConfigureAwait(false);
-            var plaintext = RequireMaterial(result.Key, "unwrap");
+            byte[] plaintext = RequireMaterial(result.Key, "unwrap");
             return plaintext;
         }
         catch (Exception ex) when (!client.IsValueCreated)
@@ -270,7 +270,7 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
                 $"Azure Key Vault provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.");
         }
 
-        var keyId = keyReference.KmsKeyId;
+        string keyId = keyReference.KmsKeyId;
         if (string.IsNullOrWhiteSpace(keyId))
         {
             throw new SchemaRegistryKmsException("Azure Key Vault key identifier cannot be null or whitespace.");
@@ -291,7 +291,7 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
     private static KeyReference ParseKeyUri(string? value, string description)
     {
         if (!HasTrustedVaultAuthority(value)
-            || !Uri.TryCreate(value, UriKind.Absolute, out var keyId)
+            || !Uri.TryCreate(value, UriKind.Absolute, out Uri? keyId)
             || !string.Equals(keyId.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
             || keyId.UserInfo.Length != 0
             || keyId.Query.Length != 0
@@ -300,7 +300,7 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
             throw new SchemaRegistryKmsException($"{description} is not a valid absolute key URI.");
         }
 
-        var segments = keyId.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        string[] segments = keyId.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segments.Length is < 2 or > 3 || !string.Equals(segments[0], "keys", StringComparison.Ordinal))
         {
             throw new SchemaRegistryKmsException(
@@ -321,14 +321,14 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
             return false;
         }
 
-        var remainder = value.AsSpan(httpsPrefix.Length);
-        var pathStart = remainder.IndexOf('/');
+        ReadOnlySpan<char> remainder = value.AsSpan(httpsPrefix.Length);
+        int pathStart = remainder.IndexOf('/');
         if (pathStart <= 0)
         {
             return false;
         }
 
-        var authority = remainder[..pathStart];
+        ReadOnlySpan<char> authority = remainder[..pathStart];
         if (authority.EndsWith(defaultPort, StringComparison.Ordinal))
         {
             authority = authority[..^defaultPort.Length];
@@ -355,10 +355,10 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
             return false;
         }
 
-        var vaultName = host[..^suffix.Length];
-        for (var index = 0; index < vaultName.Length; index++)
+        ReadOnlySpan<char> vaultName = host[..^suffix.Length];
+        for (int index = 0; index < vaultName.Length; index++)
         {
-            var value = vaultName[index];
+            char value = vaultName[index];
             if (value is not (>= 'a' and <= 'z')
                 and not (>= 'A' and <= 'Z')
                 and not (>= '0' and <= '9')
@@ -373,7 +373,7 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
 
     private static byte[] GetInputArray(ReadOnlyMemory<byte> source, out byte[]? temporaryBuffer)
     {
-        if (System.Runtime.InteropServices.MemoryMarshal.TryGetArray(source, out var segment)
+        if (System.Runtime.InteropServices.MemoryMarshal.TryGetArray(source, out ArraySegment<byte> segment)
             && segment.Array is not null
             && segment.Offset == 0
             && segment.Count == segment.Array.Length)
@@ -400,14 +400,14 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
     private static bool ShouldSaveVersion(IReadOnlyDictionary<string, string>? properties)
     {
         return properties is not null
-        && properties.TryGetValue(SaveVersionProperty, out var value)
-        && bool.TryParse(value, out var enabled)
+        && properties.TryGetValue(SaveVersionProperty, out string? value)
+        && bool.TryParse(value, out bool enabled)
         && enabled;
     }
 
     private static byte[] AddVersionHeader(byte[] ciphertext, string version)
     {
-        var output = new byte[checked(VersionHeaderLength + ciphertext.Length)];
+        byte[] output = new byte[checked(VersionHeaderLength + ciphertext.Length)];
         VersionHeaderPrefix.CopyTo(output);
         Encoding.ASCII.GetBytes(version, output.AsSpan(VersionHeaderPrefix.Length, AzureKeyVersionLength));
         output[VersionHeaderLength - 1] = HeaderSeparator;
@@ -429,7 +429,7 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
             throw new SchemaRegistryKmsException("Azure Key Vault ciphertext contains an invalid version header.");
         }
 
-        var versionBytes = ciphertext.Slice(VersionHeaderPrefix.Length, AzureKeyVersionLength);
+        ReadOnlySpan<byte> versionBytes = ciphertext.Slice(VersionHeaderPrefix.Length, AzureKeyVersionLength);
         if (!IsValidVersion(versionBytes))
         {
             throw new SchemaRegistryKmsException("Azure Key Vault ciphertext contains an invalid embedded key version.");
@@ -446,7 +446,7 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
             return false;
         }
 
-        foreach (var value in version)
+        foreach (char value in version)
         {
             if (value is not (>= '0' and <= '9')
                 and not (>= 'a' and <= 'f')
@@ -466,7 +466,7 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
             return false;
         }
 
-        foreach (var value in version)
+        foreach (byte value in version)
         {
             if (value is not (>= (byte)'0' and <= (byte)'9')
                 and not (>= (byte)'a' and <= (byte)'f')
@@ -533,7 +533,7 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
 
         internal Lazy<CryptographyClient> GetOrAdd(Uri keyId)
         {
-            if (_entries.TryGetValue(keyId, out var client))
+            if (_entries.TryGetValue(keyId, out Lazy<CryptographyClient>? client))
             {
                 return client;
             }
@@ -545,8 +545,8 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
                     return client;
                 }
 
-                var slot = GetInsertionSlot();
-                var evicted = _slots[slot];
+                int slot = GetInsertionSlot();
+                ClientCacheEntry? evicted = _slots[slot];
                 if (evicted is not null)
                 {
                     _entries.TryRemove(KeyValuePair.Create(evicted.KeyId, evicted.Client));
@@ -579,9 +579,9 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
                     return;
                 }
 
-                for (var slot = 0; slot < capacity; slot++)
+                for (int slot = 0; slot < capacity; slot++)
                 {
-                    var current = _slots[slot];
+                    ClientCacheEntry? current = _slots[slot];
                     if (current is not null && ReferenceEquals(current.Client, client))
                     {
                         _slots[slot] = null;
@@ -595,9 +595,9 @@ public sealed class AzureKeyVaultKmsProvider : ISchemaRegistryKmsProvider
 
         private int GetInsertionSlot()
         {
-            for (var offset = 0; offset < capacity; offset++)
+            for (int offset = 0; offset < capacity; offset++)
             {
-                var slot = (_nextSlot + offset) % capacity;
+                int slot = (_nextSlot + offset) % capacity;
                 if (_slots[slot] is null)
                 {
                     return slot;

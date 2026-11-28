@@ -87,12 +87,12 @@ internal static class DynamoDbLeasePlanner
 
         // What every relay holds, as this relay sees it: a lapsed lease is free, except this
         // relay's own, which the owner condition still lets it renew.
-        var free = new bool[bucketCount];
+        bool[] free = new bool[bucketCount];
         var held = new Dictionary<string, int>(activeRelayIds.Count, StringComparer.Ordinal);
         var owned = new List<int>();
-        for (var bucket = 0; bucket < bucketCount; bucket++)
+        for (int bucket = 0; bucket < bucketCount; bucket++)
         {
-            var lease = leases[bucket];
+            DynamoDbLeaseState lease = leases[bucket];
             if (lease.Owner is null || (lease.Expired && lease.Owner != relayId))
             {
                 free[bucket] = true;
@@ -113,16 +113,16 @@ internal static class DynamoDbLeasePlanner
             activeRelayIds.Add(relayId);
         }
 
-        var shares = OutboxFairShare.ComputeAll(bucketCount, activeRelayIds, held);
-        var starts = new int[shares.Length];
-        for (var lower = 1; lower < shares.Length; lower++)
+        int[] shares = OutboxFairShare.ComputeAll(bucketCount, activeRelayIds, held);
+        int[] starts = new int[shares.Length];
+        for (int lower = 1; lower < shares.Length; lower++)
         {
             starts[lower] = starts[lower - 1] + shares[lower - 1];
         }
 
-        var rank = activeRelayIds.IndexOf(relayId);
-        var share = shares[rank];
-        var first = starts[rank];
+        int rank = activeRelayIds.IndexOf(relayId);
+        int share = shares[rank];
+        int first = starts[rank];
 
         bool InRange(int bucket)
         {
@@ -133,16 +133,16 @@ internal static class DynamoDbLeasePlanner
         // peers are assigned, so a joining relay finds its own range free.
         owned.Sort((left, right) =>
         {
-            var byRange = InRange(right).CompareTo(InRange(left));
+            int byRange = InRange(right).CompareTo(InRange(left));
             return byRange != 0 ? byRange : left.CompareTo(right);
         });
-        var keepCount = Math.Min(owned.Count, share);
-        var keep = owned.GetRange(0, keepCount);
-        var release = owned.GetRange(keepCount, owned.Count - keepCount);
+        int keepCount = Math.Min(owned.Count, share);
+        List<int> keep = owned.GetRange(0, keepCount);
+        List<int> release = owned.GetRange(keepCount, owned.Count - keepCount);
         keep.Sort();
         release.Sort();
 
-        var claim = keepCount < share ? PlanClaims(activeRelayIds, rank, free, held, shares, starts) : [];
+        List<int> claim = keepCount < share ? PlanClaims(activeRelayIds, rank, free, held, shares, starts) : [];
         return new DynamoDbLeasePlan(keep, release, claim, StandbyRank(shares, rank, owned.Count));
     }
 
@@ -155,8 +155,8 @@ internal static class DynamoDbLeasePlanner
             return -1;
         }
 
-        var standbysBefore = 0;
-        for (var lower = 0; lower < rank; lower++)
+        int standbysBefore = 0;
+        for (int lower = 0; lower < rank; lower++)
         {
             if (shares[lower] == 0)
             {
@@ -182,17 +182,17 @@ internal static class DynamoDbLeasePlanner
             return claims;
         }
 
-        var deficits = new int[shares.Length];
-        for (var rank = 0; rank < shares.Length; rank++)
+        int[] deficits = new int[shares.Length];
+        for (int rank = 0; rank < shares.Length; rank++)
         {
             deficits[rank] = Math.Max(0, shares[rank] - held.GetValueOrDefault(sortedRelayIds[rank]));
         }
 
         // First every relay takes the free buckets of its own range. Ranges are disjoint, so
         // these claims cannot overlap whatever order the relays run in.
-        for (var rank = 0; rank < shares.Length; rank++)
+        for (int rank = 0; rank < shares.Length; rank++)
         {
-            for (var bucket = starts[rank]; bucket < starts[rank] + shares[rank] && deficits[rank] > 0; bucket++)
+            for (int bucket = starts[rank]; bucket < starts[rank] + shares[rank] && deficits[rank] > 0; bucket++)
             {
                 if (free[bucket])
                 {
@@ -203,8 +203,8 @@ internal static class DynamoDbLeasePlanner
 
         // Then the buckets nobody is assigned and short of, lowest relay id first. A relay is
         // left short when a peer still holds part of its range from an earlier membership.
-        var next = 0;
-        for (var rank = 0; rank < shares.Length; rank++)
+        int next = 0;
+        for (int rank = 0; rank < shares.Length; rank++)
         {
             for (; deficits[rank] > 0 && next < free.Length; next++)
             {

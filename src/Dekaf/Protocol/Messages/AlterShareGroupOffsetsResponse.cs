@@ -48,11 +48,11 @@ public sealed class AlterShareGroupOffsetsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
-        var responses = reader.ReadCompactArray(
+        AlterShareGroupOffsetsResponseTopic[] responses = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => AlterShareGroupOffsetsResponseTopic.Read(ref r),
             minElementSize: 19,
             maxCount: MaxTopicCount);
@@ -112,10 +112,10 @@ public sealed class AlterShareGroupOffsetsResponseTopic
 
     public static AlterShareGroupOffsetsResponseTopic Read(ref KafkaProtocolReader reader)
     {
-        var topicName = reader.ReadCompactNonNullableString();
-        var topicId = reader.ReadUuid();
+        string topicName = reader.ReadCompactNonNullableString();
+        Guid topicId = reader.ReadUuid();
 
-        var partitions = reader.ReadCompactArray(
+        AlterShareGroupOffsetsResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => AlterShareGroupOffsetsResponsePartition.Read(ref r),
             minElementSize: 8,
             maxCount: AlterShareGroupOffsetsResponse.MaxPartitionCount);
@@ -171,9 +171,9 @@ public sealed class AlterShareGroupOffsetsResponsePartition
 
     public static AlterShareGroupOffsetsResponsePartition Read(ref KafkaProtocolReader reader)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 

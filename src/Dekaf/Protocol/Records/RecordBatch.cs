@@ -86,12 +86,12 @@ internal sealed class PooledReusableBufferWriter : IBufferWriter<byte>, IDisposa
         // Generation-based shrink: every 64 clears, check if buffer is oversized for actual usage
         if ((++_clearCount & (ShrinkCheckInterval - 1)) == 0)
         {
-            var bufferLength = _buffer.Length;
+            int bufferLength = _buffer.Length;
             if (_highWaterMark < bufferLength / 2 && bufferLength > _initialCapacity)
             {
                 // Target size floors at _initialCapacity when _highWaterMark is 0
                 // (buffer had no writes in the last ShrinkCheckInterval clears).
-                var targetSize = Math.Max(_initialCapacity, _highWaterMark * 2);
+                int targetSize = Math.Max(_initialCapacity, _highWaterMark * 2);
                 DekafPools.SerializationBuffers.Return(_buffer, clearArray: false);
                 _buffer = DekafPools.SerializationBuffers.Rent(targetSize);
             }
@@ -138,9 +138,9 @@ internal sealed class PooledReusableBufferWriter : IBufferWriter<byte>, IDisposa
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Grow(int sizeHint)
     {
-        var doubled = Math.Min((long)_buffer.Length * 2, Array.MaxLength);
-        var required = Math.Min((long)_written + sizeHint, Array.MaxLength);
-        var newSize = (int)Math.Max(doubled, required);
+        long doubled = Math.Min((long)_buffer.Length * 2, Array.MaxLength);
+        long required = Math.Min((long)_written + sizeHint, Array.MaxLength);
+        int newSize = (int)Math.Max(doubled, required);
 
         if (newSize <= _buffer.Length)
         {
@@ -148,7 +148,7 @@ internal sealed class PooledReusableBufferWriter : IBufferWriter<byte>, IDisposa
         }
 
         // Rent from pool - not zero-initialized, avoiding Buffer.ZeroMemoryInternal overhead.
-        var newBuffer = DekafPools.SerializationBuffers.Rent(newSize);
+        byte[] newBuffer = DekafPools.SerializationBuffers.Rent(newSize);
         _buffer.AsSpan(0, _written).CopyTo(newBuffer);
 
         // Return old buffer without clearing - avoids zero-fill overhead.
@@ -181,7 +181,7 @@ internal sealed class PooledReusableBufferWriter : IBufferWriter<byte>, IDisposa
     /// </summary>
     public void Dispose()
     {
-        var buf = _buffer;
+        byte[] buf = _buffer;
         _buffer = [];
         _written = 0;
         if (buf.Length > 0)
@@ -215,7 +215,7 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
 
     public static DetachableBufferWriter Rent(ArrayPool<byte> arrayPool, int initialCapacity)
     {
-        var writer = t_cachedWriter;
+        DetachableBufferWriter? writer = t_cachedWriter;
         if (writer is null)
         {
             writer = new DetachableBufferWriter();
@@ -262,7 +262,7 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
     public byte[] DetachBuffer(out int length)
     {
         length = _written;
-        var buf = _buffer;
+        byte[] buf = _buffer;
         _buffer = [];
         _written = 0;
         return buf;
@@ -275,8 +275,8 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
             return;
         }
 
-        var buf = _buffer;
-        var arrayPool = _arrayPool!;
+        byte[] buf = _buffer;
+        ArrayPool<byte> arrayPool = _arrayPool!;
         _buffer = [];
         _written = 0;
         _arrayPool = null;
@@ -306,17 +306,17 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Grow(int sizeHint)
     {
-        var doubled = Math.Min((long)_buffer.Length * 2, Array.MaxLength);
-        var required = Math.Min((long)_written + sizeHint, Array.MaxLength);
-        var newSize = (int)Math.Max(doubled, required);
+        long doubled = Math.Min((long)_buffer.Length * 2, Array.MaxLength);
+        long required = Math.Min((long)_written + sizeHint, Array.MaxLength);
+        int newSize = (int)Math.Max(doubled, required);
 
         if (newSize <= _buffer.Length)
         {
             throw new InvalidOperationException("Cannot grow buffer: maximum size reached.");
         }
 
-        var arrayPool = _arrayPool!;
-        var newBuffer = arrayPool.Rent(newSize);
+        ArrayPool<byte> arrayPool = _arrayPool!;
+        byte[] newBuffer = arrayPool.Rent(newSize);
         _buffer.AsSpan(0, _written).CopyTo(newBuffer);
         arrayPool.Return(_buffer, clearArray: false);
         _buffer = newBuffer;
@@ -436,7 +436,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
     private static PooledReusableBufferWriter GetRecordsBuffer(SerializationCache cache)
     {
-        var buffer = cache.RecordsBuffer;
+        PooledReusableBufferWriter? buffer = cache.RecordsBuffer;
         if (buffer is null)
         {
             buffer = new PooledReusableBufferWriter(4096, Volatile.Read(ref s_maxRetainedBufferSize));
@@ -452,7 +452,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
     private static PooledReusableBufferWriter GetCompressedBuffer(SerializationCache cache)
     {
-        var buffer = cache.CompressedBuffer;
+        PooledReusableBufferWriter? buffer = cache.CompressedBuffer;
         if (buffer is null)
         {
             buffer = new PooledReusableBufferWriter(4096, Volatile.Read(ref s_maxRetainedBufferSize));
@@ -615,8 +615,8 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
     private IEnumerable<Record> EnumerateLazyRecords()
     {
-        var initialRecordCount = _recordCount;
-        for (var i = 0; i < initialRecordCount; i++)
+        int initialRecordCount = _recordCount;
+        for (int i = 0; i < initialRecordCount; i++)
         {
             ThrowIfNotLazyRecordList();
             EnsureLazyRecordsParsedUpTo(i);
@@ -713,7 +713,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         _headerRoutingPlan = headerRoutingPlan;
         if (headerRoutingPlan is not null && _records is Record[] records)
         {
-            for (var index = 0; index < records.Length; index++)
+            for (int index = 0; index < records.Length; index++)
             {
                 records[index] = records[index].IndexHeaders(headerRoutingPlan);
             }
@@ -723,9 +723,9 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             && ReferenceEquals(_records, this)
             && _parsedRecords is { } parsedRecords)
         {
-            for (var index = 0; index < _parsedRecordCount; index++)
+            for (int index = 0; index < _parsedRecordCount; index++)
             {
-                var recordIndex = _parsedRecordsOffset + index;
+                int recordIndex = _parsedRecordsOffset + index;
                 parsedRecords[recordIndex] = parsedRecords[recordIndex].IndexPooledHeaders(headerRoutingPlan);
             }
         }
@@ -793,7 +793,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     {
         if (_parsedRecords is null)
         {
-            var capacity = _recordCount > MaxReasonableLazyRecordCount ? 16 : _recordCount;
+            int capacity = _recordCount > MaxReasonableLazyRecordCount ? 16 : _recordCount;
             _parsedRecords = ArrayPool<Record>.Shared.Rent(capacity);
             _ownsParsedRecords = true;
         }
@@ -804,7 +804,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         }
 
         var reader = new KafkaProtocolReader(_rawRecordData.Slice(_nextRecordParseOffset));
-        var readerStartOffset = _nextRecordParseOffset;
+        int readerStartOffset = _nextRecordParseOffset;
         while (_parsedRecordCount <= index && _parsedRecordCount < _recordCount)
         {
             if (_parsedRecordCount >= _parsedRecords.Length - _parsedRecordsOffset)
@@ -814,14 +814,14 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                     throw new InvalidOperationException("The shared parsed-record slab is smaller than the declared record count.");
                 }
 
-                var newArray = ArrayPool<Record>.Shared.Rent(_parsedRecords.Length * 2);
+                Record[] newArray = ArrayPool<Record>.Shared.Rent(_parsedRecords.Length * 2);
                 _parsedRecords.AsSpan(_parsedRecordsOffset, _parsedRecordCount).CopyTo(newArray);
                 ArrayPool<Record>.Shared.Return(_parsedRecords, clearArray: true);
                 _parsedRecords = newArray;
                 _parsedRecordsOffset = 0;
             }
 
-            var availableRecordData = _rawRecordData.Slice(
+            ReadOnlyMemory<byte> availableRecordData = _rawRecordData.Slice(
                 readerStartOffset + (int)reader.Consumed);
             try
             {
@@ -843,7 +843,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
     private void DisposeLazyRecords()
     {
-        var pooledArray = _pooledRecordData;
+        byte[]? pooledArray = _pooledRecordData;
         _pooledRecordData = null;
         if (pooledArray is not null)
         {
@@ -852,13 +852,13 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
         _recordDataPool = null;
 
-        var parsedRecords = _parsedRecords;
+        Record[]? parsedRecords = _parsedRecords;
         _parsedRecords = null;
         if (parsedRecords is not null)
         {
             // Pooled header arrays go back regardless of who owns the Record array.
-            var parsed = parsedRecords.AsSpan(_parsedRecordsOffset, _parsedRecordCount);
-            for (var i = 0; i < parsed.Length; i++)
+            Span<Record> parsed = parsedRecords.AsSpan(_parsedRecordsOffset, _parsedRecordCount);
+            for (int i = 0; i < parsed.Length; i++)
             {
                 if (parsed[i].Headers is { } headers)
                 {
@@ -886,7 +886,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     /// <summary>Transfers copied/decompressed payload storage before returning the batch metadata.</summary>
     internal byte[]? DetachRecordData(out ArrayPool<byte> pool)
     {
-        var data = _pooledRecordData;
+        byte[]? data = _pooledRecordData;
         pool = _recordDataPool ?? ArrayPool<byte>.Shared;
         _pooledRecordData = null;
         _recordDataPool = null;
@@ -955,8 +955,8 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             throw new InvalidOperationException("Producer records cannot be split without encoded data.");
         }
 
-        var encodedLength = GetPreEncodedRecordsLength();
-        var encodedRecords = ArrayPool<byte>.Shared.Rent(encodedLength);
+        int encodedLength = GetPreEncodedRecordsLength();
+        byte[] encodedRecords = ArrayPool<byte>.Shared.Rent(encodedLength);
         try
         {
             GetPreEncodedRecordsSequence().CopyTo(encodedRecords);
@@ -1028,21 +1028,21 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 return;
             }
 
-            var uncompressedRecords = Records;
+            IReadOnlyList<Record> uncompressedRecords = Records;
             using var encodedBuffer = DetachableBufferWriter.Rent(
                 ProducerDataPool.BytePool, GetEncodedRecordsLength(uncompressedRecords));
             var writer = new KafkaProtocolWriter(encodedBuffer);
             WriteRecords(uncompressedRecords, ref writer);
 
             PreCompressedRecordsCrc = Crc32C.Compute(encodedBuffer.WrittenSpan);
-            PreCompressedRecords = encodedBuffer.DetachBuffer(out var encodedLength);
+            PreCompressedRecords = encodedBuffer.DetachBuffer(out int encodedLength);
             PreCompressedLength = encodedLength;
             PreCompressedType = CompressionType.None;
             return;
         }
 
-        var registry = codecs ?? CompressionCodecRegistry.Default;
-        var codec = registry.GetCodec(compression);
+        CompressionCodecRegistry registry = codecs ?? CompressionCodecRegistry.Default;
+        ICompressionCodec codec = registry.GetCodec(compression);
         if (_hasPreEncodedRecords)
         {
             using var compressedBuffer = DetachableBufferWriter.Rent(
@@ -1050,19 +1050,19 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 GetCompressedBufferCapacity(GetPreEncodedRecordsLength(), estimatedCompressionRatio));
             codec.Compress(GetPreEncodedRecordsSequence(), compressedBuffer);
             PreCompressedRecordsCrc = Crc32C.Compute(compressedBuffer.WrittenSpan);
-            PreCompressedRecords = compressedBuffer.DetachBuffer(out var compressedLength);
+            PreCompressedRecords = compressedBuffer.DetachBuffer(out int compressedLength);
             PreCompressedLength = compressedLength;
             PreCompressedType = compression;
             return;
         }
 
-        var cache = RentSerializationCache();
+        SerializationCache cache = RentSerializationCache();
         try
         {
             // Compress directly into a detachable producer-pool buffer.
-            var recordsBuffer = GetRecordsBuffer(cache);
+            PooledReusableBufferWriter recordsBuffer = GetRecordsBuffer(cache);
             var recordsWriter = new KafkaProtocolWriter(recordsBuffer);
-            var records = Records;
+            IReadOnlyList<Record> records = Records;
 
             WriteRecords(records, ref recordsWriter);
             using var serializedCompressedBuffer = DetachableBufferWriter.Rent(
@@ -1070,7 +1070,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 GetCompressedBufferCapacity(recordsBuffer.WrittenCount, estimatedCompressionRatio));
             codec.Compress(new ReadOnlySequence<byte>(recordsBuffer.WrittenMemory), serializedCompressedBuffer);
             PreCompressedRecordsCrc = Crc32C.Compute(serializedCompressedBuffer.WrittenSpan);
-            PreCompressedRecords = serializedCompressedBuffer.DetachBuffer(out var serializedCompressedLength);
+            PreCompressedRecords = serializedCompressedBuffer.DetachBuffer(out int serializedCompressedLength);
             PreCompressedLength = serializedCompressedLength;
             PreCompressedType = compression;
         }
@@ -1100,7 +1100,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     /// </summary>
     internal void ReturnPreCompressedBuffer()
     {
-        var array = PreCompressedRecords;
+        byte[]? array = PreCompressedRecords;
         if (array is not null)
         {
             PreCompressedRecords = null;
@@ -1206,13 +1206,13 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     /// <summary>Stops the current-thread return counter and returns its observed count.</summary>
     internal static int EndTrackingPoolReturnsForCurrentThread()
     {
-        var currentThreadId = Environment.CurrentManagedThreadId;
+        int currentThreadId = Environment.CurrentManagedThreadId;
         if (Interlocked.CompareExchange(ref s_trackedReturnThreadId, -1, currentThreadId) != currentThreadId)
         {
             throw new InvalidOperationException("RecordBatch pool return tracking must end on its starting thread.");
         }
 
-        var count = Interlocked.Exchange(ref s_trackedReturnCount, 0);
+        int count = Interlocked.Exchange(ref s_trackedReturnCount, 0);
         Volatile.Write(ref s_trackedReturnThreadId, 0);
         return count;
     }
@@ -1275,7 +1275,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static RecordBatch RentFromPool()
     {
-        var batch = s_pool.Rent();
+        RecordBatch batch = s_pool.Rent();
         batch._returnedToPoolFlag = 0;
         Volatile.Write(ref batch._disposed, 0);
         return batch;
@@ -1296,7 +1296,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         }
 
         s_pool.Return(this);
-        var trackedThreadId = Volatile.Read(ref s_trackedReturnThreadId);
+        int trackedThreadId = Volatile.Read(ref s_trackedReturnThreadId);
         if (trackedThreadId != 0 && trackedThreadId == Environment.CurrentManagedThreadId)
         {
             Interlocked.Increment(ref s_trackedReturnCount);
@@ -1316,7 +1316,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     /// </remarks>
     internal RecordBatch WithProducerState(long producerId, short producerEpoch, int baseSequence)
     {
-        var batch = RentFromPool();
+        RecordBatch batch = RentFromPool();
         batch.BaseOffset = BaseOffset;
         batch.BatchLength = BatchLength;
         batch.PartitionLeaderEpoch = PartitionLeaderEpoch;
@@ -1377,14 +1377,14 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     public int Write(IBufferWriter<byte> output, CompressionType compression = CompressionType.None, CompressionCodecRegistry? codecs = null)
     {
         var writer = new KafkaProtocolWriter(output);
-        var records = Records;
+        IReadOnlyList<Record> records = Records;
 
         // Determine the effective compression and records data to write.
         // If pre-compressed at seal time, use that data directly (skip CPU-bound compression
         // on the send loop thread). Otherwise, serialize and compress inline.
         ReadOnlySpan<byte> compressedRecords;
         ReadOnlySequence<byte> segmentedRecords = default;
-        var recordsAreSegmented = false;
+        bool recordsAreSegmented = false;
         uint compressedRecordsCrc;
         CompressionType effectiveCompression;
 
@@ -1419,7 +1419,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 cache = RentSerializationCache();
 
                 // Serialize records to pooled scratch buffer
-                var recordsBuffer = GetRecordsBuffer(cache);
+                PooledReusableBufferWriter recordsBuffer = GetRecordsBuffer(cache);
                 var recordsWriter = new KafkaProtocolWriter(recordsBuffer);
 
                 WriteRecords(records, ref recordsWriter);
@@ -1427,9 +1427,9 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 // Apply compression if needed
                 if (compression != CompressionType.None)
                 {
-                    var registry = codecs ?? CompressionCodecRegistry.Default;
-                    var codec = registry.GetCodec(compression);
-                    var compressedBuffer = GetCompressedBuffer(cache);
+                    CompressionCodecRegistry registry = codecs ?? CompressionCodecRegistry.Default;
+                    ICompressionCodec codec = registry.GetCodec(compression);
+                    PooledReusableBufferWriter compressedBuffer = GetCompressedBuffer(cache);
                     codec.Compress(new ReadOnlySequence<byte>(recordsBuffer.WrittenMemory), compressedBuffer);
                     compressedRecords = compressedBuffer.WrittenSpan;
                     compressedRecordsCrc = Crc32C.Compute(compressedBuffer.WrittenSpan);
@@ -1447,10 +1447,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             // 4 (partition leader epoch) + 1 (magic) + 4 (crc) + 2 (attributes) +
             // 4 (last offset delta) + 8 (base timestamp) + 8 (max timestamp) +
             // 8 (producer id) + 2 (producer epoch) + 4 (base sequence) + 4 (records count) + records
-            var recordsLength = recordsAreSegmented
+            int recordsLength = recordsAreSegmented
                 ? checked((int)segmentedRecords.Length)
                 : compressedRecords.Length;
-            var batchLength = BatchHeaderSize + recordsLength;
+            int batchLength = BatchHeaderSize + recordsLength;
 
             writer.WriteInt64(BaseOffset);
             writer.WriteInt32(batchLength);
@@ -1460,21 +1460,21 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             // CRC content size: 2 (attributes) + 4 (lastOffsetDelta) + 8 (baseTimestamp) +
             // 8 (maxTimestamp) + 8 (producerId) + 2 (producerEpoch) + 4 (baseSequence) +
             // 4 (recordsCount) + compressedRecords = 40 + records
-            var crcContentSize = CrcContentFixedSize + recordsLength;
+            int crcContentSize = CrcContentFixedSize + recordsLength;
 
             // Get one contiguous span for CRC (4 bytes) + content, write content directly,
             // calculate CRC, and backpatch. This avoids a crcBuffer intermediate copy, but
             // is the current contiguous-destination constraint documented on Write().
-            var crcAndContentSpan = output.GetSpan(4 + crcContentSize);
-            var contentSpan = crcAndContentSpan.Slice(4); // Content starts after CRC
+            Span<byte> crcAndContentSpan = output.GetSpan(4 + crcContentSize);
+            Span<byte> contentSpan = crcAndContentSpan.Slice(4); // Content starts after CRC
 
-            var attributes = (short)Attributes;
+            short attributes = (short)Attributes;
             if (effectiveCompression != CompressionType.None)
             {
                 attributes = (short)((attributes & ~0x07) | (int)effectiveCompression);
             }
 
-            var offset = 0;
+            int offset = 0;
             BinaryPrimitives.WriteInt16BigEndian(contentSpan[offset..], attributes);
             offset += 2;
             BinaryPrimitives.WriteInt32BigEndian(contentSpan[offset..], LastOffsetDelta);
@@ -1491,7 +1491,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             offset += 4;
             BinaryPrimitives.WriteInt32BigEndian(contentSpan[offset..], records.Count);
             offset += 4;
-            var headerCrc = Crc32C.Compute(contentSpan[..CrcContentFixedSize]);
+            uint headerCrc = Crc32C.Compute(contentSpan[..CrcContentFixedSize]);
             if (recordsAreSegmented)
             {
                 segmentedRecords.CopyTo(contentSpan[offset..]);
@@ -1501,7 +1501,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 compressedRecords.CopyTo(contentSpan[offset..]);
             }
 
-            var crc = Crc32C.Combine(headerCrc, compressedRecordsCrc, recordsLength);
+            uint crc = Crc32C.Combine(headerCrc, compressedRecordsCrc, recordsLength);
 
             // Backpatch CRC at the beginning
             BinaryPrimitives.WriteInt32BigEndian(crcAndContentSpan, (int)crc);
@@ -1550,14 +1550,14 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
         var writer = new KafkaProtocolWriter(output);
         writer.WriteInt64(BaseOffset);
-        var encodedRecordsLength = checked((int)encodedRecords.Length);
+        int encodedRecordsLength = checked((int)encodedRecords.Length);
         writer.WriteInt32(BatchHeaderSize + encodedRecordsLength);
         writer.WriteInt32(PartitionLeaderEpoch);
         writer.WriteUInt8(Magic);
 
-        var crcAndContentSpan = output.GetSpan(sizeof(uint) + CrcContentFixedSize);
-        var contentSpan = crcAndContentSpan[sizeof(uint)..];
-        var attributes = (short)Attributes;
+        Span<byte> crcAndContentSpan = output.GetSpan(sizeof(uint) + CrcContentFixedSize);
+        Span<byte> contentSpan = crcAndContentSpan[sizeof(uint)..];
+        short attributes = (short)Attributes;
         if (effectiveCompression != CompressionType.None)
         {
             attributes = (short)((attributes & ~0x07) | (int)effectiveCompression);
@@ -1572,8 +1572,8 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         BinaryPrimitives.WriteInt32BigEndian(contentSpan[32..], BaseSequence);
         BinaryPrimitives.WriteInt32BigEndian(contentSpan[36..], Records.Count);
 
-        var headerCrc = Crc32C.Compute(contentSpan[..CrcContentFixedSize]);
-        var crc = Crc32C.Combine(headerCrc, encodedRecordsCrc, encodedRecordsLength);
+        uint headerCrc = Crc32C.Compute(contentSpan[..CrcContentFixedSize]);
+        uint crc = Crc32C.Combine(headerCrc, encodedRecordsCrc, encodedRecordsLength);
         BinaryPrimitives.WriteInt32BigEndian(crcAndContentSpan, (int)crc);
         output.Advance(sizeof(uint) + CrcContentFixedSize);
         return true;
@@ -1587,7 +1587,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
     internal int GetEncodedSize(CompressionType compression = CompressionType.None)
     {
-        var recordsLength = GetEncodedRecordsLength(compression);
+        int recordsLength = GetEncodedRecordsLength(compression);
         return checked(TotalBatchHeaderSize + recordsLength);
     }
 
@@ -1634,7 +1634,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 return;
             case LazyRecordList lazyRecords:
                 lazyRecords.EnsureAllParsed();
-                var parsedRecords = lazyRecords.GetParsedArray();
+                Record[]? parsedRecords = lazyRecords.GetParsedArray();
                 if (parsedRecords is not null)
                 {
                     WriteRecordSpan(parsedRecords.AsSpan(0, lazyRecords.Count), ref writer);
@@ -1649,7 +1649,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
     private static void WriteRecordSpan(ReadOnlySpan<Record> records, ref KafkaProtocolWriter writer)
     {
-        foreach (ref readonly var record in records)
+        foreach (ref readonly Record record in records)
         {
             record.Write(ref writer);
         }
@@ -1657,10 +1657,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
     private static void WriteRecordList(IReadOnlyList<Record> records, ref KafkaProtocolWriter writer)
     {
-        var count = records.Count;
-        for (var i = 0; i < count; i++)
+        int count = records.Count;
+        for (int i = 0; i < count; i++)
         {
-            var record = records[i];
+            Record record = records[i];
             record.Write(ref writer);
         }
     }
@@ -1678,14 +1678,14 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     private static int GetEncodedLazyRecordListLength(LazyRecordList lazyRecords)
     {
         lazyRecords.EnsureAllParsed();
-        var parsedRecords = lazyRecords.GetParsedArray();
+        Record[]? parsedRecords = lazyRecords.GetParsedArray();
         return parsedRecords is null ? 0 : GetEncodedRecordSpanLength(parsedRecords.AsSpan(0, lazyRecords.Count));
     }
 
     private static int GetEncodedRecordSpanLength(ReadOnlySpan<Record> records)
     {
-        var recordsLength = 0;
-        foreach (ref readonly var record in records)
+        int recordsLength = 0;
+        foreach (ref readonly Record record in records)
         {
             checked
             {
@@ -1698,11 +1698,11 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
     private static int GetEncodedRecordListLength(IReadOnlyList<Record> records)
     {
-        var recordsLength = 0;
-        var count = records.Count;
-        for (var i = 0; i < count; i++)
+        int recordsLength = 0;
+        int count = records.Count;
+        for (int i = 0; i < count; i++)
         {
-            var record = records[i];
+            Record record = records[i];
             checked
             {
                 recordsLength += GetEncodedRecordLength(in record);
@@ -1715,7 +1715,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int GetEncodedRecordLength(in Record record)
     {
-        var bodySize = record.CachedBodySize > 0
+        int bodySize = record.CachedBodySize > 0
             ? record.CachedBodySize
             : Record.ComputeBodySize(
                 record.TimestampDelta,
@@ -1793,30 +1793,30 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             throw new InsufficientDataException();
         }
 
-        var baseOffset = reader.ReadInt64();
-        var batchLength = reader.ReadInt32();
-        var partitionLeaderEpoch = reader.ReadInt32();
-        var magic = reader.ReadUInt8();
+        long baseOffset = reader.ReadInt64();
+        int batchLength = reader.ReadInt32();
+        int partitionLeaderEpoch = reader.ReadInt32();
+        byte magic = reader.ReadUInt8();
 
         if (magic != 2)
         {
             throw new NotSupportedException($"Unsupported record batch magic byte: {magic}. Only v2 (magic=2) is supported.");
         }
 
-        var crc = (uint)reader.ReadInt32();
+        uint crc = (uint)reader.ReadInt32();
         var attributes = (RecordBatchAttributes)reader.ReadInt16();
-        var lastOffsetDelta = reader.ReadInt32();
-        var baseTimestamp = reader.ReadInt64();
-        var maxTimestamp = reader.ReadInt64();
-        var producerId = reader.ReadInt64();
-        var producerEpoch = reader.ReadInt16();
-        var baseSequence = reader.ReadInt32();
-        var recordCount = reader.ReadInt32();
+        int lastOffsetDelta = reader.ReadInt32();
+        long baseTimestamp = reader.ReadInt64();
+        long maxTimestamp = reader.ReadInt64();
+        long producerId = reader.ReadInt64();
+        short producerEpoch = reader.ReadInt16();
+        int baseSequence = reader.ReadInt32();
+        int recordCount = reader.ReadInt32();
 
-        var recordsLength = batchLength - BatchHeaderSize;
+        int recordsLength = batchLength - BatchHeaderSize;
 
         // Batch truncated by fetch size limit — skip remaining data and signal to caller.
-        var maxRecordsLength = Math.Max(0, availableBytes - TotalBatchHeaderSize);
+        int maxRecordsLength = Math.Max(0, availableBytes - TotalBatchHeaderSize);
         if (recordsLength > maxRecordsLength)
         {
             reader.Skip(maxRecordsLength);
@@ -1827,7 +1827,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         var compression = (CompressionType)((int)attributes & 0x07);
 
         // Capture the raw record data
-        var rawRecordData = reader.ReadMemorySlice(recordsLength);
+        ReadOnlyMemory<byte> rawRecordData = reader.ReadMemorySlice(recordsLength);
 
         if (checkCrcs || ResponseParsingContext.CheckCrcs)
         {
@@ -1853,14 +1853,14 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             // Decompress directly into a writer backed by the selected array pool, then
             // detach the array for zero-copy handoff to the pooled RecordBatch.
             // This eliminates the previous decompress-to-scratch-then-copy pattern.
-            var registry = codecs ?? CompressionCodecRegistry.Default;
-            var codec = registry.GetCodec(compression);
-            var estimatedSize = recordsLength * 4; // Estimate 4x expansion
+            CompressionCodecRegistry registry = codecs ?? CompressionCodecRegistry.Default;
+            ICompressionCodec codec = registry.GetCodec(compression);
+            int estimatedSize = recordsLength * 4; // Estimate 4x expansion
             using var decompressWriter = DetachableBufferWriter.Rent(recordDataPool, estimatedSize);
             codec.Decompress(new ReadOnlySequence<byte>(rawRecordData), decompressWriter);
 
             // Transfer ownership of the pooled array — Dispose is a no-op after DetachBuffer.
-            var pooledArray = decompressWriter.DetachBuffer(out var writtenLength);
+            byte[] pooledArray = decompressWriter.DetachBuffer(out int writtenLength);
             lazyRecordData = pooledArray.AsMemory(0, writtenLength);
             pooledRecordData = pooledArray;
         }
@@ -1877,14 +1877,14 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         {
             // No pooled memory available (legacy path or not from network)
             // Use pooled array to avoid GC allocation from ToArray()
-            var length = rawRecordData.Length;
-            var pooledArray = recordDataPool.Rent(length);
+            int length = rawRecordData.Length;
+            byte[] pooledArray = recordDataPool.Rent(length);
             rawRecordData.Span.CopyTo(pooledArray);
             lazyRecordData = pooledArray.AsMemory(0, length);
             pooledRecordData = pooledArray;
         }
 
-        var batch = RentFromPool();
+        RecordBatch batch = RentFromPool();
         batch.BaseOffset = baseOffset;
         batch.BatchLength = batchLength;
         batch.PartitionLeaderEpoch = partitionLeaderEpoch;
@@ -1924,8 +1924,8 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         BinaryPrimitives.WriteInt32BigEndian(header[32..], baseSequence);
         BinaryPrimitives.WriteInt32BigEndian(header[36..], recordCount);
 
-        var headerCrc = Crc32C.Compute(header);
-        var actualCrc = Crc32C.Combine(headerCrc, Crc32C.Compute(recordData), recordData.Length);
+        uint headerCrc = Crc32C.Compute(header);
+        uint actualCrc = Crc32C.Combine(headerCrc, Crc32C.Compute(recordData), recordData.Length);
         if (actualCrc != expectedCrc)
         {
             throw new InvalidDataException(
@@ -1998,7 +1998,7 @@ internal sealed class ProducerRecordCountList : IReadOnlyList<Record>, IDisposab
 
     internal static ProducerRecordCountList Rent(int count)
     {
-        var list = s_pool.Rent();
+        ProducerRecordCountList list = s_pool.Rent();
         list._count = count;
         Volatile.Write(ref list._disposed, 0);
         return list;
@@ -2080,7 +2080,7 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
     /// </summary>
     internal static LazyRecordList Create(ReadOnlyMemory<byte> rawData, int count)
     {
-        var instance = Rent();
+        LazyRecordList instance = Rent();
         instance._rawData = rawData;
         instance._pooledArray = null;
         instance._count = count;
@@ -2093,7 +2093,7 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
     /// </summary>
     internal static LazyRecordList Create(PooledRecordData pooledData, int count)
     {
-        var instance = Rent();
+        LazyRecordList instance = Rent();
         instance._rawData = pooledData.Memory;
         instance._pooledArray = pooledData.PooledArray;
         instance._count = count;
@@ -2104,7 +2104,7 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static LazyRecordList Rent()
     {
-        var instance = s_instancePool.Rent();
+        LazyRecordList instance = s_instancePool.Rent();
         Volatile.Write(ref instance._disposed, 0);
         return instance;
     }
@@ -2151,7 +2151,7 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
         _headerRoutingPlan = headerRoutingPlan;
         if (headerRoutingPlan is not null && _parsedRecords is { } parsedRecords)
         {
-            for (var index = 0; index < _parsedCount; index++)
+            for (int index = 0; index < _parsedCount; index++)
             {
                 parsedRecords[index] = parsedRecords[index].IndexPooledHeaders(headerRoutingPlan);
             }
@@ -2184,7 +2184,7 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
 
     public IEnumerator<Record> GetEnumerator()
     {
-        for (var i = 0; i < _count; i++)
+        for (int i = 0; i < _count; i++)
         {
             if (Volatile.Read(ref _disposed) != 0)
             {
@@ -2220,7 +2220,7 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
             // Rent from ArrayPool instead of allocating a List<Record>.
             // Eliminates per-batch List object allocation (~32 bytes) and uses pooled arrays
             // that are returned to the shared pool on dispose.
-            var capacityToAllocate = _count > MaxReasonableRecordCount ? 16 : _count;
+            int capacityToAllocate = _count > MaxReasonableRecordCount ? 16 : _count;
             _parsedRecords = ArrayPool<Record>.Shared.Rent(capacityToAllocate);
             _parsedCount = 0;
         }
@@ -2233,20 +2233,20 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
         // Create reader once for all records to parse in this call.
         // Reusing the reader across iterations avoids redundant Slice() + ReadOnlyMemory construction per record.
         var reader = new KafkaProtocolReader(_rawData.Slice(_nextParseOffset));
-        var readerStartOffset = _nextParseOffset;
+        int readerStartOffset = _nextParseOffset;
 
         while (_parsedCount <= index && _parsedCount < _count)
         {
             // Grow the array if needed (rare: only when _count was capped by MaxReasonableRecordCount)
             if (_parsedCount >= _parsedRecords.Length)
             {
-                var newArray = ArrayPool<Record>.Shared.Rent(_parsedRecords.Length * 2);
+                Record[] newArray = ArrayPool<Record>.Shared.Rent(_parsedRecords.Length * 2);
                 _parsedRecords.AsSpan(0, _parsedCount).CopyTo(newArray);
                 ArrayPool<Record>.Shared.Return(_parsedRecords, clearArray: true);
                 _parsedRecords = newArray;
             }
 
-            var availableRecordData = _rawData.Slice(
+            ReadOnlyMemory<byte> availableRecordData = _rawData.Slice(
                 readerStartOffset + (int)reader.Consumed);
             try
             {
@@ -2283,7 +2283,7 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
         // Return pooled byte array if we own one, and null out to prevent double-return.
         // Double-return would allow ArrayPool to hand the same array to two different
         // renters simultaneously, causing data corruption.
-        var pooledArray = _pooledArray;
+        byte[]? pooledArray = _pooledArray;
         _pooledArray = null;
         if (pooledArray is not null)
         {
@@ -2292,13 +2292,13 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
 
         // Return pooled Header[] arrays from parsed records before returning Record[] to pool.
         // Records with headers rent Header[] from ArrayPool<Header> in Record.Read().
-        var parsedRecords = _parsedRecords;
+        Record[]? parsedRecords = _parsedRecords;
         _parsedRecords = null;
         if (parsedRecords is not null)
         {
-            for (var i = 0; i < _parsedCount; i++)
+            for (int i = 0; i < _parsedCount; i++)
             {
-                var headers = parsedRecords[i].Headers;
+                Header[]? headers = parsedRecords[i].Headers;
                 if (headers is not null)
                 {
                     // clearArray: true is intentional — Header.Value is ReadOnlyMemory<byte>
@@ -2415,13 +2415,13 @@ internal static class Crc32C
 
     private static uint[] GenerateTable()
     {
-        var table = new uint[SliceCount * TableSize];
+        uint[] table = new uint[SliceCount * TableSize];
         const uint polynomial = 0x82F63B78; // Reversed Castagnoli polynomial
 
-        for (var i = 0; i < TableSize; i++)
+        for (int i = 0; i < TableSize; i++)
         {
-            var crc = (uint)i;
-            for (var j = 0; j < 8; j++)
+            uint crc = (uint)i;
+            for (int j = 0; j < 8; j++)
             {
                 crc = (crc & 1) != 0 ? (crc >> 1) ^ polynomial : crc >> 1;
             }
@@ -2429,14 +2429,14 @@ internal static class Crc32C
             table[i] = crc;
         }
 
-        for (var slice = 1; slice < SliceCount; slice++)
+        for (int slice = 1; slice < SliceCount; slice++)
         {
-            var previousOffset = (slice - 1) * TableSize;
-            var currentOffset = slice * TableSize;
+            int previousOffset = (slice - 1) * TableSize;
+            int currentOffset = slice * TableSize;
 
-            for (var i = 0; i < TableSize; i++)
+            for (int i = 0; i < TableSize; i++)
             {
-                var crc = table[previousOffset + i];
+                uint crc = table[previousOffset + i];
                 table[currentOffset + i] = table[(int)(crc & 0xFF)] ^ (crc >> 8);
             }
         }
@@ -2469,8 +2469,8 @@ internal static class Crc32C
             return Compute(data.First.Span);
         }
 
-        var crc = 0u;
-        foreach (var segment in data)
+        uint crc = 0u;
+        foreach (ReadOnlyMemory<byte> segment in data)
         {
             crc = Combine(crc, Compute(segment.Span), segment.Length);
         }
@@ -2520,16 +2520,16 @@ internal static class Crc32C
             return ComputeHardwareX86Scalar(data);
         }
 
-        var crc = 0xFFFFFFFFu;
-        var offset = 0;
+        uint crc = 0xFFFFFFFFu;
+        int offset = 0;
 
         while (offset + HardwareParallelBlockSize <= data.Length)
         {
-            var crc0 = crc;
-            var crc1 = 0u;
-            var crc2 = 0u;
+            uint crc0 = crc;
+            uint crc1 = 0u;
+            uint crc2 = 0u;
 
-            for (var i = 0; i < HardwareParallelChunkSize; i += 8)
+            for (int i = 0; i < HardwareParallelChunkSize; i += 8)
             {
                 crc0 = (uint)Sse42.X64.Crc32(
                     crc0,
@@ -2554,16 +2554,16 @@ internal static class Crc32C
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static uint ComputeHardwareX86Medium(ReadOnlySpan<byte> data)
     {
-        var crc = 0xFFFFFFFFu;
-        var offset = 0;
+        uint crc = 0xFFFFFFFFu;
+        int offset = 0;
 
         while (offset + HardwareMediumParallelBlockSize <= data.Length)
         {
-            var crc0 = crc;
-            var crc1 = 0u;
-            var crc2 = 0u;
+            uint crc0 = crc;
+            uint crc1 = 0u;
+            uint crc2 = 0u;
 
-            for (var i = 0; i < HardwareMediumParallelChunkSize; i += 8)
+            for (int i = 0; i < HardwareMediumParallelChunkSize; i += 8)
             {
                 crc0 = (uint)Sse42.X64.Crc32(
                     crc0,
@@ -2590,16 +2590,16 @@ internal static class Crc32C
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static uint ComputeHardwareX86Large(ReadOnlySpan<byte> data)
     {
-        var crc = 0xFFFFFFFFu;
-        var offset = 0;
+        uint crc = 0xFFFFFFFFu;
+        int offset = 0;
 
         while (offset + HardwareLargeParallelBlockSize <= data.Length)
         {
-            var crc0 = crc;
-            var crc1 = 0u;
-            var crc2 = 0u;
+            uint crc0 = crc;
+            uint crc1 = 0u;
+            uint crc2 = 0u;
 
-            for (var i = 0; i < HardwareLargeParallelChunkSize; i += 8)
+            for (int i = 0; i < HardwareLargeParallelChunkSize; i += 8)
             {
                 crc0 = (uint)Sse42.X64.Crc32(
                     crc0,
@@ -2626,7 +2626,7 @@ internal static class Crc32C
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint UpdateHardwareX86(ReadOnlySpan<byte> data, uint crc)
     {
-        var i = 0;
+        int i = 0;
 
         // Process 8 bytes at a time using 64-bit CRC instruction
         // Use BinaryPrimitives for consistent endianness (CRC32C operates on little-endian data)
@@ -2634,7 +2634,7 @@ internal static class Crc32C
         {
             while (i + 8 <= data.Length)
             {
-                var value = BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(i, 8));
+                ulong value = BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(i, 8));
                 crc = (uint)Sse42.X64.Crc32(crc, value);
                 i += 8;
             }
@@ -2643,7 +2643,7 @@ internal static class Crc32C
         // Process 4 bytes at a time
         while (i + 4 <= data.Length)
         {
-            var value = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(i, 4));
+            uint value = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(i, 4));
             crc = Sse42.Crc32(crc, value);
             i += 4;
         }
@@ -2683,16 +2683,16 @@ internal static class Crc32C
             return ComputeHardwareArmScalar(data);
         }
 
-        var crc = 0xFFFFFFFFu;
-        var offset = 0;
+        uint crc = 0xFFFFFFFFu;
+        int offset = 0;
 
         while (offset + HardwareParallelBlockSize <= data.Length)
         {
-            var crc0 = crc;
-            var crc1 = 0u;
-            var crc2 = 0u;
+            uint crc0 = crc;
+            uint crc1 = 0u;
+            uint crc2 = 0u;
 
-            for (var i = 0; i < HardwareParallelChunkSize; i += 8)
+            for (int i = 0; i < HardwareParallelChunkSize; i += 8)
             {
                 crc0 = ArmCrc32.Arm64.ComputeCrc32C(
                     crc0,
@@ -2715,14 +2715,14 @@ internal static class Crc32C
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint UpdateHardwareArm(ReadOnlySpan<byte> data, uint crc)
     {
-        var i = 0;
+        int i = 0;
 
         // Process 8 bytes at a time on Arm64 when available.
         if (ArmCrc32.Arm64.IsSupported)
         {
             while (i + 8 <= data.Length)
             {
-                var value = BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(i, 8));
+                ulong value = BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(i, 8));
                 crc = ArmCrc32.Arm64.ComputeCrc32C(crc, value);
                 i += 8;
             }
@@ -2731,7 +2731,7 @@ internal static class Crc32C
         // Process 4 bytes at a time.
         while (i + 4 <= data.Length)
         {
-            var value = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(i, 4));
+            uint value = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(i, 4));
             crc = ArmCrc32.ComputeCrc32C(crc, value);
             i += 4;
         }
@@ -2750,13 +2750,13 @@ internal static class Crc32C
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static uint ComputeSoftware(ReadOnlySpan<byte> data)
     {
-        var crc = 0xFFFFFFFFu;
-        var i = 0;
+        uint crc = 0xFFFFFFFFu;
+        int i = 0;
 
         while (i + 8 <= data.Length)
         {
             crc ^= BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(i, 4));
-            var next = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(i + 4, 4));
+            uint next = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(i + 4, 4));
 
             crc =
                 Table[(7 * TableSize) + (int)(crc & 0xFF)] ^
@@ -2782,9 +2782,9 @@ internal static class Crc32C
 
     private static uint[] CreateShiftOperator(int byteCount)
     {
-        var shift = new uint[32];
+        uint[] shift = new uint[32];
 
-        for (var bit = 0; bit < 32; bit++)
+        for (int bit = 0; bit < 32; bit++)
         {
             shift[bit] = ShiftCrc32CSlow(1u << bit, byteCount);
         }
@@ -2794,11 +2794,11 @@ internal static class Crc32C
 
     private static uint[][] CreateByteShiftPowerOperators()
     {
-        var operators = new uint[PositiveIntBitCount][];
+        uint[][] operators = new uint[PositiveIntBitCount][];
         operators[0] = CreateShiftOperator(1);
-        for (var bit = 1; bit < operators.Length; bit++)
+        for (int bit = 1; bit < operators.Length; bit++)
         {
-            var next = new uint[32];
+            uint[] next = new uint[32];
             SquareMatrix(next, operators[bit - 1]);
             operators[bit] = next;
         }
@@ -2809,8 +2809,8 @@ internal static class Crc32C
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint ShiftCrc32C(uint crc, uint[] shiftOperator)
     {
-        var shifted = 0u;
-        var bit = 0;
+        uint shifted = 0u;
+        int bit = 0;
 
         while (crc != 0)
         {
@@ -2833,7 +2833,7 @@ internal static class Crc32C
             return crc;
         }
 
-        var bit = 0;
+        int bit = 0;
         while (byteCount != 0)
         {
             if ((byteCount & 1) != 0)
@@ -2859,8 +2859,8 @@ internal static class Crc32C
         Span<uint> even = stackalloc uint[32];
 
         odd[0] = 0x82F63B78u;
-        var row = 1u;
-        for (var i = 1; i < 32; i++)
+        uint row = 1u;
+        for (int i = 1; i < 32; i++)
         {
             odd[i] = row;
             row <<= 1;
@@ -2869,7 +2869,7 @@ internal static class Crc32C
         SquareMatrix(even, odd);
         SquareMatrix(odd, even);
 
-        var length = byteCount;
+        int length = byteCount;
         do
         {
             SquareMatrix(even, odd);
@@ -2899,7 +2899,7 @@ internal static class Crc32C
 
     private static void SquareMatrix(Span<uint> square, ReadOnlySpan<uint> matrix)
     {
-        for (var i = 0; i < 32; i++)
+        for (int i = 0; i < 32; i++)
         {
             square[i] = MatrixTimes(matrix, matrix[i]);
         }
@@ -2907,8 +2907,8 @@ internal static class Crc32C
 
     private static uint MatrixTimes(ReadOnlySpan<uint> matrix, uint vector)
     {
-        var sum = 0u;
-        var index = 0;
+        uint sum = 0u;
+        int index = 0;
 
         while (vector != 0)
         {

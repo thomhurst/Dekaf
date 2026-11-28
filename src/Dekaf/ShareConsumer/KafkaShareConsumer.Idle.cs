@@ -14,8 +14,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var subscription = _subscriptionSnapshot;
-        var changed = _coordinator.GetAssignmentChangeTask();
+        HashSet<string> subscription = _subscriptionSnapshot;
+        Task changed = _coordinator.GetAssignmentChangeTask();
         // Register first, then recheck every condition that can end this idle period.
         // Cancellation affects this wait only; a later poll can reuse the same signal.
         if (HasPollStateChanged(subscription, observedAssignment))
@@ -31,20 +31,20 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var subscription = _subscriptionSnapshot;
-        var changed = _coordinator.GetAssignmentChangeTask();
+        HashSet<string> subscription = _subscriptionSnapshot;
+        Task changed = _coordinator.GetAssignmentChangeTask();
         if (HasPollStateChanged(subscription, observedAssignment))
         {
             return;
         }
 
-        using var retryCancellation = cancellationToken.CanBeCanceled
+        using CancellationTokenSource retryCancellation = cancellationToken.CanBeCanceled
             ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
             : new CancellationTokenSource();
         // Partitions backing off after fetch errors have leaders, so wait out their backoff
         // instead of returning to an empty fetch immediately.
-        var resumeDelayMs = GetPartitionFetchResumeDelayMs(observedAssignment);
-        var retry = resumeDelayMs > 0
+        int resumeDelayMs = GetPartitionFetchResumeDelayMs(observedAssignment);
+        ValueTask retry = resumeDelayMs > 0
             ? new ValueTask(Task.Delay(resumeDelayMs, retryCancellation.Token))
             : PrepareRequestRetryAsync(0, retryCancellation.Token, observedAssignment);
         if (retry.IsCompletedSuccessfully)
@@ -53,7 +53,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             return;
         }
 
-        var pending = retry.AsTask();
+        Task pending = retry.AsTask();
         try
         {
             if (await Task.WhenAny(pending, changed).ConfigureAwait(false) != pending)

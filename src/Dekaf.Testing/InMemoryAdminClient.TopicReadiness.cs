@@ -16,12 +16,12 @@ public sealed partial class InMemoryAdminClient : ITopicReadinessAdminClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(topicNames);
-        var timeoutMs = options?.TimeoutMs ?? WaitForTopicsOptions.DefaultTimeoutMs;
+        int timeoutMs = options?.TimeoutMs ?? WaitForTopicsOptions.DefaultTimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs, nameof(options));
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        var names = topicNames.Distinct(StringComparer.Ordinal).ToArray();
+        string[] names = topicNames.Distinct(StringComparer.Ordinal).ToArray();
         ValidateNames(names, nameof(topicNames), requireDistinct: false);
         if (names.Length == 0)
         {
@@ -62,7 +62,7 @@ public sealed partial class InMemoryAdminClient : ITopicReadinessAdminClient
 
     private string? FindMissingTopic(string[] names)
     {
-        foreach (var name in names)
+        foreach (string name in names)
         {
             if (!_cluster.TryGetTopicPartitionCount(name, out _))
             {

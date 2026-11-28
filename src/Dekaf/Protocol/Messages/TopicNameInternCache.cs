@@ -17,7 +17,7 @@ internal static class TopicNameInternCache
 
     public static string Intern(string topic)
     {
-        if (s_cache.TryGetValue(topic, out var cached))
+        if (s_cache.TryGetValue(topic, out string? cached))
         {
             return cached;
         }

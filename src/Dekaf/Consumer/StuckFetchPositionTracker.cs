@@ -15,7 +15,7 @@ internal sealed class StuckFetchPositionTracker
 
     public Errors.ConsumeException? ObserveEmptyParsedFetch(TopicPartition partition, long position)
     {
-        var observation = _observations.AddOrUpdate(
+        Observation observation = _observations.AddOrUpdate(
             partition,
             static (_, position) => new Observation(position, Count: 1),
             static (_, current, position) => current.Position == position

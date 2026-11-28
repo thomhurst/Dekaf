@@ -363,8 +363,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     // during joining, fencing, disposal, or an observed epoch/identity transition.
     internal string? CaptureTelemetryMemberId()
     {
-        var epoch = _generationId;
-        var memberId = _memberId;
+        int epoch = _generationId;
+        string? memberId = _memberId;
         return epoch > 0 && _state == CoordinatorState.Stable &&
             Volatile.Read(ref _disposed) == 0 && _generationId == epoch &&
             ReferenceEquals(memberId, _memberId)
@@ -380,7 +380,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     internal ConsumerGroupLiveness CaptureGroupLiveness(bool isStopped, bool hasConsumerGroup)
     {
-        var lastHeartbeatTimestamp = Volatile.Read(ref _lastSuccessfulHeartbeatTimestamp);
+        long lastHeartbeatTimestamp = Volatile.Read(ref _lastSuccessfulHeartbeatTimestamp);
         return new ConsumerGroupLiveness(
             HasConsumerGroup: hasConsumerGroup,
             IsJoined: hasConsumerGroup && _state == CoordinatorState.Stable,
@@ -394,8 +394,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     internal ConsumerGroupStatus CaptureGroupStatus()
     {
-        var assignment = _assignedPartitions;
-        var lastHeartbeatTimestamp = Volatile.Read(ref _lastSuccessfulHeartbeatTimestamp);
+        HashSet<TopicPartition> assignment = _assignedPartitions;
+        long lastHeartbeatTimestamp = Volatile.Read(ref _lastSuccessfulHeartbeatTimestamp);
         return new ConsumerGroupStatus
         {
             HasConsumerGroup = true,
@@ -431,7 +431,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     private async ValueTask ExpireAndRecordPollAsync(CancellationToken cancellationToken)
     {
-        var expiration = await TryExpireMaxPollIntervalAsync(cancellationToken).ConfigureAwait(false);
+        (bool Expired, IReadOnlyList<TopicPartition>? Lost) expiration = await TryExpireMaxPollIntervalAsync(cancellationToken).ConfigureAwait(false);
         if (expiration.Expired)
         {
             await CompleteMaxPollExpirationAsync(expiration.Lost).ConfigureAwait(false);
@@ -531,7 +531,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     {
         Interlocked.Increment(ref _joinStateVersion);
         Interlocked.Increment(ref _membershipVersion);
-        var previous = t_publishingCoordinator;
+        ConsumerCoordinator? previous = t_publishingCoordinator;
         t_publishingCoordinator = this;
         return new MembershipChangeScope(this, previous);
     }
@@ -598,15 +598,15 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     HashSet<TopicPartition>? revoked = null;
                     Dictionary<TopicPartition, long>? sequences = null;
                     Dictionary<TopicPartition, long>? generations = null;
-                    while (_revokedPartitionsSinceLastSync.TryDequeue(out var entry))
+                    while (_revokedPartitionsSinceLastSync.TryDequeue(out (TopicPartition Partition, long Generation) entry))
                     {
-                        var partition = entry.Partition;
+                        TopicPartition partition = entry.Partition;
                         (revoked ??= []).Add(partition);
                         generations ??= [];
-                        generations[partition] = generations.TryGetValue(partition, out var drained)
+                        generations[partition] = generations.TryGetValue(partition, out long drained)
                             ? Math.Max(drained, entry.Generation)
                             : entry.Generation;
-                        if (_enqueuedRevocationSequences.TryGetValue(partition, out var sequence))
+                        if (_enqueuedRevocationSequences.TryGetValue(partition, out long sequence))
                         {
                             // Handed to the owner, which keeps it until an acknowledged sync covers it.
                             _enqueuedRevocationSequences.Remove(partition);
@@ -645,11 +645,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     {
         lock (_assignmentStateLock)
         {
-            var generations = DrainedRevocationGenerations;
-            foreach (var partition in revoked)
+            IReadOnlyDictionary<TopicPartition, long>? generations = DrainedRevocationGenerations;
+            foreach (TopicPartition partition in revoked)
             {
                 _revokedPartitionsSinceLastSync.Enqueue(
-                    (partition, generations is not null && generations.TryGetValue(partition, out var generation) ? generation : 0));
+                    (partition, generations is not null && generations.TryGetValue(partition, out long generation) ? generation : 0));
             }
         }
     }
@@ -674,7 +674,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             }
 
             HashSet<TopicPartition>? remaining = null;
-            foreach (var partition in initializedPartitions)
+            foreach (TopicPartition partition in initializedPartitions)
             {
                 if (!_newlyExpandedPartitions.Contains(partition))
                 {
@@ -796,12 +796,12 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// </param>
     private void EnqueueRevokedPartitions(IEnumerable<TopicPartition> revoked, long generation, long revocationSequence = 0)
     {
-        foreach (var partition in revoked)
+        foreach (TopicPartition partition in revoked)
         {
             if (revocationSequence > 0)
             {
                 _enqueuedRevocationSequences[partition] =
-                    _enqueuedRevocationSequences.TryGetValue(partition, out var current)
+                    _enqueuedRevocationSequences.TryGetValue(partition, out long current)
                         ? Math.Max(current, revocationSequence)
                         : revocationSequence;
             }
@@ -817,7 +817,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// </summary>
     internal void PruneRevocationSequence(TopicPartition partition, long coveredSequence)
     {
-        if (_lastPartitionRevocationSequences.TryGetValue(partition, out var last) && last <= coveredSequence)
+        if (_lastPartitionRevocationSequences.TryGetValue(partition, out long last) && last <= coveredSequence)
         {
             // Conditional on the value read, so a newer revocation recorded meanwhile is kept.
             ((ICollection<KeyValuePair<TopicPartition, long>>)_lastPartitionRevocationSequences).Remove(
@@ -828,7 +828,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// <summary>The latest revocation sequence of <paramref name="partition"/>, 0 if never revoked.</summary>
     internal long GetLastRevocationSequence(TopicPartition partition)
     {
-        return _lastPartitionRevocationSequences.TryGetValue(partition, out var sequence) ? sequence : 0;
+        return _lastPartitionRevocationSequences.TryGetValue(partition, out long sequence) ? sequence : 0;
     }
 
     internal IDisposable RegisterRuntimeRebalanceListener(IRebalanceListener listener)
@@ -866,9 +866,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private static void RemoveEmptyTopicGroups<TItem>(Dictionary<string, List<TItem>> topicGroups)
     {
         string[]? emptyTopics = null;
-        var emptyTopicCount = 0;
+        int emptyTopicCount = 0;
 
-        foreach (var kvp in topicGroups)
+        foreach (KeyValuePair<string, List<TItem>> kvp in topicGroups)
         {
             if (kvp.Value.Count != 0)
             {
@@ -884,7 +884,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             return;
         }
 
-        for (var i = 0; i < emptyTopicCount; i++)
+        for (int i = 0; i < emptyTopicCount; i++)
         {
             topicGroups.Remove(emptyTopics[i]);
         }
@@ -910,7 +910,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// </summary>
     internal ValueTask WaitForAssignmentCallbacksAsync(CancellationToken cancellationToken)
     {
-        var pending = Volatile.Read(ref _pendingAssignmentCallbacks);
+        Task pending = Volatile.Read(ref _pendingAssignmentCallbacks);
         return pending.IsCompleted || IsInsideOwnRebalanceCallback()
             ? default
             : new ValueTask(pending.WaitAsync(cancellationToken));
@@ -983,7 +983,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
             // A leave started from inside a rebalance callback must not inherit the callback's
             // drain scope, or it would skip the callbacks it has to deliver.
-            var restoreFlow = !ExecutionContext.IsFlowSuppressed();
+            bool restoreFlow = !ExecutionContext.IsFlowSuppressed();
             AsyncFlowControl flowControl = default;
             if (restoreFlow)
             {
@@ -1045,7 +1045,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             return default;
         }
 
-        var pendingLeave = Volatile.Read(ref _pendingLeave);
+        Task pendingLeave = Volatile.Read(ref _pendingLeave);
         return pendingLeave.IsCompleted
             ? default
             : new ValueTask(pendingLeave.WaitAsync(cancellationToken));
@@ -1079,7 +1079,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             return false;
         }
 
-        var pendingLeave = Volatile.Read(ref _pendingLeave);
+        Task pendingLeave = Volatile.Read(ref _pendingLeave);
         if (pendingLeave.IsCompleted)
         {
             return true;
@@ -1179,7 +1179,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
         lock (_assignmentStateLock)
         {
-            var owned = _assignedPartitions;
+            HashSet<TopicPartition> owned = _assignedPartitions;
             _assignedPartitions = [];
             _newlyExpandedPartitions = [];
             _unresolvedAssignment = null;
@@ -1279,7 +1279,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
             // The steady poll path: one snapshot read and, with the owner passing the same topics
             // set it sent, a reference comparison.
-            var subscription = _subscriptionState;
+            SubscriptionState subscription = _subscriptionState;
             if (SubscriptionMatches(subscription, topics, subscribedTopicRegex))
             {
                 // Same topics, possibly read at a newer generation: requests now answer it.
@@ -1293,7 +1293,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
             if (subscribedTopicRegex is not null)
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
                     _coordinatorId, _getCoordinationConnectionIndex(), cancellationToken).ConfigureAwait(false);
                 EnsureServerSideRegexSupported(connectionLease.Connection, subscribedTopicRegex);
             }
@@ -1373,7 +1373,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     private void ThrowIfFatalHeartbeatException()
     {
-        var exception = Interlocked.Exchange(ref _fatalHeartbeatException, null);
+        Errors.KafkaException? exception = Interlocked.Exchange(ref _fatalHeartbeatException, null);
         if (exception is not null)
         {
             throw exception;
@@ -1392,7 +1392,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             return false;
         }
 
-        foreach (var topic in next)
+        foreach (string topic in next)
         {
             if (!current.Contains(topic))
             {
@@ -1412,8 +1412,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private (int Generation, bool Changed, string? Regex, StringSet? Topics, int Version, int LastSent)
         ReadSubscriptionForRequest()
     {
-        var lastSent = Volatile.Read(ref _lastSentSubscriptionVersion);
-        var state = _subscriptionState;
+        int lastSent = Volatile.Read(ref _lastSentSubscriptionVersion);
+        SubscriptionState state = _subscriptionState;
         return (state.Generation, lastSent != state.Version, state.Regex, state.Topics, state.Version, lastSent);
     }
 
@@ -1438,7 +1438,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     internal (int Generation, bool Changed, StringSet? Topics) ReadSubscriptionForRequestForTest()
     {
-        var (generation, changed, _, topics, _, _) = ReadSubscriptionForRequest();
+        (int generation, bool changed, _, StringSet? topics, _, _) = ReadSubscriptionForRequest();
         return (generation, changed, topics);
     }
 
@@ -1462,19 +1462,19 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     {
         while (true)
         {
-            var current = _subscriptionState;
+            SubscriptionState current = _subscriptionState;
             if (subscriptionGeneration < current.Generation)
             {
                 return;
             }
 
-            var matches = SubscriptionMatches(current, topics, subscribedTopicRegex);
+            bool matches = SubscriptionMatches(current, topics, subscribedTopicRegex);
             if (matches && subscriptionGeneration == current.Generation)
             {
                 return;
             }
 
-            var next = matches
+            SubscriptionState next = matches
                 ? new SubscriptionState(current.Topics, current.Regex, subscriptionGeneration, current.Version)
                 : new SubscriptionState(topics, subscribedTopicRegex, subscriptionGeneration, current.Version + 1);
             if (ReferenceEquals(Interlocked.CompareExchange(ref _subscriptionState, next, current), current))
@@ -1496,7 +1496,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     private async ValueTask FindCoordinatorCoreAsync(bool retryOnFailure, CancellationToken cancellationToken)
     {
-        var brokers = _metadataManager.Metadata.GetBrokers();
+        IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
         if (brokers.Count == 0 && retryOnFailure)
         {
             // A graceful broker shutdown can publish an empty broker list. Refresh from
@@ -1523,33 +1523,33 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         };
 
         // Retry loop for transient errors (CoordinatorNotAvailable, CoordinatorLoadInProgress)
-        var maxRetries = retryOnFailure ? 5 : 1;
-        var cursor = Volatile.Read(ref _coordinatorLookupCursor);
-        var failedLookups = 0;
+        int maxRetries = retryOnFailure ? 5 : 1;
+        int cursor = Volatile.Read(ref _coordinatorLookupCursor);
+        int failedLookups = 0;
 
-        for (var attempt = 0; attempt < maxRetries; attempt++)
+        for (int attempt = 0; attempt < maxRetries; attempt++)
         {
             try
             {
                 // Cycle through brokers on retries to avoid wasting all attempts on one
                 // unavailable broker. The cursor outlives this call, so the next lookup starts
                 // at the broker that answered instead of at a dead first broker again.
-                var broker = brokers[(int)((uint)(cursor + attempt) % (uint)brokers.Count)];
-                using var connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
+                BrokerNode broker = brokers[(int)((uint)(cursor + attempt) % (uint)brokers.Count)];
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
                     broker.NodeId,
                     _getCoordinationConnectionIndex(),
                     cancellationToken)
                     .ConfigureAwait(false);
-                var connection = connectionLease.Connection;
+                IKafkaConnection connection = connectionLease.Connection;
 
                 // Use negotiated API version
-                var findCoordinatorVersion = _metadataManager.GetNegotiatedApiVersion(
+                short findCoordinatorVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     ApiKey.FindCoordinator,
                     FindCoordinatorRequest.LowestSupportedVersion,
                     FindCoordinatorRequest.HighestSupportedVersion);
 
-                var response = await connection.SendWithClientTelemetryAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
+                FindCoordinatorResponse response = await connection.SendWithClientTelemetryAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                     request,
                     findCoordinatorVersion, TelemetryMetricCollector,
                     cancellationToken).ConfigureAwait(false);
@@ -1561,11 +1561,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     { GroupId = _options.GroupId };
                 }
 
-                var coordinator = response.Coordinators[0];
-                var errorCode = coordinator.ErrorCode;
-                var nodeId = coordinator.NodeId;
-                var host = coordinator.Host;
-                var port = coordinator.Port;
+                Coordinator coordinator = response.Coordinators[0];
+                ErrorCode errorCode = coordinator.ErrorCode;
+                int nodeId = coordinator.NodeId;
+                string host = coordinator.Host;
+                int port = coordinator.Port;
 
                 // Retry on transient coordinator errors
                 if (errorCode == ErrorCode.CoordinatorNotAvailable ||
@@ -1576,7 +1576,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                         break;
                     }
 
-                    var retryDelayMs = CalculateRequestRetryBackoff(attempt + 1);
+                    int retryDelayMs = CalculateRequestRetryBackoff(attempt + 1);
                     LogCoordinatorNotAvailableRetry(attempt + 1, maxRetries, retryDelayMs);
 
                     await Task.Delay(retryDelayMs, cancellationToken).ConfigureAwait(false);
@@ -1628,14 +1628,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 {
                     await RetryHelper.RefreshMetadataForRetryAsync(_metadataManager, cancellationToken)
                         .ConfigureAwait(false);
-                    var refreshedBrokers = _metadataManager.Metadata.GetBrokers();
+                    IReadOnlyList<BrokerNode> refreshedBrokers = _metadataManager.Metadata.GetBrokers();
                     if (refreshedBrokers.Count > 0)
                     {
                         brokers = refreshedBrokers;
                     }
                 }
 
-                var retryDelayMs = CalculateRequestRetryBackoff(attempt + 1);
+                int retryDelayMs = CalculateRequestRetryBackoff(attempt + 1);
                 LogCoordinatorNotAvailableRetry(attempt + 1, maxRetries, retryDelayMs);
                 await Task.Delay(retryDelayMs, cancellationToken).ConfigureAwait(false);
             }
@@ -1669,7 +1669,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         TimeSpan elapsed,
         TimeSpan rebalanceTimeout)
     {
-        var remaining = rebalanceTimeout - elapsed;
+        TimeSpan remaining = rebalanceTimeout - elapsed;
         return remaining <= TimeSpan.Zero
             ? TimeSpan.Zero
             : TimeSpan.FromMilliseconds(Math.Min(retryDelayMs, remaining.TotalMilliseconds));
@@ -1826,13 +1826,13 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // one that completes is recorded, so a retry after cancellation resumes at the interrupted
         // listener. Configured listeners are fixed and the runtime listener is last, so a
         // listener's position is stable across retries.
-        var completed = progress?.ListenersCompleted ?? 0;
-        var position = 0;
+        int completed = progress?.ListenersCompleted ?? 0;
+        int position = 0;
 
-        var configuredListener = _rebalanceListener;
+        IRebalanceListener? configuredListener = _rebalanceListener;
         if (configuredListener is not null && position++ >= completed)
         {
-            var context = BeginAssignedCallback(assignedCallback);
+            AssignedCallbackContext? context = BeginAssignedCallback(assignedCallback);
             try
             {
                 await InvokeRebalanceListenerAsync(
@@ -1850,10 +1850,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             progress?.ListenersCompleted = position;
         }
 
-        var consumerAwareListener = _consumerAwareRebalanceListener;
+        IConsumerAwareRebalanceListener? consumerAwareListener = _consumerAwareRebalanceListener;
         if (consumerAwareListener is not null && position++ >= completed)
         {
-            var context = BeginAssignedCallback(assignedCallback);
+            AssignedCallbackContext? context = BeginAssignedCallback(assignedCallback);
             try
             {
                 await InvokeConsumerAwareRebalanceListenerAsync(
@@ -1878,17 +1878,17 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             progress?.ListenersCompleted = position;
         }
 
-        var additionalListeners = _additionalRebalanceListeners;
+        IRebalanceListener[]? additionalListeners = _additionalRebalanceListeners;
         if (additionalListeners is not null)
         {
-            for (var index = 0; index < additionalListeners.Length; index++)
+            for (int index = 0; index < additionalListeners.Length; index++)
             {
                 if (position++ < completed)
                 {
                     continue;
                 }
 
-                var context = BeginAssignedCallback(assignedCallback);
+                AssignedCallbackContext? context = BeginAssignedCallback(assignedCallback);
                 try
                 {
                     await InvokeRebalanceListenerAsync(
@@ -1907,10 +1907,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             }
         }
 
-        var runtimeListener = Volatile.Read(ref _runtimeRebalanceListener);
+        IRebalanceListener? runtimeListener = Volatile.Read(ref _runtimeRebalanceListener);
         if (runtimeListener is not null && position++ >= completed)
         {
-            var context = BeginAssignedCallback(assignedCallback);
+            AssignedCallbackContext? context = BeginAssignedCallback(assignedCallback);
             try
             {
                 await InvokeRebalanceListenerAsync(
@@ -2129,7 +2129,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             return;
         }
 
-        foreach (var pending in _pendingRebalanceCallbacks)
+        foreach (PendingRebalanceCallback pending in _pendingRebalanceCallbacks)
         {
             if (Volatile.Read(ref pending.PollVisibility) != 0)
             {
@@ -2172,7 +2172,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         {
             // A join publication is a short synchronous section under the state lock, so waiting
             // it out is brief. Nothing on the poll path reads this; a commit reads it once.
-            var version = Volatile.Read(ref _membershipVersion);
+            int version = Volatile.Read(ref _membershipVersion);
             if ((version & 1) == 0)
             {
                 return version;
@@ -2187,7 +2187,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 return version - 1;
             }
 
-            var waitStarted = Stopwatch.GetTimestamp();
+            long waitStarted = Stopwatch.GetTimestamp();
             var spinner = new SpinWait();
             while (((version = Volatile.Read(ref _membershipVersion)) & 1) != 0)
             {
@@ -2262,7 +2262,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     await FindCoordinatorAsync(cancellationToken).ConfigureAwait(false);
                 }
 
-                var coordinatorId = _coordinatorId;
+                int coordinatorId = _coordinatorId;
                 if (coordinatorId < 0)
                 {
                     throw new Errors.GroupException(
@@ -2273,14 +2273,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     };
                 }
 
-                using var connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
                     coordinatorId,
                     _getCoordinationConnectionIndex(),
                     cancellationToken)
                     .ConfigureAwait(false);
-                var connection = connectionLease.Connection;
+                IKafkaConnection connection = connectionLease.Connection;
 
-                var offsetCommitVersion = _metadataManager.GetNegotiatedApiVersion(
+                short offsetCommitVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     ApiKey.OffsetCommit,
                     OffsetCommitRequest.LowestSupportedVersion,
@@ -2288,14 +2288,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
                 // Group offsets by topic using pooled dictionary to avoid allocations
                 // Clear existing Lists before clearing the dictionary to reuse List instances
-                foreach (var list in _commitTopicGroups.Values)
+                foreach (List<OffsetCommitRequestPartition> list in _commitTopicGroups.Values)
                 {
                     list.Clear();
                 }
 
-                foreach (var offset in offsets)
+                foreach (TopicPartitionOffset offset in offsets)
                 {
-                    if (!_commitTopicGroups.TryGetValue(offset.Topic, out var partitions))
+                    if (!_commitTopicGroups.TryGetValue(offset.Topic, out List<OffsetCommitRequestPartition>? partitions))
                     {
                         partitions = [];
                         _commitTopicGroups[offset.Topic] = partitions;
@@ -2316,7 +2316,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     ? new OffsetTopicIdRequestMap(_metadataManager.Metadata, _commitTopicGroups.Count)
                     : null;
                 var topicOffsets = new List<OffsetCommitRequestTopic>(_commitTopicGroups.Count);
-                foreach (var kvp in _commitTopicGroups)
+                foreach (KeyValuePair<string, List<OffsetCommitRequestPartition>> kvp in _commitTopicGroups)
                 {
                     topicOffsets.Add(new OffsetCommitRequestTopic
                     {
@@ -2326,7 +2326,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     });
                 }
 
-                ReadCommitIdentity(membershipVersion, out var commitMemberId, out var commitMemberEpoch);
+                ReadCommitIdentity(membershipVersion, out string? commitMemberId, out int commitMemberEpoch);
                 if (ownershipMemberEpoch is { } ownershipEpoch)
                 {
                     commitMemberEpoch = ownershipEpoch;
@@ -2343,26 +2343,26 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
                 ThrowIfMaxPollIntervalExpired();
                 ThrowIfMembershipChangedSince(membershipVersion);
-                var response = await connection.SendWithClientTelemetryAsync<OffsetCommitRequest, OffsetCommitResponse>(
+                OffsetCommitResponse response = await connection.SendWithClientTelemetryAsync<OffsetCommitRequest, OffsetCommitResponse>(
                     request, offsetCommitVersion, TelemetryMetricCollector, cancellationToken).ConfigureAwait(false);
 
-                var responseSnapshot = topicIdMap?.CaptureResponseSnapshot();
+                ClusterMetadataSnapshot? responseSnapshot = topicIdMap?.CaptureResponseSnapshot();
 
                 // Check for errors
-                foreach (var topic in response.Topics)
+                foreach (OffsetCommitResponseTopic topic in response.Topics)
                 {
-                    var topicName = topicIdMap is null
+                    string topicName = topicIdMap is null
                         ? topic.Name
                         : topicIdMap.MatchResponseTopic(
                             topic.TopicId,
                             responseSnapshot!,
                             "OffsetCommit",
                             responseMismatchIsRetriable: false);
-                    foreach (var partition in topic.Partitions)
+                    foreach (OffsetCommitResponsePartition partition in topic.Partitions)
                     {
                         if (partition.ErrorCode != ErrorCode.None)
                         {
-                            var staleMemberEpoch = partition.ErrorCode == ErrorCode.StaleMemberEpoch;
+                            bool staleMemberEpoch = partition.ErrorCode == ErrorCode.StaleMemberEpoch;
                             if (staleMemberEpoch && ownershipMemberEpoch is not null)
                             {
                                 // The assignment changed after the caller decided ownership: retrying
@@ -2447,7 +2447,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private async ValueTask WaitForMemberEpochRefreshAsync(int staleEpoch, CancellationToken cancellationToken)
     {
         var maxWait = TimeSpan.FromMilliseconds(_heartbeatIntervalMs + 1_000);
-        var startedAt = Stopwatch.GetTimestamp();
+        long startedAt = Stopwatch.GetTimestamp();
         while (_generationId == staleEpoch
                && _state == CoordinatorState.Stable
                && Stopwatch.GetElapsedTime(startedAt) < maxWait)
@@ -2494,7 +2494,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         var configuredTimeout = TimeSpan.FromMilliseconds(_options.RequestTimeoutMs);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(configuredTimeout);
-        var operationToken = timeout.Token;
+        CancellationToken operationToken = timeout.Token;
         // The deadline can fire inside a later request pass rather than the unstable-offset wait,
         // so the timeout falls back to the unstable error the fetch was still waiting out.
         GroupException? unstableCause = null;
@@ -2505,10 +2505,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             // which is reused across calls to avoid allocations. The operation token bounds lock acquisition,
             // membership recovery, retry delay, and every network request to one aggregate deadline.
             await _fetchLock.WaitAsync(operationToken).ConfigureAwait(false);
-            var fetchLockHeld = true;
+            bool fetchLockHeld = true;
             try
             {
-                for (var unstableAttempts = 1; ; unstableAttempts++)
+                for (int unstableAttempts = 1; ; unstableAttempts++)
                 {
                     try
                     {
@@ -2521,7 +2521,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                 await FindCoordinatorCoreAsync(retryOnFailure, operationToken).ConfigureAwait(false);
                             }
 
-                            var coordinatorId = _coordinatorId;
+                            int coordinatorId = _coordinatorId;
                             if (coordinatorId < 0)
                             {
                                 throw new Errors.GroupException(
@@ -2532,14 +2532,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                 };
                             }
 
-                            using var connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
+                            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
                                 coordinatorId,
                                 _getCoordinationConnectionIndex(),
                                 operationToken)
                                 .ConfigureAwait(false);
-                            var connection = connectionLease.Connection;
+                            IKafkaConnection connection = connectionLease.Connection;
 
-                            var offsetFetchVersion = _metadataManager.GetNegotiatedApiVersion(
+                            short offsetFetchVersion = _metadataManager.GetNegotiatedApiVersion(
                                 connection,
                                 ApiKey.OffsetFetch,
                                 OffsetFetchRequest.LowestSupportedVersion,
@@ -2547,14 +2547,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
                             // Group partitions by topic using pooled dictionary to avoid allocations
                             // Clear existing Lists before clearing the dictionary to reuse List instances
-                            foreach (var list in _fetchTopicGroups.Values)
+                            foreach (List<int> list in _fetchTopicGroups.Values)
                             {
                                 list.Clear();
                             }
 
-                            foreach (var partition in partitions)
+                            foreach (TopicPartition partition in partitions)
                             {
-                                if (!_fetchTopicGroups.TryGetValue(partition.Topic, out var indexes))
+                                if (!_fetchTopicGroups.TryGetValue(partition.Topic, out List<int>? indexes))
                                 {
                                     indexes = [];
                                     _fetchTopicGroups[partition.Topic] = indexes;
@@ -2569,7 +2569,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                 ? new OffsetTopicIdRequestMap(_metadataManager.Metadata, _fetchTopicGroups.Count)
                                 : null;
                             var topicPartitions = new List<OffsetFetchRequestTopic>(_fetchTopicGroups.Count);
-                            foreach (var kvp in _fetchTopicGroups)
+                            foreach (KeyValuePair<string, List<int>> kvp in _fetchTopicGroups)
                             {
                                 topicPartitions.Add(new OffsetFetchRequestTopic
                                 {
@@ -2591,7 +2591,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                 // A member that is leaving (the owner unsubscribed or switched to manual
                                 // assignment) fetches as a non-member: the broker may already have
                                 // removed it, and its manual partitions need no membership.
-                                var leaving = Volatile.Read(ref _leaveRequested) != 0;
+                                bool leaving = Volatile.Read(ref _leaveRequested) != 0;
                                 memberId = leaving ? null : _memberId;
                                 memberEpoch = leaving ? -1 : _generationId;
                                 joinStateVersion = _joinStateVersion;
@@ -2620,12 +2620,12 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                 ]
                             };
 
-                            var response = await connection.SendWithClientTelemetryAsync<OffsetFetchRequest, OffsetFetchResponse>(
+                            OffsetFetchResponse response = await connection.SendWithClientTelemetryAsync<OffsetFetchRequest, OffsetFetchResponse>(
                                 request,
                                 offsetFetchVersion, TelemetryMetricCollector,
                                 operationToken).ConfigureAwait(false);
 
-                            var responseSnapshot = topicIdMap?.CaptureResponseSnapshot();
+                            ClusterMetadataSnapshot? responseSnapshot = topicIdMap?.CaptureResponseSnapshot();
 
                             // Check top-level error (v6-v7)
                             if (response.ErrorCode != ErrorCode.None)
@@ -2642,9 +2642,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                             // v6-v7: Topics field
                             if (response.Topics is not null)
                             {
-                                foreach (var topic in response.Topics)
+                                foreach (OffsetFetchResponseTopic topic in response.Topics)
                                 {
-                                    foreach (var partition in topic.Partitions)
+                                    foreach (OffsetFetchResponsePartition partition in topic.Partitions)
                                     {
                                         if (partition.ErrorCode != ErrorCode.None)
                                         {
@@ -2675,11 +2675,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                             // v8+: Groups field
                             if (response.Groups is not null)
                             {
-                                foreach (var group in response.Groups)
+                                foreach (OffsetFetchResponseGroup group in response.Groups)
                                 {
                                     if (group.ErrorCode != ErrorCode.None)
                                     {
-                                        var isRetriable = await HandleOffsetFetchMembershipErrorAsync(
+                                        bool isRetriable = await HandleOffsetFetchMembershipErrorAsync(
                                                 group.ErrorCode,
                                                 joinStateVersion).ConfigureAwait(false)
                                             || group.ErrorCode.IsRetriable();
@@ -2692,16 +2692,16 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                         };
                                     }
 
-                                    foreach (var topic in group.Topics)
+                                    foreach (OffsetFetchResponseTopic topic in group.Topics)
                                     {
-                                        var topicName = topicIdMap is null
+                                        string topicName = topicIdMap is null
                                             ? topic.Name
                                             : topicIdMap.MatchResponseTopic(
                                                 topic.TopicId,
                                                 responseSnapshot!,
                                                 "OffsetFetch",
                                                 responseMismatchIsRetriable: true);
-                                        foreach (var partition in topic.Partitions)
+                                        foreach (OffsetFetchResponsePartition partition in topic.Partitions)
                                         {
                                             if (partition.ErrorCode != ErrorCode.None)
                                             {
@@ -2802,7 +2802,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                         // (KIP-447). It can outlive the request retry count, so the fetch waits
                         // for stable offsets until the operation deadline, as Java's consumer does.
                         unstableCause = ex;
-                        var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                        int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                             _options.RetryBackoffMs,
                             _options.RetryBackoffMaxMs,
                             unstableAttempts);
@@ -2857,7 +2857,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     private async ValueTask RecoverOffsetFetchAsync(bool rejoinOnMembershipLoss, CancellationToken cancellationToken)
     {
-        var subscription = _subscriptionState;
+        SubscriptionState subscription = _subscriptionState;
         if (_state == CoordinatorState.Unjoined
             && subscription.Topics is { } subscribedTopics
             && Volatile.Read(ref _leaveRequested) == 0)
@@ -2934,7 +2934,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// </summary>
     private void ResetMemberState()
     {
-        using var change = BeginMembershipChange();
+        using MembershipChangeScope change = BeginMembershipChange();
         _memberId = null;
         _generationId = -1;
         _state = CoordinatorState.Unjoined;
@@ -2953,7 +2953,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     {
         // The version is odd from before the identity changes until the fence is complete, so a
         // commit can never pair the reset identity with the previous membership's version.
-        using var change = BeginMembershipChange();
+        using MembershipChangeScope change = BeginMembershipChange();
         Volatile.Write(ref _membershipFenced, 1);
         if (forgetMember)
         {
@@ -2966,7 +2966,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
 
         _state = CoordinatorState.Unjoined;
-        var lost = ClearAssignment();
+        IReadOnlyList<TopicPartition>? lost = ClearAssignment();
         if (lost is not null)
         {
             EnqueuePendingRebalanceCallback(new PendingRebalanceCallback
@@ -2982,9 +2982,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         _deferredHeartbeatAssignment = null;
         _deferredHeartbeatAssignmentStarted = -1;
         Volatile.Write(ref _heartbeatReconciliation, null);
-        var revoked = _assignedPartitions.Count != 0 ? _assignedPartitions.ToList() : null;
+        List<TopicPartition>? revoked = _assignedPartitions.Count != 0 ? _assignedPartitions.ToList() : null;
 
-        var (revocationSequence, revocationGeneration) = NotifyRevoking(revoked);
+        (long revocationSequence, long revocationGeneration) = NotifyRevoking(revoked);
 
         lock (_assignmentStateLock)
         {
@@ -3017,7 +3017,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         ConsumerHeartbeatResult result,
         CancellationToken cancellationToken)
     {
-        var rebalanceListenerLockHeld = false;
+        bool rebalanceListenerLockHeld = false;
         try
         {
             await _rebalanceListenerLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -3166,7 +3166,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         StrongBox<int>? sentJoinStateVersion,
         CancellationToken cancellationToken)
     {
-        var maxPollExpirationVersion = discardIfMembershipChanged
+        long maxPollExpirationVersion = discardIfMembershipChanged
             ? Volatile.Read(ref _maxPollExpirationVersion)
             : 0;
         int joinStateVersion;
@@ -3180,11 +3180,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         int requestSubscriptionGeneration;
         int sentSubscriptionVersion;
         int lastSentSubscriptionVersion;
-        using (var connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
+        using (KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
                    coordinatorId, _getCoordinationConnectionIndex(), cancellationToken)
                    .ConfigureAwait(false))
         {
-            var connection = connectionLease.Connection;
+            IKafkaConnection connection = connectionLease.Connection;
 
             if (discardIfMembershipChanged)
             {
@@ -3230,7 +3230,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
             EnsureServerSideRegexSupported(connection, _subscriptionState.Regex);
 
-            var version = _metadataManager.GetNegotiatedApiVersion(
+            short version = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 ApiKey.ConsumerGroupHeartbeat,
                 ConsumerGroupHeartbeatRequest.LowestSupportedVersion,
@@ -3245,19 +3245,19 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 _memberId = memberIdSnapshot = Guid.NewGuid().ToString();
             }
 
-            var memberId = memberIdSnapshot ?? string.Empty;
+            string memberId = memberIdSnapshot ?? string.Empty;
 
             // MemberEpoch: 0 for every join and rejoin, static or dynamic (the broker matches a
             // static member by its instance id, and treats -2 as a temporary static leave), or
             // the current epoch for steady-state heartbeats.
-            var memberEpoch = isInitial ? 0 : memberEpochSnapshot;
+            int memberEpoch = isInitial ? 0 : memberEpochSnapshot;
             fullRequestPendingSnapshot = Volatile.Read(ref _heartbeatFullRequestPending);
-            var fullRequest = isInitial || fullRequestPendingSnapshot != 0;
+            bool fullRequest = isInitial || fullRequestPendingSnapshot != 0;
 
             // On initial join, send empty array (owns nothing). null means "unchanged" in KIP-848
             // which is invalid when there's no previous state.
             assignmentVersion = Volatile.Read(ref _assignmentVersion);
-            var reconciliation = Volatile.Read(ref _heartbeatReconciliation);
+            PendingRebalanceCallback? reconciliation = Volatile.Read(ref _heartbeatReconciliation);
             if (!isInitial && reconciliation is not null &&
                 Volatile.Read(ref reconciliation.ReconciliationCompleted) == 0)
             {
@@ -3279,13 +3279,13 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             // of null ("unchanged"), which would leave the broker on the old subscription.
             // Always send topics on initial/re-join — KIP-848 requires SubscribedTopicNames to be
             // non-null when joining.
-            var (stamp, subscriptionChanged, currentSubscribedTopicRegex, currentSubscribedTopics, subscriptionVersion, lastSentVersion) =
+            (int stamp, bool subscriptionChanged, string? currentSubscribedTopicRegex, StringSet? currentSubscribedTopics, int subscriptionVersion, int lastSentVersion) =
                 ReadSubscriptionForRequest();
             requestSubscriptionGeneration = stamp;
             sentSubscriptionVersion = subscriptionVersion;
             lastSentSubscriptionVersion = lastSentVersion;
-            var subscriptionShouldBeSent = fullRequest || subscriptionChanged;
-            var subscribedTopics = subscriptionShouldBeSent ? currentSubscribedTopics?.ToList() : null;
+            bool subscriptionShouldBeSent = fullRequest || subscriptionChanged;
+            List<string>? subscribedTopics = subscriptionShouldBeSent ? currentSubscribedTopics?.ToList() : null;
             subscribedTopicRegex = subscriptionShouldBeSent && version >= 1
                 ? currentSubscribedTopicRegex ?? (isInitial ? null : string.Empty)
                 : null;
@@ -3353,12 +3353,12 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // under it with offsets taken for partitions the rejoin revoked. A resumed join still
         // advances the join state version, so a heartbeat response or fence for a request sent
         // before it is discarded.
-        var joinSucceeded = !discardIfMembershipChanged && response.ErrorCode == ErrorCode.None;
-        var publishingMembership = joinSucceeded &&
+        bool joinSucceeded = !discardIfMembershipChanged && response.ErrorCode == ErrorCode.None;
+        bool publishingMembership = joinSucceeded &&
             (isInitial ||
              response.MemberEpoch != memberEpochSnapshot ||
              (response.MemberId is { } joinedMemberId && joinedMemberId != memberIdSnapshot));
-        var membershipChange = publishingMembership ? BeginMembershipChange() : default;
+        MembershipChangeScope membershipChange = publishingMembership ? BeginMembershipChange() : default;
         if (joinSucceeded && !publishingMembership)
         {
             Interlocked.Increment(ref _joinStateVersion);
@@ -3373,7 +3373,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             HandleConsumerGroupHeartbeatError(response, subscribedTopicRegex);
         }
 
-        var assignmentProcessing = BeginAssignmentProcessing(response.Assignment);
+        AssignmentProcessingScope assignmentProcessing = BeginAssignmentProcessing(response.Assignment);
 
         if (!discardIfMembershipChanged)
         {
@@ -3402,8 +3402,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
         // Never wait for application callbacks on the heartbeat path. The listener lock still
         // serializes publication with callback delivery; targets arriving meanwhile are retained.
-        var rebalanceListenerLockHeld = false;
-        var rebalanceStarted = response.Assignment is not null
+        bool rebalanceListenerLockHeld = false;
+        long rebalanceStarted = response.Assignment is not null
             ? StandardTelemetryMetrics?.RebalanceStarted() ?? -1 : -1;
         ConsumerHeartbeatResult result = default;
         try
@@ -3430,8 +3430,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                         _deferredHeartbeatAssignmentStarted = rebalanceStarted;
                     }
 
-                    var canPublish = rebalanceListenerLockHeld && !HasQueuedRebalanceCallbacks();
-                    var assignment = canPublish ? _deferredHeartbeatAssignment : null;
+                    bool canPublish = rebalanceListenerLockHeld && !HasQueuedRebalanceCallbacks();
+                    ConsumerGroupHeartbeatAssignment? assignment = canPublish ? _deferredHeartbeatAssignment : null;
                     if (assignment is not null)
                     {
                         requestSubscriptionGeneration = _deferredHeartbeatAssignmentSubscriptionGeneration;
@@ -3655,9 +3655,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
 
         var byTopic = new Dictionary<string, List<int>>();
-        foreach (var tp in assignedPartitions)
+        foreach (TopicPartition tp in assignedPartitions)
         {
-            if (!byTopic.TryGetValue(tp.Topic, out var partitions))
+            if (!byTopic.TryGetValue(tp.Topic, out List<int>? partitions))
             {
                 partitions = [];
                 byTopic[tp.Topic] = partitions;
@@ -3667,9 +3667,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
 
         var result = new List<ConsumerGroupHeartbeatTopicPartitions>(byTopic.Count);
-        foreach (var (topicName, partitions) in byTopic)
+        foreach ((string? topicName, List<int>? partitions) in byTopic)
         {
-            var topicInfo = _metadataManager.Metadata.GetTopic(topicName);
+            TopicInfo? topicInfo = _metadataManager.Metadata.GetTopic(topicName);
             if (topicInfo is null || topicInfo.TopicId == Guid.Empty)
             {
                 continue;
@@ -3699,7 +3699,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             return _cachedOwnedTopicPartitions;
         }
 
-        var ownedTopicPartitions = _assignedPartitions.Count == 0
+        IReadOnlyList<ConsumerGroupHeartbeatTopicPartitions>? ownedTopicPartitions = _assignedPartitions.Count == 0
             ? []
             : BuildOwnedTopicPartitions(_assignedPartitions);
 
@@ -3721,7 +3721,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// </summary>
     private ConsumerGroupHeartbeatAssignment? GetPendingAssignmentToRetry()
     {
-        var pending = _unresolvedAssignment;
+        ConsumerGroupHeartbeatAssignment? pending = _unresolvedAssignment;
         if (pending is null)
         {
             return null;
@@ -3746,9 +3746,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         IReadOnlyList<ConsumerGroupHeartbeatTopicPartitions> topics)
     {
         var names = new Dictionary<Guid, string>(topics.Count);
-        for (var i = 0; i < topics.Count; i++)
+        for (int i = 0; i < topics.Count; i++)
         {
-            if (PendingAssignmentTopics.TryResolve(snapshot, resolvedNames, topics[i].TopicId, out var name))
+            if (PendingAssignmentTopics.TryResolve(snapshot, resolvedNames, topics[i].TopicId, out string? name))
             {
                 names[topics[i].TopicId] = name;
             }
@@ -3791,7 +3791,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     {
         var newAssignment = new HashSet<TopicPartition>();
         var newlyExpandedPartitions = new HashSet<TopicPartition>();
-        var retry = ReferenceEquals(assignment, _unresolvedAssignment);
+        bool retry = ReferenceEquals(assignment, _unresolvedAssignment);
         // A pending assignment answers the request that delivered it, not the one now replaying it.
         if (retry)
         {
@@ -3799,14 +3799,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
         // Resolve against one snapshot, recorded below: an update during processing makes the next
         // heartbeat process the assignment again.
-        var snapshot = _metadataManager.Metadata.CaptureSnapshot();
+        ClusterMetadataSnapshot snapshot = _metadataManager.Metadata.CaptureSnapshot();
         // A topic this pending assignment already resolved keeps its name if the snapshot drops it.
-        var resolvedNames = retry ? _unresolvedResolvedNames : null;
-        var unknownTopics = 0;
+        IReadOnlyDictionary<Guid, string>? resolvedNames = retry ? _unresolvedResolvedNames : null;
+        int unknownTopics = 0;
 
-        foreach (var tp in assignment.AssignedTopicPartitions)
+        foreach (ConsumerGroupHeartbeatTopicPartitions tp in assignment.AssignedTopicPartitions)
         {
-            if (!PendingAssignmentTopics.TryResolve(snapshot, resolvedNames, tp.TopicId, out var topicName))
+            if (!PendingAssignmentTopics.TryResolve(snapshot, resolvedNames, tp.TopicId, out string? topicName))
             {
                 // Warn once per assignment; the retries on later heartbeats stay quiet.
                 if (!retry)
@@ -3818,12 +3818,12 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 continue;
             }
 
-            foreach (var partition in tp.Partitions)
+            foreach (int partition in tp.Partitions)
             {
                 newAssignment.Add(new TopicPartition(topicName, partition));
             }
 
-            foreach (var partition in tp.NewPartitions)
+            foreach (int partition in tp.NewPartitions)
             {
                 newlyExpandedPartitions.Add(new TopicPartition(topicName, partition));
             }
@@ -3832,10 +3832,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // PendingTopicPartitions are NOT added — per KIP-848, these are still owned by
         // other members and must not be consumed until they appear in AssignedTopicPartitions.
 
-        var oldAssignment = _assignedPartitions;
+        HashSet<TopicPartition> oldAssignment = _assignedPartitions;
 
         List<TopicPartition>? revoked = null;
-        foreach (var partition in oldAssignment)
+        foreach (TopicPartition partition in oldAssignment)
         {
             if (!newAssignment.Contains(partition))
             {
@@ -3845,7 +3845,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
 
         List<TopicPartition>? assigned = null;
-        foreach (var partition in newAssignment)
+        foreach (TopicPartition partition in newAssignment)
         {
             if (!oldAssignment.Contains(partition))
             {
@@ -3854,7 +3854,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             }
         }
 
-        var changed = revoked is { Count: > 0 } || assigned is { Count: > 0 };
+        bool changed = revoked is { Count: > 0 } || assigned is { Count: > 0 };
         TaskCompletionSource<bool>? revocationCommitCompletion = null;
         if (revoked is { Count: > 0 }
             && _options.OffsetCommitMode == OffsetCommitMode.Auto
@@ -3864,14 +3864,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        var assignmentCallbacksCompletion = assigned is { Count: > 0 }
+        TaskCompletionSource<bool>? assignmentCallbacksCompletion = assigned is { Count: > 0 }
             ? new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
             : null;
 
-        var (revocationSequence, revocationGeneration) = NotifyRevoking(revoked);
+        (long revocationSequence, long revocationGeneration) = NotifyRevoking(revoked);
 
-        var classificationChanged = false;
-        var publishedSubscriptionGeneration = OutdatedSubscriptionGeneration;
+        bool classificationChanged = false;
+        int publishedSubscriptionGeneration = OutdatedSubscriptionGeneration;
         lock (_assignmentStateLock)
         {
             // Names and snapshot first: the volatile write of the assignment publishes them.
@@ -3889,7 +3889,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             // The heartbeat loop can acknowledge ownership before the poll loop initializes
             // positions. Retain prior classifications until that initialization explicitly
             // acknowledges them, while dropping partitions that are no longer assigned.
-            foreach (var partition in _newlyExpandedPartitions)
+            foreach (TopicPartition partition in _newlyExpandedPartitions)
             {
                 if (newAssignment.Contains(partition))
                 {
@@ -3980,12 +3980,12 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // While the owner's subscription has changed since the one this member answers (it
         // abandoned the group assignment), nothing it keeps can consult revocation sequences, and
         // nothing would ever acknowledge and prune them: they are not tracked.
-        var tracked = _subscriptionState.Generation == Volatile.Read(ref _subscriptionGeneration);
+        bool tracked = _subscriptionState.Generation == Volatile.Read(ref _subscriptionGeneration);
 
         // Recorded before the owner drops its pending seeks, so a callback that predates this
         // revocation can never stage a seek the owner keeps (see WasRevokedSince).
-        var sequence = Interlocked.Increment(ref _revocationSequence);
-        for (var i = 0; i < revoked.Count; i++)
+        long sequence = Interlocked.Increment(ref _revocationSequence);
+        for (int i = 0; i < revoked.Count; i++)
         {
             _partitionRevocationSequences.AddOrUpdate(
                 revoked[i],
@@ -4003,7 +4003,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
 
         PruneRevocationSequences();
-        var generation = PendingFetchData.NextFetchGeneration();
+        long generation = PendingFetchData.NextFetchGeneration();
         _onPartitionsRevokingAt?.Invoke(revoked, generation);
         _onPartitionsRevoking?.Invoke(revoked);
         return (tracked ? sequence : 0, generation);
@@ -4025,13 +4025,13 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
         lock (_pendingPublishLock)
         {
-            var threshold = Volatile.Read(ref _revocationSequence);
-            foreach (var pending in _pendingRebalanceCallbacks)
+            long threshold = Volatile.Read(ref _revocationSequence);
+            foreach (PendingRebalanceCallback pending in _pendingRebalanceCallbacks)
             {
                 threshold = Math.Min(threshold, pending.RevocationSequence);
             }
 
-            foreach (var entry in _partitionRevocationSequences)
+            foreach (KeyValuePair<TopicPartition, long> entry in _partitionRevocationSequences)
             {
                 // Conditional on the value, so a revocation recorded concurrently is kept.
                 if (entry.Value <= threshold)
@@ -4083,7 +4083,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// </summary>
     internal void RevokeAndReassignForTest(TopicPartition partition)
     {
-        var (revocationSequence, revocationGeneration) = NotifyRevoking([partition]);
+        (long revocationSequence, long revocationGeneration) = NotifyRevoking([partition]);
         lock (_assignmentStateLock)
         {
             Interlocked.Increment(ref _assignmentVersion);
@@ -4103,7 +4103,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// <summary>Queues one OnPartitionsAssigned notification per entry without delivering it.</summary>
     internal void QueueAssignedCallbacksForTest(params IReadOnlyList<TopicPartition>[] assignedSets)
     {
-        foreach (var assigned in assignedSets)
+        foreach (IReadOnlyList<TopicPartition> assigned in assignedSets)
         {
             EnqueuePendingRebalanceCallback(new PendingRebalanceCallback
             {
@@ -4137,7 +4137,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         return Volatile.Read(ref _leaveRequested) != 0
         || Volatile.Read(ref _leaveInProgress) != 0
         || Volatile.Read(ref _leaveRevocationSequence) > revocationSequence
-        || (_partitionRevocationSequences.TryGetValue(partition, out var revokedAt)
+        || (_partitionRevocationSequences.TryGetValue(partition, out long revokedAt)
             && revokedAt > revocationSequence);
     }
 
@@ -4181,14 +4181,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         long rebalanceStarted = -1;
         var rebalanceTimeout = TimeSpan.FromMilliseconds(_options.RebalanceTimeoutMs);
         Exception? lastJoinFailure = null;
-        var joinFailed = false;
+        bool joinFailed = false;
 
         // One attempt can outlast the rebalance timeout on its own: a coordinator lookup is five
         // connection attempts, each up to the connection-setup timeout against a broker that
         // black-holes packets. The deadline token bounds every attempt, not just the check
         // between attempts. Armed once the join actually starts.
         using var joinDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var joinToken = joinDeadline.Token;
+        CancellationToken joinToken = joinDeadline.Token;
 
         // Queued callbacks describe earlier assignments; deliver them while those are still
         // current, before the join publishes a newer one (a consumer-aware listener's scope is
@@ -4210,7 +4210,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 return;
             }
 
-            var expiredPollVersion = Volatile.Read(ref _maxPollExpiredAtPollVersion);
+            long expiredPollVersion = Volatile.Read(ref _maxPollExpiredAtPollVersion);
             if (expiredPollVersion >= 0)
             {
                 // Background prefetch also calls EnsureActiveGroup. Do not let it rejoin a
@@ -4227,9 +4227,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             }
 
             LogEnsureActiveGroupStarted(_options.GroupId!, _state);
-            var startedAt = Stopwatch.GetTimestamp();
+            long startedAt = Stopwatch.GetTimestamp();
             rebalanceStarted = startedAt;
-            var retryFailureCount = 0;
+            int retryFailureCount = 0;
             joinDeadline.CancelAfter(rebalanceTimeout);
 
             while (_state != CoordinatorState.Stable)
@@ -4254,7 +4254,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
                     // A heartbeat loop from the previous membership can still fail and invalidate
                     // the field after the lookup; join against the coordinator that was found.
-                    var coordinatorId = _coordinatorId;
+                    int coordinatorId = _coordinatorId;
                     if (coordinatorId < 0)
                     {
                         throw new Errors.GroupException(
@@ -4413,9 +4413,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         TimeSpan rebalanceTimeout,
         Exception? lastJoinFailure)
     {
-        var message =
+        string message =
             $"Failed to join group '{_options.GroupId}' within rebalance timeout ({_options.RebalanceTimeoutMs}ms)";
-        var elapsed = Stopwatch.GetElapsedTime(startedAt);
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(startedAt);
         return lastJoinFailure is null
             ? new KafkaTimeoutException(TimeoutKind.Rebalance, elapsed, rebalanceTimeout, message)
             : new KafkaTimeoutException(TimeoutKind.Rebalance, elapsed, rebalanceTimeout, message, lastJoinFailure);
@@ -4434,9 +4434,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     {
         // Consecutive transient failures (coordinator unreachable or moving). While nonzero the
         // loop re-discovers the coordinator itself and beats on the retry backoff.
-        var transientFailureCount = 0;
-        var heartbeatCoordinatorId = -1;
-        var completedCallbacks = Task.CompletedTask;
+        int transientFailureCount = 0;
+        int heartbeatCoordinatorId = -1;
+        Task completedCallbacks = Task.CompletedTask;
         // The join state version each request is built under; a fence it reports applies only
         // to that state. Allocated once per loop.
         var joinStateVersion = new StrongBox<int>(Volatile.Read(ref _joinStateVersion));
@@ -4448,7 +4448,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 // Task.Delay (not PeriodicTimer): the broker controls the interval via each response,
                 // and PeriodicTimer cannot change its period after construction. Wake at the
                 // max.poll deadline when it is sooner so eviction is not heartbeat-interval late.
-                var callbacks = Volatile.Read(ref _heartbeatRebalanceCallbacks);
+                Task callbacks = Volatile.Read(ref _heartbeatRebalanceCallbacks);
                 if (ReferenceEquals(callbacks, completedCallbacks))
                 {
                     await Task.Delay(GetConsumerProtocolHeartbeatDelay(transientFailureCount), cancellationToken)
@@ -4475,14 +4475,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     }
                 }
 
-                var callbackFailure = Interlocked.Exchange(ref _heartbeatCallbackFailure, null);
+                HeartbeatCallbackFailure? callbackFailure = Interlocked.Exchange(ref _heartbeatCallbackFailure, null);
                 if (callbackFailure is not null &&
                     callbackFailure.JoinStateVersion == Volatile.Read(ref _joinStateVersion))
                 {
                     ExceptionDispatchInfo.Capture(callbackFailure.Exception).Throw();
                 }
 
-                var expiration = await TryExpireMaxPollIntervalAsync(cancellationToken).ConfigureAwait(false);
+                (bool Expired, IReadOnlyList<TopicPartition>? Lost) expiration = await TryExpireMaxPollIntervalAsync(cancellationToken).ConfigureAwait(false);
                 if (expiration.Expired)
                 {
                     await CompleteMaxPollExpirationAsync(expiration.Lost).ConfigureAwait(false);
@@ -4620,7 +4620,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// </summary>
     private bool TryKeepHeartbeating(Exception exception, int heartbeatCoordinatorId)
     {
-        var transient = exception is Errors.GroupException groupException
+        bool transient = exception is Errors.GroupException groupException
             ? IsRetriableCoordinatorError(groupException.ErrorCode)
             : IsRetriableJoinFailure(exception);
         if (!transient)
@@ -4634,7 +4634,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             return false;
         }
 
-        var sinceLastSuccess = Stopwatch.GetElapsedTime(Volatile.Read(ref _lastSuccessfulHeartbeatTimestamp));
+        TimeSpan sinceLastSuccess = Stopwatch.GetElapsedTime(Volatile.Read(ref _lastSuccessfulHeartbeatTimestamp));
         if (sinceLastSuccess >= TimeSpan.FromMilliseconds(_options.SessionTimeoutMs))
         {
             return false;
@@ -4662,7 +4662,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             }
         }
 
-        var remaining = TimeSpan.FromMilliseconds(_options.MaxPollIntervalMs)
+        TimeSpan remaining = TimeSpan.FromMilliseconds(_options.MaxPollIntervalMs)
             - Stopwatch.GetElapsedTime(Volatile.Read(ref _lastPollTimestamp));
 
         if (remaining <= TimeSpan.Zero)
@@ -4690,8 +4690,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 return default;
             }
 
-            var pollVersion = Volatile.Read(ref _pollVersion);
-            var lastPollTimestamp = Volatile.Read(ref _lastPollTimestamp);
+            long pollVersion = Volatile.Read(ref _pollVersion);
+            long lastPollTimestamp = Volatile.Read(ref _lastPollTimestamp);
             if (Stopwatch.GetTimestamp() - lastPollTimestamp < _maxPollIntervalStopwatchTicks)
             {
                 return default;
@@ -4701,7 +4701,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             // EnsureActiveGroup, but only a new foreground poll increments this generation.
             Interlocked.Increment(ref _maxPollExpirationVersion);
             Volatile.Write(ref _maxPollExpiredAtPollVersion, pollVersion);
-            var lost = ClearAssignment();
+            IReadOnlyList<TopicPartition>? lost = ClearAssignment();
             // Queued under the state lock like a fence's loss, so it follows any callbacks
             // already queued and is delivered by the same ordered drain.
             if (lost is not null)
@@ -4796,7 +4796,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         s_drainScope.Value = scope;
         try
         {
-            while (_pendingRebalanceCallbacks.TryPeek(out var pending))
+            while (_pendingRebalanceCallbacks.TryPeek(out PendingRebalanceCallback? pending))
             {
                 ThrowIfCallbackDeliveryStopped(cancellationToken);
                 if (Volatile.Read(ref _leaveInProgress) != 0)
@@ -4810,7 +4810,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 }
                 else
                 {
-                    var deferred = pending.Deferred;
+                    ConsumerHeartbeatResult deferred = pending.Deferred;
                     if (!pending.RevokedDelivered)
                     {
                         if (deferred.Revoked is { Count: > 0 } revoked)
@@ -4954,7 +4954,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 return;
             }
 
-            foreach (var queued in _enqueuedRevocationSequences)
+            foreach (KeyValuePair<TopicPartition, long> queued in _enqueuedRevocationSequences)
             {
                 PruneRevocationSequence(queued.Key, queued.Value);
             }
@@ -4973,7 +4973,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// <summary>The generation a notification published now would carry.</summary>
     private int CurrentPublicationSubscriptionGeneration()
     {
-        var subscribed = _subscriptionState.Generation;
+        int subscribed = _subscriptionState.Generation;
         return subscribed == Volatile.Read(ref _subscriptionGeneration)
             ? subscribed
             : OutdatedSubscriptionGeneration;
@@ -5056,7 +5056,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // failed join or a leave must not hang on one). An abandoned drain keeps its entry queued
         // and the listener lock until the running callback returns, then stops: its token is
         // cancelled. Its outcome is still observed.
-        var drain = InvokePendingRebalanceCallbacksAsync(cancellationToken).AsTask();
+        Task drain = InvokePendingRebalanceCallbacksAsync(cancellationToken).AsTask();
         try
         {
             await drain.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -5185,10 +5185,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         KafkaRequestWriteContext? writeContext = null;
         try
         {
-            using var connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
                 _coordinatorId, _getCoordinationConnectionIndex(), cancellationToken)
                 .ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            IKafkaConnection connection = connectionLease.Connection;
 
             var request = new ConsumerGroupHeartbeatRequest
             {
@@ -5201,7 +5201,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 InstanceId = _options.GroupInstanceId,
             };
 
-            var version = _metadataManager.GetNegotiatedApiVersion(
+            short version = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 ApiKey.ConsumerGroupHeartbeat,
                 ConsumerGroupHeartbeatRequest.LowestSupportedVersion,
@@ -5299,7 +5299,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
         // An unsubscribe's leave still running finishes first, so the member is left once; it
         // usually leaves nothing for this one to do. Waited for only within this leave's budget.
-        var pendingLeave = Volatile.Read(ref _pendingLeave);
+        Task pendingLeave = Volatile.Read(ref _pendingLeave);
         if (!pendingLeave.IsCompleted)
         {
             try
@@ -5316,7 +5316,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // only until close is cancelled: after that, what is left of cancellationToken is the
         // grace for getting the leave onto the wire, and a callback delivered again would use it
         // up (or, when no leave can be sent, only delay close). They stay queued for disposal.
-        var callbackCancellationToken = responseCancellationToken.CanBeCanceled
+        CancellationToken callbackCancellationToken = responseCancellationToken.CanBeCanceled
             ? responseCancellationToken
             : cancellationToken;
 
@@ -5432,7 +5432,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         await _unresolvedRefresher.StopAsync().ConfigureAwait(false);
 
         // Revocation commits that will now never run must not hold up an assignment sync.
-        foreach (var pending in _pendingRebalanceCallbacks)
+        foreach (PendingRebalanceCallback pending in _pendingRebalanceCallbacks)
         {
             pending.Deferred.RevocationCommitCompletion?.TrySetResult(true);
             pending.Deferred.AssignmentCallbacksCompletion?.TrySetResult(true);

@@ -21,7 +21,7 @@ internal sealed class OffsetTopicIdRequestMap
 
     public Guid AddTopic(string topicName, string operation)
     {
-        if (!_requestSnapshot.Topics.TryGetValue(topicName, out var topic)
+        if (!_requestSnapshot.Topics.TryGetValue(topicName, out TopicInfo? topic)
             || topic.TopicId == Guid.Empty)
         {
             throw CreateUnknownTopicIdException(
@@ -43,16 +43,16 @@ internal sealed class OffsetTopicIdRequestMap
         string operation,
         bool responseMismatchIsRetriable)
     {
-        if (topicId == Guid.Empty || !_unmatchedTopics.Remove(topicId, out var topicName))
+        if (topicId == Guid.Empty || !_unmatchedTopics.Remove(topicId, out string? topicName))
         {
             throw CreateResponseMismatchException(
                 $"{operation} response contained an unknown, duplicate, or unrequested topic ID '{topicId}'",
                 responseMismatchIsRetriable);
         }
 
-        if (!responseSnapshot.Topics.TryGetValue(topicName, out var currentTopic)
+        if (!responseSnapshot.Topics.TryGetValue(topicName, out TopicInfo? currentTopic)
             || currentTopic.TopicId != topicId
-            || !responseSnapshot.TopicsById.TryGetValue(topicId, out var currentTopicById)
+            || !responseSnapshot.TopicsById.TryGetValue(topicId, out TopicInfo? currentTopicById)
             || !string.Equals(currentTopicById.Name, topicName, StringComparison.Ordinal))
         {
             throw CreateResponseMismatchException(

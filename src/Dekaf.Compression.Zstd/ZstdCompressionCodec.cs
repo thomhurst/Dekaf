@@ -50,27 +50,27 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
 
     public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
-        var compressor = GetCompressor(_compressionLevel);
+        Compressor compressor = GetCompressor(_compressionLevel);
 
-        var position = source.Start;
-        var remaining = source.Length;
+        SequencePosition position = source.Start;
+        long remaining = source.Length;
 
-        while (source.TryGet(ref position, out var segment))
+        while (source.TryGet(ref position, out ReadOnlyMemory<byte> segment))
         {
             remaining -= segment.Length;
-            var isFinalBlock = remaining == 0;
-            var sourceSpan = segment.Span;
+            bool isFinalBlock = remaining == 0;
+            ReadOnlySpan<byte> sourceSpan = segment.Span;
 
             // Process this segment
-            var outputSizeHint = 0;
+            int outputSizeHint = 0;
             while (sourceSpan.Length > 0)
             {
                 outputSizeHint = outputSizeHint == 0
                     ? Compressor.GetCompressBound(Math.Min(sourceSpan.Length, CompressionBlockSize))
                     : outputSizeHint;
-                var destSpan = destination.GetSpan(outputSizeHint);
+                Span<byte> destSpan = destination.GetSpan(outputSizeHint);
 
-                var status = compressor.WrapStream(sourceSpan, destSpan, out var bytesConsumed, out var bytesWritten, isFinalBlock: false);
+                OperationStatus status = compressor.WrapStream(sourceSpan, destSpan, out int bytesConsumed, out int bytesWritten, isFinalBlock: false);
                 destination.Advance(bytesWritten);
                 sourceSpan = sourceSpan[bytesConsumed..];
 
@@ -91,11 +91,11 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
             // On final segment, finalize the frame
             if (isFinalBlock)
             {
-                var flushSizeHint = 64;
+                int flushSizeHint = 64;
                 while (true)
                 {
-                    var destSpan = destination.GetSpan(flushSizeHint);
-                    var status = compressor.WrapStream(ReadOnlySpan<byte>.Empty, destSpan, out _, out var bytesWritten, isFinalBlock: true);
+                    Span<byte> destSpan = destination.GetSpan(flushSizeHint);
+                    OperationStatus status = compressor.WrapStream(ReadOnlySpan<byte>.Empty, destSpan, out _, out int bytesWritten, isFinalBlock: true);
                     destination.Advance(bytesWritten);
 
                     if (status == OperationStatus.Done)
@@ -119,19 +119,19 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
 
     public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
-        var decompressor = GetDecompressor();
+        Decompressor decompressor = GetDecompressor();
 
-        var position = source.Start;
+        SequencePosition position = source.Start;
 
-        while (source.TryGet(ref position, out var segment))
+        while (source.TryGet(ref position, out ReadOnlyMemory<byte> segment))
         {
-            var sourceSpan = segment.Span;
+            ReadOnlySpan<byte> sourceSpan = segment.Span;
 
             while (sourceSpan.Length > 0)
             {
-                var destSpan = destination.GetSpan(4096);
+                Span<byte> destSpan = destination.GetSpan(4096);
 
-                var status = decompressor.UnwrapStream(sourceSpan, destSpan, out var bytesConsumed, out var bytesWritten);
+                OperationStatus status = decompressor.UnwrapStream(sourceSpan, destSpan, out int bytesConsumed, out int bytesWritten);
                 destination.Advance(bytesWritten);
                 sourceSpan = sourceSpan[bytesConsumed..];
 
@@ -154,7 +154,7 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
 
     private static Compressor GetCompressor(int compressionLevel)
     {
-        var compressor = s_compressor;
+        Compressor? compressor = s_compressor;
         if (compressor is null || s_compressorLevel != compressionLevel)
         {
             compressor?.Dispose();
@@ -170,7 +170,7 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
 
     private static Decompressor GetDecompressor()
     {
-        var decompressor = s_decompressor;
+        Decompressor? decompressor = s_decompressor;
         if (decompressor is null)
         {
             decompressor = new Decompressor();
@@ -246,7 +246,7 @@ public static class ZstdCompressionExtensions
     /// <returns>The registry for fluent chaining.</returns>
     public static CompressionCodecRegistry AddZstdWithLevel(this CompressionCodecRegistry registry, int? compressionLevel = null)
     {
-        var level = compressionLevel ?? registry.DefaultCompressionLevel;
+        int? level = compressionLevel ?? registry.DefaultCompressionLevel;
 
         if (level.HasValue)
         {

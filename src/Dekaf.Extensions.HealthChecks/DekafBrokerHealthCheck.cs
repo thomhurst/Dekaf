@@ -32,14 +32,14 @@ public sealed class DekafBrokerHealthCheck : IHealthCheck
         HealthCheckContext context,
         CancellationToken cancellationToken = default)
     {
-        var failureStatus = context.GetFailureStatus();
+        HealthStatus failureStatus = context.GetFailureStatus();
 
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(_options.Timeout);
 
-            var cluster = await _adminClient.DescribeClusterAsync(timeoutCts.Token).ConfigureAwait(false);
+            ClusterDescription cluster = await _adminClient.DescribeClusterAsync(timeoutCts.Token).ConfigureAwait(false);
 
             var data = new Dictionary<string, object>
             {

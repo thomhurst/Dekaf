@@ -174,8 +174,8 @@ public sealed class ShareFetchRequestTopic
 
     public static ShareFetchRequestTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var topicId = reader.ReadUuid();
-        var partitions = reader.ReadCompactArray(
+        Guid topicId = reader.ReadUuid();
+        ShareFetchRequestPartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => ShareFetchRequestPartition.Read(ref r, v),
             version);
 
@@ -214,7 +214,7 @@ public sealed class ShareFetchRequestPartition
             }
 
             var batches = new ShareFetchAcknowledgementBatch[value.Count];
-            for (var index = 0; index < batches.Length; index++)
+            for (int index = 0; index < batches.Length; index++)
             {
                 batches[index] = CreateAcknowledgementBatch(value[index]);
             }
@@ -298,15 +298,15 @@ public sealed class ShareFetchRequestPartition
 
     public static ShareFetchRequestPartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
 
-        var partitionMaxBytes = 0;
+        int partitionMaxBytes = 0;
         if (version == 0)
         {
             partitionMaxBytes = reader.ReadInt32();
         }
 
-        var acknowledgementBatches = reader.ReadCompactArray(
+        ShareFetchAcknowledgementBatch[] acknowledgementBatches = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareFetchAcknowledgementBatch.Read(ref r));
 
         reader.SkipTaggedFields();
@@ -362,9 +362,9 @@ public sealed class ShareFetchAcknowledgementBatch
 
     public static ShareFetchAcknowledgementBatch Read(ref KafkaProtocolReader reader)
     {
-        var firstOffset = reader.ReadInt64();
-        var lastOffset = reader.ReadInt64();
-        var acknowledgeTypes = reader.ReadCompactArray(
+        long firstOffset = reader.ReadInt64();
+        long lastOffset = reader.ReadInt64();
+        byte[] acknowledgeTypes = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => (byte)r.ReadInt8());
 
         reader.SkipTaggedFields();
@@ -411,8 +411,8 @@ public sealed class ShareFetchForgottenTopic
 
     public static ShareFetchForgottenTopic Read(ref KafkaProtocolReader reader)
     {
-        var topicId = reader.ReadUuid();
-        var partitions = reader.ReadCompactArray(
+        Guid topicId = reader.ReadUuid();
+        int[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32());
 
         reader.SkipTaggedFields();

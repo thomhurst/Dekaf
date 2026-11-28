@@ -51,7 +51,7 @@ public static class StreamsServiceCollectionExtensions
             var topology = new StreamsBuilder(applicationId);
             buildTopology(provider, topology);
 
-            var streams = KafkaStreams.Create(topology.Build());
+            KafkaStreamsBuilder streams = KafkaStreams.Create(topology.Build());
             if (provider.GetService<ILoggerFactory>() is { } loggerFactory)
             {
                 streams.WithLoggerFactory(loggerFactory);
@@ -71,7 +71,7 @@ internal sealed class KafkaStreamsHostedService(IEnumerable<KafkaStreams> applic
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var runs = new List<Func<CancellationToken, Task>>();
-        foreach (var application in applications)
+        foreach (KafkaStreams application in applications)
         {
             runs.Add(application.RunAsync);
         }
@@ -93,12 +93,12 @@ internal sealed class KafkaStreamsHostedService(IEnumerable<KafkaStreams> applic
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var runs = new Task[applications.Count];
-        for (var i = 0; i < runs.Length; i++)
+        for (int i = 0; i < runs.Length; i++)
         {
             runs[i] = applications[i](stop.Token);
         }
 
-        var first = await Task.WhenAny(runs).ConfigureAwait(false);
+        Task first = await Task.WhenAny(runs).ConfigureAwait(false);
         await stop.CancelAsync().ConfigureAwait(false);
         await Task.WhenAll(runs).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await first.ConfigureAwait(false);

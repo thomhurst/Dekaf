@@ -92,18 +92,18 @@ internal static class OutboxMetrics
         // Collection is a cold exporter path. Group replicas by their configured logical
         // outbox name: ownership sums; whole-store backlog/age take max, avoiding duplicate counts.
         var groups = new Dictionary<string, Observation>(StringComparer.Ordinal);
-        foreach (var entry in States)
+        foreach (KeyValuePair<OutboxMetricState, byte> entry in States)
         {
-            var state = entry.Key;
-            groups.TryGetValue(state.Name, out var value);
+            OutboxMetricState state = entry.Key;
+            groups.TryGetValue(state.Name, out Observation value);
             value.OwnedBuckets += Volatile.Read(ref state.OwnedBuckets);
-            var pending = Volatile.Read(ref state.Pending);
+            OutboxPendingMetrics? pending = Volatile.Read(ref state.Pending);
             if (pending is not null)
             {
                 value.PendingCount = Math.Max(value.PendingCount ?? 0, pending.PendingCount);
                 if (pending.PendingCount > 0 && pending.OldestCreatedAtUtc is { } oldest)
                 {
-                    var age = Math.Max(0, (state.TimeProvider.GetUtcNow() - oldest).TotalSeconds);
+                    double age = Math.Max(0, (state.TimeProvider.GetUtcNow() - oldest).TotalSeconds);
                     value.OldestAge = Math.Max(value.OldestAge ?? 0, age);
                 }
             }
@@ -111,7 +111,7 @@ internal static class OutboxMetrics
             groups[state.Name] = value;
         }
 
-        foreach (var group in groups)
+        foreach (KeyValuePair<string, Observation> group in groups)
         {
             if (select(group.Value) is { } value)
             {

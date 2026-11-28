@@ -41,7 +41,7 @@ internal sealed class SchemaRegistryAuthenticationHandler : DelegatingHandler
         }
         else if (!string.IsNullOrEmpty(config.BasicAuthUserInfo))
         {
-            var authBytes = Encoding.UTF8.GetBytes(config.BasicAuthUserInfo);
+            byte[] authBytes = Encoding.UTF8.GetBytes(config.BasicAuthUserInfo);
             _staticAuthorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(authBytes));
         }
     }
@@ -52,7 +52,7 @@ internal sealed class SchemaRegistryAuthenticationHandler : DelegatingHandler
     {
         if (_customTokenAuthenticator is not null || _configuredTokenProvider is not null)
         {
-            var token = _customTokenAuthenticator is not null
+            ValueTask<OAuthBearerToken> token = _customTokenAuthenticator is not null
                 ? _customTokenAuthenticator.GetTokenAsync(cancellationToken)
                 : _configuredTokenProvider!(cancellationToken);
             if (!token.IsCompletedSuccessfully)
@@ -75,7 +75,7 @@ internal sealed class SchemaRegistryAuthenticationHandler : DelegatingHandler
         ValueTask<OAuthBearerToken> pendingToken,
         CancellationToken cancellationToken)
     {
-        var token = await pendingToken.ConfigureAwait(false);
+        OAuthBearerToken token = await pendingToken.ConfigureAwait(false);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.TokenValue);
         return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
     }

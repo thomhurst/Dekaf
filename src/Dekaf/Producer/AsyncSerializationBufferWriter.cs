@@ -31,7 +31,7 @@ internal sealed class AsyncSerializationBufferWriter : IBufferWriter<byte>
 
     public static AsyncSerializationBufferWriter Rent()
     {
-        var writer = t_cached;
+        AsyncSerializationBufferWriter? writer = t_cached;
         if (writer is not null)
         {
             t_cached = null;
@@ -134,16 +134,16 @@ internal sealed class AsyncSerializationBufferWriter : IBufferWriter<byte>
     private void Grow(int sizeHint)
     {
         // Clamp like DetachableBufferWriter.Grow so doubling can never overflow past Array.MaxLength.
-        var doubled = Math.Min((long)_buffer!.Length * 2, Array.MaxLength);
-        var required = Math.Min((long)_written + sizeHint, Array.MaxLength);
-        var newSize = (int)Math.Max(doubled, required);
+        long doubled = Math.Min((long)_buffer!.Length * 2, Array.MaxLength);
+        long required = Math.Min((long)_written + sizeHint, Array.MaxLength);
+        int newSize = (int)Math.Max(doubled, required);
 
         if (newSize <= _buffer.Length)
         {
             throw new InvalidOperationException("Cannot grow buffer: maximum size reached.");
         }
 
-        var newBuffer = ProducerDataPool.BytePool.Rent(newSize);
+        byte[] newBuffer = ProducerDataPool.BytePool.Rent(newSize);
         _buffer.AsSpan(0, _written).CopyTo(newBuffer);
         ProducerDataPool.BytePool.Return(_buffer, clearArray: false);
         _buffer = newBuffer;

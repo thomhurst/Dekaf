@@ -48,12 +48,12 @@ public sealed class DescribeClientQuotasResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = version >= 1;
-        var throttleTimeMs = reader.ReadInt32();
+        bool flexible = version >= 1;
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = ReadString(ref reader, flexible);
+        string? errorMessage = ReadString(ref reader, flexible);
 
-        var entries = flexible
+        DescribeClientQuotasResponseEntry[]? entries = flexible
             ? reader.ReadCompactNullableArray(
                 static (ref KafkaProtocolReader r, short v) => DescribeClientQuotasResponseEntry.Read(ref r, v),
                 version,
@@ -113,8 +113,8 @@ public sealed class DescribeClientQuotasResponseEntry
 
     public static DescribeClientQuotasResponseEntry Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = version >= 1;
-        var entity = flexible
+        bool flexible = version >= 1;
+        DescribeClientQuotasEntityData[] entity = flexible
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => DescribeClientQuotasEntityData.Read(ref r, v),
                 version,
@@ -126,7 +126,7 @@ public sealed class DescribeClientQuotasResponseEntry
                 minElementSize: 4,
                 maxCount: DescribeClientQuotasResponse.MaxEntityCount);
 
-        var values = flexible
+        DescribeClientQuotasValueData[] values = flexible
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => DescribeClientQuotasValueData.Read(ref r, v),
                 version,
@@ -174,9 +174,9 @@ public sealed class DescribeClientQuotasEntityData
 
     public static DescribeClientQuotasEntityData Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = version >= 1;
-        var entityType = DescribeClientQuotasResponse.ReadRequiredString(ref reader, flexible);
-        var entityName = DescribeClientQuotasResponse.ReadString(ref reader, flexible);
+        bool flexible = version >= 1;
+        string entityType = DescribeClientQuotasResponse.ReadRequiredString(ref reader, flexible);
+        string? entityName = DescribeClientQuotasResponse.ReadString(ref reader, flexible);
 
         if (flexible)
         {
@@ -214,9 +214,9 @@ public sealed class DescribeClientQuotasValueData
 
     public static DescribeClientQuotasValueData Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = version >= 1;
-        var key = DescribeClientQuotasResponse.ReadRequiredString(ref reader, flexible);
-        var value = reader.ReadFloat64();
+        bool flexible = version >= 1;
+        string key = DescribeClientQuotasResponse.ReadRequiredString(ref reader, flexible);
+        double value = reader.ReadFloat64();
 
         if (flexible)
         {

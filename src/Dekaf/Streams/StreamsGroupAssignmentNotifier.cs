@@ -44,15 +44,15 @@ internal sealed partial class StreamsGroupAssignmentNotifier
     /// <summary>Queues the revoked and newly assigned tasks between the last published assignment and this one.</summary>
     internal void PublishAssignment(StreamsGroupAssignment assignment)
     {
-        var previous = _published;
+        StreamsGroupAssignment previous = _published;
         if (ReferenceEquals(previous, assignment))
         {
             return;
         }
 
         _published = assignment;
-        var revoked = Subtract(previous, assignment);
-        var assigned = Subtract(assignment, previous);
+        StreamsGroupAssignment? revoked = Subtract(previous, assignment);
+        StreamsGroupAssignment? assigned = Subtract(assignment, previous);
         if (revoked is not null)
         {
             _notifications.Writer.TryWrite(new Notification(NotificationKind.Revoked, revoked));
@@ -71,9 +71,9 @@ internal sealed partial class StreamsGroupAssignmentNotifier
     /// </summary>
     internal void PublishLost(StreamsGroupAssignment reported)
     {
-        var previous = _published;
+        StreamsGroupAssignment previous = _published;
         _published = Empty;
-        var lost = Union(previous, reported);
+        StreamsGroupAssignment lost = Union(previous, reported);
         if (!IsEmpty(lost))
         {
             _notifications.Writer.TryWrite(new Notification(NotificationKind.Lost, lost));
@@ -104,11 +104,11 @@ internal sealed partial class StreamsGroupAssignmentNotifier
     private async Task DispatchAsync()
     {
         Dispatching.Value = this;
-        var token = _stopping.Token;
+        CancellationToken token = _stopping.Token;
         while (!token.IsCancellationRequested
                && await _notifications.Reader.WaitToReadAsync().ConfigureAwait(false))
         {
-            while (!token.IsCancellationRequested && _notifications.Reader.TryRead(out var notification))
+            while (!token.IsCancellationRequested && _notifications.Reader.TryRead(out Notification notification))
             {
                 await InvokeAsync(notification, token).ConfigureAwait(false);
             }
@@ -119,7 +119,7 @@ internal sealed partial class StreamsGroupAssignmentNotifier
     {
         try
         {
-            var task = notification.Kind switch
+            ValueTask task = notification.Kind switch
             {
                 NotificationKind.Assigned => _listener.OnTasksAssignedAsync(notification.Tasks, cancellationToken),
                 NotificationKind.Revoked => _listener.OnTasksRevokedAsync(notification.Tasks, cancellationToken),
@@ -146,7 +146,7 @@ internal sealed partial class StreamsGroupAssignmentNotifier
 
     private static StreamsGroupAssignment Union(StreamsGroupAssignment left, StreamsGroupAssignment right)
     {
-        var extra = Subtract(right, left);
+        StreamsGroupAssignment? extra = Subtract(right, left);
         return extra is null
             ? left
             : new StreamsGroupAssignment
@@ -168,10 +168,10 @@ internal sealed partial class StreamsGroupAssignmentNotifier
         }
 
         var result = new List<StreamsGroupTaskSet>(left.Count + right.Count);
-        foreach (var taskSet in left)
+        foreach (StreamsGroupTaskSet taskSet in left)
         {
             List<int>? partitions = null;
-            foreach (var other in right)
+            foreach (StreamsGroupTaskSet other in right)
             {
                 if (other.SubtopologyId == taskSet.SubtopologyId)
                 {
@@ -184,7 +184,7 @@ internal sealed partial class StreamsGroupAssignmentNotifier
                 : new StreamsGroupTaskSet { SubtopologyId = taskSet.SubtopologyId, Partitions = partitions.ToArray() });
         }
 
-        foreach (var other in right)
+        foreach (StreamsGroupTaskSet other in right)
         {
             if (!ContainsSubtopology(left, other.SubtopologyId))
             {
@@ -197,7 +197,7 @@ internal sealed partial class StreamsGroupAssignmentNotifier
 
     private static bool ContainsSubtopology(IReadOnlyList<StreamsGroupTaskSet> taskSets, string subtopologyId)
     {
-        foreach (var taskSet in taskSets)
+        foreach (StreamsGroupTaskSet taskSet in taskSets)
         {
             if (taskSet.SubtopologyId == subtopologyId)
             {
@@ -211,9 +211,9 @@ internal sealed partial class StreamsGroupAssignmentNotifier
     /// <summary>Returns the tasks in <paramref name="left"/> missing from <paramref name="right"/>, or null when none are.</summary>
     private static StreamsGroupAssignment? Subtract(StreamsGroupAssignment left, StreamsGroupAssignment right)
     {
-        var active = Subtract(left.ActiveTasks, right.ActiveTasks);
-        var standby = Subtract(left.StandbyTasks, right.StandbyTasks);
-        var warmup = Subtract(left.WarmupTasks, right.WarmupTasks);
+        IReadOnlyList<StreamsGroupTaskSet> active = Subtract(left.ActiveTasks, right.ActiveTasks);
+        IReadOnlyList<StreamsGroupTaskSet> standby = Subtract(left.StandbyTasks, right.StandbyTasks);
+        IReadOnlyList<StreamsGroupTaskSet> warmup = Subtract(left.WarmupTasks, right.WarmupTasks);
         return active.Count == 0 && standby.Count == 0 && warmup.Count == 0
             ? null
             : new StreamsGroupAssignment { ActiveTasks = active, StandbyTasks = standby, WarmupTasks = warmup };
@@ -232,9 +232,9 @@ internal sealed partial class StreamsGroupAssignmentNotifier
         if (right.Count > 0)
         {
             remaining = [];
-            foreach (var taskSet in right)
+            foreach (StreamsGroupTaskSet taskSet in right)
             {
-                foreach (var partition in taskSet.Partitions)
+                foreach (int partition in taskSet.Partitions)
                 {
                     remaining.Add((taskSet.SubtopologyId, partition));
                 }
@@ -242,10 +242,10 @@ internal sealed partial class StreamsGroupAssignmentNotifier
         }
 
         List<StreamsGroupTaskSet>? result = null;
-        foreach (var taskSet in left)
+        foreach (StreamsGroupTaskSet taskSet in left)
         {
             List<int>? partitions = null;
-            foreach (var partition in taskSet.Partitions)
+            foreach (int partition in taskSet.Partitions)
             {
                 if (remaining is null || !remaining.Contains((taskSet.SubtopologyId, partition)))
                 {

@@ -52,12 +52,12 @@ public sealed class AwsMskIamAuthenticator : ISaslAuthenticator
             throw new InvalidOperationException("GetInitialResponse can only be called once");
         }
 
-        var credentials = _credentials
+        AwsCredentials credentials = _credentials
             ?? throw new InvalidOperationException("AWS credentials are not available. Call GetCredentialsAsync before authentication.");
 
-        var region = ResolveRegion();
-        var userAgent = string.IsNullOrWhiteSpace(_config.UserAgent) ? "dekaf" : _config.UserAgent!;
-        var payload = AwsMskIamSignedPayload.Create(
+        string region = ResolveRegion();
+        string userAgent = string.IsNullOrWhiteSpace(_config.UserAgent) ? "dekaf" : _config.UserAgent!;
+        string payload = AwsMskIamSignedPayload.Create(
             credentials,
             _host,
             region,
@@ -77,7 +77,7 @@ public sealed class AwsMskIamAuthenticator : ISaslAuthenticator
             throw new AuthenticationException("AWS_MSK_IAM authentication failed: broker returned an empty response");
         }
 
-        var response = Encoding.UTF8.GetString(challenge);
+        string response = Encoding.UTF8.GetString(challenge);
         try
         {
             using var document = JsonDocument.Parse(response);
@@ -97,7 +97,7 @@ public sealed class AwsMskIamAuthenticator : ISaslAuthenticator
 
     private string ResolveRegion()
     {
-        var region =
+        string? region =
             _config.Region ??
             AwsMskIamRegionResolver.TryResolveFromHost(_host) ??
             Environment.GetEnvironmentVariable("AWS_REGION") ??
@@ -117,19 +117,19 @@ internal static class AwsMskIamRegionResolver
 {
     public static string? TryResolveFromHost(string host)
     {
-        var labels = host.Split('.', StringSplitOptions.RemoveEmptyEntries)
+        string[] labels = host.Split('.', StringSplitOptions.RemoveEmptyEntries)
             .Select(static label => label.Trim())
             .Where(static label => label.Length > 0)
             .ToArray();
-        for (var i = 0; i < labels.Length; i++)
+        for (int i = 0; i < labels.Length; i++)
         {
             if (!IsAmazonAwsSuffix(labels, i) || i < 2)
             {
                 continue;
             }
 
-            var serviceLabel = labels[i - 2];
-            var region = labels[i - 1];
+            string serviceLabel = labels[i - 2];
+            string region = labels[i - 1];
             if (IsKafkaServiceLabel(serviceLabel) && LooksLikeRegion(region))
             {
                 return region;
@@ -166,7 +166,7 @@ internal static class AwsMskIamRegionResolver
             throw new InvalidOperationException("AWS_MSK_IAM region cannot be empty.");
         }
 
-        var value = region.Trim();
+        string value = region.Trim();
         if (value.Any(static c => !IsRegionCharacter(c)))
         {
             throw new InvalidOperationException(
@@ -178,7 +178,7 @@ internal static class AwsMskIamRegionResolver
 
     private static bool LooksLikeRegion(string value)
     {
-        var parts = value.Split('-', StringSplitOptions.RemoveEmptyEntries);
+        string[] parts = value.Split('-', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 3)
         {
             return false;

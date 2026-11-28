@@ -31,7 +31,7 @@ public sealed class DeleteAclsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         IReadOnlyList<DeleteAclsFilterResult> filterResults;
         filterResults = reader.ReadCompactArray(
@@ -188,20 +188,20 @@ public sealed class DeleteAclsMatchingAcl
         string? errorMessage;
         errorMessage = reader.ReadCompactString();
 
-        var resourceType = reader.ReadInt8();
+        sbyte resourceType = reader.ReadInt8();
 
         string resourceName;
         resourceName = reader.ReadCompactString() ?? string.Empty;
 
-        var patternType = reader.ReadInt8();
+        sbyte patternType = reader.ReadInt8();
 
         string principal;
         string host;
         principal = reader.ReadCompactString() ?? string.Empty;
         host = reader.ReadCompactString() ?? string.Empty;
 
-        var operation = reader.ReadInt8();
-        var permissionType = reader.ReadInt8();
+        sbyte operation = reader.ReadInt8();
+        sbyte permissionType = reader.ReadInt8();
 
         reader.SkipTaggedFields();
 

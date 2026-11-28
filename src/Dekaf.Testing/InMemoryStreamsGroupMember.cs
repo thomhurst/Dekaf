@@ -131,7 +131,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
                     "Offsets cannot be committed because the Streams group member lost the membership they were consumed under.");
             }
 
-            foreach (var offset in offsets)
+            foreach (TopicPartitionOffset offset in offsets)
             {
                 _committedOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset.Offset;
             }
@@ -287,7 +287,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
             _lastCloseOptions = options;
             // The in-memory cluster has no session timer, so a cluster-backed dynamic member always leaves on
             // close; with RemainInGroup it would otherwise hold its tasks forever.
-            var remainInGroup = (options.GroupMembershipOperation == StreamsGroupMembershipOperation.RemainInGroup
+            bool remainInGroup = (options.GroupMembershipOperation == StreamsGroupMembershipOperation.RemainInGroup
                     || (options.GroupMembershipOperation == StreamsGroupMembershipOperation.Default
                         && _options.InstanceId is not null))
                 && (_group is null || _options.InstanceId is not null);
@@ -343,20 +343,20 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
             return ApplyGroupUpdate(_group, _cluster!, update, isJoin);
         }
 
-        var isTopologyJoin = update.Topology is not null;
-        var activeTasks = isTopologyJoin ? null : CopyTaskSets(update.ActiveTasks);
-        var standbyTasks = isTopologyJoin ? null : CopyTaskSets(update.StandbyTasks);
-        var warmupTasks = isTopologyJoin ? null : CopyTaskSets(update.WarmupTasks);
-        var previous = _snapshot;
-        var fallbackAssignment = isTopologyJoin ? EmptyAssignment : previous.Assignment;
+        bool isTopologyJoin = update.Topology is not null;
+        IReadOnlyList<StreamsGroupTaskSet>? activeTasks = isTopologyJoin ? null : CopyTaskSets(update.ActiveTasks);
+        IReadOnlyList<StreamsGroupTaskSet>? standbyTasks = isTopologyJoin ? null : CopyTaskSets(update.StandbyTasks);
+        IReadOnlyList<StreamsGroupTaskSet>? warmupTasks = isTopologyJoin ? null : CopyTaskSets(update.WarmupTasks);
+        StreamsGroupMemberSnapshot previous = _snapshot;
+        StreamsGroupAssignment fallbackAssignment = isTopologyJoin ? EmptyAssignment : previous.Assignment;
         var assignment = new StreamsGroupAssignment
         {
             ActiveTasks = activeTasks ?? fallbackAssignment.ActiveTasks,
             StandbyTasks = standbyTasks ?? fallbackAssignment.StandbyTasks,
             WarmupTasks = warmupTasks ?? fallbackAssignment.WarmupTasks
         };
-        var memberId = isJoin ? "in-memory-streams-member" : previous.MemberId!;
-        var memberEpoch = isJoin ? 1 : previous.MemberEpoch;
+        string memberId = isJoin ? "in-memory-streams-member" : previous.MemberId!;
+        int memberEpoch = isJoin ? 1 : previous.MemberEpoch;
         Publish(new StreamsGroupMemberSnapshot
         {
             IsJoined = true,
@@ -383,16 +383,16 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
         StreamsGroupMemberUpdate update,
         bool isJoin)
     {
-        var previous = _snapshot;
-        var memberId = previous.MemberId;
-        var memberEpoch = previous.MemberEpoch;
-        var assignment = previous.Assignment;
+        StreamsGroupMemberSnapshot previous = _snapshot;
+        string? memberId = previous.MemberId;
+        int memberEpoch = previous.MemberEpoch;
+        StreamsGroupAssignment assignment = previous.Assignment;
         if (isJoin)
         {
-            var predecessor = FindClosedStaticMember(group);
+            int predecessor = FindClosedStaticMember(group);
             if (predecessor >= 0)
             {
-                var predecessorSnapshot = group.Members[predecessor]._snapshot;
+                StreamsGroupMemberSnapshot predecessorSnapshot = group.Members[predecessor]._snapshot;
                 memberId = predecessorSnapshot.MemberId;
                 memberEpoch = predecessorSnapshot.MemberEpoch;
                 assignment = predecessorSnapshot.Assignment;
@@ -439,9 +439,9 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
             return -1;
         }
 
-        for (var index = 0; index < group.Members.Count; index++)
+        for (int index = 0; index < group.Members.Count; index++)
         {
-            var member = group.Members[index];
+            InMemoryStreamsGroupMember member = group.Members[index];
             if (member._snapshot.IsClosed
                 && string.Equals(member._options.InstanceId, _options.InstanceId, StringComparison.Ordinal))
             {
@@ -459,30 +459,30 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
     /// </summary>
     private static void Rebalance(InMemoryStreamsGroup group, InMemoryKafkaCluster cluster)
     {
-        var members = group.Members;
+        List<InMemoryStreamsGroupMember> members = group.Members;
         if (members.Count == 0)
         {
             return;
         }
 
         var assigned = new List<StreamsGroupTaskSet>?[members.Count];
-        var subtopologies = group.Topology?.Subtopologies ?? [];
-        var next = 0;
-        foreach (var subtopology in subtopologies)
+        IReadOnlyList<StreamsGroupSubtopology> subtopologies = group.Topology?.Subtopologies ?? [];
+        int next = 0;
+        foreach (StreamsGroupSubtopology subtopology in subtopologies)
         {
-            var taskCount = GetTaskCount(subtopology, cluster);
+            int taskCount = GetTaskCount(subtopology, cluster);
             if (taskCount == 0)
             {
                 continue;
             }
 
             var partitions = new List<int>?[members.Count];
-            for (var partition = 0; partition < taskCount; partition++)
+            for (int partition = 0; partition < taskCount; partition++)
             {
                 (partitions[next++ % members.Count] ??= []).Add(partition);
             }
 
-            for (var index = 0; index < members.Count; index++)
+            for (int index = 0; index < members.Count; index++)
             {
                 if (partitions[index] is { } memberPartitions)
                 {
@@ -495,7 +495,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
             }
         }
 
-        for (var index = 0; index < members.Count; index++)
+        for (int index = 0; index < members.Count; index++)
         {
             members[index].ApplyAssignment(assigned[index]?.ToArray() ?? []);
         }
@@ -503,18 +503,18 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
 
     private static int GetTaskCount(StreamsGroupSubtopology subtopology, InMemoryKafkaCluster cluster)
     {
-        var taskCount = 0;
-        foreach (var topic in subtopology.SourceTopics)
+        int taskCount = 0;
+        foreach (string topic in subtopology.SourceTopics)
         {
-            if (cluster.TryGetTopicPartitionCount(topic, out var partitionCount))
+            if (cluster.TryGetTopicPartitionCount(topic, out int partitionCount))
             {
                 taskCount = Math.Max(taskCount, partitionCount);
             }
         }
 
-        foreach (var topic in subtopology.RepartitionSourceTopics)
+        foreach (StreamsGroupTopicInfo topic in subtopology.RepartitionSourceTopics)
         {
-            var partitionCount = cluster.TryGetTopicPartitionCount(topic.Name, out var existing)
+            int partitionCount = cluster.TryGetTopicPartitionCount(topic.Name, out int existing)
                 ? existing
                 : topic.Partitions;
             taskCount = Math.Max(taskCount, partitionCount);
@@ -525,7 +525,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
 
     private void ApplyAssignment(IReadOnlyList<StreamsGroupTaskSet> activeTasks)
     {
-        var current = _snapshot;
+        StreamsGroupMemberSnapshot current = _snapshot;
         if (SameTasks(current.Assignment.ActiveTasks, activeTasks))
         {
             return;
@@ -561,7 +561,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
             return false;
         }
 
-        for (var index = 0; index < left.Count; index++)
+        for (int index = 0; index < left.Count; index++)
         {
             if (!string.Equals(left[index].SubtopologyId, right[index].SubtopologyId, StringComparison.Ordinal)
                 || !left[index].Partitions.SequenceEqual(right[index].Partitions))
@@ -576,9 +576,9 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
     /// <summary>Returns a heartbeat result that carries the assignment once after each change.</summary>
     private StreamsGroupHeartbeatResult CreateGroupResult(int endpointInformationEpoch)
     {
-        var deliver = _assignmentPending;
+        bool deliver = _assignmentPending;
         _assignmentPending = false;
-        var assignment = _snapshot.Assignment;
+        StreamsGroupAssignment assignment = _snapshot.Assignment;
         return CreateResult(
             deliver ? assignment.ActiveTasks : null,
             deliver ? assignment.StandbyTasks : null,
@@ -617,11 +617,11 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
         }
 
         var copy = new StreamsGroupTaskSet[taskSets.Count];
-        for (var index = 0; index < taskSets.Count; index++)
+        for (int index = 0; index < taskSets.Count; index++)
         {
-            var taskSet = taskSets[index];
-            var partitions = new int[taskSet.Partitions.Count];
-            for (var partitionIndex = 0; partitionIndex < partitions.Length; partitionIndex++)
+            StreamsGroupTaskSet taskSet = taskSets[index];
+            int[] partitions = new int[taskSet.Partitions.Count];
+            for (int partitionIndex = 0; partitionIndex < partitions.Length; partitionIndex++)
             {
                 partitions[partitionIndex] = taskSet.Partitions[partitionIndex];
             }

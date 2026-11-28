@@ -78,11 +78,11 @@ internal sealed class FrozenRouteTable<TKey, TRoute>(IEqualityComparer<TKey>? co
         {
             if (_routes is null)
             {
-                var producesRecordHeaders =
+                bool producesRecordHeaders =
                     _fallback is IRecordHeaderSerializer { ProducesRecordHeaders: true };
                 if (!producesRecordHeaders)
                 {
-                    foreach (var route in _registrations.Values)
+                    foreach (TRoute route in _registrations.Values)
                     {
                         if (route is IRecordHeaderSerializer { ProducesRecordHeaders: true })
                         {
@@ -93,11 +93,11 @@ internal sealed class FrozenRouteTable<TKey, TRoute>(IEqualityComparer<TKey>? co
                 }
 
                 Volatile.Write(ref _producesRecordHeaders, producesRecordHeaders);
-                var requiresDeserializerPreparation =
+                bool requiresDeserializerPreparation =
                     _fallback is IAsyncDeserializerPreparationRequirement { RequiresPreparation: true };
                 if (!requiresDeserializerPreparation)
                 {
-                    foreach (var route in _registrations.Values)
+                    foreach (TRoute route in _registrations.Values)
                     {
                         if (route is IAsyncDeserializerPreparationRequirement { RequiresPreparation: true })
                         {
@@ -110,11 +110,11 @@ internal sealed class FrozenRouteTable<TKey, TRoute>(IEqualityComparer<TKey>? co
                 Volatile.Write(
                     ref _requiresDeserializerPreparation,
                     requiresDeserializerPreparation);
-                var requiresSerializerPreparation =
+                bool requiresSerializerPreparation =
                     _fallback is ISerializerPreparationRequirement { RequiresPreparation: true };
                 if (!requiresSerializerPreparation)
                 {
-                    foreach (var route in _registrations.Values)
+                    foreach (TRoute route in _registrations.Values)
                     {
                         if (route is ISerializerPreparationRequirement { RequiresPreparation: true })
                         {
@@ -134,7 +134,7 @@ internal sealed class FrozenRouteTable<TKey, TRoute>(IEqualityComparer<TKey>? co
 
     internal bool TryGetRoute(TKey key, out TRoute route)
     {
-        var routes = Volatile.Read(ref _routes)
+        FrozenDictionary<TKey, TRoute> routes = Volatile.Read(ref _routes)
             ?? throw new InvalidOperationException("Freeze() must be called before routing data.");
         if (routes.TryGetValue(key, out route!))
         {
@@ -154,7 +154,7 @@ internal sealed class FrozenRouteTable<TKey, TRoute>(IEqualityComparer<TKey>? co
                 fallbackProvider.CollectHeaderNames(names);
             }
 
-            foreach (var route in _registrations.Values)
+            foreach (TRoute route in _registrations.Values)
             {
                 if (route is IRecordHeaderRoutingProvider provider)
                 {

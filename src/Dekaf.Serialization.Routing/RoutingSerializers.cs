@@ -58,7 +58,7 @@ public sealed class TopicRoutingSerializer<TBase> :
             throw MissingRoute("runtime type", "null", context);
         }
 
-        if (_routes.TryGetRoute(context.Topic, out var route))
+        if (_routes.TryGetRoute(context.Topic, out SerializerRoute<TBase> route))
         {
             route.Serialize(value, ref destination, context);
             return;
@@ -74,7 +74,7 @@ public sealed class TopicRoutingSerializer<TBase> :
         CancellationToken cancellationToken = default)
     {
         return _routes.RequiresSerializerPreparation && value is not null &&
-        _routes.TryGetRoute(context.Topic, out var route)
+        _routes.TryGetRoute(context.Topic, out SerializerRoute<TBase> route)
             ? route.PrepareAsync(value, context, cancellationToken)
             : default;
     }
@@ -85,7 +85,7 @@ public sealed class TopicRoutingSerializer<TBase> :
         CancellationToken cancellationToken)
     {
         return _routes.RequiresSerializerPreparation && value is not null &&
-        _routes.TryGetRoute(context.Topic, out var route)
+        _routes.TryGetRoute(context.Topic, out SerializerRoute<TBase> route)
             ? route.PrepareForSerializationAsync(value, context, cancellationToken)
             : default;
     }
@@ -96,7 +96,7 @@ public sealed class TopicRoutingSerializer<TBase> :
         SerializationContext context,
         in SerializerPreparationAdmission admission)
     {
-        if (value is not null && _routes.TryGetRoute(context.Topic, out var route))
+        if (value is not null && _routes.TryGetRoute(context.Topic, out SerializerRoute<TBase> route))
         {
             route.SerializePrepared(value, ref destination, context, in admission);
             return;
@@ -176,13 +176,13 @@ public sealed class TypeRoutingSerializer<TBase> :
             };
         }
 
-        if (_routes.TryGetRoute(value.GetType(), out var route))
+        if (_routes.TryGetRoute(value.GetType(), out SerializerRoute<TBase> route))
         {
             route.Serialize(value, ref destination, context);
             return;
         }
 
-        var routeValue = value.GetType().FullName;
+        string? routeValue = value.GetType().FullName;
         throw new SerializationException($"No runtime-type serializer route is registered for '{routeValue}'.")
         {
             Topic = context.Topic,
@@ -197,7 +197,7 @@ public sealed class TypeRoutingSerializer<TBase> :
         CancellationToken cancellationToken = default)
     {
         return _routes.RequiresSerializerPreparation && value is not null &&
-        _routes.TryGetRoute(value.GetType(), out var route)
+        _routes.TryGetRoute(value.GetType(), out SerializerRoute<TBase> route)
             ? route.PrepareAsync(value, context, cancellationToken)
             : default;
     }
@@ -208,7 +208,7 @@ public sealed class TypeRoutingSerializer<TBase> :
         CancellationToken cancellationToken)
     {
         return _routes.RequiresSerializerPreparation && value is not null &&
-        _routes.TryGetRoute(value.GetType(), out var route)
+        _routes.TryGetRoute(value.GetType(), out SerializerRoute<TBase> route)
             ? route.PrepareForSerializationAsync(value, context, cancellationToken)
             : default;
     }
@@ -219,7 +219,7 @@ public sealed class TypeRoutingSerializer<TBase> :
         SerializationContext context,
         in SerializerPreparationAdmission admission)
     {
-        if (value is not null && _routes.TryGetRoute(value.GetType(), out var route))
+        if (value is not null && _routes.TryGetRoute(value.GetType(), out SerializerRoute<TBase> route))
         {
             route.SerializePrepared(value, ref destination, context, in admission);
             return;

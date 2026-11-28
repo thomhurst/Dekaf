@@ -51,8 +51,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            var selection = await WaitForBatchAsync(cancellationToken).ConfigureAwait(false);
-            var pending = CreatePendingFetch(selection);
+            BatchSelection selection = await WaitForBatchAsync(cancellationToken).ConfigureAwait(false);
+            PendingFetchData pending = CreatePendingFetch(selection);
             ConsumeBatch<TKey, TValue>? batch = null;
             try
             {
@@ -67,7 +67,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
                 // Requesting the next batch proves only the records enumerated from this one. A batch
                 // that was not enumerated has no checkpoint, so its records are redelivered.
                 ClearUnprovenBatch(batch);
-                if (batch.TryGetNextOffset(out var checkpoint))
+                if (batch.TryGetNextOffset(out TopicPartitionOffset checkpoint))
                 {
                     CompleteBatch(selection, checkpoint.Offset);
                 }
@@ -87,8 +87,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
         ThrowIfDisposed();
         while (!cancellationToken.IsCancellationRequested)
         {
-            var selection = await WaitForBatchAsync(cancellationToken).ConfigureAwait(false);
-            var pending = CreatePendingFetch(selection);
+            BatchSelection selection = await WaitForBatchAsync(cancellationToken).ConfigureAwait(false);
+            PendingFetchData pending = CreatePendingFetch(selection);
             ConsumeRawBatch? batch = null;
             try
             {
@@ -99,7 +99,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
                 SetUnprovenBatch(selection, batch);
                 yield return batch;
                 ClearUnprovenBatch(batch);
-                if (batch.TryGetNextOffset(out var checkpoint))
+                if (batch.TryGetNextOffset(out TopicPartitionOffset checkpoint))
                 {
                     CompleteBatch(selection, checkpoint.Offset);
                 }
@@ -120,13 +120,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
             cancellationToken.ThrowIfCancellationRequested();
             ThrowIfDisposed();
             // Observe the wake signal before checking, so a change after the check is not missed.
-            var recordsChanged = _cluster.ObserveRecordsChanged();
+            Task recordsChanged = _cluster.ObserveRecordsChanged();
             if (_rebalanceListener is { } listener)
             {
                 await DeliverRebalanceEventsAsync(listener, cancellationToken).ConfigureAwait(false);
             }
 
-            if (TrySelectBatch(out var selection, out var rebalancePending))
+            if (TrySelectBatch(out BatchSelection selection, out bool rebalancePending))
             {
                 if (!HasPotentialConsumerFault())
                 {
@@ -184,13 +184,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
             lastBatchPartition = _lastBatchPartition;
         }
 
-        var previousRecordProven = false;
+        bool previousRecordProven = false;
         if (!TrySelectRecordWithVersion(
                 ref previousRecordProven,
                 capturedProof: null,
-                out var partition,
-                out var first,
-                out var position,
+                out TopicPartition partition,
+                out InMemoryRecord first,
+                out long position,
                 out _,
                 out rebalancePending,
                 lastBatchPartition))
@@ -213,14 +213,14 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
 
     private static PendingFetchData CreatePendingFetch(BatchSelection selection)
     {
-        var records = selection.Records;
-        var first = records[0];
-        var maxTimestamp = first.TimestampMs;
+        List<InMemoryRecord> records = selection.Records;
+        InMemoryRecord first = records[0];
+        long maxTimestamp = first.TimestampMs;
         var kafkaRecords = new Record[records.Count];
-        for (var index = 0; index < records.Count; index++)
+        for (int index = 0; index < records.Count; index++)
         {
-            var record = records[index];
-            var headers = record.Headers.Count == 0 ? null : record.Headers.ToArray();
+            InMemoryRecord record = records[index];
+            Serialization.Header[]? headers = record.Headers.Count == 0 ? null : record.Headers.ToArray();
             maxTimestamp = Math.Max(maxTimestamp, record.TimestampMs);
             kafkaRecords[index] = new Record
             {
@@ -361,8 +361,8 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
 
             _unprovenBatch = null;
             // Read the checkpoint first: advancing the position stops the batch.
-            var hasCheckpoint = TryGetBatchCheckpoint(batch, out var nextOffset);
-            var selection = unproven.Selection;
+            bool hasCheckpoint = TryGetBatchCheckpoint(batch, out long nextOffset);
+            BatchSelection selection = unproven.Selection;
             if (unproven.CommittedOffset >= 0)
             {
                 // The commit already stored this offset, and OnDelivery may have stored a later one.
@@ -403,7 +403,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
             // the position.
             if (_options.EnableAutoOffsetStore &&
                 IsBatchSelectionCurrentUnderLock(unproven.Selection) &&
-                TryGetBatchCheckpoint(active, out var nextOffset))
+                TryGetBatchCheckpoint(active, out long nextOffset))
             {
                 StoreOffsetUnderLock(unproven.Selection.Partition, nextOffset);
                 _unprovenBatch = unproven with { CommittedOffset = nextOffset };
@@ -426,7 +426,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
         nextOffset = -1;
         if (_unprovenBatch is not { } unproven ||
             !unproven.Selection.Partition.Equals(partition) ||
-            !_positions.TryGetValue(partition, out var position) ||
+            !_positions.TryGetValue(partition, out long position) ||
             position != unproven.Selection.Position ||
             GetRepositionVersionUnderLock(partition) > unproven.Selection.RepositionSequence)
         {
@@ -453,7 +453,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
     private static bool TryGetBatchCheckpoint(object batch, out long nextOffset)
     {
         TopicPartitionOffset checkpoint;
-        var captured = batch switch
+        bool captured = batch switch
         {
             ConsumeBatch<TKey, TValue> typed => typed.TryGetNextOffset(out checkpoint),
             ConsumeRawBatch raw => raw.TryGetNextOffset(out checkpoint),
@@ -475,7 +475,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
     private bool IsBatchSelectionCurrentUnderLock(BatchSelection selection)
     {
         return GetCurrentAssignmentUnderLock().Contains(selection.Partition) &&
-        _positions.TryGetValue(selection.Partition, out var position) &&
+        _positions.TryGetValue(selection.Partition, out long position) &&
         position == selection.Position &&
         GetRepositionVersionUnderLock(selection.Partition) <= selection.RepositionSequence;
     }
@@ -493,6 +493,6 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
 
     private long GetRepositionVersionUnderLock(TopicPartition partition)
     {
-        return _repositionVersions.TryGetValue(partition, out var version) ? version : _repositionResetVersion;
+        return _repositionVersions.TryGetValue(partition, out long version) ? version : _repositionResetVersion;
     }
 }

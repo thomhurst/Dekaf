@@ -77,7 +77,7 @@ public sealed class ExponentialBackoffRetryPolicy : IRetryPolicy
     public TimeSpan? GetNextDelay(int attemptNumber, Exception exception)
     {
         // One unsigned range check handles both exhausted and nonpositive attempts.
-        var exponent = unchecked(attemptNumber - 1);
+        int exponent = unchecked(attemptNumber - 1);
         if ((uint)exponent >= (uint)MaxAttempts)
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(attemptNumber, 1);
@@ -85,16 +85,16 @@ public sealed class ExponentialBackoffRetryPolicy : IRetryPolicy
         }
 
         // Below the threshold, positive ticks cannot overflow; shifting zero is always safe.
-        var maxTicks = MaxDelay.Ticks;
-        var delayTicks = exponent >= _saturationExponent ? maxTicks : BaseDelay.Ticks << exponent;
+        long maxTicks = MaxDelay.Ticks;
+        long delayTicks = exponent >= _saturationExponent ? maxTicks : BaseDelay.Ticks << exponent;
 
         if (Jitter)
         {
             // Jitter range: 0.5x to 1.5x of computed delay
-            var jitterMultiplier = 0.5 + Random.Shared.NextDouble();
+            double jitterMultiplier = 0.5 + Random.Shared.NextDouble();
             // The product is below 1.5 * long.MaxValue, which fits in ulong even
             // when it cannot fit in long. Clamp before converting back to signed ticks.
-            var jitteredTicks = (ulong)(delayTicks * jitterMultiplier);
+            ulong jitteredTicks = (ulong)(delayTicks * jitterMultiplier);
 
             delayTicks = jitteredTicks > (ulong)maxTicks ? maxTicks : (long)jitteredTicks;
         }
@@ -104,8 +104,8 @@ public sealed class ExponentialBackoffRetryPolicy : IRetryPolicy
 
     private void UpdateSaturation()
     {
-        var baseTicks = BaseDelay.Ticks;
-        var maxTicks = MaxDelay.Ticks;
+        long baseTicks = BaseDelay.Ticks;
+        long maxTicks = MaxDelay.Ticks;
         // Recompute from either init setter so property assignment order is irrelevant.
         // For positive delays below the cap, this is the first exponent whose product
         // reaches MaxDelay. The division and logarithm happen only during initialization.

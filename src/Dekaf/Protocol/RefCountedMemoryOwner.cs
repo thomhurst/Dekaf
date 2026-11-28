@@ -31,7 +31,7 @@ internal sealed class RefCountedMemoryOwner : IPooledMemory
 
     internal static RefCountedMemoryOwner Create(IPooledMemory inner, int initialRefCount)
     {
-        var owner = s_pool.Rent();
+        RefCountedMemoryOwner owner = s_pool.Rent();
         owner.Initialize(inner, initialRefCount, pooled: true);
         return owner;
     }
@@ -49,7 +49,7 @@ internal sealed class RefCountedMemoryOwner : IPooledMemory
 
     public void Dispose()
     {
-        var newCount = Interlocked.Decrement(ref _refCount);
+        int newCount = Interlocked.Decrement(ref _refCount);
 
         if (newCount == 0)
         {

@@ -21,14 +21,14 @@ public sealed class Topology
         ErrorHandler = errorHandler;
         _nodes = nodes;
 
-        var nodesBySubtopology = AssignSubtopologies(nodes);
+        List<List<GraphNode>> nodesBySubtopology = AssignSubtopologies(nodes);
         NodesBySubtopology = nodesBySubtopology;
 
         var descriptions = new SubtopologyDescription[nodesBySubtopology.Count];
-        for (var i = 0; i < descriptions.Length; i++)
+        for (int i = 0; i < descriptions.Length; i++)
         {
             descriptions[i] = DescribeSubtopology(i, nodesBySubtopology[i]);
-            foreach (var node in nodesBySubtopology[i])
+            foreach (GraphNode node in nodesBySubtopology[i])
             {
                 if (node.SourceTopic is { } topic)
                 {
@@ -87,16 +87,16 @@ public sealed class Topology
     {
         var subtopologies = new StreamsGroupSubtopology[Subtopologies.Count];
         var described = new StreamsGroupTopologyDescriptionSubtopology[Subtopologies.Count];
-        for (var i = 0; i < subtopologies.Length; i++)
+        for (int i = 0; i < subtopologies.Length; i++)
         {
-            var description = Subtopologies[i];
-            var nodes = NodesBySubtopology[i];
+            SubtopologyDescription description = Subtopologies[i];
+            IReadOnlyList<GraphNode> nodes = NodesBySubtopology[i];
 
             var changelogs = new List<StreamsGroupTopicInfo>();
             var graph = new List<StreamsGroupTopologyNode>(nodes.Count);
-            foreach (var node in nodes)
+            foreach (GraphNode node in nodes)
             {
-                foreach (var store in node.Stores)
+                foreach (StoreInfo store in node.Stores)
                 {
                     if (store.ChangelogTopic is { } changelog)
                     {
@@ -145,10 +145,10 @@ public sealed class Topology
     public string Describe()
     {
         var text = new StringBuilder();
-        for (var i = 0; i < Subtopologies.Count; i++)
+        for (int i = 0; i < Subtopologies.Count; i++)
         {
             text.Append("Subtopology ").AppendLine(Subtopologies[i].Id);
-            foreach (var node in NodesBySubtopology[i])
+            foreach (GraphNode node in NodesBySubtopology[i])
             {
                 text.Append("  ").Append(node.Kind).Append(' ').Append(node.Name);
                 if ((node.SourceTopic ?? node.SinkTopic) is { } topic)
@@ -179,8 +179,8 @@ public sealed class Topology
     /// </summary>
     private static List<List<GraphNode>> AssignSubtopologies(List<GraphNode> nodes)
     {
-        var root = new int[nodes.Count];
-        for (var i = 0; i < root.Length; i++)
+        int[] root = new int[nodes.Count];
+        for (int i = 0; i < root.Length; i++)
         {
             root[i] = i;
         }
@@ -206,14 +206,14 @@ public sealed class Topology
             }
         }
 
-        foreach (var node in nodes)
+        foreach (GraphNode node in nodes)
         {
-            foreach (var parent in node.Parents)
+            foreach (GraphNode parent in node.Parents)
             {
                 Union(node.Id, parent.Id);
             }
 
-            foreach (var dependency in node.Dependencies)
+            foreach (GraphNode dependency in node.Dependencies)
             {
                 Union(node.Id, dependency.Id);
             }
@@ -221,10 +221,10 @@ public sealed class Topology
 
         var result = new List<List<GraphNode>>();
         var indexByRoot = new Dictionary<int, int>();
-        foreach (var node in nodes)
+        foreach (GraphNode node in nodes)
         {
-            var nodeRoot = Find(node.Id);
-            if (!indexByRoot.TryGetValue(nodeRoot, out var index))
+            int nodeRoot = Find(node.Id);
+            if (!indexByRoot.TryGetValue(nodeRoot, out int index))
             {
                 index = result.Count;
                 indexByRoot.Add(nodeRoot, index);
@@ -246,7 +246,7 @@ public sealed class Topology
         var sinkTopics = new List<string>();
         var changelogs = new List<string>();
         var stores = new List<string>();
-        foreach (var node in nodes)
+        foreach (GraphNode node in nodes)
         {
             if (node.SourceTopic is { } source)
             {
@@ -258,7 +258,7 @@ public sealed class Topology
                 (node.IsRepartition ? repartitionSinks : sinkTopics).Add(sink);
             }
 
-            foreach (var store in node.Stores)
+            foreach (StoreInfo store in node.Stores)
             {
                 stores.Add(store.Name);
                 if (store.ChangelogTopic is { } changelog)
@@ -288,7 +288,7 @@ public sealed class Topology
     /// </summary>
     private void CollectCopartitionGroups()
     {
-        foreach (var node in _nodes)
+        foreach (GraphNode node in _nodes)
         {
             if (node.Dependencies.Count == 0 && node.Parents.Count < 2)
             {
@@ -297,7 +297,7 @@ public sealed class Topology
 
             var topics = new List<string>();
             AddSourceTopics(node, topics);
-            foreach (var dependency in node.Dependencies)
+            foreach (GraphNode dependency in node.Dependencies)
             {
                 AddSourceTopics(dependency, topics);
             }
@@ -318,7 +318,7 @@ public sealed class Topology
             return;
         }
 
-        foreach (var parent in node.Parents)
+        foreach (GraphNode parent in node.Parents)
         {
             AddSourceTopics(parent, topics);
         }
@@ -327,13 +327,13 @@ public sealed class Topology
     private StreamsGroupCopartitionGroup[] CopartitionGroupsOf(SubtopologyDescription description)
     {
         var groups = new List<StreamsGroupCopartitionGroup>();
-        foreach (var topics in _copartitionGroups)
+        foreach (List<string> topics in _copartitionGroups)
         {
             var sources = new List<short>();
             var repartitionSources = new List<short>();
-            foreach (var topic in topics)
+            foreach (string topic in topics)
             {
-                var index = IndexOf(description.SourceTopics, topic);
+                int index = IndexOf(description.SourceTopics, topic);
                 if (index >= 0)
                 {
                     sources.Add((short)index);
@@ -360,7 +360,7 @@ public sealed class Topology
 
     private static int IndexOf(IReadOnlyList<string> topics, string topic)
     {
-        for (var i = 0; i < topics.Count; i++)
+        for (int i = 0; i < topics.Count; i++)
         {
             if (topics[i] == topic)
             {

@@ -21,7 +21,7 @@ internal sealed class JsonBufferWriter : IBufferWriter<byte>
 
     public void ReleaseBuffer()
     {
-        var buffer = _buffer;
+        byte[] buffer = _buffer;
         _buffer = [];
         _written = 0;
         ArrayPool<byte>.Shared.Return(buffer);
@@ -58,10 +58,10 @@ internal sealed class JsonBufferWriter : IBufferWriter<byte>
             return;
         }
 
-        var required = checked(_written + sizeHint);
-        var doubled = Math.Min((long)_buffer.Length * 2, Array.MaxLength);
-        var newSize = (int)Math.Max(Math.Max(doubled, required), 256);
-        var newBuffer = ArrayPool<byte>.Shared.Rent(newSize);
+        int required = checked(_written + sizeHint);
+        long doubled = Math.Min((long)_buffer.Length * 2, Array.MaxLength);
+        int newSize = (int)Math.Max(Math.Max(doubled, required), 256);
+        byte[] newBuffer = ArrayPool<byte>.Shared.Rent(newSize);
         _buffer.AsSpan(0, _written).CopyTo(newBuffer);
         if (_buffer.Length != 0)
         {

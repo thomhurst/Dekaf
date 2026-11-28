@@ -126,7 +126,7 @@ internal sealed class PooledMemoryStream : Stream
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var newPosition = (long)_position + count;
+        long newPosition = (long)_position + count;
         if (newPosition > Array.MaxLength)
         {
             throw new NotSupportedException($"PooledMemoryStream does not support streams larger than {Array.MaxLength} bytes.");
@@ -145,7 +145,7 @@ internal sealed class PooledMemoryStream : Stream
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var newPosition = (long)_position + buffer.Length;
+        long newPosition = (long)_position + buffer.Length;
         if (newPosition > Array.MaxLength)
         {
             throw new NotSupportedException($"PooledMemoryStream does not support streams larger than {Array.MaxLength} bytes.");
@@ -181,7 +181,7 @@ internal sealed class PooledMemoryStream : Stream
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var available = _length - _position;
+        int available = _length - _position;
         if (available <= 0)
         {
             return 0;
@@ -201,13 +201,13 @@ internal sealed class PooledMemoryStream : Stream
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var available = _length - _position;
+        int available = _length - _position;
         if (available <= 0)
         {
             return 0;
         }
 
-        var count = Math.Min(buffer.Length, available);
+        int count = Math.Min(buffer.Length, available);
         _buffer.AsSpan(_origin + _position, count).CopyTo(buffer);
         _position += count;
         return count;
@@ -229,7 +229,7 @@ internal sealed class PooledMemoryStream : Stream
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var newPosition = origin switch
+        long newPosition = origin switch
         {
             SeekOrigin.Begin => offset,
             SeekOrigin.Current => _position + offset,
@@ -276,15 +276,15 @@ internal sealed class PooledMemoryStream : Stream
 
         // Grow the buffer by at least doubling, but at least to the required capacity.
         // Widen to long to detect overflow and cap at Array.MaxLength.
-        var doubled = Math.Min((long)Capacity * 2, Array.MaxLength);
-        var newCapacity = (int)Math.Max(doubled, requiredCapacity);
+        long doubled = Math.Min((long)Capacity * 2, Array.MaxLength);
+        int newCapacity = (int)Math.Max(doubled, requiredCapacity);
 
         if (newCapacity <= Capacity)
         {
             throw new InvalidOperationException("Cannot grow buffer: maximum size reached.");
         }
 
-        var newBuffer = ArrayPool<byte>.Shared.Rent(newCapacity);
+        byte[] newBuffer = ArrayPool<byte>.Shared.Rent(newCapacity);
 
         Buffer.BlockCopy(_buffer, _origin, newBuffer, 0, _length);
 

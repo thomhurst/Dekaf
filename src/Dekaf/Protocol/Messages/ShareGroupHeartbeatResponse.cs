@@ -74,15 +74,15 @@ public sealed class ShareGroupHeartbeatResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
-        var memberId = reader.ReadCompactString();
-        var memberEpoch = reader.ReadInt32();
-        var heartbeatIntervalMs = reader.ReadInt32();
+        string? errorMessage = reader.ReadCompactString();
+        string? memberId = reader.ReadCompactString();
+        int memberEpoch = reader.ReadInt32();
+        int heartbeatIntervalMs = reader.ReadInt32();
 
         // Nullable non-tagged struct: single signed byte marker (-1 = null, >= 0 = present)
-        var assignmentMarker = reader.ReadInt8();
+        sbyte assignmentMarker = reader.ReadInt8();
         ShareGroupHeartbeatAssignment? assignment = null;
         if (assignmentMarker >= 0)
         {
@@ -121,7 +121,7 @@ public sealed class ShareGroupHeartbeatAssignment
 
     public static ShareGroupHeartbeatAssignment Read(ref KafkaProtocolReader reader)
     {
-        var topicPartitions = reader.ReadCompactArray(
+        ShareGroupHeartbeatTopicPartitions[] topicPartitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareGroupHeartbeatTopicPartitions.Read(ref r),
             minElementSize: 18,
             maxCount: ShareGroupHeartbeatResponse.MaxTopicCount);
@@ -167,8 +167,8 @@ public sealed class ShareGroupHeartbeatTopicPartitions
 
     public static ShareGroupHeartbeatTopicPartitions Read(ref KafkaProtocolReader reader)
     {
-        var topicId = reader.ReadUuid();
-        var partitions = reader.ReadCompactArray(
+        Guid topicId = reader.ReadUuid();
+        int[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: ShareGroupHeartbeatResponse.MaxPartitionCount);

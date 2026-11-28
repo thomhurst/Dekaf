@@ -33,33 +33,33 @@ internal static class AvroPocoReaderPlanBuilder
         AvroWriterSchema writerSchema,
         ReadOnlySpan<AvroPocoField> readerFields)
     {
-        var writerFields = writerSchema.Fields;
+        AvroWriterField[] writerFields = writerSchema.Fields;
         var operations = new AvroPocoReadOperation[writerFields.Length];
-        var matched = new bool[readerFields.Length];
+        bool[] matched = new bool[readerFields.Length];
 
-        for (var writerIndex = 0; writerIndex < writerFields.Length; writerIndex++)
+        for (int writerIndex = 0; writerIndex < writerFields.Length; writerIndex++)
         {
-            var writerField = writerFields[writerIndex];
-            var readerIndex = FindReaderField(readerFields, writerField.Name);
+            AvroWriterField writerField = writerFields[writerIndex];
+            int readerIndex = FindReaderField(readerFields, writerField.Name);
             if (readerIndex < 0)
             {
                 operations[writerIndex] = new AvroPocoReadOperation(-1, BuildSkipNode(writerField.Schema));
                 continue;
             }
 
-            var readerField = readerFields[readerIndex];
+            AvroPocoField readerField = readerFields[readerIndex];
             if (matched[readerIndex])
             {
                 throw new InvalidOperationException(
                     $"More than one writer field resolves to generated POCO field '{readerField.Name}'.");
             }
 
-            var writerNode = BuildNode(writerField.Schema, readerField.Type);
+            AvroPocoReadNode writerNode = BuildNode(writerField.Schema, readerField.Type);
             operations[writerIndex] = new AvroPocoReadOperation(readerIndex, writerNode);
             matched[readerIndex] = true;
         }
 
-        for (var readerIndex = 0; readerIndex < matched.Length; readerIndex++)
+        for (int readerIndex = 0; readerIndex < matched.Length; readerIndex++)
         {
             if (!matched[readerIndex] && readerFields[readerIndex].DefaultJson is null)
             {
@@ -74,16 +74,16 @@ internal static class AvroPocoReaderPlanBuilder
 
     private static int FindReaderField(ReadOnlySpan<AvroPocoField> fields, string writerName)
     {
-        for (var index = 0; index < fields.Length; index++)
+        for (int index = 0; index < fields.Length; index++)
         {
-            ref readonly var field = ref fields[index];
+            ref readonly AvroPocoField field = ref fields[index];
             if (string.Equals(field.Name, writerName, StringComparison.Ordinal))
             {
                 return index;
             }
 
-            var aliases = field.Aliases.Span;
-            for (var aliasIndex = 0; aliasIndex < aliases.Length; aliasIndex++)
+            ReadOnlySpan<string> aliases = field.Aliases.Span;
+            for (int aliasIndex = 0; aliasIndex < aliases.Length; aliasIndex++)
             {
                 if (string.Equals(aliases[aliasIndex], writerName, StringComparison.Ordinal))
                 {
@@ -104,17 +104,17 @@ internal static class AvroPocoReaderPlanBuilder
 
         if (writer.Tag == AvroWriterSchemaTag.Union)
         {
-            var readerIsUnion = reader.Kind == AvroPocoTypeKind.Union;
-            var readerBranches = readerIsUnion
+            bool readerIsUnion = reader.Kind == AvroPocoTypeKind.Union;
+            ReadOnlySpan<AvroPocoType> readerBranches = readerIsUnion
                 ? reader.Branches.Span
                 : new ReadOnlySpan<AvroPocoType>([reader]);
-            var writerBranches = writer.Branches;
+            AvroWriterSchema[] writerBranches = writer.Branches;
             var branches = new AvroPocoReadNode[writerBranches.Length];
-            var requiresWriterUnionDispatch = !readerIsUnion;
-            for (var index = 0; index < writerBranches.Length; index++)
+            bool requiresWriterUnionDispatch = !readerIsUnion;
+            for (int index = 0; index < writerBranches.Length; index++)
             {
-                var writerBranch = writerBranches[index];
-                var readerBranchIndex = TryFindCompatibleReaderIndex(writerBranch, readerBranches);
+                AvroWriterSchema writerBranch = writerBranches[index];
+                int readerBranchIndex = TryFindCompatibleReaderIndex(writerBranch, readerBranches);
                 if (readerBranchIndex < 0)
                 {
                     branches[index] = new AvroPocoReadNode(AvroPocoTypeKind.Null);
@@ -136,8 +136,8 @@ internal static class AvroPocoReaderPlanBuilder
 
         if (reader.Kind == AvroPocoTypeKind.Union)
         {
-            var readerBranchIndex = FindCompatibleReaderIndex(writer, reader.Branches.Span);
-            var node = BuildNode(writer, reader.Branches.Span[readerBranchIndex]);
+            int readerBranchIndex = FindCompatibleReaderIndex(writer, reader.Branches.Span);
+            AvroPocoReadNode node = BuildNode(writer, reader.Branches.Span[readerBranchIndex]);
             node.ReaderUnionBranchIndex = readerBranchIndex;
             return node;
         }
@@ -166,7 +166,7 @@ internal static class AvroPocoReaderPlanBuilder
 
     private static AvroPocoReadNode BuildRecordNode(AvroWriterSchema writer, AvroPocoType reader)
     {
-        var plan = BuildRecord(writer, reader.Fields.Span);
+        AvroPocoReaderPlan plan = BuildRecord(writer, reader.Fields.Span);
         return new AvroPocoReadNode(AvroPocoTypeKind.Record)
         {
             RecordPlan = plan,
@@ -180,7 +180,7 @@ internal static class AvroPocoReaderPlanBuilder
         AvroWriterSchema writerItem,
         AvroPocoType readerItem)
     {
-        var item = BuildNode(writerItem, readerItem);
+        AvroPocoReadNode item = BuildNode(writerItem, readerItem);
         return new AvroPocoReadNode(kind)
         {
             Item = item,
@@ -192,13 +192,13 @@ internal static class AvroPocoReaderPlanBuilder
     {
         if (reader.Kind == AvroPocoTypeKind.Union)
         {
-            var readerBranchIndex = FindCompatibleReaderIndex(writer, reader.Branches.Span);
-            var node = BuildLogicalNode(writer, reader.Branches.Span[readerBranchIndex]);
+            int readerBranchIndex = FindCompatibleReaderIndex(writer, reader.Branches.Span);
+            AvroPocoReadNode node = BuildLogicalNode(writer, reader.Branches.Span[readerBranchIndex]);
             node.ReaderUnionBranchIndex = readerBranchIndex;
             return node;
         }
 
-        var kind = GetLogicalKind(writer.LogicalTypeName!);
+        AvroPocoTypeKind? kind = GetLogicalKind(writer.LogicalTypeName!);
 
         if (kind is not { } logicalKind)
         {
@@ -235,7 +235,7 @@ internal static class AvroPocoReaderPlanBuilder
         AvroWriterSchema writer,
         ReadOnlySpan<AvroPocoType> readers)
     {
-        var index = TryFindCompatibleReaderIndex(writer, readers);
+        int index = TryFindCompatibleReaderIndex(writer, readers);
         if (index >= 0)
         {
             return index;
@@ -249,7 +249,7 @@ internal static class AvroPocoReaderPlanBuilder
         AvroWriterSchema writer,
         ReadOnlySpan<AvroPocoType> readers)
     {
-        for (var index = 0; index < readers.Length; index++)
+        for (int index = 0; index < readers.Length; index++)
         {
             if (IsExactMatch(writer, readers[index]))
             {
@@ -257,7 +257,7 @@ internal static class AvroPocoReaderPlanBuilder
             }
         }
 
-        for (var index = 0; index < readers.Length; index++)
+        for (int index = 0; index < readers.Length; index++)
         {
             if (IsCompatible(writer, readers[index]))
             {
@@ -272,13 +272,13 @@ internal static class AvroPocoReaderPlanBuilder
     {
         if (writer.Tag == AvroWriterSchemaTag.Logical)
         {
-            var logicalKind = GetLogicalKind(writer.LogicalTypeName!);
+            AvroPocoTypeKind? logicalKind = GetLogicalKind(writer.LogicalTypeName!);
             return logicalKind is null
                 ? IsExactMatch(writer.Child!, reader)
                 : reader.Kind == logicalKind && IsCompatible(writer, reader);
         }
 
-        var kind = writer.Tag switch
+        AvroPocoTypeKind? kind = writer.Tag switch
         {
             AvroWriterSchemaTag.Null => AvroPocoTypeKind.Null,
             AvroWriterSchemaTag.Boolean => AvroPocoTypeKind.Boolean,
@@ -301,8 +301,8 @@ internal static class AvroPocoReaderPlanBuilder
     {
         if (reader.Kind == AvroPocoTypeKind.Union)
         {
-            var branches = reader.Branches.Span;
-            for (var index = 0; index < branches.Length; index++)
+            ReadOnlySpan<AvroPocoType> branches = reader.Branches.Span;
+            for (int index = 0; index < branches.Length; index++)
             {
                 if (IsCompatible(writer, branches[index]))
                 {
@@ -315,7 +315,7 @@ internal static class AvroPocoReaderPlanBuilder
 
         if (writer.Tag == AvroWriterSchemaTag.Logical)
         {
-            var logicalKind = GetLogicalKind(writer.LogicalTypeName!);
+            AvroPocoTypeKind? logicalKind = GetLogicalKind(writer.LogicalTypeName!);
             if (logicalKind is null)
             {
                 return IsCompatible(writer.Child!, reader);
@@ -377,7 +377,7 @@ internal static class AvroPocoReaderPlanBuilder
     {
         if (writer.Tag == AvroWriterSchemaTag.Logical)
         {
-            var kind = GetLogicalKind(writer.LogicalTypeName!);
+            AvroPocoTypeKind? kind = GetLogicalKind(writer.LogicalTypeName!);
             if (kind is not { } logicalKind)
             {
                 return BuildSkipNode(writer.Child!, records);
@@ -420,7 +420,7 @@ internal static class AvroPocoReaderPlanBuilder
         AvroWriterSchema record,
         Dictionary<AvroWriterSchema, AvroPocoReadNode> records)
     {
-        if (records.TryGetValue(record, out var existing))
+        if (records.TryGetValue(record, out AvroPocoReadNode? existing))
         {
             return existing;
         }
@@ -436,7 +436,7 @@ internal static class AvroPocoReaderPlanBuilder
         AvroWriterSchema array,
         Dictionary<AvroWriterSchema, AvroPocoReadNode> records)
     {
-        var item = BuildSkipNode(array.Child!, records);
+        AvroPocoReadNode item = BuildSkipNode(array.Child!, records);
         return new AvroPocoReadNode(item.IsZeroWidth
             ? AvroPocoTypeKind.ZeroWidthArray
             : AvroPocoTypeKind.Array)
@@ -447,7 +447,7 @@ internal static class AvroPocoReaderPlanBuilder
 
     private static bool AreZeroWidth(ReadOnlySpan<AvroPocoReadNode> nodes)
     {
-        for (var index = 0; index < nodes.Length; index++)
+        for (int index = 0; index < nodes.Length; index++)
         {
             if (!nodes[index].IsZeroWidth)
             {
@@ -462,9 +462,9 @@ internal static class AvroPocoReaderPlanBuilder
         AvroWriterSchema record,
         Dictionary<AvroWriterSchema, AvroPocoReadNode> records)
     {
-        var fields = record.Fields;
+        AvroWriterField[] fields = record.Fields;
         var nodes = new AvroPocoReadNode[fields.Length];
-        for (var index = 0; index < nodes.Length; index++)
+        for (int index = 0; index < nodes.Length; index++)
         {
             nodes[index] = BuildSkipNode(fields[index].Schema, records);
         }
@@ -476,9 +476,9 @@ internal static class AvroPocoReaderPlanBuilder
         AvroWriterSchema union,
         Dictionary<AvroWriterSchema, AvroPocoReadNode> records)
     {
-        var branches = union.Branches;
+        AvroWriterSchema[] branches = union.Branches;
         var nodes = new AvroPocoReadNode[branches.Length];
-        for (var index = 0; index < nodes.Length; index++)
+        for (int index = 0; index < nodes.Length; index++)
         {
             nodes[index] = BuildSkipNode(branches[index], records);
         }
@@ -488,9 +488,9 @@ internal static class AvroPocoReaderPlanBuilder
 
     private static int[] BuildEnumMap(AvroWriterSchema writer, ReadOnlySpan<string> readerSymbols)
     {
-        var symbols = writer.Symbols;
-        var map = new int[symbols.Length];
-        for (var writerIndex = 0; writerIndex < symbols.Length; writerIndex++)
+        string[] symbols = writer.Symbols;
+        int[] map = new int[symbols.Length];
+        for (int writerIndex = 0; writerIndex < symbols.Length; writerIndex++)
         {
             map[writerIndex] = readerSymbols.IndexOf(symbols[writerIndex]);
         }
@@ -544,8 +544,8 @@ internal static class AvroPocoReaderPlanBuilder
 
     private static bool DecimalMatches(AvroWriterSchema writer, AvroPocoType reader)
     {
-        return int.TryParse(writer.GetPropertyText("precision"), NumberStyles.None, CultureInfo.InvariantCulture, out var precision) &&
-        int.TryParse(writer.GetPropertyText("scale") ?? "0", NumberStyles.None, CultureInfo.InvariantCulture, out var scale) &&
+        return int.TryParse(writer.GetPropertyText("precision"), NumberStyles.None, CultureInfo.InvariantCulture, out int precision) &&
+        int.TryParse(writer.GetPropertyText("scale") ?? "0", NumberStyles.None, CultureInfo.InvariantCulture, out int scale) &&
         precision == reader.Precision && scale == reader.Scale;
     }
 }

@@ -52,7 +52,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             return false;
         }
 
-        var state = _state ??= new AvroSchemaComparisonState();
+        AvroSchemaComparisonState state = _state ??= new AvroSchemaComparisonState();
         state.EqualityPairs.Clear();
         try
         {
@@ -66,7 +66,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
 
     public int GetHashCode(AvroSchema schema)
     {
-        var state = _state ??= new AvroSchemaComparisonState();
+        AvroSchemaComparisonState state = _state ??= new AvroSchemaComparisonState();
         state.HashedSchemas.Clear();
         try
         {
@@ -94,7 +94,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         }
 
         var pair = default(AvroSchemaPair);
-        var pairAdded = false;
+        bool pairAdded = false;
         if (x is NamedSchema xNamed)
         {
             if (y is not NamedSchema yNamed || !NamedSchemaEquals(xNamed, yNamed))
@@ -169,7 +169,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             return false;
         }
 
-        for (var i = 0; i < x.Fields.Count; i++)
+        for (int i = 0; i < x.Fields.Count; i++)
         {
             if (!FieldEquals(x.Fields[i], y.Fields[i], state))
             {
@@ -209,7 +209,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             return false;
         }
 
-        for (var i = 0; i < x.Schemas.Count; i++)
+        for (int i = 0; i < x.Schemas.Count; i++)
         {
             if (!EqualsCore(x.Schemas[i], y.Schemas[i], state))
             {
@@ -246,9 +246,9 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             return false;
         }
 
-        foreach (var property in x)
+        foreach (KeyValuePair<string, string> property in x)
         {
-            if (!y.TryGetValue(property.Key, out var value) ||
+            if (!y.TryGetValue(property.Key, out string? value) ||
                 !string.Equals(property.Value, value, StringComparison.Ordinal))
             {
                 return false;
@@ -270,7 +270,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             return false;
         }
 
-        for (var i = 0; i < x.Count; i++)
+        for (int i = 0; i < x.Count; i++)
         {
             if (!string.Equals(x[i].Fullname, y[i].Fullname, StringComparison.Ordinal))
             {
@@ -293,7 +293,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             return false;
         }
 
-        for (var i = 0; i < x.Count; i++)
+        for (int i = 0; i < x.Count; i++)
         {
             if (!string.Equals(x[i], y[i], StringComparison.Ordinal))
             {
@@ -306,7 +306,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
 
     private static int GetHashCodeCore(AvroSchema schema, AvroSchemaComparisonState state)
     {
-        var tracksPath = schema is NamedSchema;
+        bool tracksPath = schema is NamedSchema;
         if (tracksPath && !state.HashedSchemas.Add(schema))
         {
             return Combine((int)schema.Tag, GetStringHashCode(((NamedSchema)schema).Fullname));
@@ -314,7 +314,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
 
         try
         {
-            var hash = Combine(
+            int hash = Combine(
                 (int)schema.Tag,
                 GetPropertiesHashCode(AvroSchemaLogicalAccessors.GetProperties(schema)));
 
@@ -360,7 +360,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
     {
         hash = Combine(hash, AvroSchemaLogicalAccessors.GetIsRequest(schema) ? 1 : 0);
         hash = Combine(hash, schema.Fields.Count);
-        for (var i = 0; i < schema.Fields.Count; i++)
+        for (int i = 0; i < schema.Fields.Count; i++)
         {
             hash = Combine(hash, GetFieldHashCode(schema.Fields[i], state));
         }
@@ -370,7 +370,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
 
     private static int GetFieldHashCode(Field field, AvroSchemaComparisonState state)
     {
-        var hash = Combine(GetStringHashCode(field.Name), GetOptionalStringHashCode(field.Documentation));
+        int hash = Combine(GetStringHashCode(field.Name), GetOptionalStringHashCode(field.Documentation));
         hash = Combine(
             hash,
             field.DefaultValue is null ? 0 : JTokenComparer.GetHashCode(field.DefaultValue));
@@ -394,7 +394,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         AvroSchemaComparisonState state)
     {
         hash = Combine(hash, schema.Schemas.Count);
-        for (var i = 0; i < schema.Schemas.Count; i++)
+        for (int i = 0; i < schema.Schemas.Count; i++)
         {
             hash = Combine(hash, GetHashCodeCore(schema.Schemas[i], state));
         }
@@ -418,11 +418,11 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             return 0;
         }
 
-        var sum = 0;
-        var xor = 0;
-        foreach (var property in properties)
+        int sum = 0;
+        int xor = 0;
+        foreach (KeyValuePair<string, string> property in properties)
         {
-            var propertyHash = Combine(
+            int propertyHash = Combine(
                 GetStringHashCode(property.Key),
                 GetStringHashCode(property.Value));
             sum = unchecked(sum + propertyHash);
@@ -439,8 +439,8 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             return 0;
         }
 
-        var hash = names.Count;
-        for (var i = 0; i < names.Count; i++)
+        int hash = names.Count;
+        for (int i = 0; i < names.Count; i++)
         {
             hash = Combine(hash, GetStringHashCode(names[i].Fullname));
         }
@@ -455,8 +455,8 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             return 0;
         }
 
-        var hash = values.Count;
-        for (var i = 0; i < values.Count; i++)
+        int hash = values.Count;
+        for (int i = 0; i < values.Count; i++)
         {
             hash = Combine(hash, GetStringHashCode(values[i]));
         }

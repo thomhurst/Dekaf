@@ -38,9 +38,9 @@ public sealed class OffsetDeleteResponse : IKafkaResponse
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
-        var topics = reader.ReadArray(
+        OffsetDeleteResponseTopic[] topics = reader.ReadArray(
             static (ref KafkaProtocolReader r, short v) => OffsetDeleteResponseTopic.Read(ref r, v),
             version,
             minElementSize: 6,
@@ -78,9 +78,9 @@ public sealed class OffsetDeleteResponseTopic
 
     public static OffsetDeleteResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = reader.ReadString() ?? string.Empty;
+        string name = reader.ReadString() ?? string.Empty;
 
-        var partitions = reader.ReadArray(
+        OffsetDeleteResponsePartition[] partitions = reader.ReadArray(
             static (ref KafkaProtocolReader r, short v) => OffsetDeleteResponsePartition.Read(ref r, v),
             version,
             minElementSize: 6,
@@ -117,7 +117,7 @@ public sealed class OffsetDeleteResponsePartition
 
     public static OffsetDeleteResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         return new OffsetDeleteResponsePartition

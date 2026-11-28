@@ -15,7 +15,7 @@ internal static class BatchCheckpointAccess
             return false;
         }
 
-        var observedVersion = guard.CapturedVersion;
+        int observedVersion = guard.CapturedVersion;
         if (guard.GetStatusAfterRead(pending.TopicPartition, ref observedVersion) == BatchIterationStatus.Stopped
             || !pending.IsCheckpointWindowActive(owner))
         {
@@ -24,18 +24,18 @@ internal static class BatchCheckpointAccess
 
         // Snapshot only scalar/value fields. Pool reset may overlap these reads;
         // ownership validation below discards the entire snapshot in that case.
-        var partition = pending.TopicPartition;
-        var fetchEnd = pending.FetchEndOffsetExclusive;
-        var fetchEndLeaderEpoch = pending.FetchEndLeaderEpoch;
-        var exhausted = pending.IsExhausted && fetchEnd >= 0;
+        TopicPartition partition = pending.TopicPartition;
+        long fetchEnd = pending.FetchEndOffsetExclusive;
+        int fetchEndLeaderEpoch = pending.FetchEndLeaderEpoch;
+        bool exhausted = pending.IsExhausted && fetchEnd >= 0;
         if (pending.MessageCount == pending.CheckpointInitialMessageCount
             && (!exhausted || fetchEnd <= pending.CheckpointStartOffset))
         {
             return false;
         }
 
-        var nextOffset = pending.LastYieldedOffset + 1;
-        var leaderEpoch = pending.LastYieldedLeaderEpoch;
+        long nextOffset = pending.LastYieldedOffset + 1;
+        int leaderEpoch = pending.LastYieldedLeaderEpoch;
         if (exhausted && fetchEnd > nextOffset)
         {
             nextOffset = fetchEnd;

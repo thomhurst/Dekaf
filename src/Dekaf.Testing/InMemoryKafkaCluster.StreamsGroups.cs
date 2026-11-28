@@ -11,7 +11,7 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             _streamsGroups ??= new Dictionary<string, InMemoryStreamsGroup>(StringComparer.Ordinal);
-            if (!_streamsGroups.TryGetValue(groupId, out var group))
+            if (!_streamsGroups.TryGetValue(groupId, out InMemoryStreamsGroup? group))
             {
                 group = new InMemoryStreamsGroup();
                 _streamsGroups.Add(groupId, group);

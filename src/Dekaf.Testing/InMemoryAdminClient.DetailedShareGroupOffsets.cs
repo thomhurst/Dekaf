@@ -14,7 +14,7 @@ public sealed partial class InMemoryAdminClient : IDetailedShareGroupOffsetAdmin
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         cancellationToken.ThrowIfCancellationRequested();
-        var items = AdminClient.SnapshotShareGroupOffsetAlterations(offsets);
+        List<ShareGroupOffsetAlteration> items = AdminClient.SnapshotShareGroupOffsetAlterations(offsets);
         return ExecuteInMemoryMutationAsync(items, static item => item.TopicPartition,
             static item => (item.TopicPartition.Topic, (int?)item.TopicPartition.Partition),
             item => _cluster.AlterShareGroupOffsetDetailed(groupId, item), options?.TimeoutMs ?? 30000, cancellationToken, groupId, allowMissingShareGroup: true);
@@ -27,7 +27,7 @@ public sealed partial class InMemoryAdminClient : IDetailedShareGroupOffsetAdmin
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         cancellationToken.ThrowIfCancellationRequested();
-        var items = AdminClient.SnapshotMutationKeys(topics, nameof(topics), static topic => ArgumentException.ThrowIfNullOrWhiteSpace(topic, nameof(topics)));
+        List<string> items = AdminClient.SnapshotMutationKeys(topics, nameof(topics), static topic => ArgumentException.ThrowIfNullOrWhiteSpace(topic, nameof(topics)));
         return ExecuteInMemoryMutationAsync(items, static item => item, static item => (item, (int?)null),
             topic => _cluster.DeleteShareGroupOffsetsDetailed(groupId, topic), options?.TimeoutMs ?? 30000, cancellationToken, groupId);
     }
@@ -35,9 +35,9 @@ public sealed partial class InMemoryAdminClient : IDetailedShareGroupOffsetAdmin
     private async ValueTask<AdminMutationResult> CheckShareGroupMutationAsync(string groupId, bool allowMissing,
         CancellationTokenSource deadline, int timeoutMs, CancellationToken callerToken)
     {
-        var token = deadline.Token;
+        CancellationToken token = deadline.Token;
         AdminMutationResult? last = null;
-        for (var attempt = 0; ; attempt++)
+        for (int attempt = 0; ; attempt++)
         {
             try
             {
@@ -53,7 +53,7 @@ public sealed partial class InMemoryAdminClient : IDetailedShareGroupOffsetAdmin
                     return last;
                 }
 
-                var failure = AdminClient.MutationFailure(exception, deadline, timeoutMs, "Share-group offset mutation", callerToken);
+                Exception failure = AdminClient.MutationFailure(exception, deadline, timeoutMs, "Share-group offset mutation", callerToken);
                 last = exception is KafkaException { ErrorCode: { } code } brokerFailure
                     ? AdminMutationResult.FromResponse(code, brokerFailure.Message)
                     : AdminMutationResult.Unconfirmed(exception is OperationCanceledException

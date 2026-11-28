@@ -71,7 +71,7 @@ internal sealed class PendingFetchData : IDisposable
     {
         InterlockedHelper.RatchetUp(ref s_maxPoolSize, newSize);
 
-        var currentPool = Volatile.Read(ref s_pool);
+        Reservoir.ObjectPool<PendingFetchData, PendingFetchDataPolicy> currentPool = Volatile.Read(ref s_pool);
         if (currentPool.MaximumRetained < newSize ||
             Volatile.Read(ref s_maxParsedRecordSlabsPerBucket) < desiredSlabDepth)
         {
@@ -80,8 +80,8 @@ internal sealed class PendingFetchData : IDisposable
                 currentPool = Volatile.Read(ref s_pool);
                 if (currentPool.MaximumRetained < newSize)
                 {
-                    var currentState = s_poolState;
-                    var replacementState = CreatePool(newSize);
+                    PendingFetchDataPoolState currentState = s_poolState;
+                    PendingFetchDataPoolState replacementState = CreatePool(newSize);
                     Volatile.Write(ref currentState.MigrationTarget, replacementState);
                     s_poolState = replacementState;
                     Volatile.Write(ref s_pool, replacementState.Pool);
@@ -150,7 +150,7 @@ internal sealed class PendingFetchData : IDisposable
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get
         {
-            var activityName = _activityName;
+            string? activityName = _activityName;
             return activityName ?? CreateActivityName();
         }
     }
@@ -393,12 +393,12 @@ internal sealed class PendingFetchData : IDisposable
         long stopAtOffsetExclusive = -1,
         long ownershipStart = 0)
     {
-        var instance = Rent();
+        PendingFetchData instance = Rent();
         WriteGeneration(ref instance._ownershipStart, ownershipStart);
         // Fetches of records take ordered generations, so a record's generation (which its
         // ConsumeResult already carries) also tells whether it was fetched before an ownership
         // of its partition began. Once per fetched partition batch.
-        var fetchGeneration = NextFetchGeneration();
+        long fetchGeneration = NextFetchGeneration();
         WriteGeneration(ref instance._fetchGeneration, fetchGeneration);
         Volatile.Write(ref instance._headerGeneration, (int)fetchGeneration);
         instance.Topic = topic;
@@ -412,8 +412,8 @@ internal sealed class PendingFetchData : IDisposable
 
         if (batches.Count > 0)
         {
-            var lastBatch = batches[^1];
-            var actualEndOffset = lastBatch.BaseOffset + lastBatch.LastOffsetDelta + 1;
+            RecordBatch lastBatch = batches[^1];
+            long actualEndOffset = lastBatch.BaseOffset + lastBatch.LastOffsetDelta + 1;
             instance.ReachedSnapshotEnd = stopAtOffsetExclusive >= 0
                                           && actualEndOffset >= stopAtOffsetExclusive;
             instance.FetchEndOffsetExclusive = stopAtOffsetExclusive >= 0
@@ -429,9 +429,9 @@ internal sealed class PendingFetchData : IDisposable
         // Reuse the owner-attachment traversal. Poll-batch construction and eager
         // parsing must not add another scan over all record batches.
         long maximumRecordCount = 0;
-        for (var i = 0; i < batches.Count; i++)
+        for (int i = 0; i < batches.Count; i++)
         {
-            var batch = batches[i];
+            RecordBatch batch = batches[i];
             batch.AttachConsumerPoolOwner(instance, instance.HeaderGeneration);
             maximumRecordCount += batch.RecordCountUpperBound;
         }
@@ -442,9 +442,9 @@ internal sealed class PendingFetchData : IDisposable
         {
             instance._abortedProducers ??= new Dictionary<long, Queue<long>>();
             // AbortedTransactions is sorted by FirstOffset per the Kafka protocol
-            foreach (var at in abortedTransactions)
+            foreach (AbortedTransaction at in abortedTransactions)
             {
-                if (!instance._abortedProducers.TryGetValue(at.ProducerId, out var queue))
+                if (!instance._abortedProducers.TryGetValue(at.ProducerId, out Queue<long>? queue))
                 {
                     queue = new Queue<long>();
                     instance._abortedProducers[at.ProducerId] = queue;
@@ -470,13 +470,13 @@ internal sealed class PendingFetchData : IDisposable
 
         // Find the last batch beginning before the exclusive boundary. Fetch responses are
         // offset-ordered; binary search avoids adding a second O(n) pass to fetch processing.
-        var low = 0;
-        var high = batches.Count - 1;
-        var leaderEpoch = -1;
+        int low = 0;
+        int high = batches.Count - 1;
+        int leaderEpoch = -1;
         while (low <= high)
         {
-            var middle = low + ((high - low) >> 1);
-            var batch = batches[middle];
+            int middle = low + ((high - low) >> 1);
+            RecordBatch batch = batches[middle];
             if (batch.BaseOffset < fetchEndOffsetExclusive)
             {
                 leaderEpoch = batch.PartitionLeaderEpoch;
@@ -497,7 +497,7 @@ internal sealed class PendingFetchData : IDisposable
         long endOffset,
         SnapshotConsumeState? snapshot = null)
     {
-        var instance = Rent();
+        PendingFetchData instance = Rent();
         instance.Topic = topic;
         instance.PartitionIndex = partitionIndex;
         instance.TopicPartition = new TopicPartition(topic, partitionIndex);
@@ -512,7 +512,7 @@ internal sealed class PendingFetchData : IDisposable
         int partitionIndex,
         long endOffset)
     {
-        var instance = Rent();
+        PendingFetchData instance = Rent();
         instance.Topic = topic;
         instance.PartitionIndex = partitionIndex;
         instance.TopicPartition = new TopicPartition(topic, partitionIndex);
@@ -523,11 +523,11 @@ internal sealed class PendingFetchData : IDisposable
 
     private void AttachParsedRecordSlab(IReadOnlyList<RecordBatch> batches, int batchCount)
     {
-        var totalRecordCount = 0;
+        int totalRecordCount = 0;
 
-        for (var i = 0; i < batchCount; i++)
+        for (int i = 0; i < batchCount; i++)
         {
-            var recordCount = batches[i].UnparsedLazyRecordCount;
+            int recordCount = batches[i].UnparsedLazyRecordCount;
             if (recordCount < 0 || recordCount > RecordBatch.MaxReasonableLazyRecordCount - totalRecordCount)
             {
                 return;
@@ -541,17 +541,17 @@ internal sealed class PendingFetchData : IDisposable
             return;
         }
 
-        var slabPool = Volatile.Read(ref s_parsedRecordSlabPool);
+        ArrayPool<Record> slabPool = Volatile.Read(ref s_parsedRecordSlabPool);
         // No rent-side clear: ReleaseReference scrubs the used range before every return.
-        var slab = slabPool.Rent(totalRecordCount);
+        Record[] slab = slabPool.Rent(totalRecordCount);
         _parsedRecordSlab = slab;
         _parsedRecordSlabOwner = slabPool;
         _parsedRecordSlabLength = totalRecordCount;
-        var offset = 0;
-        for (var i = 0; i < batchCount; i++)
+        int offset = 0;
+        for (int i = 0; i < batchCount; i++)
         {
-            var batch = batches[i];
-            var recordCount = batch.UnparsedLazyRecordCount;
+            RecordBatch batch = batches[i];
+            int recordCount = batch.UnparsedLazyRecordCount;
             batch.UseParsedRecordSlab(slab, offset);
             offset += recordCount;
         }
@@ -561,7 +561,7 @@ internal sealed class PendingFetchData : IDisposable
 
     public static PendingFetchData CreateError(string topic, int partitionIndex, ConsumeException error)
     {
-        var instance = Rent();
+        PendingFetchData instance = Rent();
         instance.Topic = topic;
         instance.PartitionIndex = partitionIndex;
         instance.TopicPartition = new TopicPartition(topic, partitionIndex);
@@ -573,7 +573,7 @@ internal sealed class PendingFetchData : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static PendingFetchData Rent()
     {
-        var instance = Volatile.Read(ref s_pool).Rent();
+        PendingFetchData instance = Volatile.Read(ref s_pool).Rent();
         Volatile.Write(ref instance._referenceCount, 1);
         Volatile.Write(ref instance._disposed, 0);
         return instance;
@@ -610,7 +610,7 @@ internal sealed class PendingFetchData : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private string CreateActivityName()
     {
-        var activityName = Diagnostics.DekafDiagnostics.ProcessSpanName(Topic);
+        string activityName = Diagnostics.DekafDiagnostics.ProcessSpanName(Topic);
         _activityName = activityName;
         return activityName;
     }
@@ -697,7 +697,7 @@ internal sealed class PendingFetchData : IDisposable
     {
         while (true)
         {
-            var generation = Interlocked.Increment(ref s_fetchGeneration);
+            long generation = Interlocked.Increment(ref s_fetchGeneration);
             if ((int)generation != 0)
             {
                 return generation;
@@ -712,7 +712,7 @@ internal sealed class PendingFetchData : IDisposable
     /// </summary>
     internal static long ExpandFetchGeneration(int lowBits)
     {
-        var current = CurrentFetchGeneration;
+        long current = CurrentFetchGeneration;
         return current - unchecked((uint)((int)current - lowBits));
     }
 
@@ -725,10 +725,10 @@ internal sealed class PendingFetchData : IDisposable
     /// <summary>Moves the generation counter forward to <paramref name="generation"/> (tests only).</summary>
     internal static void AdvanceFetchGenerationForTest(long generation)
     {
-        var current = CurrentFetchGeneration;
+        long current = CurrentFetchGeneration;
         while (current < generation)
         {
-            var observed = Interlocked.CompareExchange(ref s_fetchGeneration, generation, current);
+            long observed = Interlocked.CompareExchange(ref s_fetchGeneration, generation, current);
             if (observed == current)
             {
                 return;
@@ -756,7 +756,7 @@ internal sealed class PendingFetchData : IDisposable
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get
         {
-            var array = _currentRecordsArray;
+            Record[]? array = _currentRecordsArray;
             if (array is not null)
             {
                 return ref array[_currentRecordsArrayOffset + _recordIndex];
@@ -884,10 +884,10 @@ internal sealed class PendingFetchData : IDisposable
             throw error;
         }
 
-        var batchCount = _batches.Count;
+        int batchCount = _batches.Count;
         if (_stopAtOffsetExclusive >= 0)
         {
-            for (var i = 0; i < batchCount; i++)
+            for (int i = 0; i < batchCount; i++)
             {
                 if (_batches[i].BaseOffset < _stopAtOffsetExclusive)
                 {
@@ -903,9 +903,9 @@ internal sealed class PendingFetchData : IDisposable
 
         try
         {
-            for (var i = 0; i < batchCount; i++)
+            for (int i = 0; i < batchCount; i++)
             {
-                var batch = _batches[i];
+                RecordBatch batch = _batches[i];
                 batch.ConfigureHeaderRouting(headerRoutingPlan);
                 batch.EnsureAllRecordsParsed();
                 if (batch.Records is Protocol.Records.LazyRecordList lazyList)
@@ -940,7 +940,7 @@ internal sealed class PendingFetchData : IDisposable
 
     internal void ConfigureHeaderRouting(RecordHeaderRoutingPlan headerRoutingPlan)
     {
-        for (var index = 0; index < _batches.Count; index++)
+        for (int index = 0; index < _batches.Count; index++)
         {
             _batches[index].ConfigureHeaderRouting(headerRoutingPlan);
         }
@@ -953,8 +953,8 @@ internal sealed class PendingFetchData : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void CacheCurrentBatchState()
     {
-        var batch = _batches[_batchIndex];
-        var records = batch.Records;
+        RecordBatch batch = _batches[_batchIndex];
+        IReadOnlyList<Record> records = batch.Records;
         _currentRecords = records;
         _currentRecordsCount = records.Count;
 
@@ -996,14 +996,14 @@ internal sealed class PendingFetchData : IDisposable
             return 0;
         }
 
-        var low = 0;
-        var high = _currentRecordsCount;
+        int low = 0;
+        int high = _currentRecordsCount;
         // Offset deltas are monotonic within a Kafka record batch, so a lower-bound
         // search avoids walking every record in the excluded suffix.
         while (low < high)
         {
-            var middle = low + ((high - low) >> 1);
-            var offsetDelta = _currentRecordsArray is { } recordsArray
+            int middle = low + ((high - low) >> 1);
+            int offsetDelta = _currentRecordsArray is { } recordsArray
                 ? recordsArray[_currentRecordsArrayOffset + middle].OffsetDelta
                 : records[middle].OffsetDelta;
             if (CurrentBaseOffset + offsetDelta < _stopAtOffsetExclusive)
@@ -1128,11 +1128,11 @@ internal sealed class PendingFetchData : IDisposable
             {
                 // Kafka offset deltas are ordered but may have gaps after compaction.
                 // Search the parsed batch slice instead of visiting every excluded record.
-                var low = _recordIndex + 1;
-                var high = _currentRecordsCount;
+                int low = _recordIndex + 1;
+                int high = _currentRecordsCount;
                 while (low < high)
                 {
-                    var middle = low + ((high - low) >> 1);
+                    int middle = low + ((high - low) >> 1);
                     if (CurrentBaseOffset + records[_currentRecordsArrayOffset + middle].OffsetDelta < _skipRecordsBelowOffset)
                     {
                         low = middle + 1;
@@ -1204,7 +1204,7 @@ internal sealed class PendingFetchData : IDisposable
     /// </summary>
     private bool ShouldSkipBatch(RecordBatch batch)
     {
-        var attrs = batch.Attributes;
+        RecordBatchAttributes attrs = batch.Attributes;
 
         // Control batches (commit/abort markers): never yield to consumer.
         // When encountering an abort control batch for an aborted producer,
@@ -1216,7 +1216,7 @@ internal sealed class PendingFetchData : IDisposable
         if ((attrs & RecordBatchAttributes.IsControlBatch) != 0)
         {
             if (_abortedProducers is not null &&
-                _abortedProducers.TryGetValue(batch.ProducerId, out var queue) &&
+                _abortedProducers.TryGetValue(batch.ProducerId, out Queue<long>? queue) &&
                 queue.Count > 0 &&
                 batch.BaseOffset >= queue.Peek())
             {
@@ -1233,7 +1233,7 @@ internal sealed class PendingFetchData : IDisposable
         // Transactional data batches: skip if from an aborted transaction.
         if ((attrs & RecordBatchAttributes.IsTransactional) != 0 &&
             _abortedProducers is not null &&
-            _abortedProducers.TryGetValue(batch.ProducerId, out var q) &&
+            _abortedProducers.TryGetValue(batch.ProducerId, out Queue<long>? q) &&
             q.Count > 0 &&
             batch.BaseOffset >= q.Peek())
         {
@@ -1260,7 +1260,7 @@ internal sealed class PendingFetchData : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ReleaseReference()
     {
-        var remaining = Interlocked.Decrement(ref _referenceCount);
+        int remaining = Interlocked.Decrement(ref _referenceCount);
         Debug.Assert(remaining >= 0, "PendingFetchData reference count underflow.");
         if (remaining == 0)
         {
@@ -1273,15 +1273,15 @@ internal sealed class PendingFetchData : IDisposable
     {
         // Dispose all batches to mark them as disposed.
         // Indexing avoids boxing/enumerator allocation from the IReadOnlyList<T> interface.
-        var batches = _batches;
-        for (var i = 0; i < batches.Count; i++)
+        IReadOnlyList<RecordBatch> batches = _batches;
+        for (int i = 0; i < batches.Count; i++)
         {
             batches[i].DisposeAndReturnConsumerBatch(this, HeaderGeneration);
         }
 
-        var parsedRecordSlab = _parsedRecordSlab;
-        var parsedRecordSlabOwner = _parsedRecordSlabOwner;
-        var parsedRecordSlabLength = _parsedRecordSlabLength;
+        Record[]? parsedRecordSlab = _parsedRecordSlab;
+        ArrayPool<Record>? parsedRecordSlabOwner = _parsedRecordSlabOwner;
+        int parsedRecordSlabLength = _parsedRecordSlabLength;
         _parsedRecordSlab = null;
         _parsedRecordSlabOwner = null;
         _parsedRecordSlabLength = 0;
@@ -1406,7 +1406,7 @@ internal sealed class PendingFetchData : IDisposable
 
         public void Destroy(PendingFetchData item)
         {
-            var target = Volatile.Read(ref state.MigrationTarget);
+            PendingFetchDataPoolState? target = Volatile.Read(ref state.MigrationTarget);
             if (target is null)
             {
                 return;
@@ -1531,7 +1531,7 @@ internal static class ConsumerFetchPools
 
     internal static List<PendingFetchData> RentPendingFetchDataList()
     {
-        var list = s_pendingFetchDataLists.Rent();
+        List<PendingFetchData> list = s_pendingFetchDataLists.Rent();
         return list;
     }
 
@@ -1542,14 +1542,14 @@ internal static class ConsumerFetchPools
 
     internal static List<FetchRequestTopic> RentFetchRequestTopicList(int capacity)
     {
-        var list = s_fetchRequestTopicLists.Rent();
+        List<FetchRequestTopic> list = s_fetchRequestTopicLists.Rent();
         list.EnsureCapacity(capacity);
         return list;
     }
 
     internal static List<FetchRequestPartition> RentFetchRequestPartitionList(int capacity)
     {
-        var list = s_fetchRequestPartitionLists.Rent();
+        List<FetchRequestPartition> list = s_fetchRequestPartitionLists.Rent();
         list.EnsureCapacity(capacity);
         return list;
     }
@@ -1561,7 +1561,7 @@ internal static class ConsumerFetchPools
 
     internal static void ReturnFetchRequestTopics(List<FetchRequestTopic> topics)
     {
-        for (var i = 0; i < topics.Count; i++)
+        for (int i = 0; i < topics.Count; i++)
         {
             if (topics[i].Partitions is List<FetchRequestPartition> partitions)
             {
@@ -2267,7 +2267,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         return _coordinator is { } coordinator
         && coordinator.GetLastRevocationSequence(partition)
-            > (_acknowledgedRevocationSequences.TryGetValue(partition, out var acknowledged) ? acknowledged : 0);
+            > (_acknowledgedRevocationSequences.TryGetValue(partition, out long acknowledged) ? acknowledged : 0);
     }
 
     // Deterministic test seam: runs on the commit path after each stored offset's ownership is
@@ -2406,7 +2406,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private static (IConnectionPool, MetadataManager, ClientTelemetryMetricCollector, FetchBufferMemoryPool) CreateInfrastructure(
         ConsumerOptions options, ILoggerFactory? loggerFactory, MetadataOptions? metadataOptions)
     {
-        var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
+        int reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             options.ReconnectBackoffMs,
             options.ReconnectBackoffMaxMs,
             options.IsReconnectBackoffMsConfigured,
@@ -2476,7 +2476,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private static ResponseBufferPool CreateResponseBufferPool(ConsumerOptions options)
     {
-        var responseBufferWorkingSet = PoolSizing.ForConsumerResponseBuffers(
+        int responseBufferWorkingSet = PoolSizing.ForConsumerResponseBuffers(
             options.BootstrapServers.Count,
             options.PrefetchPipelineDepth,
             options.MaxConnectionsPerBroker);
@@ -2488,12 +2488,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     internal static int CalculateMaximumFetchResponsePayloadBytes(ConsumerOptions options)
     {
-        var maximumFetchBytes = options.FetchMaxBytes;
-        var maximumPartitionFetchBytes = options.MaxPartitionFetchBytes;
+        int maximumFetchBytes = options.FetchMaxBytes;
+        int maximumPartitionFetchBytes = options.MaxPartitionFetchBytes;
 
         if (options.EnableAdaptiveFetchSizing)
         {
-            var adaptiveOptions = ResolveAdaptiveFetchSizingOptions(options);
+            AdaptiveFetchSizingOptions adaptiveOptions = ResolveAdaptiveFetchSizingOptions(options);
             maximumFetchBytes = Math.Max(maximumFetchBytes, adaptiveOptions.MaxFetchMaxBytes);
             maximumPartitionFetchBytes = Math.Max(
                 maximumPartitionFetchBytes,
@@ -2627,7 +2627,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Derive consumer pool sizes from configuration
         // Use 64 as default partition count estimate — covers most workloads.
         // PendingFetchData uses a ratchet, so this only increases over time.
-        var consumerSizes = PoolSizing.ForConsumer(maxPartitionCount: 64);
+        PoolSizing.ConsumerPoolSizes consumerSizes = PoolSizing.ForConsumer(maxPartitionCount: 64);
         PendingFetchData.RatchetPoolSize(
             consumerSizes.FetchDataPool,
             consumerSizes.ParsedRecordSlabsPerBucket);
@@ -2644,7 +2644,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (options.Interceptors is { Count: > 0 })
         {
             var interceptors = new IConsumerInterceptor<TKey, TValue>[options.Interceptors.Count];
-            for (var i = 0; i < options.Interceptors.Count; i++)
+            for (int i = 0; i < options.Interceptors.Count; i++)
             {
                 interceptors[i] = (IConsumerInterceptor<TKey, TValue>)options.Interceptors[i];
             }
@@ -2746,8 +2746,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         bool scaleDown,
         CancellationToken cancellationToken)
     {
-        var targetCount = _connectionScaler!.CurrentConnectionCount;
-        var transition = ApplyConnectionRoutingTransitionAsync(
+        int targetCount = _connectionScaler!.CurrentConnectionCount;
+        Task transition = ApplyConnectionRoutingTransitionAsync(
             targetCount,
             scaleDown,
             cancellationToken);
@@ -2763,7 +2763,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Routing width changes remap partitions across fetch connections. Drain every
         // request issued with the old mapping before publishing the new width, otherwise
         // old and new connections can fetch overlapping offsets for the same partition.
-        var drainError = await _brokerPrefetchScheduler
+        Exception? drainError = await _brokerPrefetchScheduler
             .DrainAllSafelyAsync(LogPrefetchLoopError, IsFatalPrefetchError)
             .ConfigureAwait(false);
         if (drainError is not null)
@@ -2787,7 +2787,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             try
             {
-                foreach (var broker in _metadataManager.Metadata.GetBrokers())
+                foreach (BrokerNode broker in _metadataManager.Metadata.GetBrokers())
                 {
                     await _connectionPool.ScaleConnectionGroupAsync(
                         broker.NodeId,
@@ -2811,9 +2811,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int targetCount,
         CancellationToken cancellationToken)
     {
-        var brokers = _metadataManager.Metadata.GetBrokers();
+        IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
         var scaleDownTasks = new Task[brokers.Count];
-        for (var i = 0; i < brokers.Count; i++)
+        for (int i = 0; i < brokers.Count; i++)
         {
             scaleDownTasks[i] = ScaleDownOwnedConnectionGroupAsync(
                 brokers[i].NodeId,
@@ -2829,7 +2829,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int newCount,
         CancellationToken cancellationToken)
     {
-        var removedConnection = await _connectionPool.ShrinkConnectionGroupAsync(
+        IKafkaConnection? removedConnection = await _connectionPool.ShrinkConnectionGroupAsync(
             brokerId,
             newCount,
             cancellationToken).ConfigureAwait(false);
@@ -2845,7 +2845,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private void StartRetiredConnectionDisposal(IKafkaConnection connection)
     {
-        var disposalTask = RetiredConnectionDisposer.DrainAndDisposeAsync(
+        Task disposalTask = RetiredConnectionDisposer.DrainAndDisposeAsync(
             connection,
             CancellationToken.None).AsTask();
         _retiredConnectionDisposalTasks.TryAdd(disposalTask, 0);
@@ -2870,12 +2870,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     internal ConsumerDiagnosticSnapshot CaptureDiagnosticSnapshot()
     {
-        var assignment = _assignmentSnapshot
+        ConsumerTopicPartitionDiagnostic[] assignment = _assignmentSnapshot
             .OrderBy(partition => partition.Topic, StringComparer.Ordinal)
             .ThenBy(partition => partition.Partition)
             .Select(partition => new ConsumerTopicPartitionDiagnostic(partition.Topic, partition.Partition))
             .ToArray();
-        var fetchPositions = _fetchPositions
+        ConsumerPartitionOffsetDiagnostic[] fetchPositions = _fetchPositions
             .OrderBy(entry => entry.Key.Topic, StringComparer.Ordinal)
             .ThenBy(entry => entry.Key.Partition)
             .Select(entry => new ConsumerPartitionOffsetDiagnostic(
@@ -2883,12 +2883,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 entry.Key.Partition,
                 entry.Value))
             .ToArray();
-        var pendingRevocations = _coordinatorRevokedPartitionsPendingFetchClear.Keys
+        ConsumerTopicPartitionDiagnostic[] pendingRevocations = _coordinatorRevokedPartitionsPendingFetchClear.Keys
             .OrderBy(partition => partition.Topic, StringComparer.Ordinal)
             .ThenBy(partition => partition.Partition)
             .Select(partition => new ConsumerTopicPartitionDiagnostic(partition.Topic, partition.Partition))
             .ToArray();
-        var minimumEpochs = _minimumFetchBufferEpochsByPartition
+        ConsumerPartitionEpochDiagnostic[] minimumEpochs = _minimumFetchBufferEpochsByPartition
             .OrderBy(entry => entry.Key.Topic, StringComparer.Ordinal)
             .ThenBy(entry => entry.Key.Partition)
             .Select(entry => new ConsumerPartitionEpochDiagnostic(
@@ -2896,7 +2896,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 entry.Key.Partition,
                 entry.Value))
             .ToArray();
-        var divergingEpochResets = _pendingDivergingEpochResets
+        ConsumerDivergingEpochResetDiagnostic[] divergingEpochResets = _pendingDivergingEpochResets
             .OrderBy(entry => entry.Key.Topic, StringComparer.Ordinal)
             .ThenBy(entry => entry.Key.Partition)
             .Select(entry => new ConsumerDivergingEpochResetDiagnostic(
@@ -2905,8 +2905,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 entry.Value.EndOffset,
                 entry.Value.Epoch))
             .ToArray();
-        var pendingFetchDepth = Volatile.Read(ref _pendingFetchDepth);
-        var prefetchBufferDepth = _prefetchBuffer.Count;
+        int pendingFetchDepth = Volatile.Read(ref _pendingFetchDepth);
+        int prefetchBufferDepth = _prefetchBuffer.Count;
 
         return new ConsumerDiagnosticSnapshot
         {
@@ -2954,13 +2954,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// <inheritdoc />
     public KafkaClientStatus GetStatus()
     {
-        var stopped = Volatile.Read(ref _closed) != 0 || Volatile.Read(ref _consumerDisposed) != 0;
-        var consumerGroup = IsGroupSubscribed
+        bool stopped = Volatile.Read(ref _closed) != 0 || Volatile.Read(ref _consumerDisposed) != 0;
+        ConsumerGroupStatus? consumerGroup = IsGroupSubscribed
             ? _coordinator?.CaptureGroupStatus()
             : null;
         if (consumerGroup is null)
         {
-            var assignment = _assignmentSnapshot;
+            HashSet<TopicPartition> assignment = _assignmentSnapshot;
             consumerGroup = new ConsumerGroupStatus
             {
                 HasConsumerGroup = false,
@@ -3057,14 +3057,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         get
         {
             // Return null if not part of a consumer group
-            var groupId = _options.GroupId;
+            string? groupId = _options.GroupId;
             if (_coordinator is null || string.IsNullOrEmpty(groupId))
             {
                 return null;
             }
 
             // Return null if not yet joined (no member ID assigned)
-            var memberId = _coordinator.MemberId;
+            string? memberId = _coordinator.MemberId;
             if (string.IsNullOrEmpty(memberId))
             {
                 return null;
@@ -3092,7 +3092,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _topicFilter = null;
         _topicPattern = null;
         _subscription.Clear();
-        foreach (var topic in topics)
+        foreach (string topic in topics)
         {
             _subscription.TryAdd(topic, 0);
         }
@@ -3170,7 +3170,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        var groupSubscribed = IsGroupSubscribed;
+        bool groupSubscribed = IsGroupSubscribed;
 
         // First: whatever follows, the member leaves. The leave delivers no revocation until the
         // caller releases it (ReleaseLeaveRequest, in its finally) once the capture is complete.
@@ -3188,13 +3188,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // manual partitions.
         if (groupSubscribed)
         {
-            var membershipVersion = coordinator.MembershipVersion;
-            var existing = Volatile.Read(ref _departingOffsets);
+            int membershipVersion = coordinator.MembershipVersion;
+            LeaveCommitSnapshot? existing = Volatile.Read(ref _departingOffsets);
             if (existing is null || existing.MembershipVersion != membershipVersion)
             {
                 var held = new HashSet<TopicPartition>(_assignmentSnapshot);
                 held.UnionWith(coordinator.Assignment);
-                var capture = CaptureLeaveCommitSnapshot(held, membershipVersion);
+                LeaveCommitSnapshot capture = CaptureLeaveCommitSnapshot(held, membershipVersion);
                 Volatile.Write(ref _departingOffsets, capture);
                 Volatile.Write(ref _leaveFetchCapture, capture);
             }
@@ -3280,8 +3280,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private LeaveCommitSnapshot CaptureLeaveCommitSnapshot(HashSet<TopicPartition> held, int membershipVersion)
     {
         var proven = new ConcurrentDictionary<TopicPartition, TopicPartitionOffset>();
-        var storedRecordCounts = ReportsStoredRecordCount ? new Dictionary<TopicPartition, long>() : null;
-        foreach (var offset in SnapshotStoredOffsets(held, storedRecordCounts))
+        Dictionary<TopicPartition, long>? storedRecordCounts = ReportsStoredRecordCount ? new Dictionary<TopicPartition, long>() : null;
+        foreach (TopicPartitionOffset offset in SnapshotStoredOffsets(held, storedRecordCounts))
         {
             proven[new TopicPartition(offset.Topic, offset.Partition)] = offset;
         }
@@ -3292,7 +3292,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // auto-commit consumed-position snapshot is published for readers on any thread.
         if (_options.EnableAutoOffsetStore
             && _options.OffsetCommitMode == OffsetCommitMode.Auto
-            && TryReadActiveConsumedPosition(out var partition, out var position, out var leaderEpoch, out _)
+            && TryReadActiveConsumedPosition(out TopicPartition partition, out long position, out int leaderEpoch, out _)
             && held.Contains(partition))
         {
             AddDepartingPosition(vouched, partition, position, leaderEpoch);
@@ -3320,7 +3320,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             AddDepartingPosition(capture.Explicit, pending.TopicPartition, pending.ProvenOffset + 1, pending.ProvenLeaderEpoch);
         }
 
-        if (TryGetConsumedPosition(pending, out var partition, out var position, out var leaderEpoch, includeFilteredProgress: false))
+        if (TryGetConsumedPosition(pending, out TopicPartition partition, out long position, out int leaderEpoch, includeFilteredProgress: false))
         {
             AddDepartingPosition(capture.Explicit, partition, position, leaderEpoch);
         }
@@ -3335,7 +3335,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         var offset = new TopicPartitionOffset(partition.Topic, partition.Partition, position, leaderEpoch);
         while (true)
         {
-            if (!offsets.TryGetValue(partition, out var existing))
+            if (!offsets.TryGetValue(partition, out TopicPartitionOffset existing))
             {
                 if (offsets.TryAdd(partition, offset))
                 {
@@ -3358,7 +3358,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private LeaveCommitSnapshot? GetCurrentDepartingOffsets()
     {
-        var state = Volatile.Read(ref _departingOffsets);
+        LeaveCommitSnapshot? state = Volatile.Read(ref _departingOffsets);
         if (state is null || _coordinator is not { } coordinator)
         {
             return null;
@@ -3383,20 +3383,20 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         bool vouched,
         IReadOnlyList<TopicPartition>? partitions)
     {
-        var source = vouched ? state.Explicit : state.Proven;
+        ConcurrentDictionary<TopicPartition, TopicPartitionOffset> source = vouched ? state.Explicit : state.Proven;
         List<TopicPartitionOffset>? offsets = null;
         if (partitions is null)
         {
-            foreach (var entry in source)
+            foreach (KeyValuePair<TopicPartition, TopicPartitionOffset> entry in source)
             {
                 (offsets ??= []).Add(entry.Value);
             }
         }
         else
         {
-            for (var i = 0; i < partitions.Count; i++)
+            for (int i = 0; i < partitions.Count; i++)
             {
-                if (source.TryGetValue(partitions[i], out var offset))
+                if (source.TryGetValue(partitions[i], out TopicPartitionOffset offset))
                 {
                     (offsets ??= []).Add(offset);
                 }
@@ -3415,15 +3415,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartitionOffset[] offsets,
         bool vouched)
     {
-        var source = vouched ? state.Explicit : state.Proven;
-        foreach (var offset in offsets)
+        ConcurrentDictionary<TopicPartition, TopicPartitionOffset> source = vouched ? state.Explicit : state.Proven;
+        foreach (TopicPartitionOffset offset in offsets)
         {
             var partition = new TopicPartition(offset.Topic, offset.Partition);
             ((ICollection<KeyValuePair<TopicPartition, TopicPartitionOffset>>)source)
                 .Remove(new KeyValuePair<TopicPartition, TopicPartitionOffset>(partition, offset));
 
             if (vouched
-                && state.Proven.TryGetValue(partition, out var proven)
+                && state.Proven.TryGetValue(partition, out TopicPartitionOffset proven)
                 && proven.Offset <= offset.Offset)
             {
                 ((ICollection<KeyValuePair<TopicPartition, TopicPartitionOffset>>)state.Proven)
@@ -3442,10 +3442,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Only offsets stored under the partition's current ownership: one stored under an ended
         // ownership never commits (see SnapshotCommittableStoredOffsets).
         List<TopicPartitionOffset>? offsets = null;
-        foreach (var (partition, slot) in _storedOffsetSlots)
+        foreach ((TopicPartition partition, StoredOffsetSlot? slot) in _storedOffsetSlots)
         {
             if (partitions.Contains(partition)
-                && slot.TryReadDirty(out var ownership, out var offset, out var leaderEpoch, out _, out var unsettledStoreCount)
+                && slot.TryReadDirty(out long ownership, out long offset, out int leaderEpoch, out _, out long unsettledStoreCount)
                 && ownership == GetCurrentStoreOwnership(partition))
             {
                 (offsets ??= []).Add(new TopicPartitionOffset(partition.Topic, partition.Partition, offset, leaderEpoch));
@@ -3491,7 +3491,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             long storedRecordCount = 0;
             if (state.StoredRecordCounts is { } storedRecordCounts)
             {
-                foreach (var offset in offsets)
+                foreach (TopicPartitionOffset offset in offsets)
                 {
                     storedRecordCount += storedRecordCounts.GetValueOrDefault(new TopicPartition(offset.Topic, offset.Partition));
                 }
@@ -3510,7 +3510,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             RemoveCommittedDepartingOffsets(state, offsets, vouched);
             if (state.StoredRecordCounts is { } committedRecordCounts)
             {
-                foreach (var offset in offsets)
+                foreach (TopicPartitionOffset offset in offsets)
                 {
                     committedRecordCounts.Remove(new TopicPartition(offset.Topic, offset.Partition));
                 }
@@ -3528,11 +3528,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void PublishSubscriptionAndClearAssignment(bool invalidatePartitionCache)
     {
         PublishSubscriptionSnapshot();
-        var hadPaused = false;
+        bool hadPaused = false;
         SemaphoreHelper.AcquireOrThrowDisposed(_assignmentLock, nameof(KafkaConsumer<TKey, TValue>));
         try
         {
-            var previousAssignment = _assignmentSnapshot;
+            HashSet<TopicPartition> previousAssignment = _assignmentSnapshot;
             lock (_snapshotStateGate)
             {
                 _assignment.Clear();
@@ -3588,21 +3588,21 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _topicPattern = null;
         _subscription.Clear();
         PublishSubscriptionSnapshot();
-        var hadPaused = false;
+        bool hadPaused = false;
         SemaphoreHelper.AcquireOrThrowDisposed(_assignmentLock, nameof(KafkaConsumer<TKey, TValue>));
         try
         {
-            var previousAssignment = _assignmentSnapshot;
+            HashSet<TopicPartition> previousAssignment = _assignmentSnapshot;
             lock (_snapshotStateGate)
             {
                 _assignment.Clear();
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     _assignment.Add(partition);
                 }
 
                 List<TopicPartition>? removedPartitions = null;
-                foreach (var partition in previousAssignment)
+                foreach (TopicPartition partition in previousAssignment)
                 {
                     if (!_assignment.Contains(partition))
                     {
@@ -3649,11 +3649,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 "while the consumer is subscribed. Call Unsubscribe to leave the group.");
         }
 
-        var hadPaused = false;
+        bool hadPaused = false;
         SemaphoreHelper.AcquireOrThrowDisposed(_assignmentLock, nameof(KafkaConsumer<TKey, TValue>));
         try
         {
-            var previousAssignment = _assignmentSnapshot;
+            HashSet<TopicPartition> previousAssignment = _assignmentSnapshot;
             lock (_snapshotStateGate)
             {
                 _assignment.Clear();
@@ -3701,14 +3701,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _subscription.Clear();
         PublishSubscriptionSnapshot();
 
-        var hadPaused = false;
+        bool hadPaused = false;
         SemaphoreHelper.AcquireOrThrowDisposed(_assignmentLock, nameof(KafkaConsumer<TKey, TValue>));
         try
         {
             lock (_snapshotStateGate)
             {
                 hadPaused = DiscardUnsynchronizedRebalanceState(_acknowledgedCoordinatorAssignment);
-                foreach (var tpo in partitions)
+                foreach (TopicPartitionOffset tpo in partitions)
                 {
                     var tp = new TopicPartition(tpo.Topic, tpo.Partition);
                     _assignment.Add(tp);
@@ -3773,7 +3773,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Materialize once: the enumerable is iterated three times (assignment removal,
         // state cleanup, fetch buffer clear) and a forward-only sequence would silently
         // yield zero items on the second and third passes.
-        var partitionList = partitions as IReadOnlyList<TopicPartition> ?? partitions.ToList();
+        IReadOnlyList<TopicPartition> partitionList = partitions as IReadOnlyList<TopicPartition> ?? partitions.ToList();
 
         RemoveAssignedPartitions(partitionList, clearAll: false, stagePendingClear: true);
     }
@@ -3788,7 +3788,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        var hadPaused = false;
+        bool hadPaused = false;
         SemaphoreHelper.AcquireOrThrowDisposed(_assignmentLock, nameof(KafkaConsumer<TKey, TValue>));
         try
         {
@@ -3798,7 +3798,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
             else
             {
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     _assignment.Remove(partition);
                 }
@@ -3869,13 +3869,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             Volatile.Write(ref _activeSnapshot, snapshot);
             ResetFetchBufferForSnapshot(snapshot);
             InvalidatePartitionCache();
-            await foreach (var result in ConsumeAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (ConsumeResult<TKey, TValue> result in ConsumeAsync(cancellationToken).ConfigureAwait(false))
             {
                 // ConsumeAsync validates snapshot state and advances the delivered position
                 // atomically. Its yield is the delivery linearization point; revalidating here
                 // could reject a record whose position has already advanced.
                 var partition = new TopicPartition(result.Topic, result.Partition);
-                if (!snapshot.TryGetEndOffset(partition, out var endOffset))
+                if (!snapshot.TryGetEndOffset(partition, out long endOffset))
                 {
                     throw new InvalidOperationException(
                         "The consumer assignment changed while a snapshot enumeration was active.");
@@ -3965,8 +3965,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ArgumentOutOfRangeException(nameof(offsetCount), "Offset count cannot be negative.");
         }
 
-        var watermarks = await QueryWatermarkOffsetsAsync(partition, cancellationToken).ConfigureAwait(false);
-        var offset = Math.Max(watermarks.Low, watermarks.High - offsetCount);
+        WatermarkOffsets watermarks = await QueryWatermarkOffsetsAsync(partition, cancellationToken).ConfigureAwait(false);
+        long offset = Math.Max(watermarks.Low, watermarks.High - offsetCount);
         var resolved = new TopicPartitionOffset(partition.Topic, partition.Partition, offset);
         Seek(resolved);
         return resolved;
@@ -3975,11 +3975,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private async ValueTask<SnapshotConsumeState> CaptureSnapshotStateAsync(
         CancellationToken cancellationToken)
     {
-        var assignment = _assignmentSnapshot;
-        var paused = _pausedSnapshot;
+        HashSet<TopicPartition> assignment = _assignmentSnapshot;
+        TopicPartitionSet paused = _pausedSnapshot;
         var partitions = new TopicPartition[assignment.Count];
-        var index = 0;
-        foreach (var partition in assignment)
+        int index = 0;
+        foreach (TopicPartition partition in assignment)
         {
             if (paused.Contains(partition))
             {
@@ -3992,10 +3992,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         var endOffsets = new Dictionary<TopicPartition, long>(partitions.Length);
         var startOffsets = new Dictionary<TopicPartition, long>(partitions.Length);
-        for (var i = 0; i < partitions.Length; i++)
+        for (int i = 0; i < partitions.Length; i++)
         {
-            var partition = partitions[i];
-            var watermarks = await QueryWatermarkOffsetsAsync(partition, cancellationToken)
+            TopicPartition partition = partitions[i];
+            WatermarkOffsets watermarks = await QueryWatermarkOffsetsAsync(partition, cancellationToken)
                 .ConfigureAwait(false);
             endOffsets.Add(partition, watermarks.High);
             startOffsets.Add(
@@ -4007,11 +4007,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         var snapshot = new SnapshotConsumeState(endOffsets, assignment, paused, startOffsets);
         ThrowIfSnapshotStateChanged(snapshot);
 
-        for (var i = 0; i < partitions.Length; i++)
+        for (int i = 0; i < partitions.Length; i++)
         {
-            var partition = partitions[i];
-            var endOffset = endOffsets[partition];
-            var startOffset = startOffsets[partition];
+            TopicPartition partition = partitions[i];
+            long endOffset = endOffsets[partition];
+            long startOffset = startOffsets[partition];
             if (endOffset == 0
                 || startOffset >= endOffset)
             {
@@ -4030,7 +4030,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
         {
             ClearFetchBufferForPartitions(snapshot.Assignment, stagePendingClear: true);
-            foreach (var (partition, offset) in snapshot.StartOffsets)
+            foreach ((TopicPartition partition, long offset) in snapshot.StartOffsets)
             {
                 SetFetchPosition(partition, offset);
                 _eofEmitted.TryRemove(partition, out _);
@@ -4047,7 +4047,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 return;
             }
 
-            var priorPending = _pendingFetches.Peek();
+            PendingFetchData priorPending = _pendingFetches.Peek();
             priorPending.MarkYieldedProcessed();
             FlushConsumedPositions(priorPending);
         }
@@ -4064,13 +4064,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             var resumeOffsets = new Dictionary<TopicPartition, long>(snapshot.StartOffsets.Count);
-            foreach (var (partition, startOffset) in snapshot.StartOffsets)
+            foreach ((TopicPartition partition, long startOffset) in snapshot.StartOffsets)
             {
                 resumeOffsets[partition] = GetRawPosition(partition) ?? startOffset;
             }
 
             ClearFetchBufferForPartitions(snapshot.Assignment, stagePendingClear: true);
-            foreach (var (partition, offset) in resumeOffsets)
+            foreach ((TopicPartition partition, long offset) in resumeOffsets)
             {
                 SetFetchPosition(partition, offset);
                 _eofEmitted.TryRemove(partition, out _);
@@ -4111,7 +4111,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         snapshot.ThrowIfConsumerStateChanged(_assignmentSnapshot, _pausedSnapshot);
 
-        var coordinator = _coordinator;
+        ConsumerCoordinator? coordinator = _coordinator;
         if (coordinator is not null &&
             coordinator.AssignmentVersion != Volatile.Read(ref _lastCoordinatorAssignmentVersion))
         {
@@ -4165,7 +4165,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         // Start background prefetch if enabled (QueuedMinMessages > 1)
-        var prefetchEnabled = _options.QueuedMinMessages > 1;
+        bool prefetchEnabled = _options.QueuedMinMessages > 1;
         _prefetchEnabled = prefetchEnabled;
         if (prefetchEnabled && !cancellationToken.IsCancellationRequested)
         {
@@ -4180,7 +4180,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             RecoverAndClearFetchBufferForPendingCoordinatorRevocations();
             // An odd seed forces slow validation when a marker is published but not yet clearable.
             // A later publication changes the captured epoch and reaches the same slow path.
-            var recordIterationEpochSeed = Volatile.Read(ref _batchIterationEpoch.Version);
+            int recordIterationEpochSeed = Volatile.Read(ref _batchIterationEpoch.Version);
             if (Volatile.Read(ref _coordinatorRevokedPartitionsPendingFetchClearMarkerPresent) != 0)
             {
                 recordIterationEpochSeed |= 1;
@@ -4188,7 +4188,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             _recordIterationEpochSeed = recordIterationEpochSeed;
 
-            var activeSnapshot = Volatile.Read(ref _activeSnapshot);
+            SnapshotConsumeState? activeSnapshot = Volatile.Read(ref _activeSnapshot);
             if (activeSnapshot is not null)
             {
                 ThrowIfSnapshotStateChanged(activeSnapshot);
@@ -4208,7 +4208,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 if (prefetchEnabled)
                 {
                     // Try to read from prefetch buffer, draining available items up to a bound
-                    if (_prefetchBuffer.TryRead(out var prefetched))
+                    if (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
                     {
                         EnqueuePendingFetch(prefetched);
                         TrackPrefetchedBytes(prefetched, release: true);
@@ -4225,7 +4225,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             // WaitToRead throws stored completion errors directly.
                             if (await WaitForPrefetchDataAsync(cancellationToken).ConfigureAwait(false))
                             {
-                                if (_prefetchBuffer.TryRead(out var fetched))
+                                if (_prefetchBuffer.TryRead(out PendingFetchData? fetched))
                                 {
                                     EnqueuePendingFetch(fetched);
                                     TrackPrefetchedBytes(fetched, release: true);
@@ -4260,35 +4260,35 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // These values are stable during a single ConsumeAsync iteration (snapshotted
             // once per call, not per message) and are each a virtual/interface dispatch or
             // volatile read that adds ~2-5ns per message at 100K+ msg/s.
-            var metricsEnabled = Diagnostics.DekafMetrics.MessagesReceived.Enabled
+            bool metricsEnabled = Diagnostics.DekafMetrics.MessagesReceived.Enabled
                                  || Diagnostics.DekafMetrics.BytesReceived.Enabled;
             try
             {
-                var hasTraceListeners = Diagnostics.DekafDiagnostics.Source.HasListeners();
-                var hasInterceptors = _interceptors is not null;
-                var rawTrackingEnabled = _rawRecordTrackingEnabled;
-                var hasAsyncDeserializers = _hasAsyncDeserializers;
-                var hasDeserializerPreparers = _hasDeserializerPreparers;
-                var recordFilter = typeof(TRecordFilterMode) == typeof(RecordFilterMode)
+                bool hasTraceListeners = Diagnostics.DekafDiagnostics.Source.HasListeners();
+                bool hasInterceptors = _interceptors is not null;
+                bool rawTrackingEnabled = _rawRecordTrackingEnabled;
+                bool hasAsyncDeserializers = _hasAsyncDeserializers;
+                bool hasDeserializerPreparers = _hasDeserializerPreparers;
+                IConsumerRecordFilter? recordFilter = typeof(TRecordFilterMode) == typeof(RecordFilterMode)
                     ? _options.RecordFilter
                     : null;
-                var recordsUntilPollRefresh = PollRefreshRecordInterval;
+                int recordsUntilPollRefresh = PollRefreshRecordInterval;
 
                 while (_pendingFetches.Count > 0)
                 {
                     // Start from the last recovered epoch. A control-plane publication during
                     // a prefetch wait then forces validation before the first record is delivered.
-                    var recordIterationVersion = _recordIterationEpochSeed;
+                    int recordIterationVersion = _recordIterationEpochSeed;
                     PreparePendingFetchesForDelivery();
                     if (_pendingFetches.Count == 0)
                     {
                         break;
                     }
 
-                    var pending = _pendingFetches.Peek();
+                    PendingFetchData pending = _pendingFetches.Peek();
                     // Retain once per fetch, not per record. A deserializer can synchronously
                     // Seek/Assign and dispose the queued owner while its record bytes are in use.
-                    using var pendingRetention = pending.RetainForIteration();
+                    using PendingFetchData.RetentionLease pendingRetention = pending.RetainForIteration();
                     // A fresh ConsumeAsync stream is another pull and therefore proves any
                     // record retained when a previous stream was disposed at its yield point.
                     if (typeof(TProofMode) == typeof(RecordProofMode))
@@ -4296,10 +4296,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         pending.MarkYieldedProcessed();
                     }
 
-                    var hasUnprovenBufferedRecords = typeof(TProofMode) == typeof(BufferedBatchProofMode)
+                    bool hasUnprovenBufferedRecords = typeof(TProofMode) == typeof(BufferedBatchProofMode)
                         && BeginBufferedBatchFetch(pending);
-                    var pendingFetchesVersion = Volatile.Read(ref _pendingFetchesVersion);
-                    var pausedDuringDelivery = false;
+                    int pendingFetchesVersion = Volatile.Read(ref _pendingFetchesVersion);
+                    bool pausedDuringDelivery = false;
                     long? batchProcessingStarted = _adaptiveFetchSizer is not null
                         ? Stopwatch.GetTimestamp() : null;
 
@@ -4321,7 +4321,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     while (true)
                     {
-                        var iterationStatus = GetRecordIterationStatus(
+                        RecordIterationStatus iterationStatus = GetRecordIterationStatus(
                             pending.TopicPartition,
                             ref recordIterationVersion);
                         if (iterationStatus != RecordIterationStatus.Continue)
@@ -4334,11 +4334,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         // Wrap MoveNext + record parsing in try-catch so a corrupted fetch
                         // does not kill the consumer permanently. The yield must be outside
                         // the try block (CS1626), so we build the result first then yield below.
-                        var readingProtocolData = true;
-                        var offset = -1L;
-                        var runningInterceptor = false;
-                        var runningFilter = false;
-                        var filteredRecordRejected = false;
+                        bool readingProtocolData = true;
+                        long offset = -1L;
+                        bool runningInterceptor = false;
+                        bool runningFilter = false;
+                        bool filteredRecordRejected = false;
                         try
                         {
                             if (!pending.MoveNext())
@@ -4350,32 +4350,32 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             previousActivity?.Dispose();
                             previousActivity = null;
 
-                            ref readonly var record = ref pending.CurrentRecord;
+                            ref readonly Record record = ref pending.CurrentRecord;
 
                             // Use cached batch properties (updated once per batch transition
                             // in MoveNext) to avoid per-message property access overhead on
                             // RecordBatch (Volatile.Read + disposed check per access).
                             offset = pending.CurrentBaseOffset + record.OffsetDelta;
-                            var timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
-                            var timestampType = pending.CurrentTimestampType;
-                            var topicPartition = pending.TopicPartition;
+                            long timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
+                            TimestampType timestampType = pending.CurrentTimestampType;
+                            TopicPartition topicPartition = pending.TopicPartition;
                             // Hoist every record field before tracing or deserialization can run
                             // user code that Seek/Assigns and recycles the pooled batch storage.
-                            var keyData = record.Key;
-                            var valueData = record.Value;
-                            var isKeyNull = record.IsKeyNull;
-                            var isValueNull = record.IsValueNull;
-                            var pooledHeaders = record.Headers;
-                            var pooledHeaderCount = record.HeaderCount;
-                            var headerRouting = record.CreateHeaderRoutingLookup(
+                            ReadOnlyMemory<byte> keyData = record.Key;
+                            ReadOnlyMemory<byte> valueData = record.Value;
+                            bool isKeyNull = record.IsKeyNull;
+                            bool isValueNull = record.IsValueNull;
+                            Header[]? pooledHeaders = record.Headers;
+                            int pooledHeaderCount = record.HeaderCount;
+                            RecordHeaderRoutingLookup headerRouting = record.CreateHeaderRoutingLookup(
                                 _recordHeaderRoutingPlan);
-                            var messageBytes = (isKeyNull ? 0 : keyData.Length) +
+                            int messageBytes = (isKeyNull ? 0 : keyData.Length) +
                                                (isValueNull ? 0 : valueData.Length);
 
                             if (recordFilter is not null)
                             {
                                 readingProtocolData = false;
-                                var leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
+                                int? leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
                                     ? (int?)pending.CurrentPartitionLeaderEpoch
                                     : null;
                                 var filterContext = new ConsumerRecordFilterContext(
@@ -4391,7 +4391,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                     isValueNull,
                                     pooledHeaders.AsSpan(0, pooledHeaderCount));
                                 runningFilter = true;
-                                var shouldDeserialize = recordFilter.ShouldDeserialize(in filterContext);
+                                bool shouldDeserialize = recordFilter.ShouldDeserialize(in filterContext);
                                 runningFilter = false;
                                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -4412,7 +4412,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                                 if (!shouldDeserialize)
                                 {
-                                    var proveRejectedRecord = typeof(TProofMode) == typeof(RecordProofMode)
+                                    bool proveRejectedRecord = typeof(TProofMode) == typeof(RecordProofMode)
                                         || (!hasUnprovenBufferedRecords
                                             && pending.ProvenOffset == pending.LastYieldedOffset);
                                     if (activeSnapshot is not null)
@@ -4455,7 +4455,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             // Uses hoisted hasTraceListeners to avoid per-message virtual dispatch
                             if (hasTraceListeners)
                             {
-                                var headers = LazyConsumeHeaders.Create(
+                                IReadOnlyList<Header> headers = LazyConsumeHeaders.Create(
                                     pooledHeaders,
                                     pooledHeaderCount,
                                     pending,
@@ -4490,7 +4490,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             }
                             else if (hasDeserializerPreparers)
                             {
-                                var leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
+                                int? leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
                                     ? (int?)pending.CurrentPartitionLeaderEpoch
                                     : null;
                                 PreparedDeserializerKey? preparedKey = null;
@@ -4510,11 +4510,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                         ref preparedKey,
                                         out nextResult))
                                 {
-                                    var keyPreparationAttempts = 0;
-                                    var valuePreparationAttempts = 0;
+                                    int keyPreparationAttempts = 0;
+                                    int valuePreparationAttempts = 0;
                                     while (true)
                                     {
-                                        var component = GetRequiredPreparationComponent(
+                                        SerializationComponent component = GetRequiredPreparationComponent(
                                             pending,
                                             offset,
                                             isKeyNull,
@@ -4784,7 +4784,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     // Report batch processing time to the adaptive fetch sizer (per-batch, not per-message)
                     if (batchProcessingStarted.HasValue)
                     {
-                        var processingDuration = Stopwatch.GetElapsedTime(batchProcessingStarted.Value);
+                        TimeSpan processingDuration = Stopwatch.GetElapsedTime(batchProcessingStarted.Value);
                         ReportAdaptiveProcessingComplete(processingDuration);
                     }
 
@@ -4809,7 +4809,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 // on normal loop exit _pendingFetches is empty and this is a no-op.
                 if (_pendingFetches.Count > 0)
                 {
-                    var current = _pendingFetches.Peek();
+                    PendingFetchData current = _pendingFetches.Peek();
                     FlushConsumedPositions(current);
 
                     if (metricsEnabled && current.MessageCount > 0)
@@ -4820,7 +4820,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             // Yield any pending EOF events (thread-safe with ConcurrentQueue)
-            while (TryDequeueCurrentEof(out var eofEvent))
+            while (TryDequeueCurrentEof(out (TopicPartition Partition, long Offset) eofEvent))
             {
                 yield return ConsumeResult<TKey, TValue>.CreatePartitionEof(
                     eofEvent.Partition.Topic,
@@ -4964,14 +4964,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     pending.MarkYieldedProcessed();
                     int pendingFetchesVersion = Volatile.Read(ref _pendingFetchesVersion);
-                    var resumedAfterYield = false;
+                    bool resumedAfterYield = false;
                     ConsumeBatch<TKey, TValue>? batch = null;
                     long? batchProcessingStarted = _adaptiveFetchSizer is not null
                         ? Stopwatch.GetTimestamp() : null;
 
                     // User callbacks can seek or revoke this fetch during synchronous batch
                     // iteration. Retain once across the yield, including its final cleanup.
-                    using var interceptorRetention = _onBatchConsume is null
+                    using PendingFetchData.RetentionLease? interceptorRetention = _onBatchConsume is null
                         ? (PendingFetchData.RetentionLease?)null
                         : pending.RetainForIteration();
                     try
@@ -4980,7 +4980,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         EagerParsePendingOrRemove(pending);
 
                         // Yield the batch to the caller for synchronous iteration
-                        var batchIterationVersion = Volatile.Read(ref _batchIterationEpoch.Version);
+                        int batchIterationVersion = Volatile.Read(ref _batchIterationEpoch.Version);
                         batch = new ConsumeBatch<TKey, TValue>(
                             pending,
                             _keyDeserializer,
@@ -5036,7 +5036,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             PrepareEofDelivery();
-            while (TryDequeueDeliverableEof(out var eofEvent))
+            while (TryDequeueDeliverableEof(out (TopicPartition Partition, long Offset) eofEvent))
             {
                 using var eofPending = PendingFetchData.CreatePartitionEof(
                     eofEvent.Partition.Topic,
@@ -5176,7 +5176,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     pending.MarkYieldedProcessed();
                     int pendingFetchesVersion = Volatile.Read(ref _pendingFetchesVersion);
-                    var resumedAfterYield = false;
+                    bool resumedAfterYield = false;
                     ConsumeRawBatch? batch = null;
                     long? batchProcessingStarted = _adaptiveFetchSizer is not null
                         ? Stopwatch.GetTimestamp() : null;
@@ -5187,7 +5187,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         EagerParsePendingOrRemove(pending, headerRoutingPlan: null);
 
                         // Yield the raw batch to the caller for synchronous iteration
-                        var batchIterationVersion = Volatile.Read(ref _batchIterationEpoch.Version);
+                        int batchIterationVersion = Volatile.Read(ref _batchIterationEpoch.Version);
                         batch = new ConsumeRawBatch(
                             pending,
                             new BatchIterationGuard(
@@ -5236,7 +5236,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             PrepareEofDelivery();
-            while (TryDequeueDeliverableEof(out var eofEvent))
+            while (TryDequeueDeliverableEof(out (TopicPartition Partition, long Offset) eofEvent))
             {
                 using var eofPending = PendingFetchData.CreatePartitionEof(
                     eofEvent.Partition.Topic,
@@ -5262,7 +5262,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         bool disposePending,
         bool yieldedBatchProcessed)
     {
-        var exhaustionProbePending = Interlocked.Exchange(
+        bool exhaustionProbePending = Interlocked.Exchange(
             ref _batchIterationEpoch.BatchExhaustionProbePending,
             0) != 0;
 
@@ -5335,7 +5335,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TryReleaseSkippedBatch(PendingFetchData pending)
     {
-        var partition = pending.TopicPartition;
+        TopicPartition partition = pending.TopicPartition;
 
         // Paused data stays parked for Resume; the next delivery boundary moves it aside.
         if (_paused.ContainsKey(partition))
@@ -5361,7 +5361,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // Prefetch runs ahead of the consumed position. Without a known position the
             // queued data cannot be refetched safely, so it stays queued for redelivery.
             if (_prefetchEnabled
-                && (!_positions.TryGetValue(partition, out var position) || position < 0))
+                && (!_positions.TryGetValue(partition, out long position) || position < 0))
             {
                 HoldSkippedFetch();
                 return true;
@@ -5405,14 +5405,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        var partitions = _skippedBatchPartitions;
+        HashSet<TopicPartition> partitions = _skippedBatchPartitions;
         try
         {
             lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
             {
                 ClearFetchBufferForPartitions(partitions);
 
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     // A seek or revocation staged since the skip owns the replacement position.
                     if (HasPendingFetchClear(partition) || !IsCurrentlyAssigned(partition))
@@ -5421,7 +5421,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     }
 
                     // Direct fetches already resume from the consumed position.
-                    if (_positions.TryGetValue(partition, out var position) && position >= 0)
+                    if (_positions.TryGetValue(partition, out long position) && position >= 0)
                     {
                         SetFetchPosition(partition, position);
                     }
@@ -5458,7 +5458,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         if (_pendingFetches.Count > 0)
         {
-            foreach (var queued in _pendingFetches)
+            foreach (PendingFetchData queued in _pendingFetches)
             {
                 _eofHoldPartitions.Add(queued.TopicPartition);
             }
@@ -5474,9 +5474,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private bool IsSupersededEof(TopicPartition partition, long offset)
     {
         return (_hasEofSupersededBounds
-            && _eofSupersededBelow.TryGetValue(partition, out var below)
+            && _eofSupersededBelow.TryGetValue(partition, out long below)
             && offset < below)
-        || (_positions.TryGetValue(partition, out var position) && offset < position);
+        || (_positions.TryGetValue(partition, out long position) && offset < position);
     }
 
     /// <summary>
@@ -5575,10 +5575,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         if (_pendingFetches.Count > 0)
         {
-            var count = _pendingFetches.Count;
-            for (var i = 0; i < count; i++)
+            int count = _pendingFetches.Count;
+            for (int i = 0; i < count; i++)
             {
-                var queued = _pendingFetches.Dequeue();
+                PendingFetchData queued = _pendingFetches.Dequeue();
                 if (_heldSkippedPartitions.Contains(queued.TopicPartition))
                 {
                     _heldSkippedFetches.Enqueue(queued);
@@ -5590,7 +5590,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
         }
 
-        while (_heldSkippedFetches.TryDequeue(out var held))
+        while (_heldSkippedFetches.TryDequeue(out PendingFetchData? held))
         {
             _pendingFetches.Enqueue(held);
         }
@@ -5638,7 +5638,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return false;
         }
 
-        var pending = _pendingFetches.Peek();
+        PendingFetchData pending = _pendingFetches.Peek();
         if (!pending.IsExhausted)
         {
             return false;
@@ -5683,7 +5683,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private async Task PrefetchLoopAsync(CancellationToken cancellationToken)
     {
-        var consecutiveErrors = 0;
+        int consecutiveErrors = 0;
         Exception? completionError = null;
 
         try
@@ -5707,7 +5707,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         continue;
                     }
 
-                    var drained = await _brokerPrefetchScheduler.DrainCompletedAsync().ConfigureAwait(false);
+                    int drained = await _brokerPrefetchScheduler.DrainCompletedAsync().ConfigureAwait(false);
                     if (PrefetchLoopControl.ShouldResetConsecutiveErrors(drained))
                     {
                         consecutiveErrors = 0;
@@ -5715,7 +5715,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     if (_assignmentSnapshot.Count == 0)
                     {
-                        var drainError = await _brokerPrefetchScheduler
+                        Exception? drainError = await _brokerPrefetchScheduler
                             .DrainAllSafelyAsync(LogPrefetchLoopError, IsFatalPrefetchError)
                             .ConfigureAwait(false);
                         if (drainError is not null)
@@ -5727,8 +5727,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         continue;
                     }
 
-                    var maxBytes = CalculatePrefetchMaxBytes(CurrentQueuedMaxBytes);
-                    var currentPrefetchedBytes = Interlocked.Read(ref _prefetchedBytes);
+                    long maxBytes = CalculatePrefetchMaxBytes(CurrentQueuedMaxBytes);
+                    long currentPrefetchedBytes = Interlocked.Read(ref _prefetchedBytes);
                     if (PrefetchLoopControl.ShouldWaitForMemory(currentPrefetchedBytes, maxBytes))
                     {
                         Interlocked.Increment(ref _adaptiveFetchMemoryPressureSignals);
@@ -5737,9 +5737,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         continue;
                     }
 
-                    var (started, targetCount) = await DispatchReadyBrokerPrefetchesAsync(cancellationToken)
+                    (int started, int targetCount) = await DispatchReadyBrokerPrefetchesAsync(cancellationToken)
                         .ConfigureAwait(false);
-                    var decision = PrefetchLoopControl.DecideAfterDispatch(
+                    PrefetchLoopDecision decision = PrefetchLoopControl.DecideAfterDispatch(
                         started,
                         targetCount,
                         _brokerPrefetchScheduler.HasInFlight);
@@ -5807,7 +5807,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 _prefetchCts?.Cancel();
             }
 
-            var drainError = await _brokerPrefetchScheduler
+            Exception? drainError = await _brokerPrefetchScheduler
                 .DrainAllSafelyAsync(LogPrefetchLoopError, IsFatalPrefetchError)
                 .ConfigureAwait(false);
             if (completionError is null && drainError is not null && IsFatalPrefetchError(drainError))
@@ -5821,7 +5821,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private async ValueTask<bool> WaitForConnectionRoutingTransitionAsync()
     {
-        var transition = Volatile.Read(ref _connectionRoutingTransitionTask);
+        Task? transition = Volatile.Read(ref _connectionRoutingTransitionTask);
         if (transition is null)
         {
             return false;
@@ -5841,43 +5841,43 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private async ValueTask<(int Started, int TargetCount)> DispatchReadyBrokerPrefetchesAsync(CancellationToken cancellationToken)
     {
-        var partitionsByBroker = await GroupPartitionsByBrokerAsync(cancellationToken).ConfigureAwait(false);
+        Dictionary<int, List<TopicPartition>> partitionsByBroker = await GroupPartitionsByBrokerAsync(cancellationToken).ConfigureAwait(false);
         partitionsByBroker = ExcludePartitionsPendingFetchClear(partitionsByBroker);
-        var fetchSessionSnapshot = ShouldUseFetchSessions && !_fetchSessions.IsEmpty
+        KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler>[] fetchSessionSnapshot = ShouldUseFetchSessions && !_fetchSessions.IsEmpty
             ? _fetchSessions.ToArray()
             : Array.Empty<KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler>>();
-        var currentConnections = Volatile.Read(ref _appliedConnectionCount);
-        var fetchConnectionCount = ConsumerConnectionScaler.GetFetchConnectionCount(currentConnections);
+        int currentConnections = Volatile.Read(ref _appliedConnectionCount);
+        int fetchConnectionCount = ConsumerConnectionScaler.GetFetchConnectionCount(currentConnections);
 
         // Lazily prune stale entries from scaled-down connections.
         // Enumerate entries directly to avoid the allocating .Keys snapshot.
-        foreach (var entry in _prefetchPendingItemsByBroker)
+        foreach (KeyValuePair<(int BrokerId, int ConnectionIndex), List<PendingFetchData>> entry in _prefetchPendingItemsByBroker)
         {
-            var key = entry.Key;
+            (int BrokerId, int ConnectionIndex) key = entry.Key;
             if (key.ConnectionIndex >= fetchConnectionCount)
             {
                 _prefetchPendingItemsByBroker.TryRemove(key, out _);
             }
         }
 
-        var started = 0;
-        var targetCount = 0;
+        int started = 0;
+        int targetCount = 0;
         HashSet<(int BrokerId, int ConnectionIndex)>? scheduledFetchSessions = fetchSessionSnapshot.Length == 0 ? null : [];
 
         // Stack-allocate group ranges — bounded by MaxFetchConnectionsPerBroker
         Span<(int StartIndex, int Count)> groups = stackalloc (int, int)[Math.Min(fetchConnectionCount, ConsumerConnectionScaler.MaxFetchConnectionsPerBroker)];
 
-        foreach (var (brokerId, partitions) in partitionsByBroker)
+        foreach ((int brokerId, List<TopicPartition>? partitions) in partitionsByBroker)
         {
-            var groupCount = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(
+            int groupCount = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(
                 partitions.Count, fetchConnectionCount, groups);
 
-            for (var g = 0; g < groupCount; g++)
+            for (int g = 0; g < groupCount; g++)
             {
-                var (startIndex, count) = groups[g];
+                (int startIndex, int count) = groups[g];
                 // Deterministic: group g always maps to connection g, ensuring stable
                 // (brokerId, connectionIndex) keys across cycles for pendingItems lists
-                var connectionIndex = g % fetchConnectionCount;
+                int connectionIndex = g % fetchConnectionCount;
                 scheduledFetchSessions?.Add((brokerId, connectionIndex));
                 targetCount++;
 
@@ -5894,7 +5894,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
         }
 
-        foreach (var (key, handler) in fetchSessionSnapshot)
+        foreach (((int BrokerId, int ConnectionIndex) key, FetchSessionHandler? handler) in fetchSessionSnapshot)
         {
             if (!handler.HasActiveSession)
             {
@@ -5902,7 +5902,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 continue;
             }
 
-            var isScaledDownConnection = key.ConnectionIndex >= fetchConnectionCount;
+            bool isScaledDownConnection = key.ConnectionIndex >= fetchConnectionCount;
             if (!isScaledDownConnection
                 && scheduledFetchSessions is not null
                 && scheduledFetchSessions.Contains(key))
@@ -5948,10 +5948,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         var filtered = new Dictionary<int, List<TopicPartition>>(partitionsByBroker.Count);
-        foreach (var (brokerId, partitions) in partitionsByBroker)
+        foreach ((int brokerId, List<TopicPartition>? partitions) in partitionsByBroker)
         {
             List<TopicPartition>? retained = null;
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 if (!_coordinatorRevokedPartitionsPendingFetchClear.ContainsKey(partition))
                 {
@@ -5976,7 +5976,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int connectionIndex,
         CancellationToken cancellationToken)
     {
-        var fetchBufferEpoch = Volatile.Read(ref _fetchBufferEpoch);
+        int fetchBufferEpoch = Volatile.Read(ref _fetchBufferEpoch);
         return _brokerPrefetchScheduler.TryStart(
             (brokerId, connectionIndex),
             () => RunBrokerPrefetchAsync(
@@ -6000,12 +6000,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         // Rent a CTS from the pool for the combined consume cancellation source
         // instead of allocating a LinkedCTS.
-        var consumeCts = _ctsPool.Rent();
+        CancellationTokenSource consumeCts = _ctsPool.Rent();
         _activeConsumeCancellationSources.TryAdd(consumeCts, 0);
 
         try
         {
-            using var reg = cancellationToken.CanBeCanceled
+            using CancellationTokenRegistration reg = cancellationToken.CanBeCanceled
                 ? cancellationToken.Register(static s => ((CancellationTokenSource)s!).Cancel(), consumeCts)
                 : default;
 
@@ -6083,18 +6083,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
         catch (Exception ex)
         {
-            var positions = CapturePrefetchPositions(
+            PrefetchPosition[] positions = CapturePrefetchPositions(
                 partitions,
                 partitionStartIndex,
                 partitionCount);
-            var deterministic = ProtocolDataErrorClassifier.IsProtocolDataError(ex);
-            var decision = _prefetchFailureTracker.Observe(
+            bool deterministic = ProtocolDataErrorClassifier.IsProtocolDataError(ex);
+            PrefetchFailureDecision decision = _prefetchFailureTracker.Observe(
                 failureKey,
                 positions,
                 deterministic);
 
             ClearPreferredReadReplicasForBroker(brokerId, partitions, partitionStartIndex, partitionCount);
-            var logLevel = !deterministic && TransportFailureClassifier.IsSocketLevelFailure(ex)
+            LogLevel logLevel = !deterministic && TransportFailureClassifier.IsSocketLevelFailure(ex)
                 ? LogLevel.Warning
                 : LogLevel.Error;
             LogPrefetchFromBrokerError(ex, brokerId, logLevel);
@@ -6121,11 +6121,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int partitionCount)
     {
         var positions = new PrefetchPosition[partitionCount];
-        var endIndex = partitionStartIndex + partitionCount;
-        for (var i = partitionStartIndex; i < endIndex; i++)
+        int endIndex = partitionStartIndex + partitionCount;
+        for (int i = partitionStartIndex; i < endIndex; i++)
         {
-            var partition = partitions[i];
-            var offset = _fetchPositions.GetValueOrDefault(partition, long.MinValue);
+            TopicPartition partition = partitions[i];
+            long offset = _fetchPositions.GetValueOrDefault(partition, long.MinValue);
             positions[i - partitionStartIndex] = new PrefetchPosition(partition, offset);
         }
 
@@ -6194,13 +6194,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int fetchBufferEpoch,
         CancellationToken cancellationToken)
     {
-        using var connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
+        using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
             brokerId,
             connectionIndex,
             cancellationToken).ConfigureAwait(false);
-        var connection = connectionLease.Connection;
+        IKafkaConnection connection = connectionLease.Connection;
 
-        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+        short apiVersion = _metadataManager.GetNegotiatedApiVersion(
             connection,
             ApiKey.Fetch,
             FetchRequest.LowestSupportedVersion,
@@ -6218,15 +6218,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         try
         {
-            var fetchMaxBytes = CurrentFetchMaxBytes;
+            int fetchMaxBytes = CurrentFetchMaxBytes;
             // Build fetch request — pass index range to avoid GetRange allocation
-            var topicData = BuildFetchRequestTopicsForConnectionWithSnapshot(
+            List<FetchRequestTopic> topicData = BuildFetchRequestTopicsForConnectionWithSnapshot(
                 partitions,
                 partitionStartIndex,
                 partitionCount,
                 brokerId,
                 connectionIndex,
-                out var requestMetadataSnapshot);
+                out ClusterMetadataSnapshot requestMetadataSnapshot);
             FetchSessionBuildResult? fetchSessionBuild = fetchSessionHandler?.BuildFromSnapshot(
                 topicData,
                 requestMetadataSnapshot);
@@ -6244,7 +6244,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             request.SessionId = fetchSessionBuild?.SessionId ?? 0;
             request.SessionEpoch = fetchSessionBuild?.SessionEpoch ?? -1;
 
-            var fetchStarted = Stopwatch.GetTimestamp();
+            long fetchStarted = Stopwatch.GetTimestamp();
             long watermarkUpdateSequence;
 
             FetchResponse response;
@@ -6271,7 +6271,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             RecordFetchDuration(fetchStarted, brokerId);
 
             // Take ownership of pooled memory from the response (if zero-copy was used)
-            var memoryOwner = response.PooledMemoryOwner;
+            IPooledMemory? memoryOwner = response.PooledMemoryOwner;
             response.PooledMemoryOwner = null; // Clear to prevent double-dispose
 
             if (response.ErrorCode != ErrorCode.None)
@@ -6291,17 +6291,17 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // Reuse list per (broker, connection) across prefetch cycles to avoid per-cycle allocation
             // Each (broker, connection) pair gets its own list since PrefetchFromBrokerAsync runs
             // concurrently for different brokers AND different connections to the same broker
-            var pendingItems = _prefetchPendingItemsByBroker.GetOrAdd((brokerId, connectionIndex), static _ => []);
+            List<PendingFetchData> pendingItems = _prefetchPendingItemsByBroker.GetOrAdd((brokerId, connectionIndex), static _ => []);
             pendingItems.Clear();
-            var queuedDivergingEpochReset = false;
+            bool queuedDivergingEpochReset = false;
             Dictionary<string, Guid>? topicIdentityRefreshes = null;
 
             // Write to prefetch channel
             try
             {
-                foreach (var topicResponse in response.Responses)
+                foreach (FetchResponseTopic topicResponse in response.Responses)
                 {
-                    var topic = ResolveTopicName(
+                    string topic = ResolveTopicName(
                         topicResponse,
                         requestMetadataSnapshot,
                         fetchSessionHandler);
@@ -6310,9 +6310,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         continue;
                     }
 
-                    var activityName = _activityNameCache.GetOrAdd(topic, static t => Diagnostics.DekafDiagnostics.ProcessSpanName(t));
+                    string activityName = _activityNameCache.GetOrAdd(topic, static t => Diagnostics.DekafDiagnostics.ProcessSpanName(t));
 
-                    foreach (var partitionResponse in topicResponse.Partitions)
+                    foreach (FetchResponsePartition partitionResponse in topicResponse.Partitions)
                     {
                         var tp = new TopicPartition(topic, partitionResponse.PartitionIndex);
                         if (ShouldDropStaleFetchPartition(tp, fetchBufferEpoch))
@@ -6390,11 +6390,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                         // The visible end: the LSO under read_committed, else the high watermark. EOF
                         // and the lag gauge both measure against it. Once per partition response.
-                        var visibleEndOffset = GetVisibleEndOffset(partitionResponse);
+                        long visibleEndOffset = GetVisibleEndOffset(partitionResponse);
                         _lagEndOffsets[tp] = visibleEndOffset;
 
                         // Cache Records reference to avoid repeated Volatile.Read from the pool guard
-                        var records = partitionResponse.Records;
+                        IReadOnlyList<RecordBatch>? records = partitionResponse.Records;
 
                         if (records is { Count: > 0 })
                         {
@@ -6417,7 +6417,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         }
                         else
                         {
-                            var stuckError = HandleEmptyFetchResponse(tp, records, visibleEndOffset, fetchBufferEpoch);
+                            ConsumeException? stuckError = HandleEmptyFetchResponse(tp, records, visibleEndOffset, fetchBufferEpoch);
                             if (stuckError is not null)
                             {
                                 DisposePendingFetches(pendingItems);
@@ -6489,12 +6489,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // A staged reset/revocation invalidates unread protocol progress from this fetch.
         // Preserve only records already delivered; filtered/control offsets from the stale
         // response must not overwrite the replacement position.
-        var includeFilteredProgress = !HasPendingFetchClear(pending.TopicPartition);
+        bool includeFilteredProgress = !HasPendingFetchClear(pending.TopicPartition);
         if (!TryGetConsumedPosition(
                 pending,
-                out var tp,
-                out var nextOffset,
-                out var leaderEpoch,
+                out TopicPartition tp,
+                out long nextOffset,
+                out int leaderEpoch,
                 includeFilteredProgress))
         {
             return false;
@@ -6510,10 +6510,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _positions[tp] = nextOffset;
         SetLastConsumedLeaderEpoch(tp, leaderEpoch);
 
-        var deferBatchProof = CaptureBufferedBatchPosition(pending);
-        var fullyTraversed = pending.IsExhausted && pending.FetchEndOffsetExclusive >= 0;
-        var allYieldedRecordsProven = pending.ProvenOffset == pending.LastYieldedOffset;
-        var stagedFullRange = true;
+        bool deferBatchProof = CaptureBufferedBatchPosition(pending);
+        bool fullyTraversed = pending.IsExhausted && pending.FetchEndOffsetExclusive >= 0;
+        bool allYieldedRecordsProven = pending.ProvenOffset == pending.LastYieldedOffset;
+        bool stagedFullRange = true;
         if (_options.EnableAutoOffsetStore)
         {
             if (EagerOffsetStore || (!deferBatchProof && fullyTraversed && allYieldedRecordsProven))
@@ -6579,7 +6579,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (_options.OffsetCommitMode == OffsetCommitMode.Auto)
         {
             if (TryReadActiveConsumedPositionWithOwnership(
-                    out var partition, out var nextOffset, out var leaderEpoch, out var ownership, out var version))
+                    out TopicPartition partition, out long nextOffset, out int leaderEpoch, out long ownership, out int version))
             {
                 PendingFetchData? activePending = _pendingFetches.Count > 0
                     ? _pendingFetches.Peek()
@@ -6609,9 +6609,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Explicit commit: the caller vouches for everything yielded so far, including a
         // record still being processed. Mark it proven so the flush stages it.
-        var pending = _pendingFetches.Peek();
+        PendingFetchData pending = _pendingFetches.Peek();
         pending.MarkYieldedProcessed();
-        var flushed = FlushConsumedPositions(pending);
+        bool flushed = FlushConsumedPositions(pending);
 
         if (pending.IsExhausted
             && _pendingFetches.Count > 0
@@ -6630,7 +6630,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private void FlushPausedConsumedPositions()
     {
-        foreach (var pending in _pausedPendingFetches)
+        foreach (PendingFetchData pending in _pausedPendingFetches)
         {
             pending.MarkYieldedProcessed();
             FlushConsumedPositions(pending);
@@ -6645,7 +6645,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         if (_options.OffsetCommitMode == OffsetCommitMode.Auto)
         {
-            if (!TryReadActiveConsumedPosition(out var activePartition, out position, out leaderEpoch, out _)
+            if (!TryReadActiveConsumedPosition(out TopicPartition activePartition, out position, out leaderEpoch, out _)
                 || !activePartition.Equals(partition))
             {
                 position = 0;
@@ -6663,10 +6663,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return false;
         }
 
-        var pending = _pendingFetches.Peek();
+        PendingFetchData pending = _pendingFetches.Peek();
         if (!TryGetConsumedPosition(
                 pending,
-                out var tp,
+                out TopicPartition tp,
                 out position,
                 out leaderEpoch,
                 includeFilteredProgress)
@@ -6731,7 +6731,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
             }
 
-            var status = GetRecordIterationStatus(pending.TopicPartition, ref recordIterationVersion);
+            RecordIterationStatus status = GetRecordIterationStatus(pending.TopicPartition, ref recordIterationVersion);
             if (status != RecordIterationStatus.Continue)
             {
                 return status;
@@ -6747,7 +6747,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private void PublishActiveConsumedPositionCore(TopicPartition partition, long position, int leaderEpoch, long ownership)
     {
-        var observedVersion = Volatile.Read(ref _activeConsumedPositionVersion);
+        int observedVersion = Volatile.Read(ref _activeConsumedPositionVersion);
         if ((observedVersion & 1) == 0
             && Volatile.Read(ref _activeConsumedPartition) == partition.Partition
             && Volatile.Read(ref _activeConsumedLeaderEpoch) == leaderEpoch
@@ -6764,7 +6764,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
         }
 
-        var version = BeginActiveConsumedPositionWrite();
+        int version = BeginActiveConsumedPositionWrite();
         Volatile.Write(ref _activeConsumedTopic, partition.Topic);
         Volatile.Write(ref _activeConsumedPartition, partition.Partition);
         Volatile.Write(ref _activeConsumedPosition, position);
@@ -6778,7 +6778,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         var spin = new SpinWait();
         while (true)
         {
-            var version = Volatile.Read(ref _activeConsumedPositionVersion);
+            int version = Volatile.Read(ref _activeConsumedPositionVersion);
             if ((version & 1) != 0)
             {
                 spin.SpinOnce();
@@ -6812,7 +6812,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         ownership = 0;
         var spin = new SpinWait();
-        for (var attempt = 0; attempt < 4; attempt++)
+        for (int attempt = 0; attempt < 4; attempt++)
         {
             version = Volatile.Read(ref _activeConsumedPositionVersion);
             if ((version & 1) != 0)
@@ -6821,12 +6821,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 continue;
             }
 
-            var topic = Volatile.Read(ref _activeConsumedTopic);
-            var partitionIndex = Volatile.Read(ref _activeConsumedPartition);
+            string? topic = Volatile.Read(ref _activeConsumedTopic);
+            int partitionIndex = Volatile.Read(ref _activeConsumedPartition);
             position = Volatile.Read(ref _activeConsumedPosition);
             leaderEpoch = Volatile.Read(ref _activeConsumedLeaderEpoch);
             ownership = Volatile.Read(ref _activeConsumedOwnership);
-            var observedVersion = Volatile.Read(ref _activeConsumedPositionVersion);
+            int observedVersion = Volatile.Read(ref _activeConsumedPositionVersion);
             if (version != observedVersion || (observedVersion & 1) != 0)
             {
                 spin.SpinOnce();
@@ -6855,10 +6855,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void ClearActiveConsumedPosition(TopicPartition partition, long position)
     {
         if (!TryReadActiveConsumedPosition(
-                out var activePartition,
-                out var activePosition,
+                out TopicPartition activePartition,
+                out long activePosition,
                 out _,
-                out var version)
+                out int version)
             || !activePartition.Equals(partition)
             || activePosition != position)
         {
@@ -6871,10 +6871,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void ClearActiveConsumedPosition(TopicPartition partition)
     {
         if (!TryReadActiveConsumedPosition(
-                out var activePartition,
-                out var activePosition,
+                out TopicPartition activePartition,
+                out long activePosition,
                 out _,
-                out var version)
+                out int version)
             || !activePartition.Equals(partition))
         {
             return;
@@ -6886,10 +6886,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void ClearActiveConsumedPosition()
     {
         if (TryReadActiveConsumedPosition(
-                out var partition,
-                out var position,
+                out TopicPartition partition,
+                out long position,
                 out _,
-                out var version))
+                out int version))
         {
             ClearActiveConsumedPosition(partition, position, version);
         }
@@ -6921,7 +6921,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         out int leaderEpoch,
         bool includeFilteredProgress = true)
     {
-        var fullyTraversed = includeFilteredProgress
+        bool fullyTraversed = includeFilteredProgress
                              && pending.IsExhausted
                              && pending.FetchEndOffsetExclusive >= 0;
         if (pending.LastYieldedOffset < 0 && !fullyTraversed)
@@ -7011,7 +7011,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private void StoreOffsetCore(TopicPartition partition, long ownership, long offset, int leaderEpoch)
     {
-        if (!_storedOffsetSlots.TryGetValue(partition, out var slot) || !slot.TryStore(ownership, offset, leaderEpoch))
+        if (!_storedOffsetSlots.TryGetValue(partition, out StoredOffsetSlot? slot) || !slot.TryStore(ownership, offset, leaderEpoch))
         {
             StoreOffsetInAddedSlot(partition, ownership, offset, leaderEpoch);
         }
@@ -7031,7 +7031,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         while (true)
         {
-            var slot = _storedOffsetSlots.GetOrAdd(partition, s_createStoredOffsetSlot);
+            StoredOffsetSlot slot = _storedOffsetSlots.GetOrAdd(partition, s_createStoredOffsetSlot);
             if (!slot.TryStore(ownership, offset, leaderEpoch))
             {
                 // Retired by a store whose ownership had ended: finish its removal and retry.
@@ -7061,7 +7061,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private void ClearStoredOffset(TopicPartition partition)
     {
-        if (_storedOffsetSlots.TryGetValue(partition, out var slot))
+        if (_storedOffsetSlots.TryGetValue(partition, out StoredOffsetSlot? slot))
         {
             slot.Clear();
         }
@@ -7086,9 +7086,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         get
         {
             var offsets = new Dictionary<TopicPartition, long>();
-            foreach (var (partition, slot) in _storedOffsetSlots)
+            foreach ((TopicPartition partition, StoredOffsetSlot? slot) in _storedOffsetSlots)
             {
-                if (slot.TryReadDirty(out var ownership, out var offset, out _)
+                if (slot.TryReadDirty(out long ownership, out long offset, out _)
                     && ownership == GetCurrentStoreOwnership(partition))
                 {
                     offsets[partition] = offset;
@@ -7129,8 +7129,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         /// </summary>
         public bool TryStore(long ownership, long offset, int leaderEpoch)
         {
-            var sequence = Enter();
-            var retired = _retired;
+            int sequence = Enter();
+            bool retired = _retired;
             if (!retired && (ownership == 0 || ownership >= _ownership))
             {
                 // The stores of an ownership that ended never commit.
@@ -7156,8 +7156,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         /// </summary>
         public bool TryRetire(long ownership)
         {
-            var sequence = Enter();
-            var retire = _ownership == ownership;
+            int sequence = Enter();
+            bool retire = _ownership == ownership;
             if (retire)
             {
                 _retired = true;
@@ -7169,7 +7169,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         public void Clear()
         {
-            var sequence = Enter();
+            int sequence = Enter();
             _dirty = false;
             _ownership = 0;
             _settledStoreCount = _storeCount;
@@ -7185,7 +7185,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         /// </summary>
         public void ClearIfUnchanged(long ownership, long offset, int leaderEpoch, long storeCount = -1)
         {
-            var sequence = Enter();
+            int sequence = Enter();
             if (_dirty && _ownership == ownership && _offset == offset && _leaderEpoch == leaderEpoch)
             {
                 _dirty = false;
@@ -7220,10 +7220,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             var spinner = new SpinWait();
             while (true)
             {
-                var sequence = Volatile.Read(ref _sequence);
+                int sequence = Volatile.Read(ref _sequence);
                 if ((sequence & 1) == 0)
                 {
-                    var dirty = _dirty;
+                    bool dirty = _dirty;
                     ownership = _ownership;
                     offset = _offset;
                     leaderEpoch = _leaderEpoch;
@@ -7245,7 +7245,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             var spinner = new SpinWait();
             while (true)
             {
-                var sequence = Volatile.Read(ref _sequence);
+                int sequence = Volatile.Read(ref _sequence);
                 if ((sequence & 1) == 0 && Interlocked.CompareExchange(ref _sequence, sequence + 1, sequence) == sequence)
                 {
                     return sequence + 1;
@@ -7286,7 +7286,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void SetFetchPosition(TopicPartition partition, long offset)
     {
         _fetchPositions[partition] = offset;
-        if (_lastFetchedLeaderEpochs.TryGetValue(partition, out var fetched))
+        if (_lastFetchedLeaderEpochs.TryGetValue(partition, out FetchedLeaderEpoch? fetched))
         {
             fetched.Clear();
         }
@@ -7309,8 +7309,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ConcurrentDictionary<TopicPartition, FetchedLeaderEpoch>? lastFetchedLeaderEpochs)
     {
         if (lastFetchedLeaderEpochs is not null
-            && lastFetchedLeaderEpochs.TryGetValue(partition, out var fetched)
-            && fetched.TryResolve(fetchOffset, out var fetchedEpoch))
+            && lastFetchedLeaderEpochs.TryGetValue(partition, out FetchedLeaderEpoch? fetched)
+            && fetched.TryResolve(fetchOffset, out int fetchedEpoch))
         {
             return fetchedEpoch;
         }
@@ -7332,7 +7332,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             partition,
             committedOffset,
             Interlocked.Increment(ref _committedOffsetGeneration));
-        if (_storedOffsetSlots.TryGetValue(partition, out var slot))
+        if (_storedOffsetSlots.TryGetValue(partition, out StoredOffsetSlot? slot))
         {
             // A count belongs to the slot it was read from: the partition's slot is replaced when
             // it leaves the assignment and returns, and the new slot counts from zero. A commit
@@ -7361,13 +7361,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return null;
         }
 
-        var covered = ArrayPool<(StoredOffsetSlot? Slot, long StoreCount)>.Shared.Rent(offsets.Count);
-        for (var i = 0; i < offsets.Count; i++)
+        (StoredOffsetSlot? Slot, long StoreCount)[] covered = ArrayPool<(StoredOffsetSlot? Slot, long StoreCount)>.Shared.Rent(offsets.Count);
+        for (int i = 0; i < offsets.Count; i++)
         {
-            var offset = offsets[i];
+            TopicPartitionOffset offset = offsets[i];
             var partition = new TopicPartition(offset.Topic, offset.Partition);
-            covered[i] = _storedOffsetSlots.TryGetValue(partition, out var slot)
-                         && slot.TryReadDirty(out var ownership, out var storedOffset, out _, out var storeCount, out _)
+            covered[i] = _storedOffsetSlots.TryGetValue(partition, out StoredOffsetSlot? slot)
+                         && slot.TryReadDirty(out long ownership, out long storedOffset, out _, out long storeCount, out _)
                          && ownership == GetCurrentStoreOwnership(partition)
                          && storedOffset <= offset.Offset
                 ? (slot, storeCount)
@@ -7401,8 +7401,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // concurrently, and AddOrUpdate's CAS loop prevents TOCTOU races from overwriting a
         // concurrent seek-forward with a stale prefetch offset.
         // Uses the factoryArgument overload with static lambdas to avoid closure allocation.
-        var update = (Consumer: this, FetchBufferEpoch: fetchBufferEpoch, NextOffset: nextOffset);
-        var fetchPosition = _fetchPositions.AddOrUpdate(
+        (KafkaConsumer<TKey, TValue> Consumer, int FetchBufferEpoch, long NextOffset) update = (Consumer: this, FetchBufferEpoch: fetchBufferEpoch, NextOffset: nextOffset);
+        long fetchPosition = _fetchPositions.AddOrUpdate(
             partition,
             static (_, update) => update.NextOffset,
             static (partition, currentPos, update) =>
@@ -7431,7 +7431,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // FetchResponsePartition creates Records only when record bytes were present.
         // A non-null empty list therefore means parsing produced no complete batches.
         if (records is not { Count: 0 }
-            || !_fetchPositions.TryGetValue(partition, out var fetchPosition))
+            || !_fetchPositions.TryGetValue(partition, out long fetchPosition))
         {
             _stuckFetchPositionTracker.Reset(partition);
             if (!_options.EnablePartitionEof)
@@ -7483,7 +7483,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        if (!_eofSupersededBelow.TryGetValue(partition, out var below) || below < publishedEndExclusive)
+        if (!_eofSupersededBelow.TryGetValue(partition, out long below) || below < publishedEndExclusive)
         {
             _eofSupersededBelow[partition] = publishedEndExclusive;
         }
@@ -7513,7 +7513,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
         {
-            var fetchPosition = _fetchPositions.GetValueOrDefault(partition, 0);
+            long fetchPosition = _fetchPositions.GetValueOrDefault(partition, 0);
             if (ShouldDropStaleFetchPartition(partition, fetchBufferEpoch)
                 || fetchPosition < visibleEndOffset
                 || !_eofEmitted.TryAdd(partition, 0))
@@ -7541,13 +7541,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartition partition,
         FetchResponsePartition response)
     {
-        var snapshot = Volatile.Read(ref _activeSnapshot);
+        SnapshotConsumeState? snapshot = Volatile.Read(ref _activeSnapshot);
         if (snapshot is null)
         {
             return null;
         }
 
-        return snapshot.TryQueueEndMarker(partition, GetVisibleEndOffset(response), out var endOffset)
+        return snapshot.TryQueueEndMarker(partition, GetVisibleEndOffset(response), out long endOffset)
             ? PendingFetchData.CreateSnapshotEnd(
                 partition.Topic,
                 partition.Partition,
@@ -7558,8 +7558,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private long GetSnapshotEndOffset(TopicPartition partition)
     {
-        var snapshot = Volatile.Read(ref _activeSnapshot);
-        return snapshot is not null && snapshot.TryGetEndOffset(partition, out var endOffset)
+        SnapshotConsumeState? snapshot = Volatile.Read(ref _activeSnapshot);
+        return snapshot is not null && snapshot.TryGetEndOffset(partition, out long endOffset)
             ? endOffset
             : -1;
     }
@@ -7576,9 +7576,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Bound: drain at most the current assignment count to keep the loop responsive.
         // With N assigned partitions, one FetchResponse produces at most N items,
         // so this drains one full response without unbounded spinning.
-        var maxDrain = _assignmentSnapshot.Count;
+        int maxDrain = _assignmentSnapshot.Count;
 
-        for (var i = 0; i < maxDrain && _prefetchBuffer.TryRead(out var additional); i++)
+        for (int i = 0; i < maxDrain && _prefetchBuffer.TryRead(out PendingFetchData? additional); i++)
         {
             EnqueuePendingFetch(additional);
             TrackPrefetchedBytes(additional, release: true);
@@ -7598,8 +7598,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 return true;
             }
 
-            var observedPausedSnapshotVersion = _observedPausedSnapshotVersion;
-            var wait = _prefetchBuffer.WaitToReadAsync(_options.FetchMaxWaitMs, cancellationToken);
+            int observedPausedSnapshotVersion = _observedPausedSnapshotVersion;
+            ValueTask<bool> wait = _prefetchBuffer.WaitToReadAsync(_options.FetchMaxWaitMs, cancellationToken);
             if (!wait.IsCompleted
                 && Volatile.Read(ref _pausedSnapshotVersion) != observedPausedSnapshotVersion)
             {
@@ -7620,7 +7620,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void TrackPrefetchedBytes(PendingFetchData pending, bool release)
     {
         // Estimate bytes from batches
-        var bytes = EstimatePendingFetchBytes(pending);
+        long bytes = EstimatePendingFetchBytes(pending);
 
         if (release)
         {
@@ -7666,11 +7666,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     internal static long EstimatePendingFetchBytes(PendingFetchData pending)
     {
-        var batches = pending.GetBatches();
+        IReadOnlyList<RecordBatch> batches = pending.GetBatches();
         long bytes = PerPartitionResponseOverhead;
-        for (var i = 0; i < batches.Count; i++)
+        for (int i = 0; i < batches.Count; i++)
         {
-            var batch = batches[i];
+            RecordBatch batch = batches[i];
             bytes += batch.BatchLength + PerBatchHeaderOverhead;
         }
 
@@ -7681,14 +7681,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TimeSpan timeout,
         CancellationToken cancellationToken = default)
     {
-        var timeoutMilliseconds = ValidateConsumeOneTimeout(timeout);
+        long timeoutMilliseconds = ValidateConsumeOneTimeout(timeout);
 
         // Synchronous buffered fast path: no async state machine, so a buffered record
         // costs one ValueTask wrap instead of builder Start/SetResult plus the state
         // machine's struct spills (~35% of the per-poll budget, issue #2211). Exceptions
         // from validation and the buffered drain throw synchronously rather than faulting
         // the returned ValueTask — the standard idiom for a sync-completing ValueTask method.
-        var pollRecorded = false;
+        bool pollRecorded = false;
         long? bufferedDrainStarted = null;
         // Per-record async deserializers cannot use the buffered fast path. Prepared synchronous
         // deserializers can; only a cold preparation miss routes through ConsumeOneCoreAsync.
@@ -7702,14 +7702,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 // Reuse the coordinator's timestamp read when it took one this poll.
                 bufferedDrainStarted = pollTimestamp != 0 ? pollTimestamp : Stopwatch.GetTimestamp();
-                var bufferedDrainDeadline = CalculateConsumeOneDeadline(
+                long bufferedDrainDeadline = CalculateConsumeOneDeadline(
                     timeoutMilliseconds,
                     bufferedDrainStarted.Value);
-                var requiresAsyncPreparation = false;
+                bool requiresAsyncPreparation = false;
                 PreparedDeserializerKey? preparedKey = null;
-                var consumedBufferedRecord = _hasDeserializerPreparers
+                bool consumedBufferedRecord = _hasDeserializerPreparers
                     ? TryConsumeOneFromPendingFetchesWithPreparationCancellable(
-                        out var bufferedResult,
+                        out ConsumeResult<TKey, TValue> bufferedResult,
                         out requiresAsyncPreparation,
                         out preparedKey,
                         bufferedDrainDeadline,
@@ -7733,7 +7733,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         cancellationToken);
                 }
 
-                if (TryDequeuePendingEofResult(out var eofResult))
+                if (TryDequeuePendingEofResult(out ConsumeResult<TKey, TValue> eofResult))
                 {
                     return new ValueTask<ConsumeResult<TKey, TValue>?>(eofResult);
                 }
@@ -7766,7 +7766,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         PreparedDeserializerKey? preparedKey,
         CancellationToken cancellationToken)
     {
-        using var timeoutCts = _ctsPool.Rent();
+        using CancellationTokenSource timeoutCts = _ctsPool.Rent();
         timeoutCts.CancelAfter(CalculateRemainingConsumeOneTimeout(timeout, bufferedDrainStarted));
 
         // Fast path: if no external cancellation, use timeout CTS directly (avoids allocation)
@@ -7827,7 +7827,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private static long ValidateConsumeOneTimeout(TimeSpan timeout)
     {
         const long MaxSupportedTimeoutMilliseconds = 0xfffffffe;
-        var timeoutMilliseconds = (long)timeout.TotalMilliseconds;
+        long timeoutMilliseconds = (long)timeout.TotalMilliseconds;
         if (timeoutMilliseconds < -1 || timeoutMilliseconds > MaxSupportedTimeoutMilliseconds)
         {
             throw new ArgumentOutOfRangeException(nameof(timeout));
@@ -7861,7 +7861,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return timeout;
         }
 
-        var remaining = timeout - Stopwatch.GetElapsedTime(startedAt);
+        TimeSpan remaining = timeout - Stopwatch.GetElapsedTime(startedAt);
         return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
     }
 
@@ -7901,13 +7901,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return false;
         }
 
-        var pending = _pendingFetches.Peek();
+        PendingFetchData pending = _pendingFetches.Peek();
         if (!IsCurrentlyAssigned(pending.TopicPartition))
         {
             return false;
         }
 
-        var coordinator = _coordinator;
+        ConsumerCoordinator? coordinator = _coordinator;
         if ((_subscriptionSnapshot.Count != 0 || _topicPattern is not null) && coordinator is not null)
         {
             return IsCoordinatorAssignmentSyncCurrent(coordinator, out _);
@@ -7923,7 +7923,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private bool IsFilterRefreshDue()
     {
-        var lastRefresh = Volatile.Read(ref _lastFilterRefreshTicks);
+        long lastRefresh = Volatile.Read(ref _lastFilterRefreshTicks);
         return lastRefresh == 0
                || Dekaf.MonotonicClock.GetMilliseconds() - lastRefresh >= FilterRefreshIntervalMilliseconds;
     }
@@ -7963,7 +7963,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // committed-offset lookup waits for its retry.
     private bool IsDeferredPositionRetryDue()
     {
-        var dueMs = Volatile.Read(ref _deferredPositionRetryDueMs);
+        long dueMs = Volatile.Read(ref _deferredPositionRetryDueMs);
         return dueMs != 0 && Dekaf.MonotonicClock.GetMilliseconds() >= dueMs;
     }
 
@@ -7988,7 +7988,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             await StartAutoCommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        var prefetchEnabled = _options.QueuedMinMessages > 1;
+        bool prefetchEnabled = _options.QueuedMinMessages > 1;
         _prefetchEnabled = prefetchEnabled;
         if (prefetchEnabled && !cancellationToken.IsCancellationRequested)
         {
@@ -8026,7 +8026,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (_hasAsyncDeserializers || _hasDeserializerPreparers)
             {
-                var asyncResult = await ConsumeOneFromPendingFetchesAsync(preparedKey, cancellationToken)
+                ConsumeResult<TKey, TValue>? asyncResult = await ConsumeOneFromPendingFetchesAsync(preparedKey, cancellationToken)
                     .ConfigureAwait(false);
                 if (asyncResult is not null)
                 {
@@ -8034,14 +8034,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
             }
             else if (TryConsumeOneFromPendingFetchesCancellable(
-                         out var result,
+                         out ConsumeResult<TKey, TValue> result,
                          timeoutDeadline: 0,
                          cancellationToken))
             {
                 return result;
             }
 
-            if (TryDequeuePendingEofResult(out var eofResult))
+            if (TryDequeuePendingEofResult(out ConsumeResult<TKey, TValue> eofResult))
             {
                 return eofResult;
             }
@@ -8052,7 +8052,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private bool TryDequeuePendingEofResult(out ConsumeResult<TKey, TValue> result)
     {
-        if (TryDequeueCurrentEof(out var eofEvent))
+        if (TryDequeueCurrentEof(out (TopicPartition Partition, long Offset) eofEvent))
         {
             result = ConsumeResult<TKey, TValue>.CreatePartitionEof(
                 eofEvent.Partition.Topic,
@@ -8073,7 +8073,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return true;
         }
 
-        if (_prefetchBuffer.TryRead(out var prefetched))
+        if (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
             EnqueuePendingFetch(prefetched);
             TrackPrefetchedBytes(prefetched, release: true);
@@ -8087,7 +8087,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             if (await WaitForPrefetchDataAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (_prefetchBuffer.TryRead(out var fetched))
+                if (_prefetchBuffer.TryRead(out PendingFetchData? fetched))
                 {
                     EnqueuePendingFetch(fetched);
                     TrackPrefetchedBytes(fetched, release: true);
@@ -8213,7 +8213,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 return null;
             }
 
-            var activity = _preparationActivity;
+            Activity? activity = _preparationActivity;
             _preparationActivity = null;
             return activity;
         }
@@ -8342,15 +8342,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         requiresAsyncPreparation = false;
         preparedKey = null;
 
-        var metricsEnabled = Diagnostics.DekafMetrics.MessagesReceived.Enabled
+        bool metricsEnabled = Diagnostics.DekafMetrics.MessagesReceived.Enabled
                              || Diagnostics.DekafMetrics.BytesReceived.Enabled;
-        var hasTraceListeners = Diagnostics.DekafDiagnostics.Source.HasListeners();
-        var hasInterceptors = _interceptors is not null;
-        var rawTrackingEnabled = _rawRecordTrackingEnabled;
-        var recordFilter = typeof(TRecordFilterMode) == typeof(RecordFilterMode)
+        bool hasTraceListeners = Diagnostics.DekafDiagnostics.Source.HasListeners();
+        bool hasInterceptors = _interceptors is not null;
+        bool rawTrackingEnabled = _rawRecordTrackingEnabled;
+        IConsumerRecordFilter? recordFilter = typeof(TRecordFilterMode) == typeof(RecordFilterMode)
             ? _options.RecordFilter
             : null;
-        var recordsUntilPollRefresh = PollRefreshRecordInterval;
+        int recordsUntilPollRefresh = PollRefreshRecordInterval;
 
         // A new consume call proves the record returned by the previous call was processed
         // (poll contract), so everything yielded from the head fetch becomes committable.
@@ -8366,23 +8366,23 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 continue;
             }
 
-            var pending = _pendingFetches.Peek();
+            PendingFetchData pending = _pendingFetches.Peek();
             long? batchProcessingStarted = _adaptiveFetchSizer is not null
                 ? Stopwatch.GetTimestamp() : null;
 
             EagerParsePendingOrRemove(pending);
 
             System.Diagnostics.Activity? activity = null;
-            var pendingDisposed = false;
-            var pendingRemoved = false;
+            bool pendingDisposed = false;
+            bool pendingRemoved = false;
             try
             {
                 while (true)
                 {
-                    var readingProtocolData = true;
-                    var offset = -1L;
-                    var runningInterceptor = false;
-                    var runningFilter = false;
+                    bool readingProtocolData = true;
+                    long offset = -1L;
+                    bool runningInterceptor = false;
+                    bool runningFilter = false;
                     try
                     {
                         if (!pending.MoveNext())
@@ -8390,23 +8390,23 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             break;
                         }
 
-                        ref readonly var record = ref pending.CurrentRecord;
+                        ref readonly Record record = ref pending.CurrentRecord;
                         offset = pending.CurrentBaseOffset + record.OffsetDelta;
-                        var timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
-                        var timestampType = pending.CurrentTimestampType;
+                        long timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
+                        TimestampType timestampType = pending.CurrentTimestampType;
                         // Hoist every record field used below: `record` references pooled
                         // batch storage, and everything past this point (activity listeners,
                         // deserializers, interceptors) can run user code that Seeks/Assigns
                         // and recycles that storage.
-                        var keyData = record.Key;
-                        var valueData = record.Value;
-                        var isKeyNull = record.IsKeyNull;
-                        var isValueNull = record.IsValueNull;
-                        var pooledHeaders = record.Headers;
-                        var pooledHeaderCount = record.HeaderCount;
-                        var headerRouting = record.CreateHeaderRoutingLookup(
+                        ReadOnlyMemory<byte> keyData = record.Key;
+                        ReadOnlyMemory<byte> valueData = record.Value;
+                        bool isKeyNull = record.IsKeyNull;
+                        bool isValueNull = record.IsValueNull;
+                        Header[]? pooledHeaders = record.Headers;
+                        int pooledHeaderCount = record.HeaderCount;
+                        RecordHeaderRoutingLookup headerRouting = record.CreateHeaderRoutingLookup(
                             _recordHeaderRoutingPlan);
-                        var messageBytes = (isKeyNull ? 0 : keyData.Length) +
+                        int messageBytes = (isKeyNull ? 0 : keyData.Length) +
                                            (isValueNull ? 0 : valueData.Length);
 
                         if (recordFilter is not null)
@@ -8428,7 +8428,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 pooledHeaders.AsSpan(0, pooledHeaderCount));
                             BeginConsumeOneFetchUse(pending);
                             runningFilter = true;
-                            var shouldDeserialize = recordFilter.ShouldDeserialize(in filterContext);
+                            bool shouldDeserialize = recordFilter.ShouldDeserialize(in filterContext);
                             runningFilter = false;
                             pendingDisposed |= EndConsumeOneFetchUse(pending);
                             cancellationToken.ThrowIfCancellationRequested();
@@ -8437,10 +8437,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 break;
                             }
 
-                            var filterIterationStatus = GetConsumeOneDeliveryStatus(pending.TopicPartition);
+                            RecordIterationStatus filterIterationStatus = GetConsumeOneDeliveryStatus(pending.TopicPartition);
                             if (filterIterationStatus != RecordIterationStatus.Continue)
                             {
-                                var pausedDuringDelivery = filterIterationStatus == RecordIterationStatus.Paused;
+                                bool pausedDuringDelivery = filterIterationStatus == RecordIterationStatus.Paused;
                                 pendingRemoved = StopConsumeOneDelivery(pending, pausedDuringDelivery);
                                 break;
                             }
@@ -8580,10 +8580,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             break;
                         }
 
-                        var iterationStatus = GetConsumeOneDeliveryStatus(pending.TopicPartition);
+                        RecordIterationStatus iterationStatus = GetConsumeOneDeliveryStatus(pending.TopicPartition);
                         if (iterationStatus != RecordIterationStatus.Continue)
                         {
-                            var pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
+                            bool pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
                             pendingRemoved = StopConsumeOneDelivery(pending, pausedDuringDelivery);
                             break;
                         }
@@ -8604,7 +8604,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             iterationStatus = GetConsumeOneDeliveryStatus(pending.TopicPartition);
                             if (iterationStatus != RecordIterationStatus.Continue)
                             {
-                                var pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
+                                bool pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
                                 pendingRemoved = StopConsumeOneDelivery(pending, pausedDuringDelivery);
                                 break;
                             }
@@ -8656,7 +8656,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (batchProcessingStarted.HasValue)
             {
-                var processingDuration = Stopwatch.GetElapsedTime(batchProcessingStarted.Value);
+                TimeSpan processingDuration = Stopwatch.GetElapsedTime(batchProcessingStarted.Value);
                 ReportAdaptiveProcessingComplete(processingDuration);
             }
 
@@ -8693,15 +8693,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         CancellationToken cancellationToken)
         where TRecordFilterMode : struct
     {
-        var metricsEnabled = Diagnostics.DekafMetrics.MessagesReceived.Enabled
+        bool metricsEnabled = Diagnostics.DekafMetrics.MessagesReceived.Enabled
                              || Diagnostics.DekafMetrics.BytesReceived.Enabled;
-        var hasTraceListeners = Diagnostics.DekafDiagnostics.Source.HasListeners();
-        var hasInterceptors = _interceptors is not null;
-        var rawTrackingEnabled = _rawRecordTrackingEnabled;
-        var recordFilter = typeof(TRecordFilterMode) == typeof(RecordFilterMode)
+        bool hasTraceListeners = Diagnostics.DekafDiagnostics.Source.HasListeners();
+        bool hasInterceptors = _interceptors is not null;
+        bool rawTrackingEnabled = _rawRecordTrackingEnabled;
+        IConsumerRecordFilter? recordFilter = typeof(TRecordFilterMode) == typeof(RecordFilterMode)
             ? _options.RecordFilter
             : null;
-        var recordsUntilPollRefresh = PollRefreshRecordInterval;
+        int recordsUntilPollRefresh = PollRefreshRecordInterval;
 
         // A new consume call proves the record returned by the previous call was processed
         // (poll contract), so everything yielded from the head fetch becomes committable.
@@ -8717,7 +8717,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 continue;
             }
 
-            var pending = _pendingFetches.Peek();
+            PendingFetchData pending = _pendingFetches.Peek();
             long? batchProcessingStarted = _adaptiveFetchSizer is not null
                 ? Stopwatch.GetTimestamp() : null;
 
@@ -8725,14 +8725,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             // lgtm[cs/missed-using-statement] Activity can be acquired after loop entry and reassigned.
             System.Diagnostics.Activity? activity = null;
-            var pendingDisposed = false;
-            var pendingRemoved = false;
+            bool pendingDisposed = false;
+            bool pendingRemoved = false;
             try
             {
                 while (true)
                 {
-                    var readingProtocolData = true;
-                    var offset = -1L;
+                    bool readingProtocolData = true;
+                    long offset = -1L;
                     try
                     {
                         if (!pending.MoveNext())
@@ -8740,27 +8740,27 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             break;
                         }
 
-                        var record = pending.CurrentRecord;
+                        Record record = pending.CurrentRecord;
                         offset = pending.CurrentBaseOffset + record.OffsetDelta;
                         if (preparedKey is not null && activity is null)
                         {
                             activity = preparedKey.TakePreparationActivity(pending, offset);
                         }
 
-                        var timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
-                        var timestampType = pending.CurrentTimestampType;
+                        long timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
+                        TimestampType timestampType = pending.CurrentTimestampType;
                         // Hoist every record field used below into locals before the await:
                         // `record` references pooled batch storage, and the deserializer or an
                         // interceptor can run user code that Seeks/Assigns and recycles it.
-                        var keyData = record.Key;
-                        var valueData = record.Value;
-                        var isKeyNull = record.IsKeyNull;
-                        var isValueNull = record.IsValueNull;
-                        var pooledHeaders = record.Headers;
-                        var pooledHeaderCount = record.HeaderCount;
-                        var headerRouting = record.CreateHeaderRoutingLookup(
+                        ReadOnlyMemory<byte> keyData = record.Key;
+                        ReadOnlyMemory<byte> valueData = record.Value;
+                        bool isKeyNull = record.IsKeyNull;
+                        bool isValueNull = record.IsValueNull;
+                        Header[]? pooledHeaders = record.Headers;
+                        int pooledHeaderCount = record.HeaderCount;
+                        RecordHeaderRoutingLookup headerRouting = record.CreateHeaderRoutingLookup(
                             _recordHeaderRoutingPlan);
-                        var messageBytes = (isKeyNull ? 0 : keyData.Length) +
+                        int messageBytes = (isKeyNull ? 0 : keyData.Length) +
                                            (isValueNull ? 0 : valueData.Length);
 
                         if (recordFilter is not null)
@@ -8781,7 +8781,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 isValueNull,
                                 pooledHeaders.AsSpan(0, pooledHeaderCount));
                             BeginConsumeOneFetchUse(pending);
-                            var shouldDeserialize = recordFilter.ShouldDeserialize(in filterContext);
+                            bool shouldDeserialize = recordFilter.ShouldDeserialize(in filterContext);
                             pendingDisposed |= EndConsumeOneFetchUse(pending);
                             cancellationToken.ThrowIfCancellationRequested();
                             if (pendingDisposed)
@@ -8789,10 +8789,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 break;
                             }
 
-                            var filterIterationStatus = GetConsumeOneDeliveryStatus(pending.TopicPartition);
+                            RecordIterationStatus filterIterationStatus = GetConsumeOneDeliveryStatus(pending.TopicPartition);
                             if (filterIterationStatus != RecordIterationStatus.Continue)
                             {
-                                var pausedDuringDelivery = filterIterationStatus == RecordIterationStatus.Paused;
+                                bool pausedDuringDelivery = filterIterationStatus == RecordIterationStatus.Paused;
                                 pendingRemoved = StopConsumeOneDelivery(pending, pausedDuringDelivery);
                                 break;
                             }
@@ -8858,8 +8858,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         }
                         else
                         {
-                            var keyPreparationAttempts = 0;
-                            var valuePreparationAttempts = 0;
+                            int keyPreparationAttempts = 0;
+                            int valuePreparationAttempts = 0;
                             while (true)
                             {
                                 if (TryCreateResultAfterPreparation(
@@ -8881,7 +8881,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                     break;
                                 }
 
-                                var component = GetRequiredPreparationComponent(
+                                SerializationComponent component = GetRequiredPreparationComponent(
                                     pending,
                                     offset,
                                     isKeyNull,
@@ -8915,10 +8915,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             break;
                         }
 
-                        var iterationStatus = GetConsumeOneDeliveryStatus(pending.TopicPartition);
+                        RecordIterationStatus iterationStatus = GetConsumeOneDeliveryStatus(pending.TopicPartition);
                         if (iterationStatus != RecordIterationStatus.Continue)
                         {
-                            var pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
+                            bool pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
                             pendingRemoved = StopConsumeOneDelivery(pending, pausedDuringDelivery);
                             break;
                         }
@@ -8937,7 +8937,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             iterationStatus = GetConsumeOneDeliveryStatus(pending.TopicPartition);
                             if (iterationStatus != RecordIterationStatus.Continue)
                             {
-                                var pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
+                                bool pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
                                 pendingRemoved = StopConsumeOneDelivery(pending, pausedDuringDelivery);
                                 break;
                             }
@@ -8999,7 +8999,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (batchProcessingStarted.HasValue)
             {
-                var processingDuration = Stopwatch.GetElapsedTime(batchProcessingStarted.Value);
+                TimeSpan processingDuration = Stopwatch.GetElapsedTime(batchProcessingStarted.Value);
                 ReportAdaptiveProcessingComplete(processingDuration);
             }
 
@@ -9042,7 +9042,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 && exception is not OperationCanceledException
                 && exception is not RecordDeserializationException)
             {
-                ref readonly var record = ref pending.CurrentRecord;
+                ref readonly Record record = ref pending.CurrentRecord;
                 exception = ConsumeResult<TKey, TValue>.CreateDeserializationException(
                     ConsumeResult<TKey, TValue>.LastDeserializationOrigin,
                     pending.Topic,
@@ -9142,8 +9142,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         out ConsumeResult<TKey, TValue> result)
         where TPreparedKeyMode : struct
     {
-        var topic = pending.Topic;
-        var materializedHeaders = _recordHeaderDeserializationHeaders;
+        string topic = pending.Topic;
+        Headers? materializedHeaders = _recordHeaderDeserializationHeaders;
         if (materializedHeaders is not null)
         {
             headerRouting.CopyTo(materializedHeaders);
@@ -9223,7 +9223,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             KeyData = SerializationContext.NormalizeKeyData(keyData, isKeyNull),
             IsNull = isValueNull
         };
-        var valueBytes = isValueNull ? ReadOnlyMemory<byte>.Empty : valueData;
+        ReadOnlyMemory<byte> valueBytes = isValueNull ? ReadOnlyMemory<byte>.Empty : valueData;
         TValue value;
         try
         {
@@ -9330,7 +9330,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ref int keyPreparationAttempts,
         ref int valuePreparationAttempts)
     {
-        ref var attempts = ref (component == SerializationComponent.Key
+        ref int attempts = ref (component == SerializationComponent.Key
             ? ref keyPreparationAttempts
             : ref valuePreparationAttempts);
         if (attempts >= MaxDeserializerPreparationAttemptsPerComponent)
@@ -9359,7 +9359,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         if (component == SerializationComponent.Key)
         {
-            var keyPreparer = _keyDeserializerPreparer
+            IAsyncDeserializerPreparer<TKey> keyPreparer = _keyDeserializerPreparer
                 ?? throw new InvalidOperationException("Key deserializer does not support preparation.");
             var keyContext = new SerializationContext
             {
@@ -9400,7 +9400,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        var valuePreparer = _valueDeserializerPreparer
+        IAsyncDeserializerPreparer<TValue> valuePreparer = _valueDeserializerPreparer
             ?? throw new InvalidOperationException("Value deserializer does not support preparation.");
 
         var valueContext = new SerializationContext
@@ -9459,15 +9459,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int? leaderEpoch,
         CancellationToken cancellationToken)
     {
-        var topic = pending.Topic;
-        var partition = pending.PartitionIndex;
-        var keyUsesRecordHeaders = _asyncKeyDeserializer is not null
+        string topic = pending.Topic;
+        int partition = pending.PartitionIndex;
+        bool keyUsesRecordHeaders = _asyncKeyDeserializer is not null
             ? _asyncKeyUsesRecordHeaders
             : headerRouting.KeyRequiresMaterializedHeaders;
-        var valueUsesRecordHeaders = _asyncValueDeserializer is not null
+        bool valueUsesRecordHeaders = _asyncValueDeserializer is not null
             ? _asyncValueUsesRecordHeaders
             : headerRouting.ValueRequiresMaterializedHeaders;
-        var materializedHeaders = keyUsesRecordHeaders || valueUsesRecordHeaders
+        Headers? materializedHeaders = keyUsesRecordHeaders || valueUsesRecordHeaders
             ? _asyncDeserializationHeaders!
             : null;
         if (materializedHeaders is not null)
@@ -9498,7 +9498,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
                 else if (_keyDeserializerPreparer is { } keyPreparer)
                 {
-                    for (var preparationAttempt = 0;
+                    for (int preparationAttempt = 0;
                          !TryDeserializePrepared(
                             keyPreparer,
                             keyData,
@@ -9557,7 +9557,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             KeyData = SerializationContext.NormalizeKeyData(keyData, isKeyNull),
             IsNull = isValueNull
         };
-        var valueBytes = isValueNull ? ReadOnlyMemory<byte>.Empty : valueData;
+        ReadOnlyMemory<byte> valueBytes = isValueNull ? ReadOnlyMemory<byte>.Empty : valueData;
         TValue value;
         try
         {
@@ -9571,7 +9571,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
             else if (_valueDeserializerPreparer is { } valuePreparer)
             {
-                for (var preparationAttempt = 0;
+                for (int preparationAttempt = 0;
                      !TryDeserializePrepared(
                         valuePreparer,
                         valueBytes,
@@ -9648,7 +9648,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         BeginConsumeOneFetchUse(pending);
         try
         {
-            var headers = LazyConsumeHeaders.Create(
+            IReadOnlyList<Header> headers = LazyConsumeHeaders.Create(
                 pooledHeaders,
                 pooledHeaderCount,
                 pending,
@@ -9673,7 +9673,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private void RewindAfterDeliveryFailure(PendingFetchData pending, long failedOffset)
     {
-        var partition = pending.TopicPartition;
+        TopicPartition partition = pending.TopicPartition;
 
         // Keep fetch invalidation and the replacement position atomic with background
         // prefetch publication, matching Seek's ordering guarantee.
@@ -9690,7 +9690,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public async ValueTask CommitAsync(CancellationToken cancellationToken = default)
     {
-        var coordinator = GetCommitCoordinator();
+        ConsumerCoordinator coordinator = GetCommitCoordinator();
         using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
         try
         {
@@ -9725,7 +9725,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             // Read before staging: offsets staged under a membership that a fence and rejoin
             // replace before the send are rejected rather than sent under the new member's identity.
-            var membershipVersion = coordinator.MembershipVersion;
+            int membershipVersion = coordinator.MembershipVersion;
             StageExplicitCommitOffsets();
 
             await CommitStoredOffsetsAsync(
@@ -9793,10 +9793,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Read before the snapshot: offsets taken under a membership that a fence and rejoin
         // replace before the send are rejected rather than sent under the new member's identity.
-        var commitMembershipVersion = membershipVersion ?? _coordinator.MembershipVersion;
-        var pinsOwnershipEpoch = partitions is null && IsGroupManagedSubscription();
+        int commitMembershipVersion = membershipVersion ?? _coordinator.MembershipVersion;
+        bool pinsOwnershipEpoch = partitions is null && IsGroupManagedSubscription();
 
-        for (var attempt = 1; ; attempt++)
+        for (int attempt = 1; ; attempt++)
         {
             // Read before ownership is decided and sent with the commit: a revocation completed
             // between the decision and the send changes the member epoch, so the broker rejects
@@ -9835,7 +9835,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 int index = 0;
                 long storedRecordCount = 0;
-                foreach (var stored in dirtyOffsetsSnapshot)
+                foreach (StoredOffsetSnapshot stored in dirtyOffsetsSnapshot)
                 {
                     offsetsArray[index++] = new TopicPartitionOffset(
                         stored.Partition.Topic,
@@ -9879,7 +9879,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
 
                 // Update committed offsets tracking
-                foreach (var stored in dirtyOffsetsSnapshot)
+                foreach (StoredOffsetSnapshot stored in dirtyOffsetsSnapshot)
                 {
                     MarkOffsetCommitted(
                         stored.Partition, stored.Ownership, stored.Offset, stored.LeaderEpoch, stored.Slot, stored.StoreCount);
@@ -9935,7 +9935,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // A read-only copy, once per commit: the caller's buffer is pooled, and the observer must
         // not be able to change what gets committed.
         var copy = new TopicPartitionOffset[offsets.Count];
-        for (var i = 0; i < copy.Length; i++)
+        for (int i = 0; i < copy.Length; i++)
         {
             copy[i] = offsets[i];
         }
@@ -10008,10 +10008,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         // One pass, one ownership evaluation per offset: assignment sync changes fetch positions
         // concurrently, so a second evaluation could disagree with the first.
-        var groupManaged = IsGroupManagedSubscription();
-        var assignment = _assignmentSnapshot;
+        bool groupManaged = IsGroupManagedSubscription();
+        HashSet<TopicPartition> assignment = _assignmentSnapshot;
         var committable = new List<StoredOffsetSnapshot>();
-        foreach (var (partition, slot) in _storedOffsetSlots)
+        foreach ((TopicPartition partition, StoredOffsetSlot? slot) in _storedOffsetSlots)
         {
             if (partitions is not null && !partitions.Contains(partition))
             {
@@ -10019,11 +10019,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             if (!slot.TryReadDirty(
-                    out var ownership,
-                    out var offset,
-                    out var leaderEpoch,
-                    out var storeCount,
-                    out var unsettledStoreCount))
+                    out long ownership,
+                    out long offset,
+                    out int leaderEpoch,
+                    out long storeCount,
+                    out long unsettledStoreCount))
             {
                 continue;
             }
@@ -10038,7 +10038,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             // The revocation commit (explicit partitions) runs while the partitions are still owned.
-            var isOwned = partitions is not null || !groupManaged || IsOwnedForCommit(assignment, partition);
+            bool isOwned = partitions is not null || !groupManaged || IsOwnedForCommit(assignment, partition);
             AfterStoredOffsetOwnershipEvaluatedForTest?.Invoke(this);
             if (!isOwned)
             {
@@ -10106,7 +10106,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // Partitions the consumer cleared when the application ended its group membership
             // (this is the leave's revocation, or one a heartbeat published before it): commit
             // the processed offsets they held then.
-            var committed = await CommitDepartingOffsetsAsync(
+            bool committed = await CommitDepartingOffsetsAsync(
                     vouched: false,
                     partitions,
                     retryUntilApiTimeout: false,
@@ -10157,7 +10157,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public async ValueTask CommitAsync(IEnumerable<TopicPartitionOffset> offsets, CancellationToken cancellationToken = default)
     {
-        var coordinator = GetCommitCoordinator();
+        ConsumerCoordinator coordinator = GetCommitCoordinator();
         using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
         (StoredOffsetSlot? Slot, long StoreCount)[]? coveredStoreCounts = null;
         try
@@ -10177,10 +10177,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // Read before the offsets are enumerated: offsets produced under a membership that a
             // fence and rejoin replace before the send are rejected rather than sent under the new
             // member's identity.
-            var membershipVersion = coordinator.MembershipVersion;
+            int membershipVersion = coordinator.MembershipVersion;
 
             // Materialize to list to allow iteration for both commit tracking and interceptors
-            var offsetsList = offsets as IReadOnlyList<TopicPartitionOffset> ?? offsets.ToArray();
+            IReadOnlyList<TopicPartitionOffset> offsetsList = offsets as IReadOnlyList<TopicPartitionOffset> ?? offsets.ToArray();
             TopicPartitionOffsetValidator.Validate(offsetsList, nameof(offsets));
 
             // Read before the send: a store made while the commit is in flight stays counted.
@@ -10189,11 +10189,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             await coordinator.CommitOffsetsAsync(offsetsList, retryUntilApiTimeout: true, membershipVersion, apiTimeout.Token)
                 .ConfigureAwait(false);
 
-            for (var i = 0; i < offsetsList.Count; i++)
+            for (int i = 0; i < offsetsList.Count; i++)
             {
-                var offset = offsetsList[i];
+                TopicPartitionOffset offset = offsetsList[i];
                 var partition = new TopicPartition(offset.Topic, offset.Partition);
-                var (countedSlot, storeCount) = coveredStoreCounts is null ? (null, -1) : coveredStoreCounts[i];
+                (StoredOffsetSlot? countedSlot, long storeCount) = coveredStoreCounts is null ? (null, -1) : coveredStoreCounts[i];
                 MarkOffsetCommitted(
                     partition,
                     GetCurrentStoreOwnership(partition),
@@ -10247,7 +10247,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             // The store is tagged with the ownership the check found the record in: if a rebalance
             // ends that ownership before the write lands, it can never be committed.
-            var fetchGeneration = result.ResolveFetchGeneration(out var fetchOwnershipStart);
+            long fetchGeneration = result.ResolveFetchGeneration(out long fetchOwnershipStart);
             if (fetchOwnershipStart != 0 && IsFetchedUnderCurrentSynchronizedOwnership(coordinator, fetchGeneration))
             {
                 ownership = fetchOwnershipStart;
@@ -10300,7 +10300,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // ownership change cannot fall between the check and the pause and seek. Failure paths only.
         lock (_snapshotStateGate)
         {
-            var ownership = GetRecordOwnership(partition, result.ResolveFetchGeneration());
+            RecordOwnership ownership = GetRecordOwnership(partition, result.ResolveFetchGeneration());
             if (ownership == RecordOwnership.Ended
                 || ownership == RecordOwnership.RevocationPending && !whileRevocationPending)
             {
@@ -10315,7 +10315,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     RecordOwnership IConsumerRecordOwnership<TKey, TValue>.GetRecordOwnership(in ConsumeResult<TKey, TValue> result)
     {
-        var fetchGeneration = result.ResolveFetchGeneration();
+        long fetchGeneration = result.ResolveFetchGeneration();
         if (_coordinator is { } coordinator
             && IsFetchedUnderCurrentSynchronizedOwnership(coordinator, fetchGeneration))
         {
@@ -10340,7 +10340,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private RecordOwnership GetRecordOwnership(TopicPartition partition, long fetchGeneration)
     {
         // Absent when unassigned.
-        if (!_ownershipStartGenerations.TryGetValue(partition, out var ownershipStart)
+        if (!_ownershipStartGenerations.TryGetValue(partition, out long ownershipStart)
             || fetchGeneration != 0 && fetchGeneration < ownershipStart)
         {
             return RecordOwnership.Ended;
@@ -10367,10 +10367,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         lock (_pendingRevocationsLock)
         {
             var pending = new Dictionary<TopicPartition, long>(_pendingRevocations);
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 // Raised, never lowered: a concurrent later revocation wins.
-                if (!pending.TryGetValue(partition, out var current) || current < generation)
+                if (!pending.TryGetValue(partition, out long current) || current < generation)
                 {
                     pending[partition] = generation;
                 }
@@ -10405,9 +10405,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         lock (_pendingRevocationsLock)
         {
             Dictionary<TopicPartition, long>? remaining = null;
-            foreach (var (partition, drainedGeneration) in drained)
+            foreach ((TopicPartition partition, long drainedGeneration) in drained)
             {
-                if (_pendingRevocations.TryGetValue(partition, out var pending) && pending <= drainedGeneration)
+                if (_pendingRevocations.TryGetValue(partition, out long pending) && pending <= drainedGeneration)
                 {
                     (remaining ??= new Dictionary<TopicPartition, long>(_pendingRevocations)).Remove(partition);
                 }
@@ -10423,10 +10423,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void WriteLatestOwnershipChange(long generation)
     {
         // Only moves forward: concurrent writers (sync, revocation hook) never lower it.
-        var current = PendingFetchData.ReadGeneration(ref _latestOwnershipChangeFetchGeneration);
+        long current = PendingFetchData.ReadGeneration(ref _latestOwnershipChangeFetchGeneration);
         while (current < generation)
         {
-            var observed = Interlocked.CompareExchange(ref _latestOwnershipChangeFetchGeneration, generation, current);
+            long observed = Interlocked.CompareExchange(ref _latestOwnershipChangeFetchGeneration, generation, current);
             if (observed == current)
             {
                 return;
@@ -10450,36 +10450,36 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ArgumentNullException(nameof(offsets));
         }
 
-        var count = offsets.Count;
-        for (var index = 0; index < count; index++)
+        int count = offsets.Count;
+        for (int index = 0; index < count; index++)
         {
             TopicPartitionOffsetValidator.Validate(offsets[index], nameof(offsets));
         }
 
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
-            var offset = offsets[index];
+            TopicPartitionOffset offset = offsets[index];
             StoreOffsetCore(new TopicPartition(offset.Topic, offset.Partition), offset.Offset, offset.LeaderEpoch);
         }
     }
 
     public void StoreOffsets(ReadOnlySpan<TopicPartitionOffset> offsets)
     {
-        for (var index = 0; index < offsets.Length; index++)
+        for (int index = 0; index < offsets.Length; index++)
         {
             TopicPartitionOffsetValidator.Validate(offsets[index], nameof(offsets));
         }
 
-        for (var index = 0; index < offsets.Length; index++)
+        for (int index = 0; index < offsets.Length; index++)
         {
-            ref readonly var offset = ref offsets[index];
+            ref readonly TopicPartitionOffset offset = ref offsets[index];
             StoreOffsetCore(new TopicPartition(offset.Topic, offset.Partition), offset.Offset, offset.LeaderEpoch);
         }
     }
 
     public async ValueTask<long?> GetCommittedOffsetAsync(TopicPartition partition, CancellationToken cancellationToken = default)
     {
-        if (_committed.TryGetValue(partition, out var cached))
+        if (_committed.TryGetValue(partition, out CommittedOffsetCacheEntry cached))
         {
             return cached.Offset;
         }
@@ -10489,12 +10489,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return null;
         }
 
-        var cacheGeneration = Interlocked.Increment(ref _committedOffsetGeneration);
+        long cacheGeneration = Interlocked.Increment(ref _committedOffsetGeneration);
         using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
         try
         {
-            var offsets = await _coordinator.FetchOffsetsAsync([partition], apiTimeout.Token).ConfigureAwait(false);
-            if (offsets.TryGetValue(partition, out var committedOffset))
+            IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = await _coordinator.FetchOffsetsAsync([partition], apiTimeout.Token).ConfigureAwait(false);
+            if (offsets.TryGetValue(partition, out TopicPartitionOffset committedOffset))
             {
                 if (TryCacheCommittedOffset(partition, committedOffset.Offset, cacheGeneration))
                 {
@@ -10523,14 +10523,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return new Dictionary<TopicPartition, TopicPartitionOffset>();
         }
 
-        var cacheGeneration = Interlocked.Increment(ref _committedOffsetGeneration);
+        long cacheGeneration = Interlocked.Increment(ref _committedOffsetGeneration);
         using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
         try
         {
-            var offsets = await _coordinator.FetchOffsetsAsync(partitions, apiTimeout.Token).ConfigureAwait(false);
-            foreach (var partition in partitions)
+            IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = await _coordinator.FetchOffsetsAsync(partitions, apiTimeout.Token).ConfigureAwait(false);
+            foreach (TopicPartition partition in partitions)
             {
-                if (offsets.TryGetValue(partition, out var committedOffset))
+                if (offsets.TryGetValue(partition, out TopicPartitionOffset committedOffset))
                 {
                     if (TryCacheCommittedOffset(partition, committedOffset.Offset, cacheGeneration))
                     {
@@ -10559,7 +10559,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         long generation)
     {
         var candidate = new CommittedOffsetCacheEntry(committedOffset, generation);
-        var published = _committed.AddOrUpdate(
+        CommittedOffsetCacheEntry published = _committed.AddOrUpdate(
             partition,
             static (_, candidate) => candidate,
             static (_, current, candidate) =>
@@ -10580,7 +10580,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private void RemoveCachedCommittedOffset(TopicPartition partition, long generation)
     {
-        while (_committed.TryGetValue(partition, out var cached))
+        while (_committed.TryGetValue(partition, out CommittedOffsetCacheEntry cached))
         {
             if (cached.Generation > generation ||
                 _committed.TryRemove(new KeyValuePair<TopicPartition, CommittedOffsetCacheEntry>(partition, cached)))
@@ -10607,7 +10607,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return GetAssignedCallbackPosition(coordinator, partition);
         }
 
-        if (TryGetActiveConsumedPosition(partition, out var activePosition, out var leaderEpoch))
+        if (TryGetActiveConsumedPosition(partition, out long activePosition, out int leaderEpoch))
         {
             // Materialize the snapshot into _positions for consistency, but do NOT stage it
             // for commit: the position includes the record currently being processed, and a
@@ -10617,19 +10617,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return activePosition;
         }
 
-        return _positions.TryGetValue(partition, out var position) ? position : null;
+        return _positions.TryGetValue(partition, out long position) ? position : null;
     }
 
     private long? GetPositionWithoutCaching(TopicPartition partition)
     {
-        return TryGetActiveConsumedPosition(partition, out var activePosition, out _)
+        return TryGetActiveConsumedPosition(partition, out long activePosition, out _)
             ? activePosition
-            : _positions.TryGetValue(partition, out var position) ? position : null;
+            : _positions.TryGetValue(partition, out long position) ? position : null;
     }
 
     internal long? GetRebalancePosition(TopicPartition partition)
     {
-        return _pendingRebalanceSeeks.TryGetValue(partition, out var pending)
+        return _pendingRebalanceSeeks.TryGetValue(partition, out TopicPartitionOffset pending)
             ? pending.Offset
             : GetRawPosition(partition);
     }
@@ -10642,7 +10642,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private long? GetAssignedCallbackPosition(ConsumerCoordinator coordinator, TopicPartition partition)
     {
-        if (_pendingRebalanceSeeks.TryGetValue(partition, out var pending))
+        if (_pendingRebalanceSeeks.TryGetValue(partition, out TopicPartitionOffset pending))
         {
             return pending.Offset;
         }
@@ -10730,12 +10730,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private void EmitFetchMetrics(PendingFetchData fetch)
     {
-        if (!fetch.TryConsumeMetricDelta(out var messageCount, out var bytesConsumed))
+        if (!fetch.TryConsumeMetricDelta(out long messageCount, out long bytesConsumed))
         {
             return;
         }
 
-        if (!_metricTagsCache.TryGetValue(fetch.Topic, out var metricTags))
+        if (!_metricTagsCache.TryGetValue(fetch.Topic, out TagList metricTags))
         {
             metricTags = Diagnostics.DekafDiagnostics.ClientMetricTags(
                 Diagnostics.DekafDiagnostics.OperationNamePoll, fetch.Topic);
@@ -10771,7 +10771,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (_coordinator is { IsDeliveringAssignedCallback: true } coordinator
             && coordinator.TryGetAssignedCallbackRevocationSequence(
                 new TopicPartition(offset.Topic, offset.Partition),
-                out var revocationSequence))
+                out long revocationSequence))
         {
             // Called from OnPartitionsAssigned for a partition it announced: written now, the
             // position would be replaced when assignment sync initializes the partition. Unless the
@@ -10846,7 +10846,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             ThrowIfSnapshotOperationActive();
             ClearFetchBufferForPartitions(partitions, stagePendingClear: true);
 
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 ClearLastConsumedLeaderEpoch(partition);
                 SetPosition(partition, sentinel, dirty: true);
@@ -10869,10 +10869,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         List<TopicPartition>? remaining = null;
-        for (var i = 0; i < partitions.Length; i++)
+        for (int i = 0; i < partitions.Length; i++)
         {
-            var partition = partitions[i];
-            if (coordinator.TryGetAssignedCallbackRevocationSequence(partition, out var revocationSequence)
+            TopicPartition partition = partitions[i];
+            if (coordinator.TryGetAssignedCallbackRevocationSequence(partition, out long revocationSequence)
                 && StageRebalanceSeek(
                     new TopicPartitionOffset(partition.Topic, partition.Partition, offset),
                     revocationSequence,
@@ -10881,7 +10881,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 if (remaining is null)
                 {
                     remaining = new List<TopicPartition>(partitions.Length);
-                    for (var j = 0; j < i; j++)
+                    for (int j = 0; j < i; j++)
                     {
                         remaining.Add(partitions[j]);
                     }
@@ -10912,7 +10912,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private bool IsStaleAssignedCallbackPartitionLocked(TopicPartition partition, out bool isCallbackPartition)
     {
         if (_coordinator is not { IsDeliveringAssignedCallback: true } coordinator
-            || !coordinator.TryGetAssignedCallbackRevocationSequence(partition, out var revocationSequence))
+            || !coordinator.TryGetAssignedCallbackRevocationSequence(partition, out long revocationSequence))
         {
             isCallbackPartition = false;
             return false;
@@ -10935,14 +10935,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // A callback still running (this may be its own call) must not stage anything further.
         _coordinator?.EndAssignedCallbackStaging();
         _acknowledgedCoordinatorAssignment = [];
-        var hadPaused = false;
+        bool hadPaused = false;
         lock (_pauseStateLock)
         {
             lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
             {
                 _pendingRebalanceSeeks.Clear();
                 _unacknowledgedAppliedRebalanceSeeks.Clear();
-                foreach (var entry in _rebalancePausedPartitions)
+                foreach (KeyValuePair<TopicPartition, bool> entry in _rebalancePausedPartitions)
                 {
                     _rebalancePausedPartitions.TryRemove(entry.Key, out _);
 
@@ -10974,10 +10974,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         IEnumerable<TopicPartition> partitions,
         HashSet<TopicPartition>? retainSeeks = null)
     {
-        var hadPaused = false;
-        foreach (var partition in partitions)
+        bool hadPaused = false;
+        foreach (TopicPartition partition in partitions)
         {
-            var reassigned = retainSeeks is not null && retainSeeks.Contains(partition);
+            bool reassigned = retainSeeks is not null && retainSeeks.Contains(partition);
             ClearActiveConsumedPosition(partition);
             _positions.TryRemove(partition, out _);
             RemoveStoredOffset(partition);
@@ -11006,7 +11006,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 // A reassigned partition keeps a current marker: a sync pass that is retried before
                 // it is acknowledged repeats this cleanup and must restore the pause again.
                 if (reassigned
-                    && _rebalancePausedPartitions.TryGetValue(partition, out var current)
+                    && _rebalancePausedPartitions.TryGetValue(partition, out bool current)
                     && current)
                 {
                     _paused.TryAdd(partition, 0);
@@ -11102,7 +11102,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private PendingFetchData DequeuePendingFetch()
     {
-        var pending = _pendingFetches.Dequeue();
+        PendingFetchData pending = _pendingFetches.Dequeue();
         Interlocked.Decrement(ref _pendingFetchDepth);
         return pending;
     }
@@ -11132,7 +11132,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void PreparePendingFetchesForDelivery()
     {
-        var pausedSnapshotVersion = Volatile.Read(ref _pausedSnapshotVersion);
+        int pausedSnapshotVersion = Volatile.Read(ref _pausedSnapshotVersion);
         if (pausedSnapshotVersion != _observedPausedSnapshotVersion)
         {
             ApplyPausedSnapshotToPendingFetches(pausedSnapshotVersion);
@@ -11159,7 +11159,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         while (true)
         {
-            var expectedVersion = _batchIterationEpoch.CaptureStableVersion();
+            int expectedVersion = _batchIterationEpoch.CaptureStableVersion();
             RecoverAndClearFetchBufferForPendingCoordinatorRevocations();
             PreparePendingFetchesForDelivery();
             if (_batchIterationEpoch.TryAcknowledgeConsumeOneDeliveryChanges(expectedVersion))
@@ -11172,24 +11172,24 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void ApplyPausedSnapshotToPendingFetches(int pausedSnapshotVersion)
     {
-        var paused = _pausedSnapshot;
+        TopicPartitionSet paused = _pausedSnapshot;
 
         // Older deferred fetches must precede any newer fetches for the same partition.
         // Cross-partition order is unspecified, so temporarily move the active queue aside,
         // restore resumed data first, then append the active queue without allocating.
-        while (_pendingFetches.TryDequeue(out var activePending))
+        while (_pendingFetches.TryDequeue(out PendingFetchData? activePending))
         {
             _pendingFetchScratch.Enqueue(activePending);
         }
 
-        var count = _pausedPendingFetches.Count;
+        int count = _pausedPendingFetches.Count;
         // Fetches set aside by a held skip during this batch loop are older than any of their
         // partition's fetches still queued, so they rejoin ahead of the active queue. Held
         // partitions stay held, and the loop sets them aside again when they reach the head.
-        var heldCount = _heldSkippedFetches.Count;
-        for (var i = 0; i < count; i++)
+        int heldCount = _heldSkippedFetches.Count;
+        for (int i = 0; i < count; i++)
         {
-            var pending = _pausedPendingFetches.Dequeue();
+            PendingFetchData pending = _pausedPendingFetches.Dequeue();
             if (paused.Contains(pending.TopicPartition))
             {
                 _pausedPendingFetches.Enqueue(pending);
@@ -11200,12 +11200,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
         }
 
-        for (var i = 0; i < heldCount; i++)
+        for (int i = 0; i < heldCount; i++)
         {
             _pendingFetches.Enqueue(_heldSkippedFetches.Dequeue());
         }
 
-        while (_pendingFetchScratch.TryDequeue(out var retainedPending))
+        while (_pendingFetchScratch.TryDequeue(out PendingFetchData? retainedPending))
         {
             _pendingFetches.Enqueue(retainedPending);
         }
@@ -11213,9 +11213,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Pause changes are infrequent control-plane operations. Scan once here so all
         // already-queued fetches for newly paused partitions retain their original order.
         count = _pendingFetches.Count;
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var pending = _pendingFetches.Peek();
+            PendingFetchData pending = _pendingFetches.Peek();
             if (paused.Contains(pending.TopicPartition))
             {
                 MovePendingFetchToPaused(pending);
@@ -11235,7 +11235,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartition partition,
         ref int observedVersion)
     {
-        var currentVersion = Volatile.Read(ref _batchIterationEpoch.Version);
+        int currentVersion = Volatile.Read(ref _batchIterationEpoch.Version);
         if ((currentVersion & 1) == 0 && currentVersion == observedVersion)
         {
             return RecordIterationStatus.Continue;
@@ -11258,7 +11258,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.NoInlining)]
     private RecordIterationStatus GetConsumeOneDeliveryStatusSlow(TopicPartition partition)
     {
-        var observedVersion = 0;
+        int observedVersion = 0;
         return GetRecordIterationStatusSlow(partition, ref observedVersion);
     }
 
@@ -11270,14 +11270,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         var spin = new SpinWait();
         while (true)
         {
-            var currentVersion = Volatile.Read(ref _batchIterationEpoch.Version);
+            int currentVersion = Volatile.Read(ref _batchIterationEpoch.Version);
             if ((currentVersion & 1) != 0)
             {
                 spin.SpinOnce();
                 continue;
             }
 
-            var canContinue = CanContinueBatchIterationWithPause(partition, out var pausedAtVersion);
+            bool canContinue = CanContinueBatchIterationWithPause(partition, out bool pausedAtVersion);
 
             if (Volatile.Read(ref _batchIterationEpoch.Version) == currentVersion)
             {
@@ -11354,7 +11354,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartition partition,
         PendingFetchClearMarkerSource source)
     {
-        var version = Interlocked.Increment(ref _pendingFetchClearVersion);
+        long version = Interlocked.Increment(ref _pendingFetchClearVersion);
         if (version == NoPendingFetchClearVersion)
         {
             version = Interlocked.Increment(ref _pendingFetchClearVersion);
@@ -11378,10 +11378,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // A group membership being ended in this call: what the discarded fetches hold for the
         // departing partitions goes into its capture before they are disposed.
-        var leaveCapture = Volatile.Read(ref _leaveFetchCapture);
+        LeaveCommitSnapshot? leaveCapture = Volatile.Read(ref _leaveFetchCapture);
 
         // Dispose and clear pending fetches to release pooled memory
-        while (_pendingFetches.TryDequeue(out var pending))
+        while (_pendingFetches.TryDequeue(out PendingFetchData? pending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             if (leaveCapture is not null)
@@ -11393,7 +11393,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             DisposeQueuedFetch(pending);
         }
 
-        while (_pausedPendingFetches.TryDequeue(out var pausedPending))
+        while (_pausedPendingFetches.TryDequeue(out PendingFetchData? pausedPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             if (leaveCapture is not null)
@@ -11405,7 +11405,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             DisposeQueuedFetch(pausedPending);
         }
 
-        while (_heldSkippedFetches.TryDequeue(out var heldPending))
+        while (_heldSkippedFetches.TryDequeue(out PendingFetchData? heldPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             StagePendingFetchClear(heldPending.TopicPartition);
@@ -11415,7 +11415,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _heldSkippedPartitions.Clear();
         // Also drain prefetched items that haven't been moved to _pendingFetches yet.
         // Without this, stale data from old partitions would surface after reassignment.
-        while (_prefetchBuffer.TryRead(out var prefetched))
+        while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
             TrackPrefetchedBytes(prefetched, release: true);
             prefetched.Dispose();
@@ -11435,7 +11435,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         bool preserveDivergingEpochResets = false)
     {
         // Create a set for efficient lookup
-        var removeSet = partitionsToRemove is HashSet<TopicPartition> set
+        HashSet<TopicPartition> removeSet = partitionsToRemove is HashSet<TopicPartition> set
             ? set
             : new HashSet<TopicPartition>(partitionsToRemove);
 
@@ -11449,7 +11449,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // fetches between the active and paused queues.
         PreparePendingFetchesForDelivery();
 
-        foreach (var partition in removeSet)
+        foreach (TopicPartition partition in removeSet)
         {
             ClearActiveConsumedPosition(partition);
             _stuckFetchPositionTracker.Reset(partition);
@@ -11470,7 +11470,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (!preserveDivergingEpochResets)
             {
-                foreach (var partition in removeSet)
+                foreach (TopicPartition partition in removeSet)
                 {
                     _pendingDivergingEpochResets.TryRemove(partition, out _);
                 }
@@ -11479,11 +11479,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Filter in-place without allocating a temporary queue
         // Dequeue all items and re-enqueue only those we want to keep
-        var count = _pendingFetches.Count;
+        int count = _pendingFetches.Count;
 
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var pending = DequeuePendingFetch();
+            PendingFetchData pending = DequeuePendingFetch();
 
             // Check if this partition should be kept
             // Build TopicPartition inline for the Contains check
@@ -11505,9 +11505,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         count = _heldSkippedFetches.Count;
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var pending = _heldSkippedFetches.Dequeue();
+            PendingFetchData pending = _heldSkippedFetches.Dequeue();
             if (!removeSet.Contains(pending.TopicPartition))
             {
                 _heldSkippedFetches.Enqueue(pending);
@@ -11525,9 +11525,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         count = _pausedPendingFetches.Count;
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var pending = _pausedPendingFetches.Dequeue();
+            PendingFetchData pending = _pausedPendingFetches.Dequeue();
             if (!removeSet.Contains(pending.TopicPartition))
             {
                 _pausedPendingFetches.Enqueue(pending);
@@ -11558,7 +11558,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // A replaced position (seek, revocation, release) starts a new EOF history.
         if (_hasEofSupersededBounds)
         {
-            foreach (var partition in partitionsToRemove)
+            foreach (TopicPartition partition in partitionsToRemove)
             {
                 _eofSupersededBelow.TryRemove(partition, out _);
             }
@@ -11572,8 +11572,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        var count = _pendingEofEvents.Count;
-        for (var i = 0; i < count && _pendingEofEvents.TryDequeue(out var eofEvent); i++)
+        int count = _pendingEofEvents.Count;
+        for (int i = 0; i < count && _pendingEofEvents.TryDequeue(out (TopicPartition Partition, long Offset) eofEvent); i++)
         {
             if (!partitionsToRemove.Contains(eofEvent.Partition))
             {
@@ -11601,7 +11601,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
         {
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 // Coordinator revocation supersedes any correction from the old assignment.
                 // Keep the revocation marker so the consume loop still drains stale buffers.
@@ -11732,7 +11732,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         var partitionsToRemove = _coordinatorRevokedPartitionsPendingFetchClear.Keys.ToHashSet();
         HashSet<TopicPartition>? reservedPartitions = null;
-        foreach (var partition in _topicIdentityResetPartitions)
+        foreach (TopicPartition partition in _topicIdentityResetPartitions)
         {
             if (partitionsToRemove.Remove(partition))
             {
@@ -11756,16 +11756,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Keep partitions marked while clearing. Background prefetches use this
         // marker to avoid advancing positions for data that will be discarded.
-        var logTruncationException = ApplyPendingDivergingEpochResets(partitionsToRemove);
+        LogTruncationException? logTruncationException = ApplyPendingDivergingEpochResets(partitionsToRemove);
         ClearFetchBufferForPartitions(partitionsToRemove);
 
-        foreach (var partition in partitionsToRemove)
+        foreach (TopicPartition partition in partitionsToRemove)
         {
             _coordinatorRevokedPartitionsPendingFetchClear.TryRemove(partition, out _);
             _pendingFetchClearMarkerSources.Remove(partition);
         }
 
-        var markersRemain = !_coordinatorRevokedPartitionsPendingFetchClear.IsEmpty;
+        bool markersRemain = !_coordinatorRevokedPartitionsPendingFetchClear.IsEmpty;
         Volatile.Write(
             ref _coordinatorRevokedPartitionsPendingFetchClearMarkerPresent,
             markersRemain ? 1 : 0);
@@ -11809,9 +11809,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         IReadOnlyCollection<TopicPartition> partitions)
     {
         List<TopicPartitionOffset>? truncationOffsets = null;
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
-            if (!_pendingDivergingEpochResets.TryRemove(partition, out var reset))
+            if (!_pendingDivergingEpochResets.TryRemove(partition, out (long EndOffset, int Epoch) reset))
             {
                 continue;
             }
@@ -11828,15 +11828,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             // Refetch unread common-prefix records. Cap positions from the corrected epoch at
             // its boundary, but preserve records already delivered from a newer leader epoch.
-            var resumeOffset = BoundDivergingResumeOffset(
+            long resumeOffset = BoundDivergingResumeOffset(
                 _positions.GetValueOrDefault(partition, reset.EndOffset),
                 GetLastConsumedLeaderEpoch(partition),
                 reset);
 
             if (TryGetActiveConsumedPosition(
                     partition,
-                    out var activePosition,
-                    out var activeLeaderEpoch,
+                    out long activePosition,
+                    out int activeLeaderEpoch,
                     includeFilteredProgress: false))
             {
                 resumeOffset = Math.Max(
@@ -11844,16 +11844,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     BoundDivergingResumeOffset(activePosition, activeLeaderEpoch, reset));
             }
 
-            foreach (var pending in _pendingFetches)
+            foreach (PendingFetchData pending in _pendingFetches)
             {
                 // The reset invalidates the fetch epoch. Preserve only delivered records;
                 // filtered/control progress from that stale fetch cannot override the broker's
                 // divergence boundary.
                 if (TryGetConsumedPosition(
                         pending,
-                        out var pendingPartition,
-                        out var nextOffset,
-                        out var pendingLeaderEpoch,
+                        out TopicPartition pendingPartition,
+                        out long nextOffset,
+                        out int pendingLeaderEpoch,
                         includeFilteredProgress: false)
                     && pendingPartition.Equals(partition))
                 {
@@ -11863,13 +11863,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
             }
 
-            foreach (var pending in _pausedPendingFetches)
+            foreach (PendingFetchData pending in _pausedPendingFetches)
             {
                 if (TryGetConsumedPosition(
                         pending,
-                        out var pendingPartition,
-                        out var nextOffset,
-                        out var pendingLeaderEpoch)
+                        out TopicPartition pendingPartition,
+                        out long nextOffset,
+                        out int pendingLeaderEpoch)
                     && pendingPartition.Equals(partition))
                 {
                     resumeOffset = Math.Max(
@@ -11960,7 +11960,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return false;
         }
 
-        var recovered = false;
+        bool recovered = false;
         if (Volatile.Read(ref _coordinatorRevokedPartitionsPendingFetchClearMarkerPresent) == 0)
         {
             _batchIterationEpoch.BeginPublication();
@@ -11988,7 +11988,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private BatchIterationStatus GetBatchIterationStatus(TopicPartition partition)
     {
-        var canContinue = CanContinueBatchIterationWithPause(partition, out var paused);
+        bool canContinue = CanContinueBatchIterationWithPause(partition, out bool paused);
         return canContinue
             ? BatchIterationStatus.Continue
             : paused
@@ -12019,14 +12019,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private bool IsFetchBufferEpochStale(TopicPartition partition, int fetchBufferEpoch)
     {
         return fetchBufferEpoch < Volatile.Read(ref _minimumFetchBufferEpoch)
-        || (_minimumFetchBufferEpochsByPartition.TryGetValue(partition, out var minimumEpoch)
+        || (_minimumFetchBufferEpochsByPartition.TryGetValue(partition, out int minimumEpoch)
             && fetchBufferEpoch < minimumEpoch);
     }
 
     private int GetMinimumFetchBufferEpoch(TopicPartition partition)
     {
-        var minimumEpoch = Volatile.Read(ref _minimumFetchBufferEpoch);
-        return _minimumFetchBufferEpochsByPartition.TryGetValue(partition, out var partitionMinimumEpoch)
+        int minimumEpoch = Volatile.Read(ref _minimumFetchBufferEpoch);
+        return _minimumFetchBufferEpochsByPartition.TryGetValue(partition, out int partitionMinimumEpoch)
             && partitionMinimumEpoch > minimumEpoch
                 ? partitionMinimumEpoch
                 : minimumEpoch;
@@ -12042,7 +12042,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void InvalidateAllFetchesLocked()
     {
         _bufferedBatchProof?.InvalidateAll();
-        var minimumEpoch = Interlocked.Increment(ref _fetchBufferEpoch);
+        int minimumEpoch = Interlocked.Increment(ref _fetchBufferEpoch);
         Volatile.Write(ref _minimumFetchBufferEpoch, minimumEpoch);
         _minimumFetchBufferEpochsByPartition.Clear();
     }
@@ -12050,8 +12050,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // Set variant: the struct enumerator keeps seek and skipped-batch release allocation-free.
     private void InvalidateFetchesForPartitionSetLocked(HashSet<TopicPartition> partitions)
     {
-        var minimumEpoch = Interlocked.Increment(ref _fetchBufferEpoch);
-        foreach (var partition in partitions)
+        int minimumEpoch = Interlocked.Increment(ref _fetchBufferEpoch);
+        foreach (TopicPartition partition in partitions)
         {
             _bufferedBatchProof?.Invalidate(partition);
             _minimumFetchBufferEpochsByPartition[partition] = minimumEpoch;
@@ -12060,8 +12060,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private void InvalidateFetchesForPartitionsLocked(IEnumerable<TopicPartition> partitions)
     {
-        var minimumEpoch = Interlocked.Increment(ref _fetchBufferEpoch);
-        foreach (var partition in partitions)
+        int minimumEpoch = Interlocked.Increment(ref _fetchBufferEpoch);
+        foreach (TopicPartition partition in partitions)
         {
             _bufferedBatchProof?.Invalidate(partition);
             _minimumFetchBufferEpochsByPartition[partition] = minimumEpoch;
@@ -12073,10 +12073,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int fetchBufferEpoch,
         CancellationToken cancellationToken)
     {
-        for (var i = 0; i < pendingItems.Count; i++)
+        for (int i = 0; i < pendingItems.Count; i++)
         {
-            var pending = pendingItems[i];
-            var tracked = false;
+            PendingFetchData pending = pendingItems[i];
+            bool tracked = false;
             try
             {
                 while (true)
@@ -12107,11 +12107,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         // Replica routing can leave overlapping responses in flight.
                         // Refresh the floor at publication, after earlier responses have
                         // advanced the fetch position, including after a full-buffer wait.
-                        var partition = pending.TopicPartition;
+                        TopicPartition partition = pending.TopicPartition;
                         pending.RaiseStartOffset(_fetchPositions.GetValueOrDefault(partition, -1));
-                        var nextOffset = pending.FetchEndOffsetExclusive;
-                        var nextOffsetLeaderEpoch = pending.FetchEndLeaderEpoch;
-                        var hasRecords = pending.GetBatches().Count > 0;
+                        long nextOffset = pending.FetchEndOffsetExclusive;
+                        int nextOffsetLeaderEpoch = pending.FetchEndLeaderEpoch;
+                        bool hasRecords = pending.GetBatches().Count > 0;
                         if (_prefetchBuffer.TryWrite(pending))
                         {
                             RearmPartitionEofForPublishedRecords(partition, hasRecords, nextOffset);
@@ -12133,7 +12133,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     TrackPrefetchedBytes(pending, release: true);
                 }
 
-                for (var j = i; j < pendingItems.Count; j++)
+                for (int j = i; j < pendingItems.Count; j++)
                 {
                     pendingItems[j].Dispose();
                 }
@@ -12152,7 +12152,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void DrainPrefetchBufferForPartitionsCore(HashSet<TopicPartition> partitionsToRemove)
     {
         // O(n) over the prefetch buffer is acceptable on this infrequent rebalance path.
-        while (_prefetchBuffer.TryRead(out var prefetched))
+        while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
             TrackPrefetchedBytes(prefetched, release: true);
             if (partitionsToRemove.Contains(prefetched.TopicPartition))
@@ -12173,7 +12173,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         List<TopicPartition>? changedPartitions = null;
         lock (_pauseStateLock)
         {
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 if (_coordinator is not { IsDeliveringAssignedCallback: true })
                 {
@@ -12191,7 +12191,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 // marker are one step, so the hook flips the marker of a pause it races with.
                 lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
                 {
-                    if (IsStaleAssignedCallbackPartitionLocked(partition, out var isCallbackPartition))
+                    if (IsStaleAssignedCallbackPartitionLocked(partition, out bool isCallbackPartition))
                     {
                         LogStaleRebalanceCallbackCallIgnored(nameof(Pause), partition.Topic, partition.Partition);
                         continue;
@@ -12229,7 +12229,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         List<TopicPartition>? changedPartitions = null;
         lock (_pauseStateLock)
         {
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 if (_coordinator is { IsDeliveringAssignedCallback: true })
                 {
@@ -12276,7 +12276,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private void CancelActiveConsumeOperations()
     {
-        foreach (var cts in _activeConsumeCancellationSources.Keys)
+        foreach (CancellationTokenSource cts in _activeConsumeCancellationSources.Keys)
         {
             try
             {
@@ -12291,7 +12291,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     public WatermarkOffsets? GetWatermarkOffsets(TopicPartition topicPartition)
     {
-        return _watermarks.TryGetValue(topicPartition, out var entry)
+        return _watermarks.TryGetValue(topicPartition, out WatermarkCacheEntry? entry)
             ? entry.ReadWatermarks()
             : null;
     }
@@ -12303,11 +12303,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             throw new ObjectDisposedException(nameof(KafkaConsumer<TKey, TValue>));
         }
 
-        var assignmentVersion = Volatile.Read(ref _assignmentEnsureVersion);
+        int assignmentVersion = Volatile.Read(ref _assignmentEnsureVersion);
         if (!_assignmentSnapshot.Contains(partition)
             || GetPositionWithoutCaching(partition) is not { } position
             || position < 0
-            || !_watermarks.TryGetValue(partition, out var watermarks))
+            || !_watermarks.TryGetValue(partition, out WatermarkCacheEntry? watermarks))
         {
             return null;
         }
@@ -12321,7 +12321,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         long position,
         WatermarkCacheEntry watermarks)
     {
-        var lag = CalculateLag(position, watermarks.ReadLagEndOffset());
+        long lag = CalculateLag(position, watermarks.ReadLagEndOffset());
         return assignmentVersion == Volatile.Read(ref _assignmentEnsureVersion) ? lag : null;
     }
 
@@ -12340,7 +12340,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (!_assignmentSnapshot.Contains(partition)
             || GetPositionWithoutCaching(partition) is not { } position
             || position < 0
-            || !_watermarkAssignmentVersions.TryGetValue(partition, out var assignmentVersion))
+            || !_watermarkAssignmentVersions.TryGetValue(partition, out int assignmentVersion))
         {
             return new ValueTask<long?>((long?)null);
         }
@@ -12353,14 +12353,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int assignmentVersion,
         CancellationToken cancellationToken)
     {
-        var latestOffset = await QueryLatestOffsetCoreAsync(partition, cancellationToken)
+        (long Offset, int LeaderEpoch, long UpdateSequence) latestOffset = await QueryLatestOffsetCoreAsync(partition, cancellationToken)
             .ConfigureAwait(false);
         lock (_snapshotStateGate)
         {
             if (!_assignmentSnapshot.Contains(partition)
                 || GetPositionWithoutCaching(partition) is not { } position
                 || position < 0
-                || !_watermarkAssignmentVersions.TryGetValue(partition, out var currentVersion)
+                || !_watermarkAssignmentVersions.TryGetValue(partition, out int currentVersion)
                 || currentVersion != assignmentVersion)
             {
                 return null;
@@ -12413,14 +12413,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ListOffsetsResponse response,
         TopicPartition topicPartition)
     {
-        foreach (var topic in response.Topics)
+        foreach (ListOffsetsResponseTopic topic in response.Topics)
         {
             if (topic.Name != topicPartition.Topic)
             {
                 continue;
             }
 
-            foreach (var partition in topic.Partitions)
+            foreach (ListOffsetsResponsePartition partition in topic.Partitions)
             {
                 if (partition.PartitionIndex == topicPartition.Partition)
                 {
@@ -12474,7 +12474,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             return await RetryHelper.WithRetryAsync(async () =>
             {
-                var connectionLease = await GetPartitionLeaderControlConnectionAsync(
+                KafkaConnectionLease? connectionLease = await GetPartitionLeaderControlConnectionAsync(
                         topicPartition,
                         apiTimeout.Token)
                     .ConfigureAwait(false);
@@ -12483,27 +12483,27 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     throw new KafkaException(ErrorCode.LeaderNotAvailable, $"No leader found for partition {topicPartition}");
                 }
 
-                using var lease = connectionLease.Value;
-                var connection = lease.Connection;
+                using KafkaConnectionLease lease = connectionLease.Value;
+                IKafkaConnection connection = lease.Connection;
 
-                var listOffsetsVersion = _metadataManager.GetNegotiatedApiVersion(
+                short listOffsetsVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     ApiKey.ListOffsets,
                     ListOffsetsRequest.LowestSupportedVersion,
                     ListOffsetsRequest.HighestSupportedVersion);
-                var request = CreateWatermarkListOffsetsRequest(
+                ListOffsetsRequest request = CreateWatermarkListOffsetsRequest(
                     topicPartition,
                     _options.IsolationLevel,
                     LatestOffsetTimestamp,
                     GetCurrentLeaderEpoch(topicPartition));
-                var response = await SendWithWatermarkWriteSequenceAsync<ListOffsetsRequest, ListOffsetsResponse>(
+                ListOffsetsResponse response = await SendWithWatermarkWriteSequenceAsync<ListOffsetsRequest, ListOffsetsResponse>(
                         connection,
                         request,
                         listOffsetsVersion,
                         apiTimeout.Token)
                     .ConfigureAwait(false);
-                var watermarkUpdateSequence = ((IRequestWriteSequenceTarget)request).WriteSequence;
-                var partitionResponse = FindListOffsetsPartition(response, topicPartition);
+                long watermarkUpdateSequence = ((IRequestWriteSequenceTarget)request).WriteSequence;
+                ListOffsetsResponsePartition? partitionResponse = FindListOffsetsPartition(response, topicPartition);
 
                 if (partitionResponse is null)
                 {
@@ -12534,7 +12534,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartition topicPartition,
         CancellationToken cancellationToken = default)
     {
-        int? assignmentGeneration = _watermarkAssignmentVersions.TryGetValue(topicPartition, out var generation)
+        int? assignmentGeneration = _watermarkAssignmentVersions.TryGetValue(topicPartition, out int generation)
             ? generation
             : null;
         return QueryWatermarkOffsetsCoreAsync(
@@ -12562,52 +12562,52 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             return await RetryHelper.WithRetryAsync(async () =>
             {
-                var connectionLease = await GetPartitionLeaderControlConnectionAsync(topicPartition, apiTimeout.Token)
+                KafkaConnectionLease? connectionLease = await GetPartitionLeaderControlConnectionAsync(topicPartition, apiTimeout.Token)
                     .ConfigureAwait(false);
                 if (connectionLease is null)
                 {
                     throw new KafkaException(ErrorCode.LeaderNotAvailable, $"No leader found for partition {topicPartition}");
                 }
 
-                using var lease = connectionLease.Value;
-                var connection = lease.Connection;
-                var topicId = GetTopicId(
+                using KafkaConnectionLease lease = connectionLease.Value;
+                IKafkaConnection connection = lease.Connection;
+                Guid topicId = GetTopicId(
                     _metadataManager.Metadata.CaptureSnapshot(),
                     topicPartition.Topic);
 
-                var listOffsetsVersion = _metadataManager.GetNegotiatedApiVersion(
+                short listOffsetsVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     ApiKey.ListOffsets,
                     ListOffsetsRequest.LowestSupportedVersion,
                     ListOffsetsRequest.HighestSupportedVersion);
 
-                var currentLeaderEpoch = GetCurrentLeaderEpoch(topicPartition);
-                var earliestRequest = CreateWatermarkListOffsetsRequest(
+                int currentLeaderEpoch = GetCurrentLeaderEpoch(topicPartition);
+                ListOffsetsRequest earliestRequest = CreateWatermarkListOffsetsRequest(
                     topicPartition,
                     _options.IsolationLevel,
                     EarliestOffsetTimestamp,
                     currentLeaderEpoch);
-                var latestRequest = CreateWatermarkListOffsetsRequest(
+                ListOffsetsRequest latestRequest = CreateWatermarkListOffsetsRequest(
                     topicPartition,
                     _options.IsolationLevel,
                     LatestOffsetTimestamp,
                     currentLeaderEpoch);
 
-                var earliestResponseTask = connection.SendWithClientTelemetryAsync<ListOffsetsRequest, ListOffsetsResponse>(
+                Task<ListOffsetsResponse> earliestResponseTask = connection.SendWithClientTelemetryAsync<ListOffsetsRequest, ListOffsetsResponse>(
                     earliestRequest,
                     listOffsetsVersion, _telemetryMetricCollector,
                     apiTimeout.Token).AsTask();
 
-                var latestResponseTask = SendWithWatermarkWriteSequenceAsync<ListOffsetsRequest, ListOffsetsResponse>(
+                Task<ListOffsetsResponse> latestResponseTask = SendWithWatermarkWriteSequenceAsync<ListOffsetsRequest, ListOffsetsResponse>(
                     connection,
                     latestRequest,
                     listOffsetsVersion,
                     apiTimeout.Token).AsTask();
 
                 await Task.WhenAll(earliestResponseTask, latestResponseTask).ConfigureAwait(false);
-                var watermarkUpdateSequence = ((IRequestWriteSequenceTarget)latestRequest).WriteSequence;
+                long watermarkUpdateSequence = ((IRequestWriteSequenceTarget)latestRequest).WriteSequence;
 
-                var earliestPartitionResponse = FindListOffsetsPartition(earliestResponseTask.Result, topicPartition);
+                ListOffsetsResponsePartition? earliestPartitionResponse = FindListOffsetsPartition(earliestResponseTask.Result, topicPartition);
 
                 if (earliestPartitionResponse is null)
                 {
@@ -12621,9 +12621,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         $"Failed to query earliest offset for {topicPartition}: {earliestPartitionResponse.ErrorCode}");
                 }
 
-                var lowWatermark = earliestPartitionResponse.Offset;
+                long lowWatermark = earliestPartitionResponse.Offset;
 
-                var latestPartitionResponse = FindListOffsetsPartition(latestResponseTask.Result, topicPartition);
+                ListOffsetsResponsePartition? latestPartitionResponse = FindListOffsetsPartition(latestResponseTask.Result, topicPartition);
 
                 if (latestPartitionResponse is null)
                 {
@@ -12637,13 +12637,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         $"Failed to query latest offset for {topicPartition}: {latestPartitionResponse.ErrorCode}");
                 }
 
-                var highWatermark = latestPartitionResponse.Offset;
+                long highWatermark = latestPartitionResponse.Offset;
 
                 var watermarks = new WatermarkOffsets(lowWatermark, highWatermark);
 
                 if (cacheResult)
                 {
-                    var cacheUpdated = UpdateQueriedCachedWatermarks(
+                    bool cacheUpdated = UpdateQueriedCachedWatermarks(
                         topicPartition,
                         lowWatermark,
                         highWatermark,
@@ -12656,7 +12656,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         // ListOffsets responses do not carry topic IDs. Refresh identity only
                         // when a regressive unassigned snapshot was rejected as stale.
-                        var refreshedTopicId = GetTopicId(
+                        Guid refreshedTopicId = GetTopicId(
                             _metadataManager.Metadata.CaptureSnapshot(),
                             topicPartition.Topic);
                         if (refreshedTopicId == topicId)
@@ -12712,7 +12712,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             if (assignmentGeneration is { } expectedGeneration)
             {
                 if (!_assignmentSnapshot.Contains(partition)
-                    || !_watermarkAssignmentVersions.TryGetValue(partition, out var currentGeneration)
+                    || !_watermarkAssignmentVersions.TryGetValue(partition, out int currentGeneration)
                     || currentGeneration != expectedGeneration)
                 {
                     return false;
@@ -12734,7 +12734,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     leaderEpoch,
                     watermarkUpdateSequence,
                     topicId);
-                if (_watermarks.TryGetValue(partition, out var existingEntry))
+                if (_watermarks.TryGetValue(partition, out WatermarkCacheEntry? existingEntry))
                 {
                     if (!existingEntry.TryReplaceWithNewerSnapshot(
                             _watermarks,
@@ -12753,7 +12753,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 return true;
             }
 
-            if (_watermarks.TryGetValue(partition, out var entry))
+            if (_watermarks.TryGetValue(partition, out WatermarkCacheEntry? entry))
             {
                 entry.Update(
                     low,
@@ -12787,13 +12787,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartitionSet assignmentSnapshot)
     {
         entry.AdvanceMinimumFetchBufferEpoch(GetMinimumFetchBufferEpoch(partition));
-        var retained = _retainedWatermarkSnapshots ??=
+        Queue<RetainedWatermarkSnapshot> retained = _retainedWatermarkSnapshots ??=
             new Queue<RetainedWatermarkSnapshot>(MaxRetainedUnassignedWatermarkSnapshots + 1);
         retained.Enqueue(new RetainedWatermarkSnapshot(partition, entry));
 
         while (retained.Count > MaxRetainedUnassignedWatermarkSnapshots)
         {
-            var expired = retained.Dequeue();
+            RetainedWatermarkSnapshot expired = retained.Dequeue();
             if (!assignmentSnapshot.Contains(expired.Partition))
             {
                 _watermarks.TryRemove(
@@ -12883,7 +12883,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return false;
         }
 
-        var now = Dekaf.MonotonicClock.GetMilliseconds();
+        long now = Dekaf.MonotonicClock.GetMilliseconds();
 
         Volatile.Write(ref _lastFilterRefreshTicks, now);
 
@@ -12901,19 +12901,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             // An established subscription stays usable until the next regular refresh. Without
             // one the consumer has nothing to fetch, so try again after a retry backoff.
-            var currentCount = _subscriptionSnapshot.Count;
+            int currentCount = _subscriptionSnapshot.Count;
             long retryMs = currentCount == 0 ? _options.RetryBackoffMaxMs : FilterRefreshIntervalMilliseconds;
             Volatile.Write(ref _lastFilterRefreshTicks, now - FilterRefreshIntervalMilliseconds + retryMs);
             LogPatternSubscriptionRefreshFailed(ex, currentCount, retryMs);
             return false;
         }
 
-        var allTopics = _metadataManager.Metadata.GetTopics();
-        var changed = false;
+        IReadOnlyList<TopicInfo> allTopics = _metadataManager.Metadata.GetTopics();
+        bool changed = false;
 
         // Build new subscription from matching topics
         var newTopics = new HashSet<string>();
-        foreach (var topic in allTopics)
+        foreach (TopicInfo topic in allTopics)
         {
             // Skip internal topics (e.g., __consumer_offsets, __transaction_state)
             if (topic.IsInternal)
@@ -12928,11 +12928,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         // Check if subscription changed (use volatile snapshot — already published, avoids allocation)
-        var currentKeys = _subscriptionSnapshot;
+        StringSet currentKeys = _subscriptionSnapshot;
         if (newTopics.Count != currentKeys.Count || !newTopics.SetEquals(currentKeys))
         {
             _subscription.Clear();
-            foreach (var topic in newTopics)
+            foreach (string topic in newTopics)
             {
                 _subscription.TryAdd(topic, 0);
             }
@@ -12942,7 +12942,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (_logger.IsEnabled(LogLevel.Debug))
             {
-                var topics = string.Join(", ", _subscription.Keys);
+                string topics = string.Join(", ", _subscription.Keys);
                 LogPatternSubscriptionMatched(_subscription.Count, topics);
             }
         }
@@ -12960,11 +12960,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     internal async ValueTask EnsureAssignmentForPollAsync(CancellationToken cancellationToken)
     {
-        var coordinator = _coordinator;
+        ConsumerCoordinator? coordinator = _coordinator;
         coordinator?.BeginForegroundPollActivity();
         try
         {
-            var assignment = EnsureAssignmentAsync(cancellationToken);
+            ValueTask assignment = EnsureAssignmentAsync(cancellationToken);
             if (assignment.IsCompletedSuccessfully)
             {
                 assignment.GetAwaiter().GetResult();
@@ -12991,7 +12991,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     internal async ValueTask DelayForForegroundPollAsync(int milliseconds, CancellationToken cancellationToken)
     {
-        var coordinator = _coordinator;
+        ConsumerCoordinator? coordinator = _coordinator;
         coordinator?.BeginForegroundPollActivity();
         _telemetryMetricCollector.StandardMetrics?.BeginPollWait();
         try
@@ -13012,17 +13012,17 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // MetadataManager with its own locking) and involves a network call that would block
         // both the consume loop and prefetch loop if done under _assignmentLock.
         // Capture to local to avoid TOCTOU: Subscribe() can set _topicFilter = null concurrently.
-        var topicFilter = _topicFilter;
+        Func<string, bool>? topicFilter = _topicFilter;
         if (topicFilter is not null)
         {
             await RefreshFilteredTopicsAsync(topicFilter, cancellationToken).ConfigureAwait(false);
         }
 
-        var coordinator = _coordinator;
+        ConsumerCoordinator? coordinator = _coordinator;
         // Before the subscription: a subscription change after this read makes the generation stale.
-        var subscriptionGeneration = coordinator?.SubscriptionGeneration ?? 0;
-        var subscriptionSnapshot = _subscriptionSnapshot;
-        var topicPattern = _topicPattern;
+        int subscriptionGeneration = coordinator?.SubscriptionGeneration ?? 0;
+        StringSet subscriptionSnapshot = _subscriptionSnapshot;
+        string? topicPattern = _topicPattern;
         if ((subscriptionSnapshot.Count != 0 || topicPattern is not null) && coordinator is not null)
         {
             BeforeEnsureActiveGroupForTest?.Invoke();
@@ -13033,7 +13033,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            if (IsCoordinatorAssignmentSyncCurrent(coordinator, out var coordinatorAssignmentVersion))
+            if (IsCoordinatorAssignmentSyncCurrent(coordinator, out int coordinatorAssignmentVersion))
             {
                 coordinator.AcknowledgeAssignmentSync(coordinatorAssignmentVersion);
                 return;
@@ -13048,7 +13048,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // concurrently. Without synchronization, concurrent access to non-thread-safe
         // _assignment HashSet causes NullReferenceException during enumeration.
         // Readers use the volatile _assignmentSnapshot instead of acquiring this lock.
-        var rejoinRequired = false;
+        bool rejoinRequired = false;
         while (true)
         {
             // Position initialization found the member had left the group. Rejoin here, outside
@@ -13094,14 +13094,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     }
 
                     BeforeCoordinatorAssignmentSnapshotForTest?.Invoke();
-                    var (coordinatorAssignment, coordinatorAssignmentVersion, coordinatorRevocations, newlyExpandedPartitions, coordinatorRevocationSequences) =
+                    (TopicPartitionSet coordinatorAssignment, int coordinatorAssignmentVersion, HashSet<TopicPartition>? coordinatorRevocations, HashSet<TopicPartition> newlyExpandedPartitions, Dictionary<TopicPartition, long>? coordinatorRevocationSequences) =
                         await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(cancellationToken)
                             .ConfigureAwait(false);
                     if (coordinatorRevocationSequences is not null)
                     {
-                        foreach (var drained in coordinatorRevocationSequences)
+                        foreach (KeyValuePair<TopicPartition, long> drained in coordinatorRevocationSequences)
                         {
-                            if (!_drainedRevocationSequences.TryGetValue(drained.Key, out var current)
+                            if (!_drainedRevocationSequences.TryGetValue(drained.Key, out long current)
                                 || current < drained.Value)
                             {
                                 _drainedRevocationSequences[drained.Key] = drained.Value;
@@ -13109,7 +13109,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         }
                     }
 
-                    var drainedRevocations = coordinatorRevocations is null ? null : coordinator.DrainedRevocationGenerations;
+                    IReadOnlyDictionary<TopicPartition, long>? drainedRevocations = coordinatorRevocations is null ? null : coordinator.DrainedRevocationGenerations;
                     if (coordinatorRevocations is not null)
                     {
                         unacknowledgedCoordinatorRevocations = (coordinator, coordinatorRevocations);
@@ -13154,11 +13154,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     // Check for new partitions that need initialization
                     List<TopicPartition>? newPartitions = null;
                     List<TopicPartition>? reclassifiedPartitions = null;
-                    foreach (var partition in coordinatorAssignment)
+                    foreach (TopicPartition partition in coordinatorAssignment)
                     {
-                        var wasAssigned = _assignment.Contains(partition);
-                        var hadFetchPosition = _fetchPositions.ContainsKey(partition);
-                        var wasNewlyExpanded = newlyExpandedPartitions.Contains(partition);
+                        bool wasAssigned = _assignment.Contains(partition);
+                        bool hadFetchPosition = _fetchPositions.ContainsKey(partition);
+                        bool wasNewlyExpanded = newlyExpandedPartitions.Contains(partition);
                         if (!wasAssigned || !hadFetchPosition || wasNewlyExpanded)
                         {
                             newPartitions ??= new List<TopicPartition>();
@@ -13174,7 +13174,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     // Check for partitions that were removed (for EOF state cleanup)
                     List<TopicPartition>? removedPartitions = null;
-                    foreach (var partition in _assignment)
+                    foreach (TopicPartition partition in _assignment)
                     {
                         if (!coordinatorAssignment.Contains(partition))
                         {
@@ -13185,7 +13185,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     if (coordinatorRevocations is not null)
                     {
-                        foreach (var partition in coordinatorRevocations)
+                        foreach (TopicPartition partition in coordinatorRevocations)
                         {
                             if (removedPartitions is null || !removedPartitions.Contains(partition))
                             {
@@ -13223,7 +13223,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     HashSet<TopicPartition>? reassignedPartitions = null;
                     if (coordinatorRevocations is not null)
                     {
-                        foreach (var partition in coordinatorRevocations)
+                        foreach (TopicPartition partition in coordinatorRevocations)
                         {
                             if (coordinatorAssignment.Contains(partition))
                             {
@@ -13255,7 +13255,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     // Update assignment from coordinator
                     _assignment.Clear();
-                    foreach (var partition in coordinatorAssignment)
+                    foreach (TopicPartition partition in coordinatorAssignment)
                     {
                         _assignment.Add(partition);
                     }
@@ -13270,7 +13270,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         // cannot send an offset a Seek or StoreOffset left while it was unowned.
                         if (newPartitions is not null)
                         {
-                            foreach (var partition in newPartitions)
+                            foreach (TopicPartition partition in newPartitions)
                             {
                                 ClearStoredOffset(partition);
                             }
@@ -13350,7 +13350,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                         // Manual assignment - initialize positions for partitions that don't have positions yet
                         List<TopicPartition>? uninitializedPartitions = null;
-                        foreach (var p in _assignment)
+                        foreach (TopicPartition p in _assignment)
                         {
                             if (!_fetchPositions.ContainsKey(p))
                             {
@@ -13396,13 +13396,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return false;
         }
 
-        var assignmentEnsureVersion = Volatile.Read(ref _assignmentEnsureVersion);
+        int assignmentEnsureVersion = Volatile.Read(ref _assignmentEnsureVersion);
         return Volatile.Read(ref _lastManualAssignmentEnsureVersion) == assignmentEnsureVersion;
     }
 
     private bool HasInitializedFetchPositions(TopicPartitionSet partitions)
     {
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             if (!_fetchPositions.ContainsKey(partition))
             {
@@ -13420,7 +13420,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // committed. Manual assignment has no membership, so the fetch is sent as a non-member
         // and never rejoins (it runs under the assignment lock).
         IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>? committedOffsets = null;
-        var cacheGeneration = 0L;
+        long cacheGeneration = 0L;
         if (_coordinator is { } coordinator)
         {
             cacheGeneration = Interlocked.Increment(ref _committedOffsetGeneration);
@@ -13434,10 +13434,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         var resets = new Dictionary<TopicPartition, OffsetResolution>();
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             if ((committedOffsets is null
-                    || !committedOffsets.TryGetValue(partition, out var committed)
+                    || !committedOffsets.TryGetValue(partition, out TopicPartitionOffset committed)
                     || committed.Offset < 0)
                 && !_fetchPositions.ContainsKey(partition))
             {
@@ -13448,12 +13448,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         await ResolveOffsetsAsync(resets, cancellationToken).ConfigureAwait(false);
 
         Exception? resetFailure = null;
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             long offset;
-            var leaderEpoch = -1;
+            int leaderEpoch = -1;
             if (committedOffsets is not null
-                && committedOffsets.TryGetValue(partition, out var committedOffset)
+                && committedOffsets.TryGetValue(partition, out TopicPartitionOffset committedOffset)
                 && committedOffset.Offset >= 0)
             {
                 offset = committedOffset.Offset;
@@ -13469,7 +13469,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             else
             {
                 // A position present when resets were collected can disappear during the lookup.
-                if (!resets.TryGetValue(partition, out var reset))
+                if (!resets.TryGetValue(partition, out OffsetResolution? reset))
                 {
                     continue;
                 }
@@ -13518,9 +13518,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int assignmentVersion,
         CancellationToken cancellationToken)
     {
-        var coordinator = _coordinator!;
-        var initializationEpoch = Volatile.Read(ref _fetchBufferEpoch);
-        var cacheGeneration = Interlocked.Increment(ref _committedOffsetGeneration);
+        ConsumerCoordinator coordinator = _coordinator!;
+        int initializationEpoch = Volatile.Read(ref _fetchBufferEpoch);
+        long cacheGeneration = Interlocked.Increment(ref _committedOffsetGeneration);
         List<TopicPartition>? initializedNewPartitions = null;
         try
         {
@@ -13557,10 +13557,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             var resets = new Dictionary<TopicPartition, OffsetResolution>();
             if (committedOffsets is not null)
             {
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     if (!unstablePartitions.Contains(partition)
-                        && (!committedOffsets.TryGetValue(partition, out var committed) || committed.Offset < 0))
+                        && (!committedOffsets.TryGetValue(partition, out TopicPartitionOffset committed) || committed.Offset < 0))
                     {
                         resets.Add(partition, CreateAutoResetResolution(partition, newlyExpandedPartitions.Contains(partition)));
                     }
@@ -13570,15 +13570,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             await ResolveOffsetsAsync(resets, cancellationToken).ConfigureAwait(false);
 
             Exception? resetFailure = null;
-            var deferredCount = 0;
-            foreach (var partition in partitions)
+            int deferredCount = 0;
+            foreach (TopicPartition partition in partitions)
             {
-                var isNewlyExpanded = newlyExpandedPartitions.Contains(partition);
+                bool isNewlyExpanded = newlyExpandedPartitions.Contains(partition);
                 // For a deferred partition neither the committed offset nor the reset policy
                 // decides the position yet; only a seek the rebalance callback staged does.
-                var deferred = committedOffsets is null || unstablePartitions.Contains(partition);
+                bool deferred = committedOffsets is null || unstablePartitions.Contains(partition);
                 TopicPartitionOffset committedOffset = default;
-                var hasCommittedOffset = committedOffsets is not null
+                bool hasCommittedOffset = committedOffsets is not null
                     && committedOffsets.TryGetValue(partition, out committedOffset)
                     && committedOffset.Offset >= 0;
                 // Cache broker knowledge even when an explicit seek wins the position race.
@@ -13609,7 +13609,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         }
                         else if (!deferred)
                         {
-                            var reset = resets[partition];
+                            OffsetResolution reset = resets[partition];
                             if (reset.Error is not null)
                             {
                                 resetFailure ??= reset.Error;
@@ -13617,7 +13617,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 continue;
                             }
 
-                            var offset = reset.Offset!.Value;
+                            long offset = reset.Offset!.Value;
                             SetPosition(partition, offset, dirty: false);
                             ClearLastConsumedLeaderEpoch(partition);
                             SetFetchPosition(partition, offset);
@@ -13652,8 +13652,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
             else
             {
-                var attempts = ++_deferredPositionAttempts;
-                var retryMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                int attempts = ++_deferredPositionAttempts;
+                int retryMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     _options.RetryBackoffMs,
                     _options.RetryBackoffMaxMs,
                     attempts);
@@ -13737,12 +13737,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         if (_coordinator is { } coordinator)
         {
-            foreach (var drained in _drainedRevocationSequences)
+            foreach (KeyValuePair<TopicPartition, long> drained in _drainedRevocationSequences)
             {
                 coordinator.PruneRevocationSequence(drained.Key, drained.Value);
             }
 
-            foreach (var acknowledged in _acknowledgedRevocationSequences)
+            foreach (KeyValuePair<TopicPartition, long> acknowledged in _acknowledgedRevocationSequences)
             {
                 coordinator.PruneRevocationSequence(acknowledged.Key, acknowledged.Value);
             }
@@ -13769,15 +13769,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // revocation recorded since carries a newer sequence and stays uncovered.
         // Covered revocations are forgotten on both sides (absent reads as 0, which answers the
         // same), so this bookkeeping stays bounded by revocations not yet acknowledged.
-        var coordinator = _coordinator;
-        foreach (var drained in _drainedRevocationSequences)
+        ConsumerCoordinator? coordinator = _coordinator;
+        foreach (KeyValuePair<TopicPartition, long> drained in _drainedRevocationSequences)
         {
             if (coordinator is not null && coordinator.GetLastRevocationSequence(drained.Key) <= drained.Value)
             {
                 coordinator.PruneRevocationSequence(drained.Key, drained.Value);
                 _acknowledgedRevocationSequences.Remove(drained.Key);
             }
-            else if (!_acknowledgedRevocationSequences.TryGetValue(drained.Key, out var acknowledged)
+            else if (!_acknowledgedRevocationSequences.TryGetValue(drained.Key, out long acknowledged)
                 || acknowledged < drained.Value)
             {
                 // Revoked again since: keep what was covered until a later sync covers the rest.
@@ -13792,7 +13792,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         var pending = (ICollection<KeyValuePair<TopicPartition, TopicPartitionOffset>>)_pendingRebalanceSeeks;
-        foreach (var applied in _unacknowledgedAppliedRebalanceSeeks)
+        foreach (KeyValuePair<TopicPartition, TopicPartitionOffset> applied in _unacknowledgedAppliedRebalanceSeeks)
         {
             pending.Remove(applied);
         }
@@ -13841,11 +13841,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         List<TopicPartition> partitions, int startIndex, int count, CancellationToken cancellationToken)
     {
         Dictionary<TopicPartition, OffsetResolution>? resolutions = null;
-        var endIndex = startIndex + count;
-        for (var i = startIndex; i < endIndex; i++)
+        int endIndex = startIndex + count;
+        for (int i = startIndex; i < endIndex; i++)
         {
-            var partition = partitions[i];
-            if (_fetchPositions.TryGetValue(partition, out var position) && position is -1 or -2)
+            TopicPartition partition = partitions[i];
+            if (_fetchPositions.TryGetValue(partition, out long position) && position is -1 or -2)
             {
                 (resolutions ??= []).Add(partition, new OffsetResolution(position));
             }
@@ -13858,12 +13858,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         await ResolveOffsetsAsync(resolutions, cancellationToken).ConfigureAwait(false);
         Exception? failure = null;
-        foreach (var (partition, resolution) in resolutions)
+        foreach ((TopicPartition partition, OffsetResolution? resolution) in resolutions)
         {
             // Seeks write positions under this lock. A seek during ListOffsets must win.
             lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
             {
-                if (!_fetchPositions.TryGetValue(partition, out var current) || current != resolution.Timestamp)
+                if (!_fetchPositions.TryGetValue(partition, out long current) || current != resolution.Timestamp)
                 {
                     continue;
                 }
@@ -13874,7 +13874,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     continue;
                 }
 
-                var offset = resolution.Offset!.Value;
+                long offset = resolution.Offset!.Value;
                 SetFetchPosition(partition, offset);
                 SetPosition(partition, offset, dirty: false);
                 ClearLastConsumedLeaderEpoch(partition);
@@ -13904,7 +13904,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartition partition,
         CancellationToken cancellationToken)
     {
-        var leader = await _metadataManager.GetPartitionLeaderAsync(partition.Topic, partition.Partition, cancellationToken)
+        BrokerNode? leader = await _metadataManager.GetPartitionLeaderAsync(partition.Topic, partition.Partition, cancellationToken)
             .ConfigureAwait(false);
 
         if (leader is null)
@@ -13914,8 +13914,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Keep offset-control requests off fetch connections. A delayed fetch response must not
         // block assignment position initialization or watermark queries during a rebalance.
-        var connectionCount = Volatile.Read(ref _appliedConnectionCount);
-        var connectionIndex = ConsumerCoordinator.GetCoordinationConnectionIndex(connectionCount);
+        int connectionCount = Volatile.Read(ref _appliedConnectionCount);
+        int connectionIndex = ConsumerCoordinator.GetCoordinationConnectionIndex(connectionCount);
         return await _connectionPool.LeaseConnectionByIndexAsync(leader.NodeId, connectionIndex, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -13923,7 +13923,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private async ValueTask FetchRecordsAsync(CancellationToken cancellationToken)
     {
         // Rent a CTS from the pool to avoid allocating a LinkedCTS
-        var consumeCts = _ctsPool.Rent();
+        CancellationTokenSource consumeCts = _ctsPool.Rent();
         _activeConsumeCancellationSources.TryAdd(consumeCts, 0);
 
         try
@@ -13933,7 +13933,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             // Forward outer cancellation into the pooled CTS via registration
             // instead of allocating a LinkedCTS (matches the prefetch path pattern)
-            using var reg = cancellationToken.CanBeCanceled
+            using CancellationTokenRegistration reg = cancellationToken.CanBeCanceled
                 ? cancellationToken.Register(static s => ((CancellationTokenSource)s!).Cancel(), consumeCts)
                 : default;
 
@@ -13943,16 +13943,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 consumeCts.Cancel();
             }
 
-            var pausedSnapshotVersion = Volatile.Read(ref _pausedSnapshotVersion);
-            var partitionsByBroker = await GroupPartitionsByBrokerAsync(cancellationToken).ConfigureAwait(false);
-            var fetchBufferEpoch = Volatile.Read(ref _fetchBufferEpoch);
-            var fetchSessionSnapshot = ShouldUseFetchSessions && !_fetchSessions.IsEmpty
+            int pausedSnapshotVersion = Volatile.Read(ref _pausedSnapshotVersion);
+            Dictionary<int, List<TopicPartition>> partitionsByBroker = await GroupPartitionsByBrokerAsync(cancellationToken).ConfigureAwait(false);
+            int fetchBufferEpoch = Volatile.Read(ref _fetchBufferEpoch);
+            KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler>[] fetchSessionSnapshot = ShouldUseFetchSessions && !_fetchSessions.IsEmpty
                 ? _fetchSessions.ToArray()
                 : Array.Empty<KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler>>();
 
             // If all partitions are paused, delay to prevent tight spin loop
             // that would starve timeout/cancellation mechanisms of CPU time
-            var brokerCount = partitionsByBroker.Count;
+            int brokerCount = partitionsByBroker.Count;
             if (brokerCount == 0 && fetchSessionSnapshot.Length == 0)
             {
                 await DelayPausedDirectFetchAsync(
@@ -13964,12 +13964,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             // Fetch from all brokers in parallel for maximum throughput
             // Use pooled array to avoid allocation per fetch cycle
-            var fetchTasks = ArrayPool<Task<List<PendingFetchData>?>>.Shared.Rent(brokerCount + fetchSessionSnapshot.Length);
+            Task<List<PendingFetchData>?>[] fetchTasks = ArrayPool<Task<List<PendingFetchData>?>>.Shared.Rent(brokerCount + fetchSessionSnapshot.Length);
             try
             {
-                var taskCount = 0;
+                int taskCount = 0;
                 HashSet<int>? scheduledFetchSessionBrokers = fetchSessionSnapshot.Length == 0 ? null : [];
-                foreach (var (brokerId, partitions) in partitionsByBroker)
+                foreach ((int brokerId, List<TopicPartition>? partitions) in partitionsByBroker)
                 {
                     scheduledFetchSessionBrokers?.Add(brokerId);
                     fetchTasks[taskCount++] = FetchFromBrokerWithErrorHandlingAsync(
@@ -13980,7 +13980,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         consumeCts.Token);
                 }
 
-                foreach (var (key, handler) in fetchSessionSnapshot)
+                foreach (((int BrokerId, int ConnectionIndex) key, FetchSessionHandler? handler) in fetchSessionSnapshot)
                 {
                     if (!handler.HasActiveSession)
                     {
@@ -14040,14 +14040,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 _adaptiveFetchSizer?.RecordFetchEnd();
 
                 // Enqueue results from all brokers (now on main thread, safe for Queue)
-                for (var j = 0; j < taskCount; j++)
+                for (int j = 0; j < taskCount; j++)
                 {
-                    var pendingItems = fetchTasks[j].Result;
+                    List<PendingFetchData>? pendingItems = fetchTasks[j].Result;
                     if (pendingItems is not null)
                     {
                         try
                         {
-                            foreach (var pending in pendingItems)
+                            foreach (PendingFetchData pending in pendingItems)
                             {
                                 if (ShouldDropStaleFetchPartition(pending.TopicPartition, fetchBufferEpoch))
                                 {
@@ -14140,9 +14140,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         Task<List<PendingFetchData>?>[] fetchTasks,
         int taskCount)
     {
-        for (var i = 0; i < taskCount; i++)
+        for (int i = 0; i < taskCount; i++)
         {
-            var task = fetchTasks[i];
+            Task<List<PendingFetchData>?> task = fetchTasks[i];
             if (task.Status != TaskStatus.RanToCompletion || task.Result is not { } pendingItems)
             {
                 continue;
@@ -14204,13 +14204,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         var assignmentSnapshot = new HashSet<TopicPartition>(_assignment);
         lock (_snapshotStateGate)
         {
-            var previousAssignment = _assignmentSnapshot;
-            var assignmentVersion = Interlocked.Increment(ref _assignmentEnsureVersion);
+            HashSet<TopicPartition> previousAssignment = _assignmentSnapshot;
+            int assignmentVersion = Interlocked.Increment(ref _assignmentEnsureVersion);
             // Records fetched up to this generation belong to an earlier ownership of the
             // partitions whose ownership starts here.
-            var ownershipStart = PendingFetchData.NextFetchGeneration();
+            long ownershipStart = PendingFetchData.NextFetchGeneration();
 
-            foreach (var partition in previousAssignment)
+            foreach (TopicPartition partition in previousAssignment)
             {
                 if (assignmentSnapshot.Contains(partition))
                 {
@@ -14219,13 +14219,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                 EndOwnership(partition, ownershipStart);
                 _watermarkAssignmentVersions.TryRemove(partition, out _);
-                if (_watermarks.TryGetValue(partition, out var entry))
+                if (_watermarks.TryGetValue(partition, out WatermarkCacheEntry? entry))
                 {
                     RetainUnassignedWatermarkSnapshot(partition, entry, assignmentSnapshot);
                 }
             }
 
-            foreach (var partition in assignmentSnapshot)
+            foreach (TopicPartition partition in assignmentSnapshot)
             {
                 if (previousAssignment.Contains(partition))
                 {
@@ -14239,7 +14239,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (reassignedPartitions is not null)
             {
-                foreach (var partition in reassignedPartitions)
+                foreach (TopicPartition partition in reassignedPartitions)
                 {
                     if (!assignmentSnapshot.Contains(partition))
                     {
@@ -14330,19 +14330,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         lock (_partitionCacheLock)
         {
-            var cachedEntry = _cachedPartitionsByBroker;
+            PartitionBrokerCacheEntry? cachedEntry = _cachedPartitionsByBroker;
             if (cachedEntry is null)
             {
                 return;
             }
 
-            var cached = cachedEntry.Value;
-            var partitionsByBroker = cached.PartitionsByBroker;
+            PartitionBrokerCacheEntry cached = cachedEntry.Value;
+            Dictionary<int, List<TopicPartition>> partitionsByBroker = cached.PartitionsByBroker;
             var updated = new Dictionary<int, List<TopicPartition>>(partitionsByBroker.Count);
-            var changed = false;
-            foreach (var kvp in partitionsByBroker)
+            bool changed = false;
+            foreach (KeyValuePair<int, List<TopicPartition>> kvp in partitionsByBroker)
             {
-                var filtered = RemovePartitions(kvp.Value, partitions);
+                List<TopicPartition>? filtered = RemovePartitions(kvp.Value, partitions);
                 if (filtered is null)
                 {
                     updated.Add(kvp.Key, kvp.Value);
@@ -14372,13 +14372,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         lock (_partitionCacheLock)
         {
-            var cachedEntry = _cachedPartitionsByBroker;
+            PartitionBrokerCacheEntry? cachedEntry = _cachedPartitionsByBroker;
             if (cachedEntry is null)
             {
                 return;
             }
 
-            var cached = cachedEntry.Value;
+            PartitionBrokerCacheEntry cached = cachedEntry.Value;
             if (!_preferredReadReplicas.IsEmpty || _partitionFetchBackoffs.Count > 0)
             {
                 _cachedPartitionsByBroker = null;
@@ -14386,15 +14386,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             Dictionary<int, List<TopicPartition>>? updated = null;
-            var assignment = _assignmentSnapshot;
-            foreach (var partition in partitions)
+            HashSet<TopicPartition> assignment = _assignmentSnapshot;
+            foreach (TopicPartition partition in partitions)
             {
                 if (_paused.ContainsKey(partition) || !ContainsPartition(assignment, partition))
                 {
                     continue;
                 }
 
-                var leader = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition);
+                BrokerNode? leader = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition);
                 if (leader is null)
                 {
                     _cachedPartitionsByBroker = null;
@@ -14402,7 +14402,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
 
                 updated ??= new Dictionary<int, List<TopicPartition>>(cached.PartitionsByBroker);
-                if (!updated.TryGetValue(leader.NodeId, out var brokerPartitions))
+                if (!updated.TryGetValue(leader.NodeId, out List<TopicPartition>? brokerPartitions))
                 {
                     updated[leader.NodeId] = [partition];
                     continue;
@@ -14437,8 +14437,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int capturedVersion;
         TopicPartition[] assignmentArray;
         int assignmentCount;
-        var now = Stopwatch.GetTimestamp();
-        var fetchBackoffExpiresAtTimestamp = NoExpiry;
+        long now = Stopwatch.GetTimestamp();
+        long fetchBackoffExpiresAtTimestamp = NoExpiry;
 
         lock (_partitionCacheLock)
         {
@@ -14455,14 +14455,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // Capture version and copy assignment/paused data under lock
             // Uses the immutable snapshot for thread-safe enumeration without _assignmentLock
             capturedVersion = Volatile.Read(ref _assignmentVersion);
-            var snapshot = _assignmentSnapshot;
-            var maxPartitions = snapshot.Count;
+            HashSet<TopicPartition> snapshot = _assignmentSnapshot;
+            int maxPartitions = snapshot.Count;
             assignmentArray = ArrayPool<TopicPartition>.Shared.Rent(maxPartitions);
             assignmentCount = 0;
-            var activeSnapshot = Volatile.Read(ref _activeSnapshot);
-            var hasFetchBackoffs = PruneExpiredFetchBackoffs(now);
+            SnapshotConsumeState? activeSnapshot = Volatile.Read(ref _activeSnapshot);
+            bool hasFetchBackoffs = PruneExpiredFetchBackoffs(now);
 
-            foreach (var partition in snapshot)
+            foreach (TopicPartition partition in snapshot)
             {
                 if (!_paused.ContainsKey(partition)
                     && (activeSnapshot is null || !activeSnapshot.IsPartitionComplete(partition))
@@ -14474,19 +14474,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         var result = new Dictionary<int, List<TopicPartition>>();
-        var preferredReplicaExpiresAtTimestamp = NoExpiry;
+        long preferredReplicaExpiresAtTimestamp = NoExpiry;
         Task<PartitionFetchBrokerResolution>[]? brokerTasks = null;
-        var brokerTaskCount = 0;
+        int brokerTaskCount = 0;
         try
         {
-            for (var i = 0; i < assignmentCount; i++)
+            for (int i = 0; i < assignmentCount; i++)
             {
-                var partition = assignmentArray[i];
+                TopicPartition partition = assignmentArray[i];
                 if (TryResolvePartitionFetchBroker(
                         partition,
                         now,
-                        out var broker,
-                        out var partitionPreferredReplicaExpiresAtTimestamp))
+                        out BrokerNode? broker,
+                        out long partitionPreferredReplicaExpiresAtTimestamp))
                 {
                     AddPartitionFetchBroker(
                         result,
@@ -14510,7 +14510,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 await Task.WhenAll(new ReadOnlySpan<Task<PartitionFetchBrokerResolution>>(brokerTasks!, 0, brokerTaskCount)).ConfigureAwait(false);
 #endif
 
-                for (var i = 0; i < brokerTaskCount; i++)
+                for (int i = 0; i < brokerTaskCount; i++)
                 {
                     AddPartitionFetchBroker(result, brokerTasks![i].Result, ref preferredReplicaExpiresAtTimestamp);
                 }
@@ -14556,7 +14556,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         string? rejectedTopic = null,
         Guid rejectedTopicId = default)
     {
-        var metadataSnapshot = _metadataManager.Metadata.CaptureSnapshot();
+        ClusterMetadataSnapshot metadataSnapshot = _metadataManager.Metadata.CaptureSnapshot();
         if (ReferenceEquals(metadataSnapshot, Volatile.Read(ref _observedTopicIdentityMarker)))
         {
             return ValueTask.CompletedTask;
@@ -14592,8 +14592,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             cancellationToken).ConfigureAwait(false);
         try
         {
-            var metadataSnapshot = _metadataManager.Metadata.CaptureSnapshot();
-            var observedTopicIdentityMarker = Volatile.Read(ref _observedTopicIdentityMarker);
+            ClusterMetadataSnapshot metadataSnapshot = _metadataManager.Metadata.CaptureSnapshot();
+            object? observedTopicIdentityMarker = Volatile.Read(ref _observedTopicIdentityMarker);
             if (rejectedTopics is null
                 && rejectedTopic is not { Length: > 0 }
                 && ReferenceEquals(metadataSnapshot, observedTopicIdentityMarker))
@@ -14610,7 +14610,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (rejectedTopics is not null)
             {
-                foreach (var (topic, topicId) in rejectedTopics)
+                foreach ((string? topic, Guid topicId) in rejectedTopics)
                 {
                     if (topicId != Guid.Empty && !_observedTopicIds.ContainsKey(topic))
                     {
@@ -14621,18 +14621,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             Dictionary<string, (Guid Previous, Guid Current)>? changedTopics = null;
             var assignedTopics = new HashSet<string>(StringComparer.Ordinal);
-            var assignment = _assignmentSnapshot;
-            foreach (var partition in assignment)
+            HashSet<TopicPartition> assignment = _assignmentSnapshot;
+            foreach (TopicPartition partition in assignment)
             {
                 assignedTopics.Add(partition.Topic);
 
-                if (!metadataSnapshot.Topics.TryGetValue(partition.Topic, out var topicInfo) ||
+                if (!metadataSnapshot.Topics.TryGetValue(partition.Topic, out TopicInfo? topicInfo) ||
                     topicInfo.TopicId == Guid.Empty)
                 {
                     continue;
                 }
 
-                if (_observedTopicIds.TryGetValue(partition.Topic, out var previousTopicId) &&
+                if (_observedTopicIds.TryGetValue(partition.Topic, out Guid previousTopicId) &&
                     previousTopicId != Guid.Empty &&
                     previousTopicId != topicInfo.TopicId)
                 {
@@ -14650,7 +14650,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             if (changedTopics is not null)
             {
                 var recreatedPartitions = new HashSet<TopicPartition>();
-                foreach (var partition in assignment)
+                foreach (TopicPartition partition in assignment)
                 {
                     if (changedTopics.ContainsKey(partition.Topic))
                     {
@@ -14662,7 +14662,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                 Dictionary<TopicPartition, long>? preexistingPendingFetchClearVersions = null;
                 Task[]? resetTasks = null;
-                var resetTaskCount = 0;
+                int resetTaskCount = 0;
 
                 try
                 {
@@ -14670,9 +14670,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         CapturePendingFetchClearVersionsAndClearFetchBuffer(recreatedPartitions);
                     InvalidatePartitionCache();
                     InvalidateFetchRequestCache();
-                    var fetchBufferEpoch = Volatile.Read(ref _fetchBufferEpoch);
+                    int fetchBufferEpoch = Volatile.Read(ref _fetchBufferEpoch);
 
-                    foreach (var partition in recreatedPartitions)
+                    foreach (TopicPartition partition in recreatedPartitions)
                     {
                         ClearStoredOffset(partition);
                         _pendingRebalanceSeeks.TryRemove(partition, out _);
@@ -14680,7 +14680,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         _lagEndOffsets.TryRemove(partition, out _);
                         _eofEmitted.TryRemove(partition, out _);
 
-                        var topicInfo = metadataSnapshot.Topics[partition.Topic];
+                        TopicInfo topicInfo = metadataSnapshot.Topics[partition.Topic];
                         if ((uint)partition.Partition >= (uint)topicInfo.PartitionCount)
                         {
                             _positions.TryRemove(partition, out _);
@@ -14690,11 +14690,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             continue;
                         }
 
-                        var identities = changedTopics[partition.Topic];
+                        (Guid Previous, Guid Current) identities = changedTopics[partition.Topic];
                         // Only the exact fetch-clear marker captured before this recovery belongs
                         // to the old topic identity. New marker versions reject ABA invalidations
                         // even if assignment cleanup removes their fetch-epoch minimum.
-                        var reset = ResetOffsetOutOfRangeAsync(
+                        ValueTask reset = ResetOffsetOutOfRangeAsync(
                             partition,
                             fetchBufferEpoch,
                             cancellationToken,
@@ -14739,7 +14739,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     ReleaseTopicIdentityResetReservations(recreatedPartitions);
                 }
 
-                foreach (var (topic, identities) in changedTopics)
+                foreach ((string? topic, (Guid Previous, Guid Current) identities) in changedTopics)
                 {
                     _observedTopicIds[topic] = identities.Current;
                 }
@@ -14766,8 +14766,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         lock (_snapshotStateGate)
         {
-            var assignmentVersion = Interlocked.Increment(ref _assignmentEnsureVersion);
-            foreach (var partition in recreatedPartitions)
+            int assignmentVersion = Interlocked.Increment(ref _assignmentEnsureVersion);
+            foreach (TopicPartition partition in recreatedPartitions)
             {
                 if (!_assignmentSnapshot.Contains(partition))
                 {
@@ -14785,7 +14785,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         lock (_snapshotStateGate)
         {
             Interlocked.Increment(ref _assignmentEnsureVersion);
-            foreach (var partition in recreatedPartitions)
+            foreach (TopicPartition partition in recreatedPartitions)
             {
                 if (!_assignmentSnapshot.Contains(partition))
                 {
@@ -14804,15 +14804,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         Dictionary<TopicPartition, long>? versions = null;
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
         {
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 _topicIdentityResetPartitions.Add(partition);
             }
 
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
-                if (_coordinatorRevokedPartitionsPendingFetchClear.TryGetValue(partition, out var version)
-                    && _pendingFetchClearMarkerSources.TryGetValue(partition, out var source)
+                if (_coordinatorRevokedPartitionsPendingFetchClear.TryGetValue(partition, out long version)
+                    && _pendingFetchClearMarkerSources.TryGetValue(partition, out PendingFetchClearMarkerSource source)
                     && source is PendingFetchClearMarkerSource.CoordinatorRevocation
                         or PendingFetchClearMarkerSource.DivergingEpoch)
                 {
@@ -14827,9 +14827,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (versions is not null)
             {
-                foreach (var (partition, version) in versions)
+                foreach ((TopicPartition partition, long version) in versions)
                 {
-                    if (_coordinatorRevokedPartitionsPendingFetchClear.TryGetValue(partition, out var currentVersion)
+                    if (_coordinatorRevokedPartitionsPendingFetchClear.TryGetValue(partition, out long currentVersion)
                         && currentVersion == version)
                     {
                         _coordinatorRevokedPartitionsPendingFetchClear.TryRemove(partition, out _);
@@ -14852,7 +14852,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
         {
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 _topicIdentityResetPartitions.Remove(partition);
             }
@@ -14862,7 +14862,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private void PruneObservedTopicIds(HashSet<string> assignedTopics)
     {
         List<string>? removedTopics = null;
-        foreach (var topic in _observedTopicIds.Keys)
+        foreach (string topic in _observedTopicIds.Keys)
         {
             if (assignedTopics.Contains(topic))
             {
@@ -14878,7 +14878,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        foreach (var topic in removedTopics)
+        foreach (string topic in removedTopics)
         {
             _observedTopicIds.Remove(topic);
         }
@@ -14897,7 +14897,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartition partition,
         (Guid Previous, Guid Current) identities)
     {
-        var fetchPosition = _fetchPositions.GetValueOrDefault(partition, long.MinValue);
+        long fetchPosition = _fetchPositions.GetValueOrDefault(partition, long.MinValue);
         LogTopicIdentityReset(
             partition.Topic,
             partition.Partition,
@@ -14932,7 +14932,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             preferredReplicaExpiresAtTimestamp = resolution.PreferredReplicaExpiresAtTimestamp;
         }
 
-        if (!result.TryGetValue(resolution.Broker.NodeId, out var list))
+        if (!result.TryGetValue(resolution.Broker.NodeId, out List<TopicPartition>? list))
         {
             list = [];
             result[resolution.Broker.NodeId] = list;
@@ -14948,7 +14948,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         out long preferredReplicaExpiresAtTimestamp)
     {
         preferredReplicaExpiresAtTimestamp = NoExpiry;
-        var leader = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition);
+        BrokerNode? leader = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition);
         if (leader is null)
         {
             broker = null;
@@ -14963,18 +14963,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartition partition,
         CancellationToken cancellationToken)
     {
-        var leader = await _metadataManager.GetPartitionLeaderAsync(
+        BrokerNode? leader = await _metadataManager.GetPartitionLeaderAsync(
             partition.Topic, partition.Partition, cancellationToken).ConfigureAwait(false);
         if (leader is null)
         {
             return new PartitionFetchBrokerResolution(partition, null, NoExpiry);
         }
 
-        var broker = GetPreferredReadReplicaBrokerOrLeader(
+        BrokerNode broker = GetPreferredReadReplicaBrokerOrLeader(
             partition,
             leader,
             Stopwatch.GetTimestamp(),
-            out var preferredReplicaExpiresAtTimestamp);
+            out long preferredReplicaExpiresAtTimestamp);
         return new PartitionFetchBrokerResolution(partition, broker, preferredReplicaExpiresAtTimestamp);
     }
 
@@ -14987,12 +14987,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         preferredReplicaExpiresAtTimestamp = NoExpiry;
 
         if (string.IsNullOrEmpty(_options.ClientRack)
-            || !_preferredReadReplicas.TryGetValue(partition, out var preferred))
+            || !_preferredReadReplicas.TryGetValue(partition, out PreferredReadReplicaState preferred))
         {
             return leader;
         }
 
-        var metadata = _metadataManager.Metadata;
+        ClusterMetadata metadata = _metadataManager.Metadata;
         if (preferred.ExpiresAtTimestamp <= now
             || preferred.MetadataLastRefreshed != metadata.LastRefreshed)
         {
@@ -15000,7 +15000,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return leader;
         }
 
-        var preferredBroker = metadata.GetBroker(preferred.ReplicaId);
+        BrokerNode? preferredBroker = metadata.GetBroker(preferred.ReplicaId);
         if (preferredBroker is null)
         {
             ClearPreferredReadReplica(partition);
@@ -15018,14 +15018,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int fetchBufferEpoch,
         CancellationToken cancellationToken)
     {
-        var fetchMaxBytes = CurrentFetchMaxBytes;
-        using var connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
+        int fetchMaxBytes = CurrentFetchMaxBytes;
+        using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
             brokerId,
             0,
             cancellationToken).ConfigureAwait(false);
-        var connection = connectionLease.Connection;
+        IKafkaConnection connection = connectionLease.Connection;
 
-        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+        short apiVersion = _metadataManager.GetNegotiatedApiVersion(
             connection,
             ApiKey.Fetch,
             FetchRequest.LowestSupportedVersion,
@@ -15035,12 +15035,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         await ResolveSpecialOffsetsAsync(partitions, 0, partitions.Count, cancellationToken).ConfigureAwait(false);
 
         // Build fetch request - use imperative code to avoid LINQ allocations
-        var topicData = BuildFetchRequestTopicsWithSnapshot(
+        List<FetchRequestTopic> topicData = BuildFetchRequestTopicsWithSnapshot(
             partitions,
             0,
             partitions.Count,
             brokerId,
-            out var requestMetadataSnapshot);
+            out ClusterMetadataSnapshot requestMetadataSnapshot);
         FetchSessionHandler? fetchSessionHandler = null;
         FetchSessionBuildResult? fetchSessionBuild = null;
         if (ShouldUseFetchSessions && apiVersion >= 7)
@@ -15062,7 +15062,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         request.SessionId = fetchSessionBuild?.SessionId ?? 0;
         request.SessionEpoch = fetchSessionBuild?.SessionEpoch ?? -1;
 
-        var fetchStarted = Stopwatch.GetTimestamp();
+        long fetchStarted = Stopwatch.GetTimestamp();
         long watermarkUpdateSequence;
 
         FetchResponse response;
@@ -15089,7 +15089,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         RecordFetchDuration(fetchStarted, brokerId);
 
         // Take ownership of pooled memory from the response (if zero-copy was used)
-        var memoryOwner = response.PooledMemoryOwner;
+        IPooledMemory? memoryOwner = response.PooledMemoryOwner;
         response.PooledMemoryOwner = null; // Clear to prevent double-dispose
 
         if (response.ErrorCode != ErrorCode.None)
@@ -15106,15 +15106,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Collect pending fetch data items - we need to assign memory owner to the last one
         List<PendingFetchData>? pendingItems = null;
-        var queuedDivergingEpochReset = false;
+        bool queuedDivergingEpochReset = false;
         Dictionary<string, Guid>? topicIdentityRefreshes = null;
 
         // Queue pending fetch data for lazy iteration - don't parse records yet!
         try
         {
-            foreach (var topicResponse in response.Responses)
+            foreach (FetchResponseTopic topicResponse in response.Responses)
             {
-                var topic = ResolveTopicName(
+                string topic = ResolveTopicName(
                     topicResponse,
                     requestMetadataSnapshot,
                     fetchSessionHandler);
@@ -15123,9 +15123,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     continue;
                 }
 
-                var activityName = _activityNameCache.GetOrAdd(topic, static t => Diagnostics.DekafDiagnostics.ProcessSpanName(t));
+                string activityName = _activityNameCache.GetOrAdd(topic, static t => Diagnostics.DekafDiagnostics.ProcessSpanName(t));
 
-                foreach (var partitionResponse in topicResponse.Partitions)
+                foreach (FetchResponsePartition partitionResponse in topicResponse.Partitions)
                 {
                     var tp = new TopicPartition(topic, partitionResponse.PartitionIndex);
                     if (ShouldDropStaleFetchPartition(tp, fetchBufferEpoch))
@@ -15204,11 +15204,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     // The visible end: the LSO under read_committed, else the high watermark. EOF
                     // and the lag gauge both measure against it. Once per partition response.
-                    var visibleEndOffset = GetVisibleEndOffset(partitionResponse);
+                    long visibleEndOffset = GetVisibleEndOffset(partitionResponse);
                     _lagEndOffsets[tp] = visibleEndOffset;
 
                     // Cache Records reference to avoid repeated Volatile.Read from the pool guard
-                    var records = partitionResponse.Records;
+                    IReadOnlyList<RecordBatch>? records = partitionResponse.Records;
 
                     if (records is { Count: > 0 })
                     {
@@ -15229,7 +15229,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     }
                     else
                     {
-                        var stuckError = HandleEmptyFetchResponse(tp, records, visibleEndOffset, fetchBufferEpoch);
+                        ConsumeException? stuckError = HandleEmptyFetchResponse(tp, records, visibleEndOffset, fetchBufferEpoch);
                         if (stuckError is not null)
                         {
                             if (pendingItems is not null)
@@ -15302,7 +15302,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private static void AssignSharedMemoryOwner(List<PendingFetchData> pendingItems, IPooledMemory memoryOwner)
     {
         var shared = RefCountedMemoryOwner.Create(memoryOwner, pendingItems.Count);
-        for (var i = 0; i < pendingItems.Count; i++)
+        for (int i = 0; i < pendingItems.Count; i++)
         {
             pendingItems[i].SetMemoryOwner(shared);
         }
@@ -15310,7 +15310,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private static void DisposePendingFetches(List<PendingFetchData> pendingItems)
     {
-        for (var i = 0; i < pendingItems.Count; i++)
+        for (int i = 0; i < pendingItems.Count; i++)
         {
             pendingItems[i].Dispose();
         }
@@ -15344,15 +15344,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         //   named "poll" (CLIENT kind). Labeling it "process" would report
         //   non-processing spans as processing; labeling the streaming span "receive"
         //   would report handling time as poll latency.
-        var producerContext = Diagnostics.TraceContextPropagator.ExtractTraceContext(headers);
-        var activityName = isProcessSpan
+        ActivityContext? producerContext = Diagnostics.TraceContextPropagator.ExtractTraceContext(headers);
+        string activityName = isProcessSpan
             ? pending.ActivityName
             : _pollActivityNameCache.GetOrAdd(pending.Topic, static t => Diagnostics.DekafDiagnostics.PollSpanName(t));
-        var activityKind = isProcessSpan
+        ActivityKind activityKind = isProcessSpan
             ? System.Diagnostics.ActivityKind.Consumer
             : System.Diagnostics.ActivityKind.Client;
         System.Diagnostics.Activity? activity;
-        var savedActivity = System.Diagnostics.Activity.Current;
+        Activity? savedActivity = System.Diagnostics.Activity.Current;
         System.Diagnostics.Activity.Current = null;
         try
         {
@@ -15396,7 +15396,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaTombstone, Diagnostics.DekafDiagnostics.BoxedTrue);
             }
 
-            var clusterId = _metadataManager.ClusterId;
+            string? clusterId = _metadataManager.ClusterId;
             if (clusterId is not null)
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaClusterId, clusterId);
@@ -15436,12 +15436,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         // Keep chain updates in a local. Writing the by-value struct parameter can
         // require GC write barriers because its incoming storage is passed by reference.
-        var current = result;
-        foreach (var interceptor in _interceptors!)
+        ConsumeResult<TKey, TValue> current = result;
+        foreach (IConsumerInterceptor<TKey, TValue> interceptor in _interceptors!)
         {
             try
             {
-                var replacement = interceptor.OnConsume(current);
+                ConsumeResult<TKey, TValue> replacement = interceptor.OnConsume(current);
                 ConsumeResult<TKey, TValue>.PreserveStorageOwner(ref replacement, in current);
                 current = replacement;
             }
@@ -15465,7 +15465,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        foreach (var interceptor in _interceptors)
+        foreach (IConsumerInterceptor<TKey, TValue> interceptor in _interceptors)
         {
             try
             {
@@ -15495,7 +15495,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // LogStartOffset is the earliest available offset (start of log, may be > 0 due to retention)
         if (partitionResponse.HighWatermark >= 0)
         {
-            var low = partitionResponse.LogStartOffset >= 0 ? partitionResponse.LogStartOffset : 0;
+            long low = partitionResponse.LogStartOffset >= 0 ? partitionResponse.LogStartOffset : 0;
             UpdateCachedWatermarks(
                 partition,
                 low,
@@ -15516,7 +15516,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int leaderEpoch,
         long watermarkUpdateSequence)
     {
-        if (!_watermarks.TryGetValue(partition, out var entry))
+        if (!_watermarks.TryGetValue(partition, out WatermarkCacheEntry? entry))
         {
             CreateOrUpdateCachedWatermarksSlow(
                 partition,
@@ -15546,7 +15546,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int leaderEpoch,
         long watermarkUpdateSequence)
     {
-        if (_watermarks.TryGetValue(partition, out var entry))
+        if (_watermarks.TryGetValue(partition, out WatermarkCacheEntry? entry))
         {
             entry.UpdateLagEndOffset(lagEndOffset, leaderEpoch, watermarkUpdateSequence);
             return;
@@ -15688,7 +15688,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             var spinner = new SpinWait();
             while (true)
             {
-                var version = Volatile.Read(ref _version);
+                int version = Volatile.Read(ref _version);
                 if ((version & 1) != 0
                     || Interlocked.CompareExchange(ref _version, version + 1, version) != version)
                 {
@@ -15702,7 +15702,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     return;
                 }
 
-                var currentLeaderEpoch = _leaderEpoch;
+                int currentLeaderEpoch = _leaderEpoch;
                 if (leaderEpoch == currentLeaderEpoch)
                 {
                     if (leaderEpoch != UnknownLeaderEpoch)
@@ -15776,7 +15776,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             var spinner = new SpinWait();
             while (true)
             {
-                var version = Volatile.Read(ref _version);
+                int version = Volatile.Read(ref _version);
                 if ((version & 1) != 0
                     || Interlocked.CompareExchange(ref _version, version + 1, version) != version)
                 {
@@ -15784,7 +15784,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     continue;
                 }
 
-                var currentLeaderEpoch = _leaderEpoch;
+                int currentLeaderEpoch = _leaderEpoch;
                 if (currentLeaderEpoch != UnknownLeaderEpoch
                     && leaderEpoch == UnknownLeaderEpoch)
                 {
@@ -15817,8 +15817,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     return;
                 }
 
-                var updateState = _watermarkUpdateState;
-                var lagEndOffsetUpdateSequence = updateState & long.MaxValue;
+                long updateState = _watermarkUpdateState;
+                long lagEndOffsetUpdateSequence = updateState & long.MaxValue;
                 if (watermarkUpdateSequence >= lagEndOffsetUpdateSequence)
                 {
                     if (updateState >= 0)
@@ -15841,7 +15841,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             var spinner = new SpinWait();
             while (true)
             {
-                var version = Volatile.Read(ref _version);
+                int version = Volatile.Read(ref _version);
                 if ((version & 1) != 0
                     || Interlocked.CompareExchange(ref _version, version + 1, version) != version)
                 {
@@ -15866,13 +15866,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             long lagEndOffset,
             long watermarkUpdateSequence)
         {
-            var updateState = _watermarkUpdateState;
+            long updateState = _watermarkUpdateState;
             if (updateState >= 0)
             {
                 return;
             }
 
-            var lagEndOffsetUpdateSequence = updateState & long.MaxValue;
+            long lagEndOffsetUpdateSequence = updateState & long.MaxValue;
             if (watermarkUpdateSequence >= lagEndOffsetUpdateSequence)
             {
                 Volatile.Write(ref _low, low);
@@ -15882,7 +15882,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 return;
             }
 
-            var watermarkOffsetsUpdateSequence = (lagEndOffsetUpdateSequence & ~uint.MaxValue)
+            long watermarkOffsetsUpdateSequence = (lagEndOffsetUpdateSequence & ~uint.MaxValue)
                 | (uint)_watermarkOffsetsUpdateSequenceLow;
             if (watermarkOffsetsUpdateSequence > lagEndOffsetUpdateSequence)
             {
@@ -15908,7 +15908,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             var spinner = new SpinWait();
             while (true)
             {
-                var version = Volatile.Read(ref _version);
+                int version = Volatile.Read(ref _version);
                 if ((version & 1) != 0
                     || Interlocked.CompareExchange(ref _version, version + 1, version) != version)
                 {
@@ -15916,7 +15916,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     continue;
                 }
 
-                var replaced = CanReplaceWith(replacement)
+                bool replaced = CanReplaceWith(replacement)
                     && watermarks.TryUpdate(partition, replacement, this);
                 Volatile.Write(ref _version, version + 2);
                 return replaced;
@@ -15932,8 +15932,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                        >= (ulong)(_watermarkUpdateState & long.MaxValue);
             }
 
-            var currentLeaderEpoch = _leaderEpoch;
-            var replacementLeaderEpoch = replacement._leaderEpoch;
+            int currentLeaderEpoch = _leaderEpoch;
+            int replacementLeaderEpoch = replacement._leaderEpoch;
             if (currentLeaderEpoch != UnknownLeaderEpoch)
             {
                 if (replacementLeaderEpoch == UnknownLeaderEpoch)
@@ -15956,15 +15956,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             var spinner = new SpinWait();
             while (true)
             {
-                var version = Volatile.Read(ref _version);
+                int version = Volatile.Read(ref _version);
                 if ((version & 1) != 0)
                 {
                     spinner.SpinOnce();
                     continue;
                 }
 
-                var low = Volatile.Read(ref _low);
-                var high = Volatile.Read(ref _high);
+                long low = Volatile.Read(ref _low);
+                long high = Volatile.Read(ref _high);
                 if (version == Volatile.Read(ref _version))
                 {
                     return low >= 0 && high >= 0
@@ -15990,14 +15990,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             var spinner = new SpinWait();
             while (true)
             {
-                var version = Volatile.Read(ref _version);
+                int version = Volatile.Read(ref _version);
                 if ((version & 1) != 0)
                 {
                     spinner.SpinOnce();
                     continue;
                 }
 
-                var lagEndOffset = Volatile.Read(ref _lagEndOffset);
+                long lagEndOffset = Volatile.Read(ref _lagEndOffset);
                 if (version == Volatile.Read(ref _version))
                 {
                     return lagEndOffset;
@@ -16053,7 +16053,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Replica preferences were already cleared on the error. Classify the actual
         // destination against the request snapshot, not that mutable preference: a
         // follower's missing offset requires a leader retry at the unchanged position.
-        if (!requestMetadataSnapshot.PartitionsByTopicIndex.TryGetValue(partition.Topic, out var partitions)
+        if (!requestMetadataSnapshot.PartitionsByTopicIndex.TryGetValue(partition.Topic, out PartitionInfo?[]? partitions)
             || (uint)partition.Partition >= (uint)partitions.Length
             || partitions[partition.Partition] is not { } requestLeader
             || requestLeader.LeaderId != brokerId)
@@ -16077,7 +16077,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         PartitionInfo? expectedLeader = null,
         ClusterMetadataSnapshot? expectedMetadataSnapshot = null)
     {
-        var policy = _options.AutoOffsetReset;
+        AutoOffsetReset policy = _options.AutoOffsetReset;
         if (policy is not (AutoOffsetReset.Earliest or AutoOffsetReset.Latest))
         {
             if (policy == AutoOffsetReset.None)
@@ -16095,7 +16095,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Immediate resets need no clock or asynchronous lookup. Validate once under
         // the position-write lock; duration lookups still validate before and after awaiting.
-        var resetOffset = policy == AutoOffsetReset.Earliest ? EarliestOffsetTimestamp : LatestOffsetTimestamp;
+        long resetOffset = policy == AutoOffsetReset.Earliest ? EarliestOffsetTimestamp : LatestOffsetTimestamp;
         if (TryApplyOffsetReset(
                 partition, fetchBufferEpoch, allowedPendingFetchClearVersion,
                 resetOffset, expectedLeader, expectedMetadataSnapshot))
@@ -16124,8 +16124,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        var resetTimestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(_options, DateTimeOffset.UtcNow, partition);
-        var resetOffset = resetTimestamp;
+        long resetTimestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(_options, DateTimeOffset.UtcNow, partition);
+        long resetOffset = resetTimestamp;
         if (resetTimestamp != LatestOffsetTimestamp && resetTimestamp != EarliestOffsetTimestamp)
         {
             resetOffset = await ResolveAutoResetOffsetAsync(partition, resetTimestamp, cancellationToken).ConfigureAwait(false);
@@ -16158,8 +16158,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // Only an authoritative leader error needs metadata synchronization.
             // Writers never take the consumer lock, so the order stays one-way.
             // Successful fetches and follower retries do not enter this reset path.
-            var metadataLock = expectedLeader is null ? null : _metadataManager.Metadata.UpdateLock;
-            var metadataLockTaken = false;
+            object? metadataLock = expectedLeader is null ? null : _metadataManager.Metadata.UpdateLock;
+            bool metadataLockTaken = false;
             try
             {
                 if (metadataLock is not null)
@@ -16177,7 +16177,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
 
                 BeforeOffsetResetCommitForTest?.Invoke();
-                var offset = resetOffset ?? AutoOffsetResetStrategy.GetListOffsetsTimestamp(
+                long offset = resetOffset ?? AutoOffsetResetStrategy.GetListOffsetsTimestamp(
                     _options, DateTimeOffset.UtcNow, partition);
                 SetFetchPosition(partition, offset);
                 SetPosition(partition, offset, dirty: false);
@@ -16225,7 +16225,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private bool IsCurrentOffsetResetLeader(TopicPartition partition, PartitionInfo expectedLeader)
     {
         // Recheck after an asynchronous duration-based lookup as well as before it.
-        var current = _metadataManager.Metadata.GetPartitionInfo(partition.Topic, partition.Partition);
+        PartitionInfo? current = _metadataManager.Metadata.GetPartitionInfo(partition.Topic, partition.Partition);
         return current is not null
             && current.LeaderId == expectedLeader.LeaderId
             && current.LeaderEpoch == expectedLeader.LeaderEpoch;
@@ -16235,7 +16235,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         TopicPartition partition,
         long allowedPendingFetchClearVersion)
     {
-        return _coordinatorRevokedPartitionsPendingFetchClear.TryGetValue(partition, out var currentVersion)
+        return _coordinatorRevokedPartitionsPendingFetchClear.TryGetValue(partition, out long currentVersion)
         && currentVersion != allowedPendingFetchClearVersion;
     }
 
@@ -16284,13 +16284,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private void BackOffPartitionFetch(TopicPartition partition, int brokerId)
     {
-        var leader = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition);
+        BrokerNode? leader = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition);
         if (leader is not null && leader.NodeId != brokerId)
         {
             return;
         }
 
-        var expiresAtTimestamp = Stopwatch.GetTimestamp()
+        long expiresAtTimestamp = Stopwatch.GetTimestamp()
             + _options.RetryBackoffMs * Stopwatch.Frequency / 1000;
 
         // Bump the version under the lock with the backoff write: a grouping rebuild captures
@@ -16318,7 +16318,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         List<TopicPartition>? expired = null;
-        foreach (var entry in _partitionFetchBackoffs)
+        foreach (KeyValuePair<TopicPartition, long> entry in _partitionFetchBackoffs)
         {
             if (entry.Value <= now)
             {
@@ -16328,7 +16328,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         if (expired is not null)
         {
-            foreach (var partition in expired)
+            foreach (TopicPartition partition in expired)
             {
                 _partitionFetchBackoffs.Remove(partition);
             }
@@ -16342,7 +16342,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private bool IsFetchBackingOff(TopicPartition partition, ref long earliestExpiresAtTimestamp)
     {
-        if (!_partitionFetchBackoffs.TryGetValue(partition, out var expiresAtTimestamp))
+        if (!_partitionFetchBackoffs.TryGetValue(partition, out long expiresAtTimestamp))
         {
             return false;
         }
@@ -16390,12 +16390,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         ClearPreferredReadReplica(new TopicPartition(topic, partitionResponse.PartitionIndex));
 
-        var currentLeader = partitionResponse.CurrentLeader;
-        var endpoint = currentLeader is null
+        LeaderIdAndEpoch? currentLeader = partitionResponse.CurrentLeader;
+        NodeEndpoint? endpoint = currentLeader is null
             ? null
             : LeaderDiscoveryFields.FindNodeEndpoint(nodeEndpoints, currentLeader.LeaderId);
 
-        var updated = currentLeader is not null
+        bool updated = currentLeader is not null
             && _metadataManager.TryUpdatePartitionLeader(
                 topic,
                 partitionResponse.PartitionIndex,
@@ -16431,8 +16431,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        var metadata = _metadataManager.Metadata;
-        var partitionInfo = metadata.GetPartitionInfo(topic, partitionResponse.PartitionIndex);
+        ClusterMetadata metadata = _metadataManager.Metadata;
+        PartitionInfo? partitionInfo = metadata.GetPartitionInfo(topic, partitionResponse.PartitionIndex);
         if (partitionInfo is not null && partitionResponse.PreferredReadReplica == partitionInfo.LeaderId)
         {
             ClearPreferredReadReplica(partition);
@@ -16450,7 +16450,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             metadata.LastRefreshed,
             Stopwatch.GetTimestamp() + s_preferredReadReplicaMaxAgeTimestampDelta);
 
-        var changed = !_preferredReadReplicas.TryGetValue(partition, out var existing)
+        bool changed = !_preferredReadReplicas.TryGetValue(partition, out PreferredReadReplicaState existing)
             || existing.ReplicaId != state.ReplicaId;
 
         _preferredReadReplicas[partition] = state;
@@ -16464,7 +16464,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private void ClearPreferredReadReplica(TopicPartition partition)
     {
-        if (_preferredReadReplicas.TryRemove(partition, out var existing))
+        if (_preferredReadReplicas.TryRemove(partition, out PreferredReadReplicaState existing))
         {
             InvalidatePartitionCache();
             LogPreferredReadReplicaCleared(partition.Topic, partition.Partition, existing.ReplicaId);
@@ -16482,11 +16482,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int startIndex,
         int count)
     {
-        var endIndex = startIndex + count;
-        for (var i = startIndex; i < endIndex; i++)
+        int endIndex = startIndex + count;
+        for (int i = startIndex; i < endIndex; i++)
         {
-            var partition = partitions[i];
-            if (_preferredReadReplicas.TryGetValue(partition, out var existing)
+            TopicPartition partition = partitions[i];
+            if (_preferredReadReplicas.TryGetValue(partition, out PreferredReadReplicaState existing)
                 && existing.ReplicaId == brokerId)
             {
                 ClearPreferredReadReplica(partition);
@@ -16550,7 +16550,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             lock (_leaderRefreshTasksLock)
             {
-                if (_pendingLeaderRefreshTasks.TryGetValue(topic, out var task)
+                if (_pendingLeaderRefreshTasks.TryGetValue(topic, out Task? task)
                     && ReferenceEquals(task, refreshCompletion.Task))
                 {
                     _pendingLeaderRefreshTasks.TryRemove(topic, out _);
@@ -16613,7 +16613,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private List<FetchRequestTopic> BuildFetchRequestTopicsForConnection(
         List<TopicPartition> partitions, int startIndex, int count, int brokerId, int connectionIndex)
     {
-        var metadataSnapshot = _metadataManager.Metadata.CaptureSnapshot();
+        ClusterMetadataSnapshot metadataSnapshot = _metadataManager.Metadata.CaptureSnapshot();
         return BuildFetchRequestTopicsForConnectionCore(
             partitions,
             startIndex,
@@ -16654,10 +16654,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return ConsumerFetchPools.RentFetchRequestTopicList(0);
         }
 
-        var orderState = _fetchPartitionOrderStates.GetOrAdd(
+        FetchPartitionOrderState orderState = _fetchPartitionOrderStates.GetOrAdd(
             (brokerId, connectionIndex),
             static _ => new FetchPartitionOrderState());
-        var rotation = orderState.GetAndAdvance();
+        int rotation = orderState.GetAndAdvance();
         var cacheKey = new FetchRequestCacheKey(brokerId, startIndex, count);
 
         // Take snapshots of current state under lock
@@ -16673,7 +16673,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (cachedEntry is not null
             && PartitionRangeEquals(partitions, startIndex, count, cachedEntry.Partitions))
         {
-            var cachedRotationStart = cachedEntry.RotationStarts[(int)((uint)rotation % (uint)cachedEntry.RotationStarts.Count)];
+            (int TopicIndex, int PartitionIndex) cachedRotationStart = cachedEntry.RotationStarts[(int)((uint)rotation % (uint)cachedEntry.RotationStarts.Count)];
             // Cache hit: build a fresh result list with snapshot offsets under lock.
             // Each broker task gets its own FetchRequestPartition objects so that
             // concurrent calls cannot mutate offsets visible to another task.
@@ -16705,12 +16705,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         var rotationStarts = new List<(int TopicIndex, int PartitionIndex)>(count);
         var rangePartitions = new List<TopicPartition>(count);
 
-        var endIndex = startIndex + count;
-        for (var i = startIndex; i < endIndex; i++)
+        int endIndex = startIndex + count;
+        for (int i = startIndex; i < endIndex; i++)
         {
-            var p = partitions[i];
+            TopicPartition p = partitions[i];
             rangePartitions.Add(p);
-            if (!topicPartitions.TryGetValue(p.Topic, out var list))
+            if (!topicPartitions.TryGetValue(p.Topic, out List<(FetchRequestPartition Partition, TopicPartition TopicPartition)>? list))
             {
                 list = [];
                 topicPartitions[p.Topic] = list;
@@ -16734,8 +16734,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Build result with fresh copies so the caller owns its own FetchRequestPartition
         // instances. The cached dict stores templates; each caller gets independent copies
         // to prevent any shared-state issues with concurrent PrefetchFromBrokerAsync calls.
-        var newRotationStart = rotationStarts[(int)((uint)rotation % (uint)rotationStarts.Count)];
-        var result = newRotationStart == default
+        (int TopicIndex, int PartitionIndex) newRotationStart = rotationStarts[(int)((uint)rotation % (uint)rotationStarts.Count)];
+        List<FetchRequestTopic> result = newRotationStart == default
             ? BuildFetchResult(
                 topicPartitions,
                 _fetchPositions,
@@ -16757,7 +16757,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Update cache if this range is new or the cached partition range is stale.
         lock (_fetchCacheLock)
         {
-            if (!_fetchRequestTemplateCache.TryGetValue(cacheKey, out var currentEntry)
+            if (!_fetchRequestTemplateCache.TryGetValue(cacheKey, out FetchRequestTemplateCacheEntry? currentEntry)
                 || !PartitionRangeEquals(partitions, startIndex, count, currentEntry.Partitions))
             {
                 _fetchRequestTemplateCache[cacheKey] = new FetchRequestTemplateCacheEntry(
@@ -16823,12 +16823,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         if (topicResponse.TopicId != Guid.Empty)
         {
-            if (requestMetadataSnapshot.TopicsById.TryGetValue(topicResponse.TopicId, out var requestTopic))
+            if (requestMetadataSnapshot.TopicsById.TryGetValue(topicResponse.TopicId, out TopicInfo? requestTopic))
             {
                 return requestTopic.Name;
             }
 
-            if (fetchSessionHandler?.TryResolveResponseTopicName(topicResponse.TopicId, out var sessionTopic) == true)
+            if (fetchSessionHandler?.TryResolveResponseTopicName(topicResponse.TopicId, out string sessionTopic) == true)
             {
                 return sessionTopic;
             }
@@ -16858,21 +16858,21 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ConcurrentDictionary<TopicPartition, FetchedLeaderEpoch>? lastFetchedLeaderEpochs = null)
     {
         metadataSnapshot ??= clusterMetadata?.CaptureSnapshot();
-        var result = ConsumerFetchPools.RentFetchRequestTopicList(templateDict.Count);
+        List<FetchRequestTopic> result = ConsumerFetchPools.RentFetchRequestTopicList(templateDict.Count);
 
-        foreach (var kvp in templateDict)
+        foreach (KeyValuePair<string, List<(FetchRequestPartition Partition, TopicPartition TopicPartition)>> kvp in templateDict)
         {
-            var cachedPartitions = kvp.Value;
-            var partitionList = ConsumerFetchPools.RentFetchRequestPartitionList(cachedPartitions.Count);
+            List<(FetchRequestPartition Partition, TopicPartition TopicPartition)> cachedPartitions = kvp.Value;
+            List<FetchRequestPartition> partitionList = ConsumerFetchPools.RentFetchRequestPartitionList(cachedPartitions.Count);
 
-            foreach (var (template, tp) in cachedPartitions)
+            foreach ((FetchRequestPartition template, TopicPartition tp) in cachedPartitions)
             {
-                if (!fetchPositions.TryGetValue(tp, out var fetchOffset))
+                if (!fetchPositions.TryGetValue(tp, out long fetchOffset))
                 {
                     continue;
                 }
 
-                var currentLeaderEpoch = GetLeaderEpoch(metadataSnapshot, tp);
+                int currentLeaderEpoch = GetLeaderEpoch(metadataSnapshot, tp);
                 partitionList.Add(new FetchRequestPartition
                 {
                     Partition = template.Partition,
@@ -16915,12 +16915,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ConcurrentDictionary<TopicPartition, FetchedLeaderEpoch>? lastFetchedLeaderEpochs = null)
     {
         metadataSnapshot ??= clusterMetadata?.CaptureSnapshot();
-        var result = ConsumerFetchPools.RentFetchRequestTopicList(templateDict.Count);
-        var topicCount = topicOrder.Count;
-        var topicStart = (int)((uint)topicRotation % (uint)topicCount);
-        for (var topicOffset = 0; topicOffset < topicCount; topicOffset++)
+        List<FetchRequestTopic> result = ConsumerFetchPools.RentFetchRequestTopicList(templateDict.Count);
+        int topicCount = topicOrder.Count;
+        int topicStart = (int)((uint)topicRotation % (uint)topicCount);
+        for (int topicOffset = 0; topicOffset < topicCount; topicOffset++)
         {
-            var topic = topicOrder[(topicStart + topicOffset) % topicCount];
+            string topic = topicOrder[(topicStart + topicOffset) % topicCount];
             AddFetchRequestTopic(
                 result,
                 topic,
@@ -16947,11 +16947,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ConcurrentDictionary<TopicPartition, FetchedLeaderEpoch>? lastFetchedLeaderEpochs,
         int partitionRotation)
     {
-        var partitionList = ConsumerFetchPools.RentFetchRequestPartitionList(cachedPartitions.Count);
-        var partitionCount = cachedPartitions.Count;
-        var partitionStart = (int)((uint)partitionRotation % (uint)partitionCount);
+        List<FetchRequestPartition> partitionList = ConsumerFetchPools.RentFetchRequestPartitionList(cachedPartitions.Count);
+        int partitionCount = cachedPartitions.Count;
+        int partitionStart = (int)((uint)partitionRotation % (uint)partitionCount);
 
-        for (var partitionIndex = partitionStart; partitionIndex < partitionCount; partitionIndex++)
+        for (int partitionIndex = partitionStart; partitionIndex < partitionCount; partitionIndex++)
         {
             AddFetchRequestPartition(
                 partitionList,
@@ -16963,7 +16963,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 lastFetchedLeaderEpochs);
         }
 
-        for (var partitionIndex = 0; partitionIndex < partitionStart; partitionIndex++)
+        for (int partitionIndex = 0; partitionIndex < partitionStart; partitionIndex++)
         {
             AddFetchRequestPartition(
                 partitionList,
@@ -16999,13 +16999,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ConcurrentDictionary<TopicPartition, int>? lastConsumedLeaderEpochs,
         ConcurrentDictionary<TopicPartition, FetchedLeaderEpoch>? lastFetchedLeaderEpochs)
     {
-        var (template, tp) = cachedPartition;
-        if (!fetchPositions.TryGetValue(tp, out var fetchOffset))
+        (FetchRequestPartition template, TopicPartition tp) = cachedPartition;
+        if (!fetchPositions.TryGetValue(tp, out long fetchOffset))
         {
             return;
         }
 
-        var currentLeaderEpoch = GetLeaderEpoch(metadataSnapshot, tp);
+        int currentLeaderEpoch = GetLeaderEpoch(metadataSnapshot, tp);
         partitionList.Add(new FetchRequestPartition
         {
             Partition = template.Partition,
@@ -17021,7 +17021,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Guid GetTopicId(ClusterMetadataSnapshot? metadataSnapshot, string topic)
     {
-        return metadataSnapshot is not null && metadataSnapshot.Topics.TryGetValue(topic, out var topicInfo)
+        return metadataSnapshot is not null && metadataSnapshot.Topics.TryGetValue(topic, out TopicInfo? topicInfo)
             ? topicInfo.TopicId
             : Guid.Empty;
     }
@@ -17030,7 +17030,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private static int GetLeaderEpoch(ClusterMetadataSnapshot? metadataSnapshot, TopicPartition partition)
     {
         if (metadataSnapshot is null
-            || !metadataSnapshot.PartitionsByTopicIndex.TryGetValue(partition.Topic, out var partitions)
+            || !metadataSnapshot.PartitionsByTopicIndex.TryGetValue(partition.Topic, out PartitionInfo?[]? partitions)
             || (uint)partition.Partition >= (uint)partitions.Length)
         {
             return -1;
@@ -17045,7 +17045,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         var result = new List<ForgottenTopic>(forgottenPartitions.Count);
 
-        foreach (var kvp in forgottenPartitions)
+        foreach (KeyValuePair<string, List<int>> kvp in forgottenPartitions)
         {
             result.Add(new ForgottenTopic
             {
@@ -17073,12 +17073,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // For small lists, use O(n²) comparison to avoid HashSet allocation
         if (count <= 16)
         {
-            var endIndex = startIndex + count;
-            for (var i = startIndex; i < endIndex; i++)
+            int endIndex = startIndex + count;
+            for (int i = startIndex; i < endIndex; i++)
             {
-                var partition = partitions[i];
-                var found = false;
-                foreach (var cachedPartition in cached)
+                TopicPartition partition = partitions[i];
+                bool found = false;
+                foreach (TopicPartition cachedPartition in cached)
                 {
                     if (partition.Topic == cachedPartition.Topic && partition.Partition == cachedPartition.Partition)
                     {
@@ -17098,8 +17098,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // For larger lists, use HashSet for O(n) comparison
         var cachedSet = new HashSet<TopicPartition>(cached);
-        var rangeEndIndex = startIndex + count;
-        for (var i = startIndex; i < rangeEndIndex; i++)
+        int rangeEndIndex = startIndex + count;
+        for (int i = startIndex; i < rangeEndIndex; i++)
         {
             if (!cachedSet.Contains(partitions[i]))
             {
@@ -17127,15 +17127,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         IReadOnlyList<TopicPartition> partitions)
     {
         List<TopicPartition>? updated = null;
-        for (var i = 0; i < source.Count; i++)
+        for (int i = 0; i < source.Count; i++)
         {
-            var partition = source[i];
+            TopicPartition partition = source[i];
             if (ContainsPartition(partitions, partition))
             {
                 if (updated is null)
                 {
                     updated = new List<TopicPartition>(source.Count - 1);
-                    for (var j = 0; j < i; j++)
+                    for (int j = 0; j < i; j++)
                     {
                         updated.Add(source[j]);
                     }
@@ -17152,7 +17152,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private static bool ContainsPartition(IEnumerable<TopicPartition> partitions, TopicPartition partition)
     {
-        foreach (var candidate in partitions)
+        foreach (TopicPartition candidate in partitions)
         {
             if (candidate == partition)
             {
@@ -17170,7 +17170,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private void RatchetConsumerPoolSizes(int partitionCount)
     {
-        var sizes = PoolSizing.ForConsumer(partitionCount);
+        PoolSizing.ConsumerPoolSizes sizes = PoolSizing.ForConsumer(partitionCount);
         PendingFetchData.RatchetPoolSize(
             sizes.FetchDataPool,
             sizes.ParsedRecordSlabsPerBucket);
@@ -17179,31 +17179,31 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private void RatchetRecordWrapperPools(int partitionCount)
     {
-        var prefetchMaxBytes = CalculatePrefetchMaxBytes(CurrentQueuedMaxBytes);
-        var wrapperPoolSize = PoolSizing.ForConsumerRecordWrappers(prefetchMaxBytes);
+        long prefetchMaxBytes = CalculatePrefetchMaxBytes(CurrentQueuedMaxBytes);
+        int wrapperPoolSize = PoolSizing.ForConsumerRecordWrappers(prefetchMaxBytes);
         RecordBatch.RatchetPoolSize(wrapperPoolSize);
         LazyRecordList.RatchetPoolSize(wrapperPoolSize);
     }
 
     private void ReportAdaptiveProcessingComplete(TimeSpan processingDuration)
     {
-        var sizer = _adaptiveFetchSizer;
+        AdaptiveFetchSizer? sizer = _adaptiveFetchSizer;
         if (sizer is null)
         {
             return;
         }
 
-        var previousPartitionFetchBytes = sizer.CurrentPartitionFetchBytes;
-        var previousFetchMaxBytes = sizer.CurrentFetchMaxBytes;
+        int previousPartitionFetchBytes = sizer.CurrentPartitionFetchBytes;
+        int previousFetchMaxBytes = sizer.CurrentFetchMaxBytes;
 
-        var pressureSignals = Interlocked.Exchange(ref _adaptiveFetchMemoryPressureSignals, 0);
+        int pressureSignals = Interlocked.Exchange(ref _adaptiveFetchMemoryPressureSignals, 0);
         if (pressureSignals == 0)
         {
             sizer.ReportProcessingComplete(processingDuration);
         }
         else
         {
-            for (var i = 0; i < pressureSignals; i++)
+            for (int i = 0; i < pressureSignals; i++)
             {
                 sizer.ReportMemoryPressure();
             }
@@ -17237,7 +17237,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 return;
             }
 
-            var currentTask = _autoCommitTask;
+            Task? currentTask = _autoCommitTask;
             if (IsAutoCommitRunning())
             {
                 return;
@@ -17312,7 +17312,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             LogAutoCommitFailed(ex);
             try
             {
-                var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     _options.RetryBackoffMs,
                     _options.RetryBackoffMaxMs,
                     failureCount: 1);
@@ -17376,7 +17376,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int closeTimeoutMs,
         CancellationToken cancellationToken)
     {
-        var closeStartedAt = Stopwatch.GetTimestamp();
+        long closeStartedAt = Stopwatch.GetTimestamp();
         LogClosingConsumer();
         _coordinator?.BeginClose();
 
@@ -17458,7 +17458,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         HashSet<TopicPartition>? noLongerOwned = null;
         if (_coordinator?.PeekPartitionsRevokedSinceLastSync() is { } revokedSinceSync)
         {
-            foreach (var partition in revokedSinceSync)
+            foreach (TopicPartition partition in revokedSinceSync)
             {
                 ClearStoredOffset(partition);
             }
@@ -17471,15 +17471,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         // Step 5: Notify partition-scoped resources of normal stop before final commit/leave.
-        var partitionStopCancellation = await InvokePartitionStopListenerAsync(noLongerOwned, cancellationToken)
+        OperationCanceledException? partitionStopCancellation = await InvokePartitionStopListenerAsync(noLongerOwned, cancellationToken)
             .ConfigureAwait(false);
 
-        var leavesGroup = _coordinator is not null &&
+        bool leavesGroup = _coordinator is not null &&
             options.GroupMembershipOperation != ConsumerGroupMembershipOperation.RemainInGroup;
         // Time is kept back only when a leave request will actually be sent: a member that never
         // joined (or uses manual assignment) sends none, so its commit keeps the whole budget.
-        var sendsLeaveRequest = leavesGroup && _coordinator!.CanSendLeaveRequest;
-        var leaveReserveMs = GetCloseLeaveGroupReserveMs(closeTimeoutMs);
+        bool sendsLeaveRequest = leavesGroup && _coordinator!.CanSendLeaveRequest;
+        int leaveReserveMs = GetCloseLeaveGroupReserveMs(closeTimeoutMs);
 
         // Step 6: Commit pending offsets (if auto-commit enabled and we have a coordinator).
         // A coordinator that answers nothing would let the commit wait out the whole close
@@ -17491,7 +17491,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             using var commitTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             if (sendsLeaveRequest && closeTimeoutMs > 0)
             {
-                var elapsedMs = (long)Stopwatch.GetElapsedTime(closeStartedAt).TotalMilliseconds;
+                long elapsedMs = (long)Stopwatch.GetElapsedTime(closeStartedAt).TotalMilliseconds;
                 commitTimeout.CancelAfter((int)Math.Max(0, closeTimeoutMs - leaveReserveMs - elapsedMs));
                 CloseCommitBudgetReservedForTest?.Invoke();
             }
@@ -17516,10 +17516,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (leavesGroup)
         {
             using var leaveTimeout = new CancellationTokenSource();
-            using var leaveGrace = cancellationToken.Register(
+            using CancellationTokenRegistration leaveGrace = cancellationToken.Register(
                 static state =>
                 {
-                    var (timeout, graceMs) = ((CancellationTokenSource, int))state!;
+                    (CancellationTokenSource timeout, int graceMs) = ((CancellationTokenSource, int))state!;
                     timeout.CancelAfter(graceMs);
                 },
                 (leaveTimeout, leaveReserveMs));
@@ -17544,25 +17544,25 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ClearAssignmentAfterClose();
 
         // Step 10: Clear pending fetch data and dispose to release pooled memory
-        while (_pendingFetches.TryDequeue(out var pending))
+        while (_pendingFetches.TryDequeue(out PendingFetchData? pending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             pending.Dispose();
         }
 
-        while (_pausedPendingFetches.TryDequeue(out var pausedPending))
+        while (_pausedPendingFetches.TryDequeue(out PendingFetchData? pausedPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             pausedPending.Dispose();
         }
 
-        while (_heldSkippedFetches.TryDequeue(out var heldPending))
+        while (_heldSkippedFetches.TryDequeue(out PendingFetchData? heldPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             heldPending.Dispose();
         }
 
-        while (_prefetchBuffer.TryRead(out var prefetched))
+        while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
             TrackPrefetchedBytes(prefetched, release: true);
             prefetched.Dispose();
@@ -17602,7 +17602,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private async ValueTask CommitPendingOffsetsOnCloseAsync(CancellationToken cancellationToken)
     {
         const int maxAttempts = 3;
-        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
             try
             {
@@ -17631,7 +17631,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             try
             {
-                var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     _options.RetryBackoffMs,
                     _options.RetryBackoffMaxMs,
                     attempt);
@@ -17653,7 +17653,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return null;
         }
 
-        var partitions = noLongerOwned is null
+        TopicPartition[] partitions = noLongerOwned is null
             ? _assignmentSnapshot.ToArray()
             : _assignmentSnapshot.Where(partition => !noLongerOwned.Contains(partition)).ToArray();
         if (partitions.Length == 0)
@@ -17666,7 +17666,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         listenerTimeout.CancelAfter(_options.PartitionStopTimeout);
         try
         {
-            var listenerTask = listener.OnPartitionsStoppedAsync(partitions, listenerTimeout.Token).AsTask();
+            Task listenerTask = listener.OnPartitionsStoppedAsync(partitions, listenerTimeout.Token).AsTask();
             await listenerTask.WaitAsync(listenerTimeout.Token).ConfigureAwait(false);
             return null;
         }
@@ -17688,7 +17688,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private void ClearAssignmentAfterClose()
     {
-        var assignment = _assignmentSnapshot;
+        HashSet<TopicPartition> assignment = _assignmentSnapshot;
         if (assignment.Count != 0)
         {
             RemoveAssignedPartitions(assignment, clearAll: true);
@@ -17697,7 +17697,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Nothing was ever synchronized, but an OnPartitionsAssigned callback may still have staged
         // seeks or paused partitions for the assignment it announced.
-        var hadPaused = false;
+        bool hadPaused = false;
         SemaphoreHelper.AcquireOrThrowDisposed(_assignmentLock, nameof(KafkaConsumer<TKey, TValue>));
         try
         {
@@ -17735,7 +17735,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
         try
         {
-            var timestamps = timestampsToSearch as IReadOnlyList<TopicPartitionTimestamp>
+            IReadOnlyList<TopicPartitionTimestamp> timestamps = timestampsToSearch as IReadOnlyList<TopicPartitionTimestamp>
                 ?? [.. timestampsToSearch];
 
             return await RetryHelper.WithRetryAsync<IReadOnlyDictionary<TopicPartition, long>>(async () =>
@@ -17743,9 +17743,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 // Group partitions by broker leader for efficient batch requests.
                 // Retrying the whole operation re-groups after metadata refreshes.
                 var partitionsByBroker = new Dictionary<int, List<TopicPartitionTimestamp>>();
-                foreach (var tpt in timestamps)
+                foreach (TopicPartitionTimestamp tpt in timestamps)
                 {
-                    var leader = await _metadataManager.GetPartitionLeaderAsync(
+                    BrokerNode? leader = await _metadataManager.GetPartitionLeaderAsync(
                         tpt.Topic,
                         tpt.Partition,
                         apiTimeout.Token).ConfigureAwait(false);
@@ -17756,7 +17756,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         continue;
                     }
 
-                    if (!partitionsByBroker.TryGetValue(leader.NodeId, out var list))
+                    if (!partitionsByBroker.TryGetValue(leader.NodeId, out List<TopicPartitionTimestamp>? list))
                     {
                         list = [];
                         partitionsByBroker[leader.NodeId] = list;
@@ -17768,14 +17768,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 var results = new Dictionary<TopicPartition, long>();
 
                 // Send ListOffsets requests to each broker
-                foreach (var (brokerId, partitions) in partitionsByBroker)
+                foreach ((int brokerId, List<TopicPartitionTimestamp>? partitions) in partitionsByBroker)
                 {
-                    var brokerResults = await GetOffsetsForTimesFromBrokerAsync(
+                    Dictionary<TopicPartition, long> brokerResults = await GetOffsetsForTimesFromBrokerAsync(
                         brokerId,
                         partitions,
                         apiTimeout.Token).ConfigureAwait(false);
 
-                    foreach (var kvp in brokerResults)
+                    foreach (KeyValuePair<TopicPartition, long> kvp in brokerResults)
                     {
                         results[kvp.Key] = kvp.Value;
                     }
@@ -17797,13 +17797,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         List<TopicPartitionTimestamp> partitions,
         CancellationToken cancellationToken)
     {
-        using var connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
+        using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionByIndexAsync(
             brokerId,
             0,
             cancellationToken).ConfigureAwait(false);
-        var connection = connectionLease.Connection;
+        IKafkaConnection connection = connectionLease.Connection;
 
-        var listOffsetsVersion = _metadataManager.GetNegotiatedApiVersion(
+        short listOffsetsVersion = _metadataManager.GetNegotiatedApiVersion(
             connection,
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
@@ -17811,9 +17811,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Group partitions by topic
         var topicPartitions = new Dictionary<string, List<ListOffsetsRequestPartition>>();
-        foreach (var tpt in partitions)
+        foreach (TopicPartitionTimestamp tpt in partitions)
         {
-            if (!topicPartitions.TryGetValue(tpt.Topic, out var list))
+            if (!topicPartitions.TryGetValue(tpt.Topic, out List<ListOffsetsRequestPartition>? list))
             {
                 list = [];
                 topicPartitions[tpt.Topic] = list;
@@ -17829,7 +17829,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         // Build topics list
         var topics = new List<ListOffsetsRequestTopic>(topicPartitions.Count);
-        foreach (var kvp in topicPartitions)
+        foreach (KeyValuePair<string, List<ListOffsetsRequestPartition>> kvp in topicPartitions)
         {
             topics.Add(new ListOffsetsRequestTopic
             {
@@ -17845,18 +17845,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             Topics = topics
         };
 
-        var response = await connection.SendWithClientTelemetryAsync<ListOffsetsRequest, ListOffsetsResponse>(
+        ListOffsetsResponse response = await connection.SendWithClientTelemetryAsync<ListOffsetsRequest, ListOffsetsResponse>(
             request,
             listOffsetsVersion, _telemetryMetricCollector,
             cancellationToken).ConfigureAwait(false);
 
         var results = new Dictionary<TopicPartition, long>();
 
-        foreach (var topicResponse in response.Topics)
+        foreach (ListOffsetsResponseTopic topicResponse in response.Topics)
         {
-            var topicName = topicResponse.Name;
+            string topicName = topicResponse.Name;
 
-            foreach (var partitionResponse in topicResponse.Partitions)
+            foreach (ListOffsetsResponsePartition partitionResponse in topicResponse.Partitions)
             {
                 var tp = new TopicPartition(topicName, partitionResponse.PartitionIndex);
 
@@ -17889,7 +17889,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _memoryBudget.ReleaseExplicit((ulong)_options.QueuedMaxMessagesKbytes * 1024);
         }
 
-        var disposeStart = Stopwatch.GetTimestamp();
+        long disposeStart = Stopwatch.GetTimestamp();
         LogConsumerDisposing();
 
         // Unregister lag callback so the OTel SDK no longer invokes it on this disposed instance
@@ -17904,7 +17904,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             try
             {
-                var closeTimeoutMs = Math.Min(_options.DefaultApiTimeoutMs, 30_000);
+                int closeTimeoutMs = Math.Min(_options.DefaultApiTimeoutMs, 30_000);
                 using var cts = new CancellationTokenSource(closeTimeoutMs);
                 await CloseAsyncCore(new ConsumerCloseOptions(), closeTimeoutMs, cts.Token).ConfigureAwait(false);
             }
@@ -17914,7 +17914,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
         }
 
-        var closeElapsedMs = Stopwatch.GetElapsedTime(disposeStart).TotalMilliseconds;
+        double closeElapsedMs = Stopwatch.GetElapsedTime(disposeStart).TotalMilliseconds;
         LogConsumerCloseCompleted(closeElapsedMs);
 
         CancelActiveConsumeOperations();
@@ -17978,7 +17978,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _connectionScaler.Dispose();
         }
 
-        var retiredConnectionDisposals = _retiredConnectionDisposalTasks.Keys.ToArray();
+        Task[] retiredConnectionDisposals = _retiredConnectionDisposalTasks.Keys.ToArray();
         if (retiredConnectionDisposals.Length > 0)
         {
             try
@@ -18000,26 +18000,26 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _ctsPool.Dispose();
 
         // Clear and dispose any pending fetch data to release pooled memory
-        while (_pendingFetches.TryDequeue(out var pending))
+        while (_pendingFetches.TryDequeue(out PendingFetchData? pending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             pending.Dispose();
         }
 
-        while (_pausedPendingFetches.TryDequeue(out var pausedPending))
+        while (_pausedPendingFetches.TryDequeue(out PendingFetchData? pausedPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             pausedPending.Dispose();
         }
 
-        while (_heldSkippedFetches.TryDequeue(out var heldPending))
+        while (_heldSkippedFetches.TryDequeue(out PendingFetchData? heldPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             heldPending.Dispose();
         }
 
         // Drain and dispose prefetch buffer items
-        while (_prefetchBuffer.TryRead(out var prefetched))
+        while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
             TrackPrefetchedBytes(prefetched, release: true);
             prefetched.Dispose();
@@ -18046,7 +18046,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             await _connectionPool.DisposeAsync().ConfigureAwait(false);
         }
 
-        var disposeElapsedMs = Stopwatch.GetElapsedTime(disposeStart).TotalMilliseconds;
+        double disposeElapsedMs = Stopwatch.GetElapsedTime(disposeStart).TotalMilliseconds;
         LogConsumerDisposed(disposeElapsedMs);
     }
 
@@ -18060,12 +18060,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     internal IEnumerable<Measurement<long>> ObserveConsumerLag()
     {
-        foreach (var (tp, visibleEndOffset) in _lagEndOffsets)
+        foreach ((TopicPartition tp, long visibleEndOffset) in _lagEndOffsets)
         {
             // Use consumed position (ConcurrentDictionary — safe for cross-thread reads).
-            var consumedPosition = _positions.GetValueOrDefault(tp, 0);
+            long consumedPosition = _positions.GetValueOrDefault(tp, 0);
 
-            var lag = Math.Max(0, visibleEndOffset - consumedPosition);
+            long lag = Math.Max(0, visibleEndOffset - consumedPosition);
 
             yield return new Measurement<long>(lag,
                 new System.Diagnostics.TagList

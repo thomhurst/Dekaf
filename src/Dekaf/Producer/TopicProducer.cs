@@ -178,7 +178,7 @@ internal sealed class TopicProducer<TKey, TValue> : ITopicProducer<TKey, TValue>
         }
 
         // Convert TopicProducerMessage to ProducerMessage with embedded topic
-        var producerMessages = messages.Select(m => new ProducerMessage<TKey, TValue>
+        IEnumerable<ProducerMessage<TKey, TValue>> producerMessages = messages.Select(m => new ProducerMessage<TKey, TValue>
         {
             Topic = Topic,
             Key = m.Key,

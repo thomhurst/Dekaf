@@ -17,13 +17,13 @@ internal sealed class BrokerThrottleState(ClientTelemetryMetricCollector? teleme
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int GetRemainingMilliseconds()
     {
-        var throttleUntilMs = Volatile.Read(ref _throttleUntilMs);
+        long throttleUntilMs = Volatile.Read(ref _throttleUntilMs);
         if (throttleUntilMs == 0)
         {
             return 0;
         }
 
-        var remainingMs = throttleUntilMs - MonotonicClock.GetMilliseconds();
+        long remainingMs = throttleUntilMs - MonotonicClock.GetMilliseconds();
         if (remainingMs <= 0)
         {
             Interlocked.CompareExchange(ref _throttleUntilMs, 0, throttleUntilMs);
@@ -38,7 +38,7 @@ internal sealed class BrokerThrottleState(ClientTelemetryMetricCollector? teleme
         CancellationToken cancellationToken,
         CancellationToken connectionShutdownToken)
     {
-        var remainingMs = GetRemainingMilliseconds();
+        int remainingMs = GetRemainingMilliseconds();
         return remainingMs == 0
             ? ValueTask.CompletedTask
             : WaitSlowAsync(remainingMs, cancellationToken, connectionShutdownToken);
@@ -53,10 +53,10 @@ internal sealed class BrokerThrottleState(ClientTelemetryMetricCollector? teleme
             return;
         }
 
-        var observedMaximum = Volatile.Read(ref _maxObservedThrottleTimeMs);
+        int observedMaximum = Volatile.Read(ref _maxObservedThrottleTimeMs);
         while (throttleTimeMs > observedMaximum)
         {
-            var previous = Interlocked.CompareExchange(
+            int previous = Interlocked.CompareExchange(
                 ref _maxObservedThrottleTimeMs,
                 throttleTimeMs,
                 observedMaximum);
@@ -68,15 +68,15 @@ internal sealed class BrokerThrottleState(ClientTelemetryMetricCollector? teleme
             observedMaximum = previous;
         }
 
-        var nowMs = MonotonicClock.GetMilliseconds();
-        var throttleUntilMs = throttleTimeMs >= long.MaxValue - nowMs
+        long nowMs = MonotonicClock.GetMilliseconds();
+        long throttleUntilMs = throttleTimeMs >= long.MaxValue - nowMs
             ? long.MaxValue
             : nowMs + throttleTimeMs;
-        var current = Volatile.Read(ref _throttleUntilMs);
+        long current = Volatile.Read(ref _throttleUntilMs);
 
         while (throttleUntilMs > current)
         {
-            var observed = Interlocked.CompareExchange(
+            long observed = Interlocked.CompareExchange(
                 ref _throttleUntilMs,
                 throttleUntilMs,
                 current);
@@ -96,11 +96,11 @@ internal sealed class BrokerThrottleState(ClientTelemetryMetricCollector? teleme
             return;
         }
 
-        var sourceMaximum = Volatile.Read(ref source._maxObservedThrottleTimeMs);
-        var observedMaximum = Volatile.Read(ref _maxObservedThrottleTimeMs);
+        int sourceMaximum = Volatile.Read(ref source._maxObservedThrottleTimeMs);
+        int observedMaximum = Volatile.Read(ref _maxObservedThrottleTimeMs);
         while (sourceMaximum > observedMaximum)
         {
-            var previous = Interlocked.CompareExchange(
+            int previous = Interlocked.CompareExchange(
                 ref _maxObservedThrottleTimeMs,
                 sourceMaximum,
                 observedMaximum);
@@ -112,11 +112,11 @@ internal sealed class BrokerThrottleState(ClientTelemetryMetricCollector? teleme
             observedMaximum = previous;
         }
 
-        var sourceDeadline = Volatile.Read(ref source._throttleUntilMs);
-        var currentDeadline = Volatile.Read(ref _throttleUntilMs);
+        long sourceDeadline = Volatile.Read(ref source._throttleUntilMs);
+        long currentDeadline = Volatile.Read(ref _throttleUntilMs);
         while (sourceDeadline > currentDeadline)
         {
-            var previous = Interlocked.CompareExchange(
+            long previous = Interlocked.CompareExchange(
                 ref _throttleUntilMs,
                 sourceDeadline,
                 currentDeadline);
@@ -135,7 +135,7 @@ internal sealed class BrokerThrottleState(ClientTelemetryMetricCollector? teleme
         CancellationToken connectionShutdownToken)
     {
         CancellationTokenSource? linkedCts = null;
-        var effectiveToken = cancellationToken;
+        CancellationToken effectiveToken = cancellationToken;
         if (connectionShutdownToken.CanBeCanceled && connectionShutdownToken != cancellationToken)
         {
             if (cancellationToken.CanBeCanceled)
@@ -153,7 +153,7 @@ internal sealed class BrokerThrottleState(ClientTelemetryMetricCollector? teleme
 
         try
         {
-            var delayMs = initialDelayMs;
+            int delayMs = initialDelayMs;
             while (delayMs > 0)
             {
                 await Task.Delay(delayMs, effectiveToken).ConfigureAwait(false);
@@ -249,8 +249,8 @@ internal static class BrokerThrottlePolicy
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool ShouldClientThrottle(ApiKey apiKey, short version)
     {
-        var table = FirstThrottledVersion;
-        var index = (uint)(short)apiKey;
+        ReadOnlySpan<byte> table = FirstThrottledVersion;
+        uint index = (uint)(short)apiKey;
         return index >= (uint)table.Length || version >= table[(int)index];
     }
 }

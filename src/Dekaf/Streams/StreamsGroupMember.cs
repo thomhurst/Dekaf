@@ -212,9 +212,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         ThrowIfNotInitialized();
 
         var partitionsByTopic = new Dictionary<string, List<OffsetCommitRequestPartition>>(StringComparer.Ordinal);
-        foreach (var offset in offsets)
+        foreach (TopicPartitionOffset offset in offsets)
         {
-            if (!partitionsByTopic.TryGetValue(offset.Topic, out var partitions))
+            if (!partitionsByTopic.TryGetValue(offset.Topic, out List<OffsetCommitRequestPartition>? partitions))
             {
                 partitionsByTopic.Add(offset.Topic, partitions = []);
             }
@@ -234,17 +234,17 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         }
 
         var topics = new List<OffsetCommitRequestTopic>(partitionsByTopic.Count);
-        foreach (var entry in partitionsByTopic)
+        foreach (KeyValuePair<string, List<OffsetCommitRequestPartition>> entry in partitionsByTopic)
         {
             topics.Add(new OffsetCommitRequestTopic { Name = entry.Key, Partitions = entry.Value });
         }
 
-        var coordinatorId = Volatile.Read(ref _coordinatorId);
-        for (var attempt = 1; ; attempt++)
+        int coordinatorId = Volatile.Read(ref _coordinatorId);
+        for (int attempt = 1; ; attempt++)
         {
             // Read once per attempt: the generation check and the epoch that is sent come from the same
             // snapshot, so a member fenced after this point sends an epoch the coordinator rejects.
-            var snapshot = _snapshot;
+            StreamsGroupMemberSnapshot snapshot = _snapshot;
             if (!snapshot.IsJoined || snapshot.MemberId is null)
             {
                 throw new GroupException(
@@ -270,11 +270,11 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 }
 
                 OffsetCommitResponse response;
-                using (var lease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken)
+                using (KafkaConnectionLease lease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken)
                            .ConfigureAwait(false))
                 {
                     // Versions below TopicIdVersion address topics by name, which needs no topic-id lookup.
-                    var version = _metadataManager.GetNegotiatedApiVersion(
+                    short version = _metadataManager.GetNegotiatedApiVersion(
                         lease.Connection,
                         ApiKey.OffsetCommit,
                         OffsetCommitRequest.LowestSupportedVersion,
@@ -295,9 +295,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 }
 
                 error = ErrorCode.None;
-                foreach (var topic in response.Topics)
+                foreach (OffsetCommitResponseTopic topic in response.Topics)
                 {
-                    foreach (var partition in topic.Partitions)
+                    foreach (OffsetCommitResponsePartition partition in topic.Partitions)
                     {
                         if (partition.ErrorCode != ErrorCode.None)
                         {
@@ -322,7 +322,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             }
 
             // A stale or fenced epoch means the assignment changed: the caller must not retry these offsets.
-            var retriable = error.IsRetriable()
+            bool retriable = error.IsRetriable()
                 && error is not (ErrorCode.StaleMemberEpoch or ErrorCode.FencedMemberEpoch or ErrorCode.UnknownMemberId);
             if (!retriable || attempt >= MaxOffsetCommitAttempts)
             {
@@ -351,7 +351,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
 
         cancellationToken.ThrowIfCancellationRequested();
         MemberCommand command;
-        var enqueueClose = false;
+        bool enqueueClose = false;
         lock (_commandWriteGate)
         {
             if (Volatile.Read(ref _closeRequested) == 0)
@@ -464,7 +464,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfNotInitialized();
 
-        var backgroundFailure = Volatile.Read(ref _backgroundFailure);
+        Exception? backgroundFailure = Volatile.Read(ref _backgroundFailure);
         if (backgroundFailure is not null && command.Kind != MemberCommandKind.Join)
         {
             throw CreateBackgroundFailureException(backgroundFailure);
@@ -516,7 +516,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         }
         catch (ChannelClosedException)
         {
-            var backgroundFailure = Volatile.Read(ref _backgroundFailure);
+            Exception? backgroundFailure = Volatile.Read(ref _backgroundFailure);
             throw backgroundFailure is null
                 ? new ObjectDisposedException(nameof(StreamsGroupMember))
                 : CreateBackgroundFailureException(backgroundFailure);
@@ -537,7 +537,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                         return;
                     }
 
-                    if (!_commands.Reader.TryRead(out var command))
+                    if (!_commands.Reader.TryRead(out MemberCommand? command))
                     {
                         break;
                     }
@@ -574,7 +574,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                         continue;
                     }
 
-                    var backgroundFailure = Volatile.Read(ref _backgroundFailure);
+                    Exception? backgroundFailure = Volatile.Read(ref _backgroundFailure);
                     if (backgroundFailure is not null && command.Kind != MemberCommandKind.Join)
                     {
                         command.Completion.TrySetException(
@@ -587,7 +587,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                         using var operationCancellation = CancellationTokenSource.CreateLinkedTokenSource(
                             command.CancellationToken,
                             _commandAdmissionCancellation.Token);
-                        var result = await ProcessOperationAsync(command, operationCancellation.Token)
+                        StreamsGroupHeartbeatResult result = await ProcessOperationAsync(command, operationCancellation.Token)
                             .ConfigureAwait(false);
                         command.Completion.TrySetResult(result);
                     }
@@ -605,7 +605,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             Volatile.Write(ref _backgroundFailure, exception);
             _commands.Writer.TryComplete(exception);
             Volatile.Read(ref _closeCommand)?.Completion.TrySetException(exception);
-            while (_commands.Reader.TryRead(out var command))
+            while (_commands.Reader.TryRead(out MemberCommand? command))
             {
                 command.Completion.TrySetException(exception);
             }
@@ -637,7 +637,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
 
         _commands.Writer.TryComplete();
         var disposed = new ObjectDisposedException(nameof(StreamsGroupMember));
-        while (_commands.Reader.TryRead(out var pending))
+        while (_commands.Reader.TryRead(out MemberCommand? pending))
         {
             if (ReferenceEquals(pending, command) || pending.Kind == MemberCommandKind.Heartbeat)
             {
@@ -662,7 +662,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             return;
         }
 
-        var aggregate = task.Exception!;
+        AggregateException aggregate = task.Exception!;
         command.Completion.TrySetException(
             aggregate.InnerExceptions.Count == 1 ? aggregate.InnerException! : aggregate);
     }
@@ -695,23 +695,23 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             throw new InvalidOperationException("The Streams group member has already joined.");
         }
 
-        var previousState = CaptureOperationState();
+        OperationState previousState = CaptureOperationState();
         StreamsGroupHeartbeatResponse response;
         try
         {
             StreamsGroupHeartbeatRequest request;
             // Static and dynamic members both (re)join with epoch 0; the broker matches a static
             // member by its instance id. Epoch -2 is a temporary static leave, so only close sends it.
-            var recoveryRejoins = command.Kind == MemberCommandKind.Join;
+            bool recoveryRejoins = command.Kind == MemberCommandKind.Join;
             switch (command.Kind)
             {
                 case MemberCommandKind.Join:
-                    var initialState = command.Update!;
+                    StreamsGroupMemberUpdate initialState = command.Update!;
                     ApplyUpdate(initialState);
                     request = CreateJoinRequest(initialState.ShutdownApplication);
                     break;
                 case MemberCommandKind.Update:
-                    var update = command.Update!;
+                    StreamsGroupMemberUpdate update = command.Update!;
                     ApplyUpdate(update);
                     recoveryRejoins = update.Topology is not null;
                     request = recoveryRejoins
@@ -747,12 +747,12 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             throw;
         }
 
-        var clearOmittedAssignment = command is
+        bool clearOmittedAssignment = command is
         {
             Kind: MemberCommandKind.Update,
             Update.Topology: not null
         };
-        var result = ApplyResponse(response, createResult: true, clearOmittedAssignment)!;
+        StreamsGroupHeartbeatResult result = ApplyResponse(response, createResult: true, clearOmittedAssignment)!;
         if (command.Kind == MemberCommandKind.Join)
         {
             Volatile.Write(ref _backgroundFailure, null);
@@ -773,8 +773,8 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
 
         try
         {
-            var request = GetOrCreateSteadyRequest();
-            var response = await SendWithRecoveryAsync(request, CancellationToken.None)
+            StreamsGroupHeartbeatRequest request = GetOrCreateSteadyRequest();
+            StreamsGroupHeartbeatResponse response = await SendWithRecoveryAsync(request, CancellationToken.None)
                 .ConfigureAwait(false);
             ApplyResponse(response, createResult: false, clearOmittedAssignment: false);
             Volatile.Write(ref _backgroundFailure, null);
@@ -798,7 +798,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
     {
         // A failed fencing recovery leaves the member unjoined, and heartbeats stop until the
         // next JoinAsync, so the failure must surface instead of being retried silently.
-        var fatal = IsFatalHeartbeatFailure(exception) || _memberEpoch <= 0;
+        bool fatal = IsFatalHeartbeatFailure(exception) || _memberEpoch <= 0;
         if (fatal)
         {
             MarkUnjoined();
@@ -818,7 +818,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             return;
         }
 
-        var current = _topologyDescriptionPublication;
+        TopologyDescriptionPublication? current = _topologyDescriptionPublication;
         if (current is not null && !current.Cancellation.IsCancellationRequested)
         {
             if (!current.Task.IsCompleted)
@@ -850,7 +850,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
 
     private async ValueTask StopTopologyDescriptionPublicationAsync()
     {
-        var publication = _topologyDescriptionPublication;
+        TopologyDescriptionPublication? publication = _topologyDescriptionPublication;
         if (publication is null)
         {
             return;
@@ -881,8 +881,8 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             previous.Cancellation.Dispose();
         }
 
-        var coordinatorId = Volatile.Read(ref _coordinatorId);
-        var failureCount = 0;
+        int coordinatorId = Volatile.Read(ref _coordinatorId);
+        int failureCount = 0;
         while (!cancellationToken.IsCancellationRequested)
         {
             try
@@ -893,17 +893,17 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 }
 
                 StreamsGroupTopologyDescriptionUpdateResponse response;
-                using (var lease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken)
+                using (KafkaConnectionLease lease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken)
                            .ConfigureAwait(false))
                 {
-                    var connection = lease.Connection;
+                    IKafkaConnection connection = lease.Connection;
                     // A coordinator without the API has no plugin to store the description.
                     if (!_metadataManager.HasApiKey(connection, ApiKey.StreamsGroupTopologyDescriptionUpdate))
                     {
                         return;
                     }
 
-                    var version = _metadataManager.GetNegotiatedApiVersion(
+                    short version = _metadataManager.GetNegotiatedApiVersion(
                         connection,
                         ApiKey.StreamsGroupTopologyDescriptionUpdate,
                         StreamsGroupTopologyDescriptionUpdateRequest.LowestSupportedVersion,
@@ -971,9 +971,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             StreamsGroupMembershipOperation.Default => InstanceId is null ? -1 : -2,
             _ => throw new ArgumentOutOfRangeException(nameof(options))
         };
-        var retainMembership = terminalEpoch is null or -2;
-        var heartbeatEpoch = terminalEpoch ?? (options.ShutdownApplication ? _memberEpoch : null);
-        var membershipWasAmbiguous = _ambiguousMembership;
+        bool retainMembership = terminalEpoch is null or -2;
+        int? heartbeatEpoch = terminalEpoch ?? (options.ShutdownApplication ? _memberEpoch : null);
+        bool membershipWasAmbiguous = _ambiguousMembership;
         try
         {
             if (_ambiguousMembership && terminalEpoch is null && options.ShutdownApplication)
@@ -1030,7 +1030,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         {
             _memberEpoch = 0;
             _ambiguousMembership = false;
-            var current = _snapshot;
+            StreamsGroupMemberSnapshot current = _snapshot;
             _snapshot = new StreamsGroupMemberSnapshot
             {
                 MembershipGeneration = _membershipGeneration,
@@ -1056,16 +1056,16 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         bool recoverFencing = true,
         bool trackAmbiguousRequestFailure = false)
     {
-        var fencedRecoveryAttempted = false;
-        var shutdownApplication = request.ShutdownApplication;
-        var unreleasedFailureCount = 0;
+        bool fencedRecoveryAttempted = false;
+        bool shutdownApplication = request.ShutdownApplication;
+        int unreleasedFailureCount = 0;
         long unreleasedStartedAt = -1;
-        var attemptLimit = 5;
-        var fencingObserved = false;
-        var ambiguousCompletionObserved = false;
+        int attemptLimit = 5;
+        bool fencingObserved = false;
+        bool ambiguousCompletionObserved = false;
         try
         {
-            for (var attempt = 0; attempt < attemptLimit; attempt++)
+            for (int attempt = 0; attempt < attemptLimit; attempt++)
             {
                 if (_coordinatorId < 0)
                 {
@@ -1076,9 +1076,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 _requestWriteStarted = false;
                 try
                 {
-                    using var lease = await _connectionPool.LeaseConnectionAsync(_coordinatorId, cancellationToken)
+                    using KafkaConnectionLease lease = await _connectionPool.LeaseConnectionAsync(_coordinatorId, cancellationToken)
                         .ConfigureAwait(false);
-                    var connection = lease.Connection;
+                    IKafkaConnection connection = lease.Connection;
                     if (!_metadataManager.HasApiKey(connection, ApiKey.StreamsGroupHeartbeat))
                     {
                         throw new BrokerVersionException(
@@ -1086,7 +1086,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                             "(KIP-1071). Streams group membership requires Kafka 4.2 or later.");
                     }
 
-                    var version = _metadataManager.GetNegotiatedApiVersion(
+                    short version = _metadataManager.GetNegotiatedApiVersion(
                         connection,
                         ApiKey.StreamsGroupHeartbeat,
                         StreamsGroupHeartbeatRequest.LowestSupportedVersion,
@@ -1177,16 +1177,16 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                         unreleasedStartedAt = Stopwatch.GetTimestamp();
                     }
 
-                    var elapsed = Stopwatch.GetElapsedTime(unreleasedStartedAt);
+                    TimeSpan elapsed = Stopwatch.GetElapsedTime(unreleasedStartedAt);
                     if (elapsed >= _options.RebalanceTimeout)
                     {
                         throw CreateGroupException(response);
                     }
 
-                    var remainingMs = Math.Max(
+                    int remainingMs = Math.Max(
                         1,
                         (int)Math.Ceiling((_options.RebalanceTimeout - elapsed).TotalMilliseconds));
-                    var delayMs = Math.Min(
+                    int delayMs = Math.Min(
                         remainingMs,
                         Math.Max(1, ExponentialRetryBackoff.CalculateDelayMilliseconds(
                             _retryBackoffMs,
@@ -1287,7 +1287,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         _standbyTasks = [];
         _warmupTasks = [];
         _steadyRequestCache.Invalidate();
-        var current = _snapshot;
+        StreamsGroupMemberSnapshot current = _snapshot;
         _snapshot = new StreamsGroupMemberSnapshot
         {
             MembershipGeneration = _membershipGeneration,
@@ -1306,7 +1306,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
 
     private async ValueTask<int> FindCoordinatorAsync(CancellationToken cancellationToken)
     {
-        var brokers = _metadataManager.Metadata.GetBrokers();
+        IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
         if (brokers.Count == 0)
         {
             throw new GroupException(
@@ -1316,20 +1316,20 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         }
 
         var request = new FindCoordinatorRequest { Key = GroupId, KeyType = CoordinatorType.Group };
-        for (var attempt = 0; attempt < 5; attempt++)
+        for (int attempt = 0; attempt < 5; attempt++)
         {
             try
             {
-                var broker = brokers[attempt % brokers.Count];
-                using var lease = await _connectionPool.LeaseConnectionAsync(broker.NodeId, cancellationToken)
+                BrokerNode broker = brokers[attempt % brokers.Count];
+                using KafkaConnectionLease lease = await _connectionPool.LeaseConnectionAsync(broker.NodeId, cancellationToken)
                     .ConfigureAwait(false);
-                var connection = lease.Connection;
-                var version = _metadataManager.GetNegotiatedApiVersion(
+                IKafkaConnection connection = lease.Connection;
+                short version = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     ApiKey.FindCoordinator,
                     FindCoordinatorRequest.LowestSupportedVersion,
                     FindCoordinatorRequest.HighestSupportedVersion);
-                var response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
+                FindCoordinatorResponse response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                     request,
                     version,
                     cancellationToken).ConfigureAwait(false);
@@ -1341,7 +1341,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                     { GroupId = GroupId };
                 }
 
-                var coordinator = response.Coordinators[0];
+                Coordinator coordinator = response.Coordinators[0];
                 if (coordinator.ErrorCode is ErrorCode.CoordinatorNotAvailable
                     or ErrorCode.CoordinatorLoadInProgress)
                 {
@@ -1449,7 +1449,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         bool clearOmittedAssignment)
     {
         _ambiguousMembership = false;
-        var heartbeatRequestChanged = response.MemberEpoch != _memberEpoch
+        bool heartbeatRequestChanged = response.MemberEpoch != _memberEpoch
             || response.EndpointInformationEpoch != _endpointInformationEpoch
             || (!string.IsNullOrEmpty(response.MemberId) && response.MemberId != _memberId);
         if (!string.IsNullOrEmpty(response.MemberId))
@@ -1463,25 +1463,25 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             _heartbeatIntervalMs = response.HeartbeatIntervalMs;
         }
 
-        var current = _snapshot;
-        var fallbackAssignment = clearOmittedAssignment ? EmptyAssignment : current.Assignment;
-        var active = response.ActiveTasks is null
+        StreamsGroupMemberSnapshot current = _snapshot;
+        StreamsGroupAssignment fallbackAssignment = clearOmittedAssignment ? EmptyAssignment : current.Assignment;
+        IReadOnlyList<StreamsGroupTaskSet> active = response.ActiveTasks is null
             ? fallbackAssignment.ActiveTasks
             : MapTaskSets(response.ActiveTasks);
-        var standby = response.StandbyTasks is null
+        IReadOnlyList<StreamsGroupTaskSet> standby = response.StandbyTasks is null
             ? fallbackAssignment.StandbyTasks
             : MapTaskSets(response.StandbyTasks);
-        var warmup = response.WarmupTasks is null
+        IReadOnlyList<StreamsGroupTaskSet> warmup = response.WarmupTasks is null
             ? fallbackAssignment.WarmupTasks
             : MapTaskSets(response.WarmupTasks);
-        var status = response.Status is null ? current.Status : MapStatus(response.Status);
-        var endpoints = response.PartitionsByUserEndpoint is null
+        IReadOnlyList<StreamsGroupStatus> status = response.Status is null ? current.Status : MapStatus(response.Status);
+        IReadOnlyList<StreamsGroupEndpointAssignment> endpoints = response.PartitionsByUserEndpoint is null
             ? current.PartitionsByUserEndpoint
             : MapEndpointAssignments(response.PartitionsByUserEndpoint);
-        var heartbeatInterval = response.HeartbeatIntervalMs > 0
+        TimeSpan heartbeatInterval = response.HeartbeatIntervalMs > 0
             ? TimeSpan.FromMilliseconds(response.HeartbeatIntervalMs)
             : current.HeartbeatInterval;
-        var taskOffsetInterval = response.TaskOffsetIntervalMs > 0
+        TimeSpan taskOffsetInterval = response.TaskOffsetIntervalMs > 0
             ? TimeSpan.FromMilliseconds(response.TaskOffsetIntervalMs)
             : current.TaskOffsetInterval;
 
@@ -1491,11 +1491,11 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             _steadyRequestCache.Invalidate();
         }
 
-        var assignmentReturned = response.ActiveTasks is not null
+        bool assignmentReturned = response.ActiveTasks is not null
             || response.StandbyTasks is not null
             || response.WarmupTasks is not null;
-        var assignmentChanged = clearOmittedAssignment || assignmentReturned;
-        var assignment = current.Assignment;
+        bool assignmentChanged = clearOmittedAssignment || assignmentReturned;
+        StreamsGroupAssignment assignment = current.Assignment;
         if (clearOmittedAssignment && !assignmentReturned)
         {
             assignment = EmptyAssignment;
@@ -1510,7 +1510,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             };
         }
 
-        var snapshotChanged = current.IsJoined != (response.MemberEpoch > 0)
+        bool snapshotChanged = current.IsJoined != (response.MemberEpoch > 0)
             || current.MemberId != _memberId
             || current.MemberEpoch != response.MemberEpoch
             || assignmentChanged
@@ -1818,9 +1818,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
     private static StreamsGroupHeartbeatTopology MapTopology(StreamsGroupTopology source)
     {
         var subtopologies = new StreamsGroupHeartbeatSubtopology[source.Subtopologies.Count];
-        for (var i = 0; i < subtopologies.Length; i++)
+        for (int i = 0; i < subtopologies.Length; i++)
         {
-            var item = source.Subtopologies[i];
+            StreamsGroupSubtopology item = source.Subtopologies[i];
             subtopologies[i] = new StreamsGroupHeartbeatSubtopology
             {
                 SubtopologyId = item.SubtopologyId,
@@ -1840,11 +1840,11 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         Admin.StreamsGroupTopologyDescription source)
     {
         var subtopologies = new StreamsTopologyDescriptionSubtopologyData[source.Subtopologies.Count];
-        for (var i = 0; i < subtopologies.Length; i++)
+        for (int i = 0; i < subtopologies.Length; i++)
         {
-            var item = source.Subtopologies[i];
+            Admin.StreamsGroupTopologyDescriptionSubtopology item = source.Subtopologies[i];
             var nodes = new StreamsTopologyDescriptionNodeData[item.Nodes.Count];
-            for (var j = 0; j < nodes.Length; j++)
+            for (int j = 0; j < nodes.Length; j++)
             {
                 nodes[j] = MapTopologyNode(item.Nodes[j]);
             }
@@ -1857,9 +1857,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         }
 
         var globalStores = new StreamsTopologyDescriptionGlobalStoreData[source.GlobalStores.Count];
-        for (var i = 0; i < globalStores.Length; i++)
+        for (int i = 0; i < globalStores.Length; i++)
         {
-            var item = source.GlobalStores[i];
+            Admin.StreamsGroupGlobalStore item = source.GlobalStores[i];
             globalStores[i] = new StreamsTopologyDescriptionGlobalStoreData
             {
                 Source = MapTopologyNode(item.Source),
@@ -1886,9 +1886,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
     private static StreamsGroupHeartbeatTopicInfo[] MapTopicInfo(IReadOnlyList<StreamsGroupTopicInfo> source)
     {
         var result = new StreamsGroupHeartbeatTopicInfo[source.Count];
-        for (var i = 0; i < result.Length; i++)
+        for (int i = 0; i < result.Length; i++)
         {
-            var item = source[i];
+            StreamsGroupTopicInfo item = source[i];
             result[i] = new StreamsGroupHeartbeatTopicInfo
             {
                 Name = item.Name,
@@ -1905,9 +1905,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         IReadOnlyList<StreamsGroupCopartitionGroup> source)
     {
         var result = new StreamsGroupHeartbeatCopartitionGroup[source.Count];
-        for (var i = 0; i < result.Length; i++)
+        for (int i = 0; i < result.Length; i++)
         {
-            var item = source[i];
+            StreamsGroupCopartitionGroup item = source[i];
             result[i] = new StreamsGroupHeartbeatCopartitionGroup
             {
                 SourceTopics = Copy(item.SourceTopics),
@@ -1922,9 +1922,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
     private static StreamsGroupHeartbeatTaskIds[] MapTaskSets(IReadOnlyList<StreamsGroupTaskSet> source)
     {
         var result = new StreamsGroupHeartbeatTaskIds[source.Count];
-        for (var i = 0; i < result.Length; i++)
+        for (int i = 0; i < result.Length; i++)
         {
-            var item = source[i];
+            StreamsGroupTaskSet item = source[i];
             result[i] = new StreamsGroupHeartbeatTaskIds
             {
                 SubtopologyId = item.SubtopologyId,
@@ -1938,9 +1938,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
     private static StreamsGroupTaskSet[] MapTaskSets(IReadOnlyList<StreamsGroupHeartbeatTaskIds> source)
     {
         var result = new StreamsGroupTaskSet[source.Count];
-        for (var i = 0; i < result.Length; i++)
+        for (int i = 0; i < result.Length; i++)
         {
-            var item = source[i];
+            StreamsGroupHeartbeatTaskIds item = source[i];
             result[i] = new StreamsGroupTaskSet
             {
                 SubtopologyId = item.SubtopologyId,
@@ -1955,9 +1955,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         IReadOnlyList<StreamsGroupTaskOffset> source)
     {
         var result = new StreamsGroupHeartbeatTaskOffset[source.Count];
-        for (var i = 0; i < result.Length; i++)
+        for (int i = 0; i < result.Length; i++)
         {
-            var item = source[i];
+            StreamsGroupTaskOffset item = source[i];
             result[i] = new StreamsGroupHeartbeatTaskOffset
             {
                 SubtopologyId = item.SubtopologyId,
@@ -1972,9 +1972,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
     private static StreamsGroupHeartbeatKeyValue[] MapKeyValues(IReadOnlyList<StreamsGroupKeyValue> source)
     {
         var result = new StreamsGroupHeartbeatKeyValue[source.Count];
-        for (var i = 0; i < result.Length; i++)
+        for (int i = 0; i < result.Length; i++)
         {
-            var item = source[i];
+            StreamsGroupKeyValue item = source[i];
             result[i] = new StreamsGroupHeartbeatKeyValue { Key = item.Key, Value = item.Value };
         }
 
@@ -1993,9 +1993,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
     private static StreamsGroupStatus[] MapStatus(IReadOnlyList<StreamsGroupHeartbeatStatus> source)
     {
         var result = new StreamsGroupStatus[source.Count];
-        for (var i = 0; i < result.Length; i++)
+        for (int i = 0; i < result.Length; i++)
         {
-            var item = source[i];
+            StreamsGroupHeartbeatStatus item = source[i];
             result[i] = new StreamsGroupStatus
             {
                 StatusCode = item.StatusCode,
@@ -2010,9 +2010,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         IReadOnlyList<StreamsGroupHeartbeatEndpointPartitions> source)
     {
         var result = new StreamsGroupEndpointAssignment[source.Count];
-        for (var i = 0; i < result.Length; i++)
+        for (int i = 0; i < result.Length; i++)
         {
-            var item = source[i];
+            StreamsGroupHeartbeatEndpointPartitions item = source[i];
             result[i] = new StreamsGroupEndpointAssignment
             {
                 UserEndpoint = new StreamsGroupEndpoint
@@ -2032,9 +2032,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         IReadOnlyList<StreamsGroupHeartbeatTopicPartitions> source)
     {
         var result = new StreamsGroupTopicPartitions[source.Count];
-        for (var i = 0; i < result.Length; i++)
+        for (int i = 0; i < result.Length; i++)
         {
-            var item = source[i];
+            StreamsGroupHeartbeatTopicPartitions item = source[i];
             result[i] = new StreamsGroupTopicPartitions
             {
                 Topic = item.Topic,
@@ -2053,7 +2053,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         }
 
         var result = new T[source.Count];
-        for (var i = 0; i < result.Length; i++)
+        for (int i = 0; i < result.Length; i++)
         {
             result[i] = source[i];
         }

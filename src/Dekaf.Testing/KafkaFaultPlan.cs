@@ -512,9 +512,9 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
 
         if (!TryConsumeFirstMatchingEntry(
                 operationScope,
-                out var entry,
-                out var observation,
-                out var observer))
+                out FaultEntry entry,
+                out KafkaFaultObservation observation,
+                out Action<KafkaFaultObservation>? observer))
         {
             return ValueTask.CompletedTask;
         }
@@ -529,7 +529,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        for (var i = 0; i < operationScopes.Length; i++)
+        for (int i = 0; i < operationScopes.Length; i++)
         {
             operationScopes[i].Validate();
         }
@@ -539,12 +539,12 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
         Action<KafkaFaultObservation>? observer = null;
         lock (_gate)
         {
-            for (var entryIndex = 0; entryIndex < _entries.Count && entry is null; entryIndex++)
+            for (int entryIndex = 0; entryIndex < _entries.Count && entry is null; entryIndex++)
             {
-                var candidate = _entries[entryIndex];
-                for (var scopeIndex = 0; scopeIndex < operationScopes.Length; scopeIndex++)
+                FaultEntry candidate = _entries[entryIndex];
+                for (int scopeIndex = 0; scopeIndex < operationScopes.Length; scopeIndex++)
                 {
-                    var operationScope = operationScopes[scopeIndex];
+                    KafkaFaultScope operationScope = operationScopes[scopeIndex];
                     if (!candidate.Scope.Matches(operationScope))
                     {
                         continue;
@@ -577,12 +577,12 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
     public int Clear(KafkaFaultScope scope)
     {
         scope.Validate();
-        var removed = 0;
+        int removed = 0;
         lock (_gate)
         {
-            for (var i = _entries.Count - 1; i >= 0; i--)
+            for (int i = _entries.Count - 1; i >= 0; i--)
             {
-                var entry = _entries[i];
+                FaultEntry entry = _entries[i];
                 if (!entry.Scope.EqualsExactly(scope))
                 {
                     continue;
@@ -616,8 +616,8 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
     {
         lock (_gate)
         {
-            var removed = _entries.Count;
-            for (var i = 0; i < _entries.Count; i++)
+            int removed = _entries.Count;
+            for (int i = 0; i < _entries.Count; i++)
             {
                 _entries[i].Barrier?.ClearBeforeEntry();
             }
@@ -647,13 +647,13 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 break;
             case KafkaFaultOperation.ShareConsume:
             case KafkaFaultOperation.ShareAcknowledge:
-                var index = Volatile.Read(ref _shareFaultIndex);
+                ShareFaultIndex index = Volatile.Read(ref _shareFaultIndex);
                 if (ReferenceEquals(index, ShareFaultIndex.Empty))
                 {
                     index = new ShareFaultIndex();
                 }
 
-                index = index.Add(scope, out var addedEligibility);
+                index = index.Add(scope, out bool addedEligibility);
                 if (addedEligibility)
                 {
                     Volatile.Write(ref _shareFaultIndex, index);
@@ -674,7 +674,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 break;
             case KafkaFaultOperation.ShareConsume:
             case KafkaFaultOperation.ShareAcknowledge:
-                var index = Volatile.Read(ref _shareFaultIndex);
+                ShareFaultIndex index = Volatile.Read(ref _shareFaultIndex);
                 if (ReferenceEquals(index, ShareFaultIndex.Empty) || !index.Remove(scope))
                 {
                     break;
@@ -695,9 +695,9 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
     {
         var produceScopes = new ProduceScopeBuilder();
         var transactionProduceScopes = new ProduceScopeBuilder();
-        for (var entryIndex = 0; entryIndex < _entries.Count; entryIndex++)
+        for (int entryIndex = 0; entryIndex < _entries.Count; entryIndex++)
         {
-            var scope = _entries[entryIndex].Scope;
+            KafkaFaultScope scope = _entries[entryIndex].Scope;
 
             switch (scope.Operation)
             {
@@ -718,7 +718,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             }
         }
 
-        var produceFaultIndex = produceScopes.HasScopes || transactionProduceScopes.HasScopes
+        ProduceFaultIndex produceFaultIndex = produceScopes.HasScopes || transactionProduceScopes.HasScopes
             ? new ProduceFaultIndex(
                 produceScopes.AllTopics,
                 produceScopes.SingleTopic,
@@ -828,8 +828,8 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
 
         public ShareFaultIndex Add(KafkaFaultScope scope, out bool eligibilityChanged)
         {
-            var scopes = GetScopes(scope.Operation);
-            var updatedScopes = scopes.Add(scope, out eligibilityChanged);
+            ShareScopeIndex scopes = GetScopes(scope.Operation);
+            ShareScopeIndex updatedScopes = scopes.Add(scope, out eligibilityChanged);
             if (ReferenceEquals(scopes, updatedScopes))
             {
                 return this;
@@ -933,9 +933,9 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 return this;
             }
 
-            if (TryGetCounter(scope, out var counter))
+            if (TryGetCounter(scope, out ScopeCounter counter))
             {
-                var count = Volatile.Read(ref counter.Count);
+                int count = Volatile.Read(ref counter.Count);
                 eligibilityChanged = count == 0;
                 Volatile.Write(ref counter.Count, count + 1);
                 if (eligibilityChanged)
@@ -966,12 +966,12 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 return true;
             }
 
-            if (!TryGetCounter(scope, out var counter))
+            if (!TryGetCounter(scope, out ScopeCounter counter))
             {
                 return false;
             }
 
-            var count = Volatile.Read(ref counter.Count) - 1;
+            int count = Volatile.Read(ref counter.Count) - 1;
             Volatile.Write(ref counter.Count, count);
             if (count != 0)
             {
@@ -990,7 +990,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 return false;
             }
 
-            foreach (var partition in assignment)
+            foreach (TopicPartition partition in assignment)
             {
                 if (Matches(partition.Topic, partition.Partition, groupId))
                 {
@@ -1104,7 +1104,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             where TKey : notnull
         {
             return counts is not null &&
-               counts.TryGetValue(key, out var counter) &&
+               counts.TryGetValue(key, out ScopeCounter? counter) &&
                Volatile.Read(ref counter.Count) != 0;
         }
 
@@ -1114,7 +1114,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             out ScopeCounter counter)
             where TKey : notnull
         {
-            if (counts is not null && counts.TryGetValue(key, out var existing))
+            if (counts is not null && counts.TryGetValue(key, out ScopeCounter? existing))
             {
                 counter = existing;
                 return true;
@@ -1187,9 +1187,9 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
         var operationScope = new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: groupId);
         if (!TryConsumeFirstMatchingEntry(
                 operationScope,
-                out var entry,
-                out var observation,
-                out var observer))
+                out FaultEntry entry,
+                out KafkaFaultObservation observation,
+                out Action<KafkaFaultObservation>? observer))
         {
             application = ValueTask.CompletedTask;
             return false;
@@ -1211,9 +1211,9 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
         var operationScope = new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: groupId);
         lock (_gate)
         {
-            for (var entryIndex = 0; entryIndex < _entries.Count; entryIndex++)
+            for (int entryIndex = 0; entryIndex < _entries.Count; entryIndex++)
             {
-                var scope = _entries[entryIndex].Scope;
+                KafkaFaultScope scope = _entries[entryIndex].Scope;
                 if (scope.Operation != KafkaFaultOperation.Commit ||
                     scope.GroupId is not null && scope.GroupId != groupId)
                 {
@@ -1257,18 +1257,18 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
         Action<KafkaFaultObservation>? observer = null;
         lock (_gate)
         {
-            for (var entryIndex = 0; entryIndex < _entries.Count && entry is null; entryIndex++)
+            for (int entryIndex = 0; entryIndex < _entries.Count && entry is null; entryIndex++)
             {
-                var candidate = _entries[entryIndex];
+                FaultEntry candidate = _entries[entryIndex];
                 if (candidate.Scope.Operation != KafkaFaultOperation.Commit ||
                     candidate.Scope.GroupId is not null && candidate.Scope.GroupId != groupId)
                 {
                     continue;
                 }
 
-                for (var offsetIndex = 0; offsetIndex < offsets.Count; offsetIndex++)
+                for (int offsetIndex = 0; offsetIndex < offsets.Count; offsetIndex++)
                 {
-                    var offset = offsets[offsetIndex];
+                    TopicPartitionOffset offset = offsets[offsetIndex];
                     var operationScope = new KafkaFaultScope(
                         KafkaFaultOperation.Commit,
                         offset.Topic,
@@ -1307,7 +1307,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
         bool includeCommit,
         out long scopeVersion)
     {
-        var index = Volatile.Read(ref _scopeIndex);
+        FaultScopeIndex index = Volatile.Read(ref _scopeIndex);
         scopeVersion = index.Version;
         return index.HasPotentialMatch(KafkaFaultOperation.Fetch, groupId, activeResources) ||
                index.HasPotentialMatch(KafkaFaultOperation.Consume, groupId, activeResources) ||
@@ -1317,7 +1317,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
 
     private void PublishScopeIndexUnderLock()
     {
-        var version = unchecked(Volatile.Read(ref _scopeIndex).Version + 1);
+        long version = unchecked(Volatile.Read(ref _scopeIndex).Version + 1);
         Volatile.Write(ref _scopeIndex, new FaultScopeIndex(_entries, version));
     }
 
@@ -1364,7 +1364,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
     {
         lock (_gate)
         {
-            for (var entryIndex = 0; entryIndex < _entries.Count; entryIndex++)
+            for (int entryIndex = 0; entryIndex < _entries.Count; entryIndex++)
             {
                 if (!_entries[entryIndex].Scope.Matches(operationScope))
                 {
@@ -1424,9 +1424,9 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             _operationGroups = new HashSet<OperationGroupKey>(entries.Count);
             _scopes = new HashSet<ScopeKey>(entries.Count);
             _orderedScopes = new ScopeKey[entries.Count];
-            for (var index = 0; index < entries.Count; index++)
+            for (int index = 0; index < entries.Count; index++)
             {
-                var scope = entries[index].Scope;
+                KafkaFaultScope scope = entries[index].Scope;
                 _operations |= 1UL << (int)scope.Operation;
                 _operationGroups.Add(new OperationGroupKey(scope.Operation, scope.GroupId));
                 var key = new ScopeKey(
@@ -1466,7 +1466,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 return false;
             }
 
-            foreach (var scope in _scopes)
+            foreach (ScopeKey scope in _scopes)
             {
                 if (scope.Operation != operation ||
                     scope.GroupId is not null && scope.GroupId != groupId)
@@ -1479,7 +1479,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                     return true;
                 }
 
-                foreach (var assigned in assignment)
+                foreach (TopicPartition assigned in assignment)
                 {
                     if ((scope.Topic is null || scope.Topic == assigned.Topic) &&
                         (scope.Partition is null || scope.Partition == assigned.Partition))
@@ -1499,7 +1499,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 return false;
             }
 
-            for (var selectors = 0; selectors < 8; selectors++)
+            for (int selectors = 0; selectors < 8; selectors++)
             {
                 var key = new ScopeKey(
                     operationScope.Operation,
@@ -1519,12 +1519,12 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             ReadOnlySpan<KafkaFaultScope> operationScopes,
             out KafkaFaultScope operationScope)
         {
-            for (var scopeIndex = 0; scopeIndex < _orderedScopes.Length; scopeIndex++)
+            for (int scopeIndex = 0; scopeIndex < _orderedScopes.Length; scopeIndex++)
             {
-                var ruleScope = _orderedScopes[scopeIndex];
-                for (var operationIndex = 0; operationIndex < operationScopes.Length; operationIndex++)
+                ScopeKey ruleScope = _orderedScopes[scopeIndex];
+                for (int operationIndex = 0; operationIndex < operationScopes.Length; operationIndex++)
                 {
-                    var candidate = operationScopes[operationIndex];
+                    KafkaFaultScope candidate = operationScopes[operationIndex];
                     if (!Matches(ruleScope, candidate))
                     {
                         continue;

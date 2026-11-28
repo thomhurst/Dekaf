@@ -63,7 +63,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             return;
         }
 
-        foreach (var list in _pollPartitionGroups!.Values)
+        foreach (List<TopicPartition> list in _pollPartitionGroups!.Values)
         {
             list.Clear();
             _sparePartitionGroups.Add(list);
@@ -94,18 +94,18 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         _bufferedAssignment = assignment;
         // Assignment changes are infrequent. Release undisclosed ranges before the
         // next fetch, whose inline acknowledgements only cover assigned partitions.
-        var released = _pendingFetches is not null && ReleasePendingFetchAcquisitions(assignment);
+        bool released = _pendingFetches is not null && ReleasePendingFetchAcquisitions(assignment);
         if (_bufferedPartitions is null)
         {
             return released;
         }
 
-        var retainedCount = 0;
-        for (var index = _bufferedPartitionIndex; index < _bufferedPartitions.Count; index++)
+        int retainedCount = 0;
+        for (int index = _bufferedPartitionIndex; index < _bufferedPartitions.Count; index++)
         {
-            var partition = _bufferedPartitions[index];
-            var firstRecord = index == _bufferedPartitionIndex ? _bufferedRecordIndex : partition.FirstRecord;
-            var record = partition.Records[firstRecord];
+            BufferedSharePartition partition = _bufferedPartitions[index];
+            int firstRecord = index == _bufferedPartitionIndex ? _bufferedRecordIndex : partition.FirstRecord;
+            ShareConsumeResult<TKey, TValue> record = partition.Records[firstRecord];
             if (assignment.Contains(new TopicPartition(record.Topic, record.Partition)))
             {
                 _bufferedPartitions[retainedCount++] = partition with { FirstRecord = firstRecord };
@@ -136,11 +136,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         while (_pendingFetches is not null && !cancellationToken.IsCancellationRequested)
         {
             // Bookkeeping awaited every task before transferring these response frames.
-            var pendingFetches = _pendingFetches;
-            var fetch = pendingFetches[_pendingBrokerIndex].GetAwaiter().GetResult();
-            var topic = fetch.Response!.Responses[_pendingTopicIndex];
-            var partition = topic.Partitions[_pendingPartitionIndex];
-            var topicInfo = _metadataManager.Metadata.GetTopic(topic.TopicId);
+            List<Task<ShareFetchBrokerResult>> pendingFetches = _pendingFetches;
+            ShareFetchBrokerResult fetch = pendingFetches[_pendingBrokerIndex].GetAwaiter().GetResult();
+            ShareFetchResponseTopic topic = fetch.Response!.Responses[_pendingTopicIndex];
+            ShareFetchResponsePartition partition = topic.Partitions[_pendingPartitionIndex];
+            TopicInfo? topicInfo = _metadataManager.Metadata.GetTopic(topic.TopicId);
             if (topicInfo is null || !assignment.Contains(new TopicPartition(topicInfo.Name, partition.PartitionIndex)))
             {
                 AdvancePendingPartition();
@@ -149,8 +149,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             // CompletePollFetch already handled partition errors once per response.
             if (partition.ErrorCode == ErrorCode.None && !partition.RecordBytes.IsEmpty && partition.AcquiredRecords.Count != 0)
             {
-                var firstOwner = _polledBatchOwners.Count;
-                var rawBytesBeforeParsing = _rawBuffer?.WrittenCount ?? 0;
+                int firstOwner = _polledBatchOwners.Count;
+                int rawBytesBeforeParsing = _rawBuffer?.WrittenCount ?? 0;
                 List<ShareConsumeResult<TKey, TValue>> parsed;
                 _activeTelemetryFetch = ShareMetrics?.GetFetchSample(fetch.BrokerId);
                 ShareMetrics?.BeginPollWait();
@@ -210,7 +210,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             else if (partition.AcquiredRecords.Count != 0)
             {
                 // Acquired offsets without record bytes have no data record to deliver.
-                var rangeIndex = 0;
+                int rangeIndex = 0;
                 TrackAcquiredGaps(new TopicPartition(topicInfo.Name, partition.PartitionIndex),
                     partition.AcquiredRecords, ref rangeIndex, partition.AcquiredRecords[0].FirstOffset,
                     partition.AcquiredRecords[partition.AcquiredRecords.Count - 1].LastOffset);
@@ -224,7 +224,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     private List<ShareConsumeResult<TKey, TValue>> TakeBufferedRecordList()
     {
-        var records = _spareBufferedRecords;
+        List<ShareConsumeResult<TKey, TValue>>? records = _spareBufferedRecords;
         _spareBufferedRecords = null;
         return records ?? [];
     }
@@ -244,12 +244,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private List<ShareConsumeResult<TKey, TValue>> ParseBufferedPartition(
         TopicInfo topicInfo, ShareFetchResponsePartition partition, int maxRecords)
     {
-        var parsed = TakeBufferedRecordList();
-        var firstOwner = _polledBatchOwners.Count;
-        var pendingFetches = _pendingFetches!;
-        var parserState = TakePendingParserState();
-        var checkpoint = CreateParserCheckpoint(in parserState);
-        var completed = false;
+        List<ShareConsumeResult<TKey, TValue>> parsed = TakeBufferedRecordList();
+        int firstOwner = _polledBatchOwners.Count;
+        List<Task<ShareFetchBrokerResult>> pendingFetches = _pendingFetches!;
+        DeserializerPreparationParserState parserState = TakePendingParserState();
+        DeserializerPreparationParserState checkpoint = CreateParserCheckpoint(in parserState);
+        bool completed = false;
         try
         {
             ParsePartitionRecordsCore(topicInfo, partition, maxRecords, parsed, ref parserState);
@@ -270,22 +270,22 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private async ValueTask<List<ShareConsumeResult<TKey, TValue>>> ParseBufferedPartitionWithPreparationAsync(
         TopicInfo topicInfo, ShareFetchResponsePartition partition, int maxRecords, CancellationToken cancellationToken)
     {
-        var parsed = TakeBufferedRecordList();
-        var firstUndisclosedOwner = _polledBatchOwners.Count;
-        var pendingFetches = _pendingFetches!;
-        var parserState = TakePendingParserState();
-        var checkpoint = CreateParserCheckpoint(in parserState);
-        var completed = false;
-        var hasRetainedKey = false;
+        List<ShareConsumeResult<TKey, TValue>> parsed = TakeBufferedRecordList();
+        int firstUndisclosedOwner = _polledBatchOwners.Count;
+        List<Task<ShareFetchBrokerResult>> pendingFetches = _pendingFetches!;
+        DeserializerPreparationParserState parserState = TakePendingParserState();
+        DeserializerPreparationParserState checkpoint = CreateParserCheckpoint(in parserState);
+        bool completed = false;
+        bool hasRetainedKey = false;
         TKey? retainedKey = default;
         long? previousPreparationOffset = null;
         var previousPreparationComponent = default(SerializationComponent);
-        var preparationAttempts = 0;
+        int preparationAttempts = 0;
         try
         {
             while (true)
             {
-                var pendingPreparation = ParsePartitionRecordsWithPreparation(
+                PendingDeserializerPreparation? pendingPreparation = ParsePartitionRecordsWithPreparation(
                     topicInfo,
                     partition,
                     maxRecords,
@@ -339,7 +339,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     private DeserializerPreparationParserState TakePendingParserState()
     {
-        var parserState = _pendingParserState;
+        DeserializerPreparationParserState parserState = _pendingParserState;
         _pendingParserState = default;
         if (parserState.CurrentOwner is { } owner)
         {
@@ -393,7 +393,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     {
         if (_rawRecords is not null)
         {
-            foreach (var record in parsed)
+            foreach (ShareConsumeResult<TKey, TValue> record in parsed)
             {
                 _rawRecords.Remove(new TopicPartitionOffset(record.Topic, record.Partition, record.Offset));
             }
@@ -420,7 +420,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     {
         while (_pendingFetches is not null && _pendingBrokerIndex < _pendingFetches.Count)
         {
-            var response = _pendingFetches[_pendingBrokerIndex].GetAwaiter().GetResult().Response;
+            ShareFetchResponse? response = _pendingFetches[_pendingBrokerIndex].GetAwaiter().GetResult().Response;
             if (response is not null && response.ErrorCode == ErrorCode.None)
             {
                 while (_pendingTopicIndex < response.Responses.Count)
@@ -452,13 +452,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             return;
         }
 
-        for (var index = _bufferedPartitionIndex; index < _bufferedPartitions.Count && remaining > 0; index++)
+        for (int index = _bufferedPartitionIndex; index < _bufferedPartitions.Count && remaining > 0; index++)
         {
-            var partition = _bufferedPartitions[index];
-            var firstRecord = index == _bufferedPartitionIndex ? _bufferedRecordIndex : partition.FirstRecord;
-            for (var recordIndex = firstRecord; recordIndex < partition.Records.Count && remaining > 0; recordIndex++)
+            BufferedSharePartition partition = _bufferedPartitions[index];
+            int firstRecord = index == _bufferedPartitionIndex ? _bufferedRecordIndex : partition.FirstRecord;
+            for (int recordIndex = firstRecord; recordIndex < partition.Records.Count && remaining > 0; recordIndex++)
             {
-                var record = partition.Records[recordIndex];
+                ShareConsumeResult<TKey, TValue> record = partition.Records[recordIndex];
                 RemoveRenewedRecord(record.Topic, record.Partition, record.Offset);
                 remaining--;
             }
@@ -468,14 +468,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private void BufferPartitionRecords(List<ShareConsumeResult<TKey, TValue>> records,
         int firstOwner, long receivedTimestamp)
     {
-        var ownerCount = _polledBatchOwners.Count - firstOwner;
-        var firstBufferedOwner = _bufferedBatchOwners?.Count ?? 0;
+        int ownerCount = _polledBatchOwners.Count - firstOwner;
+        int firstBufferedOwner = _bufferedBatchOwners?.Count ?? 0;
         if (ownerCount > 0)
         {
-            var owners = _bufferedBatchOwners ??= [];
-            for (var index = 0; index < ownerCount; index++)
+            List<ShareRecordBatchOwner> owners = _bufferedBatchOwners ??= [];
+            for (int index = 0; index < ownerCount; index++)
             {
-                var owner = _polledBatchOwners[firstOwner + index];
+                ShareRecordBatchOwner owner = _polledBatchOwners[firstOwner + index];
                 owner.Retain();
                 owners.Add(owner);
             }
@@ -490,12 +490,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     {
         if (_bufferedPartitions is { Count: > 0 })
         {
-            var partition = _bufferedPartitions[_bufferedPartitionIndex];
-            var recordIndex = Math.Max(_bufferedRecordIndex, partition.FirstRecord);
+            BufferedSharePartition partition = _bufferedPartitions[_bufferedPartitionIndex];
+            int recordIndex = Math.Max(_bufferedRecordIndex, partition.FirstRecord);
             result = partition.Records[recordIndex];
             if (partition.CreatedScopeId != _recordBatchScopeId)
             {
-                var owner = result.RetainedBatchOwner;
+                ShareRecordBatchOwner? owner = result.RetainedBatchOwner;
                 if (owner is { Generation: 0 } && pinnedOwner is not null && pinnedOwner.SharesStorageWith(owner))
                 {
                     owner = pinnedOwner;
@@ -574,7 +574,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             }
             else
             {
-                foreach (var task in _pendingFetches)
+                foreach (Task<ShareFetchBrokerResult> task in _pendingFetches)
                 {
                     task.GetAwaiter().GetResult().Response?.Dispose();
                 }
@@ -593,12 +593,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             return;
         }
 
-        for (var index = _bufferedPartitionIndex; index < _bufferedPartitions.Count; index++)
+        for (int index = _bufferedPartitionIndex; index < _bufferedPartitions.Count; index++)
         {
-            var partition = _bufferedPartitions[index];
+            BufferedSharePartition partition = _bufferedPartitions[index];
             if (releaseAcquisitions)
             {
-                var firstRecord = index == _bufferedPartitionIndex
+                int firstRecord = index == _bufferedPartitionIndex
                     ? Math.Max(_bufferedRecordIndex, partition.FirstRecord) : partition.FirstRecord;
                 ReleaseBufferedAcquisitions(partition, firstRecord);
             }
@@ -620,7 +620,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             return;
         }
 
-        foreach (var task in _deferredFetchDisposal)
+        foreach (Task<ShareFetchBrokerResult> task in _deferredFetchDisposal)
         {
             task.GetAwaiter().GetResult().Response?.Dispose();
         }
@@ -630,30 +630,30 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     private bool ReleasePendingFetchAcquisitions(TopicPartitionSet? retainedAssignment = null)
     {
-        var released = false;
-        for (var brokerIndex = _pendingBrokerIndex; brokerIndex < _pendingFetches!.Count; brokerIndex++)
+        bool released = false;
+        for (int brokerIndex = _pendingBrokerIndex; brokerIndex < _pendingFetches!.Count; brokerIndex++)
         {
-            var response = _pendingFetches[brokerIndex].GetAwaiter().GetResult().Response;
+            ShareFetchResponse? response = _pendingFetches[brokerIndex].GetAwaiter().GetResult().Response;
             if (response is null || response.ErrorCode != ErrorCode.None)
             {
                 continue;
             }
 
-            var firstTopic = brokerIndex == _pendingBrokerIndex ? _pendingTopicIndex : 0;
-            for (var topicIndex = firstTopic; topicIndex < response.Responses.Count; topicIndex++)
+            int firstTopic = brokerIndex == _pendingBrokerIndex ? _pendingTopicIndex : 0;
+            for (int topicIndex = firstTopic; topicIndex < response.Responses.Count; topicIndex++)
             {
-                var topic = response.Responses[topicIndex];
-                var topicInfo = _metadataManager.Metadata.GetTopic(topic.TopicId);
+                ShareFetchResponseTopic topic = response.Responses[topicIndex];
+                TopicInfo? topicInfo = _metadataManager.Metadata.GetTopic(topic.TopicId);
                 if (topicInfo is null)
                 {
                     continue;
                 }
 
-                var firstPartition = brokerIndex == _pendingBrokerIndex && topicIndex == _pendingTopicIndex
+                int firstPartition = brokerIndex == _pendingBrokerIndex && topicIndex == _pendingTopicIndex
                     ? _pendingPartitionIndex : 0;
-                for (var partitionIndex = firstPartition; partitionIndex < topic.Partitions.Count; partitionIndex++)
+                for (int partitionIndex = firstPartition; partitionIndex < topic.Partitions.Count; partitionIndex++)
                 {
-                    var partition = topic.Partitions[partitionIndex];
+                    ShareFetchResponsePartition partition = topic.Partitions[partitionIndex];
                     if (partition.ErrorCode != ErrorCode.None)
                     {
                         continue;
@@ -665,10 +665,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                         continue;
                     }
 
-                    for (var rangeIndex = 0; rangeIndex < partition.AcquiredRecords.Count; rangeIndex++)
+                    for (int rangeIndex = 0; rangeIndex < partition.AcquiredRecords.Count; rangeIndex++)
                     {
-                        var range = partition.AcquiredRecords[rangeIndex];
-                        var firstOffset = range.FirstOffset;
+                        ShareFetchAcquiredRecords range = partition.AcquiredRecords[rangeIndex];
+                        long firstOffset = range.FirstOffset;
                         if (brokerIndex == _pendingBrokerIndex && topicIndex == _pendingTopicIndex &&
                             partitionIndex == _pendingPartitionIndex)
                         {
@@ -694,18 +694,18 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     private void ReleaseBufferedAcquisitions(BufferedSharePartition partition, int firstRecord)
     {
-        for (var recordIndex = firstRecord; recordIndex < partition.Records.Count; recordIndex++)
+        for (int recordIndex = firstRecord; recordIndex < partition.Records.Count; recordIndex++)
         {
-            var record = partition.Records[recordIndex];
+            ShareConsumeResult<TKey, TValue> record = partition.Records[recordIndex];
             _ackTracker.ReleaseUndeliveredRecords(new(record.Topic, record.Partition), record.Offset, record.Offset);
         }
     }
 
     private void ReleaseBufferedOwners(BufferedSharePartition partition)
     {
-        var owners = _bufferedBatchOwners!;
-        var lastOwner = partition.FirstOwner + partition.OwnerCount;
-        for (var index = partition.FirstOwner; index < lastOwner; index++)
+        List<ShareRecordBatchOwner> owners = _bufferedBatchOwners!;
+        int lastOwner = partition.FirstOwner + partition.OwnerCount;
+        for (int index = partition.FirstOwner; index < lastOwner; index++)
         {
             owners[index].Release();
             owners[index] = null!;

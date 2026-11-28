@@ -1414,7 +1414,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     public async ValueTask<IKafkaProducer<TKey, TValue>> BuildAsync(
         CancellationToken cancellationToken = default)
     {
-        var producer = Build();
+        IKafkaProducer<TKey, TValue> producer = Build();
         try
         {
             await producer.InitializeAsync(cancellationToken).ConfigureAwait(false);
@@ -1438,7 +1438,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(topic);
-        var producer = await BuildAsync(cancellationToken).ConfigureAwait(false);
+        IKafkaProducer<TKey, TValue> producer = await BuildAsync(cancellationToken).ConfigureAwait(false);
         return new TopicProducer<TKey, TValue>(producer, topic, ownsProducer: true);
     }
 
@@ -1491,7 +1491,7 @@ public sealed class ProducerBuilder<TKey, TValue>
                 $"Adaptive scaling would be permanently disabled since the initial connection count already exceeds the maximum.");
         }
 
-        var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
+        int reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             _reconnectBackoffMs,
             _reconnectBackoffMaxMs,
             _reconnectBackoffConfigured,
@@ -1502,11 +1502,11 @@ public sealed class ProducerBuilder<TKey, TValue>
 
         // A shared client's connections time out on the client's request timeout, so a
         // producer deadline that expired first would retry into the same connection.
-        var requestTimeoutMs = _requestTimeoutMs
+        int requestTimeoutMs = _requestTimeoutMs
             ?? _clientInfrastructure?.RequestTimeoutMs
             ?? ProducerOptions.DefaultRequestTimeoutMs;
-        var minimumDeliveryTimeoutMs = (long)requestTimeoutMs + _lingerMs;
-        var deliveryTimeoutMs = _deliveryTimeoutMs ?? 120_000;
+        long minimumDeliveryTimeoutMs = (long)requestTimeoutMs + _lingerMs;
+        int deliveryTimeoutMs = _deliveryTimeoutMs ?? 120_000;
         if (_deliveryTimeoutMs is null && _requestTimeoutMs is null && deliveryTimeoutMs < minimumDeliveryTimeoutMs)
         {
             // An inherited client request timeout longer than the default delivery timeout
@@ -1525,7 +1525,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         // With acks=leader, the leader acknowledges before ISR replication completes,
         // which can cause OutOfOrderSequenceNumber on leader failover and makes the
         // idempotent guarantee weaker. Override to match Java client behavior.
-        var effectiveAcks = _acks;
+        Acks effectiveAcks = _acks;
         if (_enableIdempotence && effectiveAcks != Acks.All)
         {
             _loggerFactory?.CreateLogger<KafkaProducer<TKey, TValue>>()
@@ -1556,16 +1556,16 @@ public sealed class ProducerBuilder<TKey, TValue>
 
         // A component with an async serializer never reaches the synchronous serialize path;
         // its sync slot holds a throwing placeholder as defense in depth.
-        var keySerializer = _asyncKeySerializer is not null
+        ISerializer<TKey> keySerializer = _asyncKeySerializer is not null
             ? AsyncOnlySerializerPlaceholder<TKey>.Instance
             : _keySerializer ?? GetDefaultSerializer<TKey>("key", "WithKeySerializer");
-        var valueSerializer = _asyncValueSerializer is not null
+        ISerializer<TValue> valueSerializer = _asyncValueSerializer is not null
             ? AsyncOnlySerializerPlaceholder<TValue>.Instance
             : _valueSerializer ?? GetDefaultSerializer<TValue>("value", "WithValueSerializer");
 
-        var memoryBudget = _clientInfrastructure?.MemoryBudget ?? DekafMemoryBudget.Global;
+        IDekafMemoryBudget memoryBudget = _clientInfrastructure?.MemoryBudget ?? DekafMemoryBudget.Global;
 
-        var maxInFlightRequestsPerConnection = ProducerOptions.ResolveMaxInFlightRequestsPerConnection(
+        int maxInFlightRequestsPerConnection = ProducerOptions.ResolveMaxInFlightRequestsPerConnection(
             _maxInFlightRequestsPerConnection,
             _enableIdempotence);
 
@@ -1666,7 +1666,7 @@ public sealed class ProducerBuilder<TKey, TValue>
             InitTimeoutMs = options.MaxBlockMs
         };
 
-        var producer = _clientInfrastructure is null
+        KafkaProducer<TKey, TValue> producer = _clientInfrastructure is null
             ? new KafkaProducer<TKey, TValue>(
                 options,
                 keySerializer,
@@ -1715,7 +1715,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     public ITopicProducer<TKey, TValue> BuildForTopic(string topic)
     {
         ArgumentNullException.ThrowIfNull(topic);
-        var producer = Build();
+        IKafkaProducer<TKey, TValue> producer = Build();
         return new TopicProducer<TKey, TValue>(producer, topic, ownsProducer: true);
     }
 
@@ -3256,10 +3256,10 @@ public sealed class ConsumerBuilder<TKey, TValue>
 
     private void ApplyHighThroughputAdaptiveDefaults()
     {
-        var maxPartitionFetchBytes =
+        int maxPartitionFetchBytes =
             (int)Math.Min((long)_maxPartitionFetchBytes * 4, int.MaxValue);
-        var initialFetchMaxBytes = Math.Max(_fetchMaxBytes, _maxPartitionFetchBytes);
-        var maxFetchMaxBytes = Math.Max(
+        int initialFetchMaxBytes = Math.Max(_fetchMaxBytes, _maxPartitionFetchBytes);
+        int maxFetchMaxBytes = Math.Max(
             (int)Math.Min((long)_fetchMaxBytes * 2, int.MaxValue),
             maxPartitionFetchBytes);
 
@@ -3484,7 +3484,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     public async ValueTask<IKafkaConsumer<TKey, TValue>> BuildAsync(
         CancellationToken cancellationToken = default)
     {
-        var consumer = Build();
+        IKafkaConsumer<TKey, TValue> consumer = Build();
         try
         {
             await consumer.InitializeAsync(cancellationToken).ConfigureAwait(false);
@@ -3525,10 +3525,10 @@ public sealed class ConsumerBuilder<TKey, TValue>
 
         // A component with an async deserializer never reaches the synchronous deserialize path;
         // its sync slot holds a throwing placeholder as defense in depth.
-        var keyDeserializer = _asyncKeyDeserializer is not null
+        IDeserializer<TKey> keyDeserializer = _asyncKeyDeserializer is not null
             ? AsyncOnlyDeserializerPlaceholder<TKey>.Instance
             : _keyDeserializer ?? GetDefaultDeserializer<TKey>("key", "WithKeyDeserializer");
-        var valueDeserializer = _asyncValueDeserializer is not null
+        IDeserializer<TValue> valueDeserializer = _asyncValueDeserializer is not null
             ? AsyncOnlyDeserializerPlaceholder<TValue>.Instance
             : _valueDeserializer ?? GetDefaultDeserializer<TValue>("value", "WithValueDeserializer");
 
@@ -3561,7 +3561,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
                 $"Adaptive scaling would be permanently disabled since the initial connection count already exceeds the maximum.");
         }
 
-        var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
+        int reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             _reconnectBackoffMs,
             _reconnectBackoffMaxMs,
             _reconnectBackoffConfigured,
@@ -3570,7 +3570,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
 
         GssapiConfig.ValidateForBuild(_saslMechanism, _gssapiConfig);
 
-        var memoryBudget = _clientInfrastructure?.MemoryBudget ?? DekafMemoryBudget.Global;
+        IDekafMemoryBudget memoryBudget = _clientInfrastructure?.MemoryBudget ?? DekafMemoryBudget.Global;
 
         var options = new ConsumerOptions
         {
@@ -3673,7 +3673,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
             RetryBackoffMaxMs = _retryBackoffMaxMs
         };
 
-        var consumer = _clientInfrastructure is null
+        KafkaConsumer<TKey, TValue> consumer = _clientInfrastructure is null
             ? new KafkaConsumer<TKey, TValue>(
                 options,
                 keyDeserializer,
@@ -4545,7 +4545,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     public async ValueTask<IKafkaShareConsumer<TKey, TValue>> BuildAsync(
         CancellationToken cancellationToken = default)
     {
-        var consumer = Build();
+        IKafkaShareConsumer<TKey, TValue> consumer = Build();
         try
         {
             await consumer.InitializeAsync(cancellationToken).ConfigureAwait(false);
@@ -4560,11 +4560,11 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
 
     public IKafkaShareConsumer<TKey, TValue> Build()
     {
-        var options = BuildOptions();
-        var keyDeserializer = _keyDeserializer ?? GetDefaultDeserializer<TKey>("key", "WithKeyDeserializer");
-        var valueDeserializer = _valueDeserializer ?? GetDefaultDeserializer<TValue>("value", "WithValueDeserializer");
+        ShareConsumerOptions options = BuildOptions();
+        IDeserializer<TKey> keyDeserializer = _keyDeserializer ?? GetDefaultDeserializer<TKey>("key", "WithKeyDeserializer");
+        IDeserializer<TValue> valueDeserializer = _valueDeserializer ?? GetDefaultDeserializer<TValue>("value", "WithValueDeserializer");
 
-        var consumer = _clientInfrastructure is null
+        KafkaShareConsumer<TKey, TValue> consumer = _clientInfrastructure is null
             ? new KafkaShareConsumer<TKey, TValue>(options, keyDeserializer, valueDeserializer, _loggerFactory)
             : new KafkaShareConsumer<TKey, TValue>(
                 options,
@@ -4590,7 +4590,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         }
 
         ArgumentNullException.ThrowIfNullOrEmpty(_groupId, nameof(_groupId));
-        var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
+        int reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             _reconnectBackoffMs,
             _reconnectBackoffMaxMs,
             _reconnectBackoffConfigured,

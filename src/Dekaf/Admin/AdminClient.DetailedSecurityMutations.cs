@@ -15,10 +15,10 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
         IEnumerable<AclBinding> aclBindings, CreateAclsOptions? options = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var timeout = options?.TimeoutMs ?? 30000;
+        int timeout = options?.TimeoutMs ?? 30000;
         ArgumentOutOfRangeException.ThrowIfNegative(timeout);
-        var items = SnapshotDetailedAcls(aclBindings);
-        var results = await ExecuteDetailedMutationAsync<int, IndexedAcl, CreateAclsRequest, CreateAclsResponse>(
+        List<IndexedAcl> items = SnapshotDetailedAcls(aclBindings);
+        IReadOnlyDictionary<int, AdminMutationResult> results = await ExecuteDetailedMutationAsync<int, IndexedAcl, CreateAclsRequest, CreateAclsResponse>(
             items, static item => item.Index,
             new(ApiKey.CreateAcls, CreateAclsRequest.LowestSupportedVersion, CreateAclsRequest.HighestSupportedVersion, nameof(CreateAclsAsync)),
             timeout, static (pending, _, _) => new()
@@ -37,7 +37,7 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
             static (pending, response) =>
             {
                 var mapped = new Dictionary<int, AdminMutationResult>(pending.Count);
-                for (var index = 0; index < pending.Count; index++)
+                for (int index = 0; index < pending.Count; index++)
                 {
                     // ACL responses have no identity field. A malformed count destroys
                     // the positional association; never attribute another ACL's success.
@@ -61,7 +61,7 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
     {
         ArgumentNullException.ThrowIfNull(aclBindings);
         var items = new List<IndexedAcl>();
-        foreach (var binding in aclBindings)
+        foreach (AclBinding binding in aclBindings)
         {
             ArgumentNullException.ThrowIfNull(binding);
             ArgumentNullException.ThrowIfNull(binding.Pattern);
@@ -89,9 +89,9 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var timeout = options?.TimeoutMs ?? 30000;
+        int timeout = options?.TimeoutMs ?? 30000;
         ArgumentOutOfRangeException.ThrowIfNegative(timeout);
-        var items = SnapshotDetailedScram(alterations);
+        List<ScramUserMutation> items = SnapshotDetailedScram(alterations);
         // Derive once per administrative upsertion, before any asynchronous dispatch.
         // Confirmed-rejection retries reuse the exact salt and salted password.
         var prepared = items.Select(item => new PreparedScramUser(item.User,
@@ -99,7 +99,7 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
             { Name = deletion.User, Mechanism = (byte)deletion.Mechanism }).ToArray(),
             item.Alterations.OfType<UserScramCredentialUpsertion>().Select(static upsertion =>
             {
-                var salt = upsertion.Salt ?? RandomNumberGenerator.GetBytes(32);
+                byte[] salt = upsertion.Salt ?? RandomNumberGenerator.GetBytes(32);
                 return new ScramCredentialUpsertion
                 {
                     Name = upsertion.User,
@@ -128,11 +128,11 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
         ArgumentNullException.ThrowIfNull(alterations);
         var groups = new Dictionary<string, ScramUserMutation>(StringComparer.Ordinal);
         var identities = new HashSet<(string User, ScramMechanism Mechanism)>();
-        foreach (var alteration in alterations)
+        foreach (UserScramCredentialAlteration alteration in alterations)
         {
             ArgumentNullException.ThrowIfNull(alteration);
             ArgumentException.ThrowIfNullOrEmpty(alteration.User);
-            var mechanism = alteration switch
+            ScramMechanism mechanism = alteration switch
             {
                 UserScramCredentialDeletion deletion => deletion.Mechanism,
                 UserScramCredentialUpsertion upsertion => upsertion.Mechanism,
@@ -163,7 +163,7 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
                 };
             }
 
-            if (!groups.TryGetValue(alteration.User, out var group))
+            if (!groups.TryGetValue(alteration.User, out ScramUserMutation? group))
             {
                 groups.Add(alteration.User, group = new(alteration.User, []));
             }

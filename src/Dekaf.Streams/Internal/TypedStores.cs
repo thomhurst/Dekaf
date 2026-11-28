@@ -50,7 +50,7 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
 
         // The bytes in the store are the bytes of the topic it is restored from, so serdes are given that
         // topic. A serde that encodes per topic then reads restored entries the way it wrote them.
-        var topic = changelogTopic ?? restoreTopic ?? name;
+        string topic = changelogTopic ?? restoreTopic ?? name;
         _keyContext = new SerializationContext { Topic = topic, Component = SerializationComponent.Key };
         _valueContext = new SerializationContext { Topic = topic, Component = SerializationComponent.Value };
     }
@@ -64,7 +64,7 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
 
     public bool TryGet(TKey key, [MaybeNullWhen(false)] out TValue value)
     {
-        if (_bytes.TryGet(SerializeKey(key), out var bytes))
+        if (_bytes.TryGet(SerializeKey(key), out ReadOnlyMemory<byte> bytes))
         {
             value = _valueSerde.Deserialize(bytes, _valueContext with { KeyData = _keyBuffer.WrittenMemory });
             return true;
@@ -82,11 +82,11 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
             return;
         }
 
-        var keyBytes = SerializeKey(key);
+        ReadOnlySpan<byte> keyBytes = SerializeKey(key);
         _valueBuffer.Reset();
-        var writer = _valueBuffer;
+        ReusableBufferWriter writer = _valueBuffer;
         _valueSerde.Serialize(value, ref writer, _valueContext);
-        var valueBytes = _valueBuffer.WrittenSpan;
+        ReadOnlySpan<byte> valueBytes = _valueBuffer.WrittenSpan;
 
         _bytes.Put(keyBytes, valueBytes);
         if (_changelogTopic is not null)
@@ -98,8 +98,8 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
 
     public bool Delete(TKey key)
     {
-        var keyBytes = SerializeKey(key);
-        var existed = _bytes.Delete(keyBytes);
+        ReadOnlySpan<byte> keyBytes = SerializeKey(key);
+        bool existed = _bytes.Delete(keyBytes);
         if (_changelogTopic is not null)
         {
             _context.Collector.Send(
@@ -129,7 +129,7 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
         }
 
         _keyBuffer.Reset();
-        var writer = _keyBuffer;
+        ReusableBufferWriter writer = _keyBuffer;
         _keySerde.Serialize(key, ref writer, _keyContext);
         return _keyBuffer.WrittenSpan;
     }
@@ -184,14 +184,14 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
     public void SetKey(TKey key)
     {
         _keyBuffer.Reset();
-        var writer = _keyBuffer;
+        ReusableBufferWriter writer = _keyBuffer;
         _keySerde.Serialize(key, ref writer, _keyContext);
         _keyLength = _keyBuffer.WrittenCount;
     }
 
     public bool TryGet(long windowStart, [MaybeNullWhen(false)] out TValue value)
     {
-        if (_bytes.TryGet(_keyBuffer.WrittenSpan, windowStart, out var bytes))
+        if (_bytes.TryGet(_keyBuffer.WrittenSpan, windowStart, out ReadOnlyMemory<byte> bytes))
         {
             value = _valueSerde.Deserialize(bytes, _valueContext with { KeyData = _keyBuffer.WrittenMemory });
             return true;
@@ -209,7 +209,7 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
     {
         get
         {
-            return _bytes.TryGet(default, ClosedMarkerStart, out var bytes)
+            return _bytes.TryGet(default, ClosedMarkerStart, out ReadOnlyMemory<byte> bytes)
                 ? BinaryPrimitives.ReadInt64BigEndian(bytes.Span)
                 : -1;
         }
@@ -240,9 +240,9 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
         }
 
         _valueBuffer.Reset();
-        var writer = _valueBuffer;
+        ReusableBufferWriter writer = _valueBuffer;
         _valueSerde.Serialize(value, ref writer, _valueContext);
-        var valueBytes = _valueBuffer.WrittenSpan;
+        ReadOnlySpan<byte> valueBytes = _valueBuffer.WrittenSpan;
 
         _bytes.Put(_keyBuffer.WrittenSpan, windowStart, valueBytes);
 
@@ -294,8 +294,8 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
             throw new StreamsException($"A record in '{_changelogTopic}' has no window start in its key.");
         }
 
-        var keyLength = key.Length - sizeof(long);
-        var windowStart = BinaryPrimitives.ReadInt64BigEndian(key[keyLength..]);
+        int keyLength = key.Length - sizeof(long);
+        long windowStart = BinaryPrimitives.ReadInt64BigEndian(key[keyLength..]);
         if (valueIsNull)
         {
             _bytes.Delete(key[..keyLength], windowStart);

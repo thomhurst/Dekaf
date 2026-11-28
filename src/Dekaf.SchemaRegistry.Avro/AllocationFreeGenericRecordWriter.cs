@@ -142,10 +142,10 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             throw TypeMismatch(value, "record");
         }
 
-        var fields = schema.Fields;
-        for (var i = 0; i < fields.Count; i++)
+        List<global::Avro.Field> fields = schema.Fields;
+        for (int i = 0; i < fields.Count; i++)
         {
-            var field = fields[i];
+            global::Avro.Field field = fields[i];
             WriteValue(field.Schema, record.GetValue(field.Pos), encoder);
         }
     }
@@ -203,7 +203,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         switch (itemSchema.Tag)
         {
             case global::Avro.Schema.Type.Boolean when array is bool[] booleans:
-                for (var i = 0; i < booleans.Length; i++)
+                for (int i = 0; i < booleans.Length; i++)
                 {
                     encoder.StartItem();
                     encoder.WriteBoolean(booleans[i]);
@@ -212,7 +212,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 return;
 
             case global::Avro.Schema.Type.Int when array is int[] integers:
-                for (var i = 0; i < integers.Length; i++)
+                for (int i = 0; i < integers.Length; i++)
                 {
                     encoder.StartItem();
                     encoder.WriteInt(integers[i]);
@@ -221,7 +221,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 return;
 
             case global::Avro.Schema.Type.Long when array is long[] longIntegers:
-                for (var i = 0; i < longIntegers.Length; i++)
+                for (int i = 0; i < longIntegers.Length; i++)
                 {
                     encoder.StartItem();
                     encoder.WriteLong(longIntegers[i]);
@@ -230,7 +230,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 return;
 
             case global::Avro.Schema.Type.Float when array is float[] singles:
-                for (var i = 0; i < singles.Length; i++)
+                for (int i = 0; i < singles.Length; i++)
                 {
                     encoder.StartItem();
                     encoder.WriteFloat(singles[i]);
@@ -239,7 +239,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 return;
 
             case global::Avro.Schema.Type.Double when array is double[] doubles:
-                for (var i = 0; i < doubles.Length; i++)
+                for (int i = 0; i < doubles.Length; i++)
                 {
                     encoder.StartItem();
                     encoder.WriteDouble(doubles[i]);
@@ -248,7 +248,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 return;
 
             case global::Avro.Schema.Type.String when array is string[] strings:
-                for (var i = 0; i < strings.Length; i++)
+                for (int i = 0; i < strings.Length; i++)
                 {
                     encoder.StartItem();
                     encoder.WriteString(strings[i]);
@@ -257,7 +257,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 return;
 
             case global::Avro.Schema.Type.Bytes when array is byte[][] byteArrays:
-                for (var i = 0; i < byteArrays.Length; i++)
+                for (int i = 0; i < byteArrays.Length; i++)
                 {
                     encoder.StartItem();
                     encoder.WriteBytes(byteArrays[i]);
@@ -266,7 +266,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 return;
 
             case global::Avro.Schema.Type.Logical when array is DateTime[] dateTimes:
-                for (var i = 0; i < dateTimes.Length; i++)
+                for (int i = 0; i < dateTimes.Length; i++)
                 {
                     encoder.StartItem();
                     WriteDateTime((global::Avro.LogicalSchema)itemSchema, dateTimes[i], encoder);
@@ -275,7 +275,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 return;
 
             case global::Avro.Schema.Type.Logical when array is TimeSpan[] timeSpans:
-                for (var i = 0; i < timeSpans.Length; i++)
+                for (int i = 0; i < timeSpans.Length; i++)
                 {
                     encoder.StartItem();
                     WriteTimeSpan((global::Avro.LogicalSchema)itemSchema, timeSpans[i], encoder);
@@ -284,7 +284,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 return;
 
             case global::Avro.Schema.Type.Logical when array is Guid[] guids:
-                for (var i = 0; i < guids.Length; i++)
+                for (int i = 0; i < guids.Length; i++)
                 {
                     encoder.StartItem();
                     WriteUuid((global::Avro.LogicalSchema)itemSchema, guids[i], encoder);
@@ -293,7 +293,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 return;
 
             case global::Avro.Schema.Type.Logical when array is global::Avro.AvroDecimal[] decimals:
-                for (var i = 0; i < decimals.Length; i++)
+                for (int i = 0; i < decimals.Length; i++)
                 {
                     encoder.StartItem();
                     WriteDecimal((global::Avro.LogicalSchema)itemSchema, decimals[i], encoder);
@@ -304,7 +304,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
 
         if (array is object?[] objects)
         {
-            for (var i = 0; i < objects.Length; i++)
+            for (int i = 0; i < objects.Length; i++)
             {
                 encoder.StartItem();
                 WriteValue(itemSchema, objects[i], encoder);
@@ -319,7 +319,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 $"Array element type {array.GetType().GetElementType()} is not supported for Avro {itemSchema.Tag} items.");
         }
 
-        for (var i = 0; i < array.Length; i++)
+        for (int i = 0; i < array.Length; i++)
         {
             encoder.StartItem();
             WriteValue(itemSchema, array.GetValue(i), encoder);
@@ -335,7 +335,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 return;
             }
 
-            var union = _writerCache.GetUnion(unionSchema);
+            UnionBranchCache union = _writerCache.GetUnion(unionSchema);
             if (union.HasConditionalValueTypeBranch &&
                 list is not IEnumerable<object?> &&
                 list is not ArrayList)
@@ -417,7 +417,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
 
         if (itemSchema is global::Avro.LogicalSchema logicalSchema)
         {
-            var elementType = logicalSchema.LogicalType.GetCSharpType(nullible: false);
+            Type elementType = logicalSchema.LogicalType.GetCSharpType(nullible: false);
             if (elementType.IsValueType)
             {
                 throw new global::Avro.AvroTypeException(
@@ -425,7 +425,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             }
         }
 
-        for (var i = 0; i < list.Count; i++)
+        for (int i = 0; i < list.Count; i++)
         {
             encoder.StartItem();
             WriteValue(itemSchema, list[i], encoder);
@@ -438,7 +438,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         AllocationFreeBinaryEncoder encoder)
         where TWriter : struct, IValueWriter<T>
     {
-        for (var i = 0; i < values.Count; i++)
+        for (int i = 0; i < values.Count; i++)
         {
             encoder.StartItem();
             TWriter.Write(itemSchema, values[i], encoder);
@@ -451,7 +451,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         AllocationFreeBinaryEncoder encoder)
         where TWriter : struct, IValueWriter<T>
     {
-        for (var i = 0; i < values.Count; i++)
+        for (int i = 0; i < values.Count; i++)
         {
             encoder.StartItem();
             TWriter.Write(itemSchema, values[i], encoder);
@@ -656,8 +656,8 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             return;
         }
 
-        var branch = _writerCache.GetUnion(schema).GetValueBranch(typeof(T));
-        for (var i = 0; i < values.Length; i++)
+        UnionBranch branch = _writerCache.GetUnion(schema).GetValueBranch(typeof(T));
+        for (int i = 0; i < values.Length; i++)
         {
             encoder.StartItem();
             encoder.WriteUnionIndex(branch.Index);
@@ -672,17 +672,17 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         where T : struct
         where TWriter : struct, IValueWriter<T>
     {
-        var union = _writerCache.GetUnion(schema);
-        if (!union.TryGetValueBranch(typeof(T), out var branch))
+        UnionBranchCache union = _writerCache.GetUnion(schema);
+        if (!union.TryGetValueBranch(typeof(T), out UnionBranch branch))
         {
             WriteNullableUnionArrayWithoutValueBranch(union, values, encoder);
             return;
         }
 
-        for (var i = 0; i < values.Length; i++)
+        for (int i = 0; i < values.Length; i++)
         {
             encoder.StartItem();
-            var value = values[i];
+            T? value = values[i];
             if (!value.HasValue)
             {
                 if (union.NullIndex < 0)
@@ -711,8 +711,8 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             return;
         }
 
-        var branch = _writerCache.GetUnion(schema).GetValueBranch(typeof(T));
-        for (var i = 0; i < values.Count; i++)
+        UnionBranch branch = _writerCache.GetUnion(schema).GetValueBranch(typeof(T));
+        for (int i = 0; i < values.Count; i++)
         {
             encoder.StartItem();
             encoder.WriteUnionIndex(branch.Index);
@@ -727,17 +727,17 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         where T : struct
         where TWriter : struct, IValueWriter<T>
     {
-        var union = _writerCache.GetUnion(schema);
-        if (!union.TryGetValueBranch(typeof(T), out var branch))
+        UnionBranchCache union = _writerCache.GetUnion(schema);
+        if (!union.TryGetValueBranch(typeof(T), out UnionBranch branch))
         {
             WriteNullableUnionListWithoutValueBranch(union, values, encoder);
             return;
         }
 
-        for (var i = 0; i < values.Count; i++)
+        for (int i = 0; i < values.Count; i++)
         {
             encoder.StartItem();
-            var value = values[i];
+            T? value = values[i];
             if (!value.HasValue)
             {
                 if (union.NullIndex < 0)
@@ -766,8 +766,8 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             return;
         }
 
-        var branch = _writerCache.GetUnion(schema).GetValueBranch(typeof(T));
-        for (var i = 0; i < values.Count; i++)
+        UnionBranch branch = _writerCache.GetUnion(schema).GetValueBranch(typeof(T));
+        for (int i = 0; i < values.Count; i++)
         {
             encoder.StartItem();
             encoder.WriteUnionIndex(branch.Index);
@@ -782,17 +782,17 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         where T : struct
         where TWriter : struct, IValueWriter<T>
     {
-        var union = _writerCache.GetUnion(schema);
-        if (!union.TryGetValueBranch(typeof(T), out var branch))
+        UnionBranchCache union = _writerCache.GetUnion(schema);
+        if (!union.TryGetValueBranch(typeof(T), out UnionBranch branch))
         {
             WriteNullableUnionListWithoutValueBranch(union, values, encoder);
             return;
         }
 
-        for (var i = 0; i < values.Count; i++)
+        for (int i = 0; i < values.Count; i++)
         {
             encoder.StartItem();
-            var value = values[i];
+            T? value = values[i];
             if (!value.HasValue)
             {
                 if (union.NullIndex < 0)
@@ -815,7 +815,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         AllocationFreeBinaryEncoder encoder)
         where T : struct
     {
-        for (var i = 0; i < values.Length; i++)
+        for (int i = 0; i < values.Length; i++)
         {
             encoder.StartItem();
             if (values[i].HasValue)
@@ -838,7 +838,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         AllocationFreeBinaryEncoder encoder)
         where T : struct
     {
-        for (var i = 0; i < values.Count; i++)
+        for (int i = 0; i < values.Count; i++)
         {
             encoder.StartItem();
             if (values[i].HasValue)
@@ -958,7 +958,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
 
         encoder.WriteMapStart();
         encoder.SetItemCount(map.Count);
-        foreach (var entry in map)
+        foreach (KeyValuePair<string, object> entry in map)
         {
             encoder.StartItem();
             encoder.WriteString(entry.Key);
@@ -970,8 +970,8 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
 
     private void WriteUnion(global::Avro.UnionSchema schema, object? value, AllocationFreeBinaryEncoder encoder)
     {
-        var union = _writerCache.GetUnion(schema);
-        var branch = union.HasConditionalBranches
+        UnionBranchCache union = _writerCache.GetUnion(schema);
+        UnionBranch branch = union.HasConditionalBranches
             ? union.ResolveConditional(value)
             : union.Resolve(value);
         encoder.WriteUnionIndex(branch.Index);
@@ -1085,7 +1085,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         }
 
         Span<char> uuid = stackalloc char[36];
-        if (!value.TryFormat(uuid, out var charsWritten, "D"))
+        if (!value.TryFormat(uuid, out int charsWritten, "D"))
         {
             throw new InvalidOperationException("Unable to format an Avro UUID.");
         }
@@ -1098,8 +1098,8 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         global::Avro.AvroDecimal value,
         AllocationFreeBinaryEncoder encoder)
     {
-        var scaleProperty = schema.GetProperty("scale");
-        var schemaScale = string.IsNullOrEmpty(scaleProperty)
+        string scaleProperty = schema.GetProperty("scale");
+        int schemaScale = string.IsNullOrEmpty(scaleProperty)
             ? 0
             : int.Parse(scaleProperty, CultureInfo.InvariantCulture);
         if (value.Scale != schemaScale)
@@ -1110,9 +1110,9 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 $"a logical 'decimal' with a scale of {schemaScale}");
         }
 
-        var byteCount = value.UnscaledValue.GetByteCount(isUnsigned: false);
-        var fixedSize = schema.BaseSchema is global::Avro.FixedSchema fixedSchema ? fixedSchema.Size : 0;
-        var bufferSize = Math.Max(byteCount, fixedSize);
+        int byteCount = value.UnscaledValue.GetByteCount(isUnsigned: false);
+        int fixedSize = schema.BaseSchema is global::Avro.FixedSchema fixedSchema ? fixedSchema.Size : 0;
+        int bufferSize = Math.Max(byteCount, fixedSize);
         byte[]? rented = null;
         Span<byte> bytes = bufferSize <= StackBufferSize
             ? stackalloc byte[StackBufferSize]
@@ -1120,8 +1120,8 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
 
         try
         {
-            var raw = bytes.Slice(0, byteCount);
-            if (!value.UnscaledValue.TryWriteBytes(raw, out var written, isUnsigned: false, isBigEndian: true))
+            Span<byte> raw = bytes.Slice(0, byteCount);
+            if (!value.UnscaledValue.TryWriteBytes(raw, out int written, isUnsigned: false, isBigEndian: true))
             {
                 throw new InvalidOperationException("Unable to encode an Avro decimal.");
             }
@@ -1139,9 +1139,9 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     $"The decimal value requires {written} bytes and cannot fit in a fixed size of {fixedSize} bytes.");
             }
 
-            var fixedBytes = bytes.Slice(0, fixedSize);
-            var source = raw.Slice(0, written);
-            var paddingLength = fixedSize - source.Length;
+            Span<byte> fixedBytes = bytes.Slice(0, fixedSize);
+            Span<byte> source = raw.Slice(0, written);
+            int paddingLength = fixedSize - source.Length;
             source.CopyTo(fixedBytes.Slice(paddingLength));
             fixedBytes.Slice(0, paddingLength).Fill(value.UnscaledValue.Sign < 0 ? byte.MaxValue : (byte)0);
             encoder.WriteFixed(fixedBytes);
@@ -1184,13 +1184,13 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
 
         public UnionBranchCache GetUnion(global::Avro.UnionSchema schema)
         {
-            var last = Volatile.Read(ref _lastUnion);
+            UnionBranchCache? last = Volatile.Read(ref _lastUnion);
             if (last is not null && ReferenceEquals(last.Schema, schema))
             {
                 return last;
             }
 
-            var union = _unions[schema];
+            UnionBranchCache union = _unions[schema];
             Volatile.Write(ref _lastUnion, union);
             return union;
         }
@@ -1208,8 +1208,8 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             {
                 case global::Avro.Schema.Type.Record:
                 case global::Avro.Schema.Type.Error:
-                    var fields = ((global::Avro.RecordSchema)schema).Fields;
-                    for (var i = 0; i < fields.Count; i++)
+                    List<global::Avro.Field> fields = ((global::Avro.RecordSchema)schema).Fields;
+                    for (int i = 0; i < fields.Count; i++)
                     {
                         AddSchema(fields[i].Schema, visited);
                     }
@@ -1227,7 +1227,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 case global::Avro.Schema.Type.Union:
                     var union = (global::Avro.UnionSchema)schema;
                     _unions.Add(union, new UnionBranchCache(union));
-                    for (var i = 0; i < union.Count; i++)
+                    for (int i = 0; i < union.Count; i++)
                     {
                         AddSchema(union[i], visited);
                     }
@@ -1282,11 +1282,11 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             UnionBranch stringBranch = default;
             UnionBranch timeSpanBranch = default;
             Dictionary<Type, ConditionalUnionBranchBuilder>? conditionalBranchBuilders = null;
-            var conditionalValueTypes = ValueTypeFlags.None;
-            var hasPotentialConditionalValueTypeBranch = false;
-            for (var i = 0; i < schema.Count; i++)
+            ValueTypeFlags conditionalValueTypes = ValueTypeFlags.None;
+            bool hasPotentialConditionalValueTypeBranch = false;
+            for (int i = 0; i < schema.Count; i++)
             {
-                var branch = schema[i];
+                global::Avro.Schema branch = schema[i];
                 var resolved = new UnionBranch(i, branch);
                 switch (branch.Tag)
                 {
@@ -1340,8 +1340,8 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                         break;
                     case global::Avro.Schema.Type.Logical:
                         var logical = (global::Avro.LogicalSchema)branch;
-                        var type = logical.LogicalType.GetCSharpType(nullible: false);
-                        var conditional = IsSpecializedLogicalType(logical.LogicalType) ? null : logical;
+                        Type type = logical.LogicalType.GetCSharpType(nullible: false);
+                        global::Avro.LogicalSchema? conditional = IsSpecializedLogicalType(logical.LogicalType) ? null : logical;
                         if (conditional is not null)
                         {
                             conditionalValueTypes |= GetAssignableValueTypes(type);
@@ -1394,7 +1394,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                         }
                         else
                         {
-                            _typedBranches.TryGetValue(type, out var typedBranch);
+                            _typedBranches.TryGetValue(type, out UnionBranch typedBranch);
                             SetCompatibleBranch(
                                 type,
                                 ref typedBranch,
@@ -1577,18 +1577,18 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     return _guidBranch;
                 case global::Avro.AvroDecimal when _decimalBranch.Schema is not null:
                     return _decimalBranch;
-                case GenericRecord record when _recordBranches.TryGetValue(record.Schema.SchemaName, out var branch):
+                case GenericRecord record when _recordBranches.TryGetValue(record.Schema.SchemaName, out UnionBranch branch):
                     return FirstCompatibleTypedBranch(value.GetType(), branch);
-                case GenericEnum genericEnum when _enumBranches.TryGetValue(genericEnum.Schema.SchemaName, out var branch):
+                case GenericEnum genericEnum when _enumBranches.TryGetValue(genericEnum.Schema.SchemaName, out UnionBranch branch):
                     return FirstCompatibleTypedBranch(value.GetType(), branch);
-                case GenericFixed fixedValue when _fixedBranches.TryGetValue(fixedValue.Schema.SchemaName, out var branch):
+                case GenericFixed fixedValue when _fixedBranches.TryGetValue(fixedValue.Schema.SchemaName, out UnionBranch branch):
                     return FirstCompatibleTypedBranch(value.GetType(), branch);
                 case (Array or IList) and not byte[] when _arrayBranch.Schema is not null:
                     return FirstCompatibleTypedBranch(value.GetType(), _arrayBranch);
                 case IDictionary<string, object> when _mapBranch.Schema is not null:
                     return FirstCompatibleTypedBranch(value.GetType(), _mapBranch);
                 default:
-                    return _typedBranches.TryGetValue(value.GetType(), out var typedBranch)
+                    return _typedBranches.TryGetValue(value.GetType(), out UnionBranch typedBranch)
                         ? typedBranch
                         : throw NoMatch(value);
             }
@@ -1598,10 +1598,10 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         {
             if (value is not null)
             {
-                var runtimeType = value.GetType();
-                if (_conditionalBranches!.TryGetValue(runtimeType, out var conditional))
+                Type runtimeType = value.GetType();
+                if (_conditionalBranches!.TryGetValue(runtimeType, out ConditionalUnionBranch conditional))
                 {
-                    var fallback = GetConditionalFallback(value, conditional.Fallback);
+                    UnionBranch fallback = GetConditionalFallback(value, conditional.Fallback);
                     if (fallback.Schema is not null && fallback.Index < conditional.Primary.Index)
                     {
                         return fallback;
@@ -1626,14 +1626,14 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
 
         private UnionBranch FirstCompatibleTypedBranch(Type type, UnionBranch schemaBranch)
         {
-            return _typedBranches.TryGetValue(type, out var typedBranch) && typedBranch.Index < schemaBranch.Index
+            return _typedBranches.TryGetValue(type, out UnionBranch typedBranch) && typedBranch.Index < schemaBranch.Index
                 ? typedBranch
                 : schemaBranch;
         }
 
         private UnionBranch GetConditionalFallback(object value, UnionBranch fallback)
         {
-            var structural = ResolveStructuralBranch(value);
+            UnionBranch structural = ResolveStructuralBranch(value);
             return structural.Schema is not null &&
                    (fallback.Schema is null || structural.Index < fallback.Index)
                 ? structural
@@ -1644,9 +1644,9 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         {
             return value switch
             {
-                GenericRecord record when _recordBranches.TryGetValue(record.Schema.SchemaName, out var branch) => branch,
-                GenericEnum genericEnum when _enumBranches.TryGetValue(genericEnum.Schema.SchemaName, out var branch) => branch,
-                GenericFixed fixedValue when _fixedBranches.TryGetValue(fixedValue.Schema.SchemaName, out var branch) => branch,
+                GenericRecord record when _recordBranches.TryGetValue(record.Schema.SchemaName, out UnionBranch branch) => branch,
+                GenericEnum genericEnum when _enumBranches.TryGetValue(genericEnum.Schema.SchemaName, out UnionBranch branch) => branch,
+                GenericFixed fixedValue when _fixedBranches.TryGetValue(fixedValue.Schema.SchemaName, out UnionBranch branch) => branch,
                 (Array or IList) and not byte[] => _arrayBranch,
                 IDictionary<string, object> => _mapBranch,
                 _ => default
@@ -1675,7 +1675,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             }
 
             if (conditionalBranchBuilders is null ||
-                !conditionalBranchBuilders.TryGetValue(type, out var existing) ||
+                !conditionalBranchBuilders.TryGetValue(type, out ConditionalUnionBranchBuilder? existing) ||
                 existing.Fallback.Schema is not null)
             {
                 return;
@@ -1700,7 +1700,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             }
 
             var branches = new Dictionary<Type, ConditionalUnionBranch>(builders.Count);
-            foreach (var (type, builder) in builders)
+            foreach ((Type type, ConditionalUnionBranchBuilder builder) in builders)
             {
                 if (!type.IsSealed || builder.Candidates.Count != 1)
                 {
@@ -1709,7 +1709,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                         "assignable or multi-candidate dispatch would require forbidden per-message scans.");
                 }
 
-                var candidate = builder.Candidates[0];
+                ConditionalUnionCandidate candidate = builder.Candidates[0];
                 branches.Add(
                     type,
                     new ConditionalUnionBranch(candidate.Branch, candidate.LogicalSchema, builder.Fallback));
@@ -1730,7 +1730,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
 
         private bool HasConditionalValueBranch(Type type)
         {
-            var valueType = GetValueType(type);
+            ValueTypeFlags valueType = GetValueType(type);
             return valueType != ValueTypeFlags.None
                 ? (_conditionalValueTypes & valueType) != 0
                 : _conditionalBranches?.ContainsKey(type) == true;
@@ -1738,7 +1738,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
 
         private static ValueTypeFlags GetAssignableValueTypes(Type type)
         {
-            var flags = ValueTypeFlags.None;
+            ValueTypeFlags flags = ValueTypeFlags.None;
             if (type.IsAssignableFrom(typeof(bool)))
             {
                 flags |= ValueTypeFlags.Boolean;

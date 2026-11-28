@@ -697,13 +697,13 @@ public readonly struct ConsumeResult<TKey, TValue>
     internal long ResolveFetchGeneration(out long ownershipStart)
     {
         ownershipStart = 0;
-        var headerGeneration = _fetchGeneration;
+        int headerGeneration = _fetchGeneration;
         if (headerGeneration == 0)
         {
             return 0;
         }
 
-        if (_headerOwner is { } owner && owner.TryGetFetchGeneration(headerGeneration, out var fetchGeneration, out ownershipStart))
+        if (_headerOwner is { } owner && owner.TryGetFetchGeneration(headerGeneration, out long fetchGeneration, out ownershipStart))
         {
             return fetchGeneration;
         }
@@ -714,13 +714,13 @@ public readonly struct ConsumeResult<TKey, TValue>
 
     internal long ResolveFetchGeneration()
     {
-        var headerGeneration = _fetchGeneration;
+        int headerGeneration = _fetchGeneration;
         if (headerGeneration == 0)
         {
             return 0;
         }
 
-        return _headerOwner is { } owner && owner.TryGetFetchGeneration(headerGeneration, out var fetchGeneration)
+        return _headerOwner is { } owner && owner.TryGetFetchGeneration(headerGeneration, out long fetchGeneration)
             ? fetchGeneration
             : PendingFetchData.ExpandFetchGeneration(headerGeneration);
     }
@@ -988,14 +988,14 @@ public readonly struct ConsumeResult<TKey, TValue>
 
         // Resolve the thread-static address once; each direct field access otherwise
         // emits another TLS lookup before setting or copying the context.
-        ref var serializationContext = ref t_serializationContext;
+        ref SerializationContext serializationContext = ref t_serializationContext;
         // With no caller-owned headers, both dispatch paths receive the same
         // null header context. Avoid repeated capability checks on borrowed records.
-        var keyUsesCallerOwnedHeaders = headers is not null && keyDeserializer is not null
+        bool keyUsesCallerOwnedHeaders = headers is not null && keyDeserializer is not null
                                         && RecordHeaderDeserializer.UsesCallerOwnedHeaders(keyDeserializer);
-        var valueUsesCallerOwnedHeaders = headers is not null && valueDeserializer is not null
+        bool valueUsesCallerOwnedHeaders = headers is not null && valueDeserializer is not null
                                           && RecordHeaderDeserializer.UsesCallerOwnedHeaders(valueDeserializer);
-        var serializationHeaders = headers is not null
+        Headers? serializationHeaders = headers is not null
                                    && (keyUsesCallerOwnedHeaders || valueUsesCallerOwnedHeaders)
             ? GetCallerOwnedSerializationHeaders(headers)
             : null;
@@ -1035,7 +1035,7 @@ public readonly struct ConsumeResult<TKey, TValue>
             serializationContext.KeyData = SerializationContext.NormalizeKeyData(keyData, isKeyNull);
             serializationContext.IsNull = isValueNull;
 
-            var deserializationData = isValueNull ? ReadOnlyMemory<byte>.Empty : valueData;
+            ReadOnlyMemory<byte> deserializationData = isValueNull ? ReadOnlyMemory<byte>.Empty : valueData;
             Value = valueUsesCallerOwnedHeaders
                 ? RecordHeaderDeserializer.DeserializeCallerOwned(
                     valueDeserializer,
@@ -1064,13 +1064,13 @@ public readonly struct ConsumeResult<TKey, TValue>
         IDeserializer<TKey>? keyDeserializer,
         IDeserializer<TValue>? valueDeserializer)
     {
-        ref var serializationContext = ref t_serializationContext;
+        ref SerializationContext serializationContext = ref t_serializationContext;
         if (headerWorkspace is not null)
         {
             headerRouting.CopyTo(headerWorkspace);
         }
 
-        var materializedHeaders = headerWorkspace;
+        Headers? materializedHeaders = headerWorkspace;
         TKey? key = default;
         if (!isKeyNull && keyDeserializer is not null)
         {
@@ -1166,9 +1166,9 @@ public readonly struct ConsumeResult<TKey, TValue>
 
     internal static Headers GetCallerOwnedSerializationHeaders(IReadOnlyList<Header> headers)
     {
-        var serializationHeaders = t_callerOwnedSerializationHeaders ??= new Headers(headers.Count);
+        Headers serializationHeaders = t_callerOwnedSerializationHeaders ??= new Headers(headers.Count);
         serializationHeaders.Clear();
-        for (var index = 0; index < headers.Count; index++)
+        for (int index = 0; index < headers.Count; index++)
         {
             serializationHeaders.Add(headers[index]);
         }
@@ -1341,10 +1341,10 @@ public readonly struct ConsumeResult<TKey, TValue>
         {
             if (_headerSource is { } headers)
             {
-                var count = headers.Count;
-                for (var index = 0; index < count; index++)
+                int count = headers.Count;
+                for (int index = 0; index < count; index++)
                 {
-                    var candidate = headers[index];
+                    Header candidate = headers[index];
                     if (string.Equals(candidate.Key, key, StringComparison.Ordinal))
                     {
                         header = candidate;
@@ -1364,8 +1364,8 @@ public readonly struct ConsumeResult<TKey, TValue>
         }
 
         LazyConsumeHeaders.ThrowIfStale(_headerOwner, _headerGeneration);
-        var found = false;
-        foreach (ref readonly var candidate in pooledHeaders.AsSpan(0, _pooledHeaderCount))
+        bool found = false;
+        foreach (ref readonly Header candidate in pooledHeaders.AsSpan(0, _pooledHeaderCount))
         {
             if (string.Equals(candidate.Key, key, StringComparison.Ordinal))
             {

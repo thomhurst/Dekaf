@@ -25,12 +25,12 @@ internal static class AvroSchemaFieldCache
     internal static FieldInfo? GetSchemaField(
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] Type type)
     {
-        if (s_schemaFieldCache.TryGetValue(type, out var cached))
+        if (s_schemaFieldCache.TryGetValue(type, out FieldInfo? cached))
         {
             return cached;
         }
 
-        var field = type.GetField("_SCHEMA", BindingFlags.Public | BindingFlags.Static);
+        FieldInfo? field = type.GetField("_SCHEMA", BindingFlags.Public | BindingFlags.Static);
         return s_schemaFieldCache.GetOrAdd(type, field);
     }
 }

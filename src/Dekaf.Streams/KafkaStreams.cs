@@ -75,7 +75,7 @@ public sealed class KafkaStreams
         }
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var client = Kafka.Connect(_config.BootstrapServers, builder =>
+        KafkaClient client = Kafka.Connect(_config.BootstrapServers, builder =>
         {
             if (_config.LoggerFactory is not null)
             {
@@ -88,7 +88,7 @@ public sealed class KafkaStreams
         try
         {
             var threads = new Task[_config.ThreadCount];
-            for (var i = 0; i < threads.Length; i++)
+            for (int i = 0; i < threads.Length; i++)
             {
                 var thread = new StreamThread(_topology, _config, client, i);
                 threads[i] = Task.Run(() => RunThreadAsync(thread, stop), CancellationToken.None);

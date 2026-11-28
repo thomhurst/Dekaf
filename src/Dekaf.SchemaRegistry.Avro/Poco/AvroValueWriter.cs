@@ -71,7 +71,7 @@ public ref struct AvroValueWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteInt64(long value)
     {
-        var encoded = (ulong)((value << 1) ^ (value >> 63));
+        ulong encoded = (ulong)((value << 1) ^ (value >> 63));
         if ((encoded & ~0x7FUL) != 0)
         {
             WriteInt64Slow(encoded);
@@ -90,7 +90,7 @@ public ref struct AvroValueWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryWriteInt64(long value)
     {
-        var encoded = (ulong)((value << 1) ^ (value >> 63));
+        ulong encoded = (ulong)((value << 1) ^ (value >> 63));
         if ((encoded & ~0x7FUL) != 0)
         {
             return TryWriteInt64Slow(encoded);
@@ -184,7 +184,7 @@ public ref struct AvroValueWriter
             return;
         }
 
-        var byteCount = StrictUtf8.GetByteCount(value);
+        int byteCount = StrictUtf8.GetByteCount(value);
         WriteInt64(byteCount);
         if (!Ensure(byteCount))
         {
@@ -205,7 +205,7 @@ public ref struct AvroValueWriter
         }
 
         Span<char> characters = stackalloc char[formattedLength];
-        if (!value.TryFormat(characters, out var charsWritten, "D") || charsWritten != formattedLength)
+        if (!value.TryFormat(characters, out int charsWritten, "D") || charsWritten != formattedLength)
         {
             throw new InvalidOperationException("UUID formatting failed.");
         }

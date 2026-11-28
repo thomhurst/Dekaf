@@ -62,7 +62,7 @@ internal static class PrefetchLoopControl
 
         if (hasInFlight)
         {
-            var hasBacklog = targetCount > 0;
+            bool hasBacklog = targetCount > 0;
             return new PrefetchLoopDecision(PrefetchLoopAction.WaitForAny, hasBacklog, RecordFetchWait: true);
         }
 

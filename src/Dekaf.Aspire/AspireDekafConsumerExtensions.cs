@@ -89,7 +89,7 @@ public static class AspireDekafConsumerExtensions
         Action<DekafConsumerSettings>? configureSettings,
         Action<IServiceProvider, ConsumerBuilder<TKey, TValue>>? configureBuilder)
     {
-        var (settings, native) = DekafAspireRegistration.ReadSettings(
+        (DekafConsumerSettings settings, Configuration.IConfiguration native) = DekafAspireRegistration.ReadSettings(
             builder, Role, connectionName, configureSettings, DekafAspireRegistration.BrokerConnectionPaths);
 
         void Configure(IServiceProvider services, ConsumerBuilder<TKey, TValue> consumer)

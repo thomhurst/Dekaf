@@ -33,7 +33,7 @@ internal sealed class OffsetCompletionBatch
         {
             // Foreign-record validation runs before taking the lane lock. Keep one
             // reference while concurrent completion can detach this batch from a pair.
-            var owner = _owner;
+            object owner = _owner;
             return owner is CompletedOffsetRanges lane ? lane : ((OffsetCompletionPair)owner).LaneIdentity;
         }
     }
@@ -59,9 +59,9 @@ internal sealed class OffsetCompletionBatch
     // publication. The requested capacity bounds every independently pooled array.
     internal int PrepareRecord(long previous, long sequence)
     {
-        var index = _publishedRecords;
+        int index = _publishedRecords;
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Capacity);
-        var node = Nodes![index];
+        CompletedOffsetNode node = Nodes![index];
         if (node is null)
         {
             InitializeNextChunk(index);
@@ -83,11 +83,11 @@ internal sealed class OffsetCompletionBatch
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void InitializeNextChunk(int start)
     {
-        var nodes = Nodes!;
-        var end = start + Math.Min(NodeInitializationChunkSize, nodes.Length - start);
+        CompletedOffsetNode[] nodes = Nodes!;
+        int end = start + Math.Min(NodeInitializationChunkSize, nodes.Length - start);
         // Slabs retain their initialized prefix across pool returns. Publication
         // reaches the first uninitialized slot only at a chunk boundary.
-        for (var index = start; index < end; index++)
+        for (int index = start; index < end; index++)
         {
             nodes[index] ??= new CompletedOffsetNode();
         }
@@ -192,7 +192,7 @@ internal sealed class OffsetCompletionBatch
 
     private void ReturnStorage()
     {
-        var nodes = Nodes;
+        CompletedOffsetNode[]? nodes = Nodes;
         Nodes = null;
         // A finalizer can also see an abandoned, unreachable lane whose tree was
         // never retired. Its live range links must not enter the shared node pool.
@@ -265,8 +265,8 @@ internal sealed class OffsetCompletionPair : IDisposable
     public void Dispose()
     {
         LaneIdentity.RemoveReservation(this);
-        var first = _first;
-        var second = _second;
+        OffsetCompletionBatch? first = _first;
+        OffsetCompletionBatch? second = _second;
         _first = null;
         _second = null;
         // Pairs contain only finished batches. Retirement clears the AVL tree
@@ -315,7 +315,7 @@ internal sealed class CompletedOffsetRanges
             GrowReservations();
         }
 
-        var index = ReservationCount;
+        int index = ReservationCount;
         batch.ReservationIndex = index;
         _reservations[index] = batch;
         if (_weakReservations is not null)
@@ -329,11 +329,11 @@ internal sealed class CompletedOffsetRanges
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void GrowReservations()
     {
-        var previous = _reservations!;
-        var previousWeak = _weakReservations;
-        var capacity = checked(previous.Length * 2);
+        object?[] previous = _reservations!;
+        GCHandle[]? previousWeak = _weakReservations;
+        int capacity = checked(previous.Length * 2);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(capacity, ReservationCountMask);
-        var next = ArrayPool<object?>.Shared.Rent(capacity);
+        object?[] next = ArrayPool<object?>.Shared.Rent(capacity);
         GCHandle[]? nextWeak;
         try
         {
@@ -362,7 +362,7 @@ internal sealed class CompletedOffsetRanges
 
     internal void RemoveReservation(OffsetCompletionBatch batch)
     {
-        var index = batch.ReservationIndex;
+        int index = batch.ReservationIndex;
         if (index < 0)
         {
             return;
@@ -374,7 +374,7 @@ internal sealed class CompletedOffsetRanges
 
     internal void RemoveReservation(OffsetCompletionPair pair)
     {
-        var index = pair.ReservationIndex;
+        int index = pair.ReservationIndex;
         if (index < 0)
         {
             return;
@@ -408,10 +408,10 @@ internal sealed class CompletedOffsetRanges
             _weakReservations[index].Free();
         }
 
-        var last = --_reservationState & ReservationCountMask;
+        int last = --_reservationState & ReservationCountMask;
         if (index != last)
         {
-            var moved = GetReservation(last);
+            object moved = GetReservation(last);
             _reservations![index] = _reservations[last];
             if (_weakReservations is not null)
             {
@@ -480,7 +480,7 @@ internal sealed class CompletedOffsetRanges
     {
         if (index != 0)
         {
-            var first = GetReservation(0);
+            object first = GetReservation(0);
             _reservations![index] = _reservations[0];
             if (_weakReservations is not null)
             {
@@ -524,14 +524,14 @@ internal sealed class CompletedOffsetRanges
 
         if (_reservations is not null)
         {
-            var reservations = _reservations;
+            object?[] reservations = _reservations;
             _reservations = null;
             ArrayPool<object?>.Shared.Return(reservations, clearArray: true);
         }
 
         if (_weakReservations is not null)
         {
-            var reservations = _weakReservations;
+            GCHandle[] reservations = _weakReservations;
             _weakReservations = null;
             ArrayPool<GCHandle>.Shared.Return(reservations, clearArray: true);
         }
@@ -552,7 +552,7 @@ internal sealed class CompletedOffsetRanges
     internal bool Complete(OffsetCompletionBatch owner, CompletedOffsetNode reserved, long offset, int epoch,
         long committed, out long completed, out int completedEpoch, out long completedSequence)
     {
-        var previous = reserved.Start;
+        long previous = reserved.Start;
         reserved.Height = 0;
         completed = offset;
         completedEpoch = epoch;
@@ -563,14 +563,14 @@ internal sealed class CompletedOffsetRanges
             return true;
         }
 
-        var left = Floor(previous);
+        CompletedOffsetNode? left = Floor(previous);
         if (left is not null && left.End >= offset)
         {
             return false;
         }
 
-        var right = Find(offset);
-        var advances = previous == committed;
+        CompletedOffsetNode? right = Find(offset);
+        bool advances = previous == committed;
         if (right is not null)
         {
             completed = right.End;
@@ -604,7 +604,7 @@ internal sealed class CompletedOffsetRanges
             }
             else
             {
-                var node = owner.Allocate(reserved, completed, completedEpoch);
+                CompletedOffsetNode node = owner.Allocate(reserved, completed, completedEpoch);
                 owner.AddRange();
                 Count++;
                 _root = Insert(_root, node);
@@ -617,10 +617,10 @@ internal sealed class CompletedOffsetRanges
 
     private CompletedOffsetNode? Find(long start)
     {
-        var node = _root;
+        CompletedOffsetNode? node = _root;
         while (node is not null)
         {
-            var key = node.Start;
+            long key = node.Start;
             if (key == start)
             {
                 return node;
@@ -634,7 +634,7 @@ internal sealed class CompletedOffsetRanges
 
     private CompletedOffsetNode? Floor(long start)
     {
-        var node = _root;
+        CompletedOffsetNode? node = _root;
         CompletedOffsetNode? floor = default;
         while (node is not null)
         {
@@ -691,12 +691,12 @@ internal sealed class CompletedOffsetRanges
         {
             if (root.Left is null || root.Right is null)
             {
-                var child = root.Left ?? root.Right;
+                CompletedOffsetNode? child = root.Left ?? root.Right;
                 Free(root);
                 return child;
             }
 
-            var successor = root.Right;
+            CompletedOffsetNode successor = root.Right;
             while (successor.Left is not null)
             {
                 successor = successor.Left;
@@ -725,9 +725,9 @@ internal sealed class CompletedOffsetRanges
     private static CompletedOffsetNode Balance(CompletedOffsetNode node)
     {
         UpdateHeight(node);
-        var left = node.Left;
-        var right = node.Right;
-        var balance = Height(left) - Height(right);
+        CompletedOffsetNode? left = node.Left;
+        CompletedOffsetNode? right = node.Right;
+        int balance = Height(left) - Height(right);
         if (balance > 1)
         {
             if (Height(left!.Left) < Height(left!.Right))
@@ -753,7 +753,7 @@ internal sealed class CompletedOffsetRanges
 
     private static CompletedOffsetNode RotateLeft(CompletedOffsetNode node)
     {
-        var pivot = node.Right!;
+        CompletedOffsetNode pivot = node.Right!;
         node.Right = pivot.Left;
         pivot.Left = node;
         UpdateHeight(node);
@@ -763,7 +763,7 @@ internal sealed class CompletedOffsetRanges
 
     private static CompletedOffsetNode RotateRight(CompletedOffsetNode node)
     {
-        var pivot = node.Left!;
+        CompletedOffsetNode pivot = node.Left!;
         node.Left = pivot.Right;
         pivot.Right = node;
         UpdateHeight(node);

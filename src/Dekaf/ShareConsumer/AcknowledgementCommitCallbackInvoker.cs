@@ -9,11 +9,11 @@ internal static class AcknowledgementCommitCallbackInvoker
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements,
         Dictionary<TopicPartition, Exception>? errors)
     {
-        var results = ArrayPool<ShareAcknowledgementCommitResult>.Shared.Rent(acknowledgements.Count);
+        ShareAcknowledgementCommitResult[] results = ArrayPool<ShareAcknowledgementCommitResult>.Shared.Rent(acknowledgements.Count);
         try
         {
-            var index = 0;
-            foreach (var (topicPartition, batches) in acknowledgements)
+            int index = 0;
+            foreach ((TopicPartition topicPartition, List<AcknowledgementBatchData>? batches) in acknowledgements)
             {
                 Exception? exception = null;
                 errors?.TryGetValue(topicPartition, out exception);
@@ -40,7 +40,7 @@ internal static class AcknowledgementCommitCallbackInvoker
             ShareAcknowledgementCommitResult left,
             ShareAcknowledgementCommitResult right)
         {
-            var topicComparison = string.CompareOrdinal(
+            int topicComparison = string.CompareOrdinal(
                 left.TopicPartition.Topic,
                 right.TopicPartition.Topic);
             return topicComparison != 0

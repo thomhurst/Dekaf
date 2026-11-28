@@ -62,9 +62,9 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         _context = context;
         _processor = processor;
         _maxBufferedRecords = maxBufferedRecords;
-        var initialCapacity = Math.Min(maxBufferedRecords, 128);
+        int initialCapacity = Math.Min(maxBufferedRecords, 128);
         _records = new PendingRecord[initialCapacity];
-        for (var index = 0; index < _records.Length; index++)
+        for (int index = 0; index < _records.Length; index++)
         {
             _records[index].Next = index + 1;
         }
@@ -76,7 +76,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         _batchSize = Math.Min(maxBatchSize, Math.Max(1, maxBufferedRecords / _maxWorkers));
         if (UseCompactKeys)
         {
-            var comparer = keyComparer is not null && (_maxWorkers != 1 || _batchSize != 1)
+            CustomUncachedPartitionMessageKeyComparer<TKey>? comparer = keyComparer is not null && (_maxWorkers != 1 || _batchSize != 1)
                 ? new CustomUncachedPartitionMessageKeyComparer<TKey>(keyComparer) : null;
             _lanes = new Dictionary<PartitionMessageKey<TKey>.Uncached, KeyLane>(initialCapacity, comparer);
         }
@@ -107,7 +107,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     {
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _processingToken = stopping.Token;
-        using var registration = _processingToken.UnsafeRegister(
+        using CancellationTokenRegistration registration = _processingToken.UnsafeRegister(
             static state => ((AsyncAutoResetSignal)state!).Signal(), _signal);
         if (_automaticCompletion)
         {
@@ -130,7 +130,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
 
                 if (!_inputPending && !_inputCompleted && _used < _maxBufferedRecords)
                 {
-                    while (_used < _maxBufferedRecords && _context.TryReadMessage(out var record))
+                    while (_used < _maxBufferedRecords && _context.TryReadMessage(out ConsumeResult<TKey, TValue> record))
                     {
                         Enqueue(record);
                         // A continuously replenished input must not starve completed
@@ -220,8 +220,8 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             }
 
             // Every worker has finished, so a record still owned here never reached a handler.
-            var undispatched = 0;
-            for (var index = 0; index < _records.Length; index++)
+            int undispatched = 0;
+            for (int index = 0; index < _records.Length; index++)
             {
                 if (_records[index].OwnsStorage)
                 {
@@ -267,7 +267,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         {
             // Grow only when the active working set needs it. Large configured
             // limits must not eagerly reserve arrays for records never dispatched.
-            var previousLength = _records.Length;
+            int previousLength = _records.Length;
             try
             {
                 Array.Resize(ref _records, (int)Math.Min((long)previousLength * 2, _maxBufferedRecords));
@@ -278,7 +278,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 throw;
             }
 
-            for (var slot = previousLength; slot < _records.Length; slot++)
+            for (int slot = previousLength; slot < _records.Length; slot++)
             {
                 _records[slot].Next = slot + 1;
             }
@@ -288,7 +288,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         }
         // Ownership transfers from the partition queue immediately, including if
         // a user key comparer throws while obtaining dictionary membership.
-        var index = _freeRecord;
+        int index = _freeRecord;
         _freeRecord = _records[index].Next;
         _used++;
         _records[index] = new PendingRecord
@@ -320,18 +320,18 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         }
         // One sequential record handler needs no key comparison. Other shapes
         // preserve wire-null identity and cache binary hashes through lane removal.
-        var key = _maxWorkers == 1 && _batchSize == 1
+        PartitionMessageKey<TKey> key = _maxWorkers == 1 && _batchSize == 1
             ? default
             : PartitionMessageKey<TKey>.From(record.Key, record.IsKeyNull);
-        var binaryKeyComparer = _hasBinaryKeyComparer
+        BinaryPartitionMessageKeyComparer<TKey>? binaryKeyComparer = _hasBinaryKeyComparer
             ? Unsafe.As<BinaryPartitionMessageKeyComparer<TKey>>(StandardLanes.Comparer) : null;
         KeyLane? lane = null;
-        var sampledHash = false;
+        bool sampledHash = false;
         if (binaryKeyComparer is not null)
         {
             // An existing sampled lane already determines the key's membership.
             // Only unmatched keys need the full hash after collision promotion.
-            if (binaryKeyComparer.TryGetSampledKey(key, out var sampledKey))
+            if (binaryKeyComparer.TryGetSampledKey(key, out PartitionMessageKey<TKey> sampledKey))
             {
                 StandardLanes.TryGetValue(sampledKey, out lane);
             }
@@ -370,7 +370,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         // storage, so shutdown owns cleanup even if initialization fails.
         if (lane is null)
         {
-            ref var entry = ref GetLaneEntry(key);
+            ref KeyLane? entry = ref GetLaneEntry(key);
             lane = entry;
             if (lane is null)
             {
@@ -416,14 +416,14 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     {
         // Strengthen at most the eight compared keys and the triggering lane.
         // Unrelated lanes stay in the same table under their cached sample hashes.
-        var dictionary = StandardLanes;
-        var keys = comparer.TakeCollisionKeys(out var count);
+        Dictionary<PartitionMessageKey<TKey>, KeyLane> dictionary = StandardLanes;
+        PartitionMessageKey<TKey>[] keys = comparer.TakeCollisionKeys(out int count);
         comparer.EnableFullHashing();
         try
         {
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
-                if (dictionary.TryGetValue(keys[index], out var lane) && lane.SampledHash)
+                if (dictionary.TryGetValue(keys[index], out KeyLane? lane) && lane.SampledHash)
                 {
                     StrengthenLane(lane, comparer);
                 }
@@ -442,17 +442,17 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
 
     private void StrengthenLane(KeyLane lane, BinaryPartitionMessageKeyComparer<TKey> comparer)
     {
-        var dictionary = StandardLanes;
+        Dictionary<PartitionMessageKey<TKey>, KeyLane> dictionary = StandardLanes;
         // Preserve ownership before removing a key; hashing or reinsertion can fail
         // for invalidated backing memory or a mutated key. Failure cleanup joins workers.
-        var key = lane.Key.WithBinaryHashCode(comparer.ComputeHashCode(lane.Key));
+        PartitionMessageKey<TKey> key = lane.Key.WithBinaryHashCode(comparer.ComputeHashCode(lane.Key));
 #if NETSTANDARD2_0
-        if (!dictionary.TryGetValue(lane.Key, out var found) || !ReferenceEquals(found, lane) || !dictionary.Remove(lane.Key))
+        if (!dictionary.TryGetValue(lane.Key, out KeyLane found) || !ReferenceEquals(found, lane) || !dictionary.Remove(lane.Key))
         {
             throw new InvalidOperationException("A partition key changed its hash code or equality while being processed.");
         }
 #else
-        if (!dictionary.Remove(lane.Key, out var removed) || !ReferenceEquals(removed, lane))
+        if (!dictionary.Remove(lane.Key, out KeyLane? removed) || !ReferenceEquals(removed, lane))
         {
             // Mutation can displace another active lane. Retain its storage until
             // shutdown has observed every worker, just as completion removal does.
@@ -497,14 +497,14 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 return;
             }
 
-            var lane = _readyLanes.Dequeue();
-            var worker = _freeWorkers.Count != 0
+            KeyLane lane = _readyLanes.Dequeue();
+            Worker worker = _freeWorkers.Count != 0
                 ? _freeWorkers.Pop()
                 : new Worker(this, _batchSize);
             worker.Lane = lane;
             while (worker.Batch.Count < _batchSize && lane.Head >= 0)
             {
-                var index = lane.Head;
+                int index = lane.Head;
                 lane.Head = _records[index].Next;
                 worker.Add(_records[index].Record, index);
             }
@@ -514,7 +514,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             bool completed;
             try
             {
-                var processing = _processor(worker.Batch, _processingToken);
+                ValueTask processing = _processor(worker.Batch, _processingToken);
                 worker.Awaiter = processing.ConfigureAwait(false).GetAwaiter();
                 completed = worker.Awaiter.IsCompleted;
             }
@@ -539,7 +539,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
 
     private void CompleteWorker(Worker worker)
     {
-        var succeeded = false;
+        bool succeeded = false;
         try
         {
             worker.Awaiter.GetResult();
@@ -564,12 +564,12 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
 
     private void ReleaseWorker(Worker worker, bool succeeded)
     {
-        var frontierChanged = false;
-        for (var index = 0; index < worker.Batch.Count; index++)
+        bool frontierChanged = false;
+        for (int index = 0; index < worker.Batch.Count; index++)
         {
-            var slot = worker.Indices[index];
-            ref var pending = ref _records[slot];
-            var record = pending.Record;
+            int slot = worker.Indices[index];
+            ref PendingRecord pending = ref _records[slot];
+            ConsumeResult<TKey, TValue> record = pending.Record;
             pending.Record = default;
             pending.OwnsStorage = false;
             record.ReleaseStorage();
@@ -616,7 +616,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         _activeWorkers--;
         _slots?.Release();
         _freeWorkers.Push(worker);
-        var lane = worker.Lane!;
+        KeyLane lane = worker.Lane!;
         worker.Lane = null;
         if (lane.Head >= 0)
         {
@@ -627,12 +627,12 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             // A mutable user key can make its dictionary entry unreachable.
             // Keep the lane owned until shutdown instead of pooling an alias.
 #if NETSTANDARD2_0
-            if (!TryGetLane(lane.Key, out var found) || !ReferenceEquals(found, lane) || !RemoveLane(lane.Key))
+            if (!TryGetLane(lane.Key, out KeyLane found) || !ReferenceEquals(found, lane) || !RemoveLane(lane.Key))
             {
                 throw new InvalidOperationException("A partition key changed its hash code or equality while being processed.");
             }
 #else
-            if (!RemoveLane(lane.Key, out var removed) || !ReferenceEquals(removed, lane))
+            if (!RemoveLane(lane.Key, out KeyLane? removed) || !ReferenceEquals(removed, lane))
             {
                 // A mutated key may remove a different active lane. Keep its storage
                 // owned until every handler finishes, even though membership is gone.
@@ -675,7 +675,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     /// </summary>
     private bool TryTakeHandlerSlot(HandlerSlotLimiter slots)
     {
-        var waiter = _slotWaiter ??= new SlotWaiter(_signal);
+        SlotWaiter waiter = _slotWaiter ??= new SlotWaiter(_signal);
         switch (Volatile.Read(ref waiter.State))
         {
             case HandlerSlotWaiter.Granted:
@@ -691,9 +691,9 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
 
     private void PublishCommit()
     {
-        var offset = _head >= 0 ? _records[_head].PreviousOffset : _lastReadOffset;
-        var epoch = _head >= 0 ? _records[_head].PreviousEpoch : _lastReadEpoch;
-        var completedRecords = _head >= 0 ? _records[_head].PreviousRecords : _readRecords;
+        long offset = _head >= 0 ? _records[_head].PreviousOffset : _lastReadOffset;
+        int epoch = _head >= 0 ? _records[_head].PreviousEpoch : _lastReadEpoch;
+        long completedRecords = _head >= 0 ? _records[_head].PreviousRecords : _readRecords;
         if (offset >= 0)
         {
             _progress?.Publish(offset + 1, epoch, completedRecords);
@@ -752,10 +752,10 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
 
     private void DrainCompletions()
     {
-        var worker = Interlocked.Exchange(ref _completedWorkers, null);
+        Worker? worker = Interlocked.Exchange(ref _completedWorkers, null);
         while (worker is not null)
         {
-            var next = worker.NextCompleted;
+            Worker? next = worker.NextCompleted;
             worker.NextCompleted = null;
             CompleteWorker(worker);
             worker = next;

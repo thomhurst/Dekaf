@@ -346,7 +346,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             BrokerUnackedByteBudget.DeliverySnapshot deliverySnapshotAtSend,
             IKafkaConnection? connection = null)
         {
-            var ownershipClaim = responseTask.TryRetainExternalOwner();
+            ExternalOwnershipClaimResult ownershipClaim = responseTask.TryRetainExternalOwner();
             if (ownershipClaim == ExternalOwnershipClaimResult.Rejected)
             {
                 ThrowExternalOwnershipClaimRejected();
@@ -594,7 +594,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
         private List<BatchReference> GetOrCreateQueue(TopicPartition tp)
         {
-            if (!_partitions.TryGetValue(tp, out var queue))
+            if (!_partitions.TryGetValue(tp, out List<BatchReference>? queue))
             {
                 queue = new List<BatchReference>(4);
                 _partitions[tp] = queue;
@@ -633,7 +633,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 return;
             }
 
-            var queue = GetOrCreateQueue(batchRef.Batch.TopicPartition);
+            List<BatchReference> queue = GetOrCreateQueue(batchRef.Batch.TopicPartition);
             queue.Insert(IndexAfterOlderRetries(queue, batchRef.Batch.SenderArrivalOrder), batchRef);
             TrackAddedBatch(batchRef);
         }
@@ -645,16 +645,16 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 return 0;
             }
 
-            var index = 0;
-            for (var i = 0; i < queue.Count; i++)
+            int index = 0;
+            for (int i = 0; i < queue.Count; i++)
             {
-                var queued = queue[i];
+                BatchReference queued = queue[i];
                 if (!queued.IsCurrentIncarnation() || !queued.Batch.IsRetry)
                 {
                     continue;
                 }
 
-                var queuedArrivalOrder = queued.Batch.SenderArrivalOrder;
+                long queuedArrivalOrder = queued.Batch.SenderArrivalOrder;
                 if (queuedArrivalOrder != 0 && queuedArrivalOrder < arrivalOrder)
                 {
                     index = i + 1;
@@ -670,7 +670,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         /// </summary>
         public void ReAddBeforeUnreadySuffix(BatchReference batchRef)
         {
-            var queue = GetOrCreateQueue(batchRef.Batch.TopicPartition);
+            List<BatchReference> queue = GetOrCreateQueue(batchRef.Batch.TopicPartition);
             if (!_hasReaddedPrefix || _readdedPrefixPartition != batchRef.Batch.TopicPartition)
             {
                 _readdedPrefixPartition = batchRef.Batch.TopicPartition;
@@ -700,18 +700,18 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 return;
             }
 
-            var queue = GetOrCreateQueue(batchRef.Batch.TopicPartition);
+            List<BatchReference> queue = GetOrCreateQueue(batchRef.Batch.TopicPartition);
 
             // Responses are processed oldest first, so a retry normally belongs behind the
             // retries already queued. A retry that was re-sent and failed again is the
             // exception: a newer retry of its partition may have waited here meanwhile (held
             // for a sequence restart), and the partition's order is the order in which the
             // send loop first received its batches.
-            var arrivalOrder = batchRef.Batch.SenderArrivalOrder;
-            var insertIdx = 0;
+            long arrivalOrder = batchRef.Batch.SenderArrivalOrder;
+            int insertIdx = 0;
             while (insertIdx < queue.Count && queue[insertIdx].Batch.IsRetry)
             {
-                var queuedArrivalOrder = queue[insertIdx].Batch.SenderArrivalOrder;
+                long queuedArrivalOrder = queue[insertIdx].Batch.SenderArrivalOrder;
                 if (arrivalOrder != 0 && queuedArrivalOrder != 0 && queuedArrivalOrder > arrivalOrder)
                 {
                     break;
@@ -726,8 +726,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
         private void AddLoopExitRedelivery(BatchReference batchRef)
         {
-            var queue = GetOrCreateQueue(batchRef.Batch.TopicPartition);
-            var insertIdx = 0;
+            List<BatchReference> queue = GetOrCreateQueue(batchRef.Batch.TopicPartition);
+            int insertIdx = 0;
             while (insertIdx < queue.Count
                 && queue[insertIdx].Batch.IsLoopExitRedelivery
                 && queue[insertIdx].Batch.LoopExitRedeliveryOrder <= batchRef.Batch.LoopExitRedeliveryOrder)
@@ -753,10 +753,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
             if (!_mayContainUnreadyBatch)
             {
-                foreach (var kvp in _partitions)
+                foreach (KeyValuePair<TopicPartition, List<BatchReference>> kvp in _partitions)
                 {
-                    var queue = kvp.Value;
-                    for (var i = 0; i < queue.Count; i++)
+                    List<BatchReference> queue = kvp.Value;
+                    for (int i = 0; i < queue.Count; i++)
                     {
                         destination.Add(queue[i]);
                     }
@@ -769,14 +769,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 return;
             }
 
-            var hasUnreadyBatch = false;
-            foreach (var kvp in _partitions)
+            bool hasUnreadyBatch = false;
+            foreach (KeyValuePair<TopicPartition, List<BatchReference>> kvp in _partitions)
             {
-                var queue = kvp.Value;
-                var readyCount = 0;
+                List<BatchReference> queue = kvp.Value;
+                int readyCount = 0;
                 while (readyCount < queue.Count)
                 {
-                    var batchReference = queue[readyCount];
+                    BatchReference batchReference = queue[readyCount];
                     if (batchReference.IsCurrentIncarnation()
                         && !batchReference.Batch.IsPreSerialized)
                     {
@@ -787,7 +787,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     readyCount++;
                 }
 
-                for (var i = 0; i < readyCount; i++)
+                for (int i = 0; i < readyCount; i++)
                 {
                     destination.Add(queue[i]);
                 }
@@ -813,7 +813,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
         public void Clear()
         {
-            foreach (var kvp in _partitions)
+            foreach (KeyValuePair<TopicPartition, List<BatchReference>> kvp in _partitions)
             {
                 kvp.Value.Clear();
             }
@@ -847,7 +847,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool MayContainExpiredBatch(long now, long deliveryTimeoutTicks)
         {
-            var earliestCreatedTicks = _earliestCreatedTicks;
+            long earliestCreatedTicks = _earliestCreatedTicks;
             return earliestCreatedTicks != long.MaxValue
                 && now >= earliestCreatedTicks + deliveryTimeoutTicks;
         }
@@ -860,22 +860,22 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void TrackAddedBatch(BatchReference batchRef)
         {
-            var batch = batchRef.Batch;
+            ReadyBatch batch = batchRef.Batch;
             _count++;
             _mayContainUnreadyBatch |= !batch.IsPreSerialized;
 
-            var createdTicks = batch.StopwatchCreatedTicks;
+            long createdTicks = batch.StopwatchCreatedTicks;
             _earliestCreatedTicks = Math.Min(_earliestCreatedTicks, createdTicks);
         }
 
         public bool HasRetry(TopicPartition topicPartition)
         {
-            if (!_partitions.TryGetValue(topicPartition, out var queue))
+            if (!_partitions.TryGetValue(topicPartition, out List<BatchReference>? queue))
             {
                 return false;
             }
 
-            for (var i = 0; i < queue.Count; i++)
+            for (int i = 0; i < queue.Count; i++)
             {
                 if (queue[i].IsCurrentIncarnation() && queue[i].Batch.IsRetry)
                 {
@@ -1307,7 +1307,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // Response/timeout scans iterate the full array, so a slot that leaves the routing
         // width during a scale-down keeps having its in-flight requests polled to completion
         // instead of being dropped by an array truncation.
-        var connectionCapacity = _adaptiveScalingEnabled
+        int connectionCapacity = _adaptiveScalingEnabled
             ? Math.Max(_connectionCount, _maxConnectionsPerBroker)
             : _connectionCount;
         _pinnedConnections = new IKafkaConnection?[connectionCapacity];
@@ -1315,7 +1315,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         _retainedConnectionIndices = new bool[connectionCapacity];
         _pendingResponsesByConnection = new List<PendingResponse>[connectionCapacity];
         _pendingResponseBytesByConnection = new long[connectionCapacity];
-        for (var i = 0; i < connectionCapacity; i++)
+        for (int i = 0; i < connectionCapacity; i++)
         {
             _pendingResponsesByConnection[i] = new List<PendingResponse>();
         }
@@ -1405,7 +1405,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
         lock (_retainedConnectionIndicesLock)
         {
-            for (var connectionIndex = 0;
+            for (int connectionIndex = 0;
                  connectionIndex < _retainedConnectionIndices.Length;
                  connectionIndex++)
             {
@@ -1466,9 +1466,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </remarks>
     public void EnqueueBulk(List<ReadyBatch> batches)
     {
-        var writer = _eventChannel.Writer;
-        var rejectedIndex = -1;
-        var rerouteRejected = false;
+        ChannelWriter<SendLoopEvent> writer = _eventChannel.Writer;
+        int rejectedIndex = -1;
+        bool rerouteRejected = false;
 
         lock (_loopExitRedeliveryLock)
         {
@@ -1479,7 +1479,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             }
             else
             {
-                for (var i = 0; i < batches.Count; i++)
+                for (int i = 0; i < batches.Count; i++)
                 {
                     _enqueuedPartitions.Add(batches[i].TopicPartition);
                     if (!writer.TryWrite(SendLoopEvent.NewBatch(batches[i])))
@@ -1498,7 +1498,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
         // Channel completion during disposal keeps the existing fail behavior. A batch that
         // raced an unexpected loop exit is handed to the replacement sender instead.
-        for (var i = rejectedIndex; i < batches.Count; i++)
+        for (int i = rejectedIndex; i < batches.Count; i++)
         {
             if (rerouteRejected)
             {
@@ -1528,8 +1528,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return;
         }
 
-        var reroute = false;
-        var enqueued = false;
+        bool reroute = false;
+        bool enqueued = false;
         try
         {
             lock (_loopExitRedeliveryLock)
@@ -1540,7 +1540,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
                 else
                 {
-                    var topicPartition = batch.TopicPartition;
+                    TopicPartition topicPartition = batch.TopicPartition;
                     _enqueuedPartitions.Add(topicPartition);
 
                     if (batch.IsLoopExitRedelivery)
@@ -1640,8 +1640,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private async Task SendLoopAsync(CancellationToken cancellationToken)
     {
-        var eventReader = _eventChannel.Reader;
-        var maxCoalesce = (int)Math.Clamp(
+        ChannelReader<SendLoopEvent> eventReader = _eventChannel.Reader;
+        int maxCoalesce = (int)Math.Clamp(
             (long)_options.MaxInFlightRequestsPerConnection * 4,
             4L,
             MaxCoalescedBatchesPerPass);
@@ -1651,15 +1651,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         var drainList = new List<BatchReference>();
 
         var coalescedBatches = new ReadyBatch[maxCoalesce];
-        var coalescedGenerations = new int[maxCoalesce];
-        var coalescedCount = 0;
+        int[] coalescedGenerations = new int[maxCoalesce];
+        int coalescedCount = 0;
         // Sum individually framed batch sizes, matching RecordAccumulator.Drain's
         // conservative request budget across batches from separate drain passes.
-        var coalescedRequestBudgetUsed = 0L;
-        var waveCoalesceBounds = SelectWaveCoalesceBounds(_options.LingerMs);
-        var waveCoalesceMaxTicks = MicrosecondsToStopwatchTicks(waveCoalesceBounds.MaximumMicroseconds);
-        var waveCoalesceQuietTicks = MicrosecondsToStopwatchTicks(waveCoalesceBounds.QuietMicroseconds);
-        var waveCoalesceArmed = true;
+        long coalescedRequestBudgetUsed = 0L;
+        (int QuietMicroseconds, int MaximumMicroseconds) waveCoalesceBounds = SelectWaveCoalesceBounds(_options.LingerMs);
+        long waveCoalesceMaxTicks = MicrosecondsToStopwatchTicks(waveCoalesceBounds.MaximumMicroseconds);
+        long waveCoalesceQuietTicks = MicrosecondsToStopwatchTicks(waveCoalesceBounds.QuietMicroseconds);
+        bool waveCoalesceArmed = true;
         var waveCoalesceGate = new WaveCoalesceGate();
 
         // Pre-allocate reusable response lookup dictionary to avoid per-response allocation.
@@ -1670,7 +1670,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // The send loop is single-threaded. Acks.None single-connection sends can be
         // one write ahead, so that path gets a second scratch slot before reuse.
         var requestScratch = new ProduceRequestScratch(_options, _compressionCodecs, maxCoalesce);
-        var singleConnectionFireAndForgetScratches = _options.Acks == Acks.None
+        ProduceRequestScratch[] singleConnectionFireAndForgetScratches = _options.Acks == Acks.None
             ? new[] { requestScratch, new ProduceRequestScratch(_options, _compressionCodecs, maxCoalesce) }
             : Array.Empty<ProduceRequestScratch>();
 
@@ -1679,23 +1679,23 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // field arrays) so scale events never resize them — entries beyond the current
         // connection count are created lazily on scale-up. When _connectionCount == 1,
         // only slot 0 is populated — no grouping overhead.
-        var connectionCapacity = _pendingResponsesByConnection.Length;
+        int connectionCapacity = _pendingResponsesByConnection.Length;
         var scratches = new ProduceRequestScratch[connectionCapacity];
         scratches[0] = requestScratch; // Reuse the existing one for index 0
-        for (var c = 1; c < _connectionCount; c++)
+        for (int c = 1; c < _connectionCount; c++)
         {
             scratches[c] = new ProduceRequestScratch(_options, _compressionCodecs, maxCoalesce);
         }
 
         var connectionBuckets = new ConnectionBucket[connectionCapacity];
-        for (var c = 0; c < _connectionCount; c++)
+        for (int c = 0; c < _connectionCount; c++)
         {
             connectionBuckets[c].Batches = new ReadyBatch[maxCoalesce];
             connectionBuckets[c].Generations = new int[maxCoalesce];
         }
 
         var sendTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var singleConnectionFireAndForgetTimeoutCts = _options.Acks == Acks.None
+        CancellationTokenSource[] singleConnectionFireAndForgetTimeoutCts = _options.Acks == Acks.None
             ? new[]
             {
                 CancellationTokenSource.CreateLinkedTokenSource(cancellationToken),
@@ -1703,13 +1703,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             }
             : Array.Empty<CancellationTokenSource>();
         var pendingSingleConnectionFireAndForgetSend = default(ValueTask);
-        var hasPendingSingleConnectionFireAndForgetSend = false;
-        var nextSingleConnectionFireAndForgetSlot = 0;
+        bool hasPendingSingleConnectionFireAndForgetSend = false;
+        int nextSingleConnectionFireAndForgetSlot = 0;
 
         // Pre-allocated array for parallel multi-connection sends. Each entry holds
         // a pending SendConnectionBucketAsync ValueTask so connections can flush concurrently
         // instead of sequentially (overlaps TCP FlushAsync waits across connections).
-        var parallelSends = connectionCapacity > 1
+        ValueTask[] parallelSends = connectionCapacity > 1
             ? new ValueTask[connectionCapacity]
             : Array.Empty<ValueTask>();
 
@@ -1720,10 +1720,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // Per-connection timeout CTS for multi-connection mode, reused with TryReset()
         // to avoid per-send CTS allocation (same pattern as sendTimeoutCts for single-connection).
         // Entries beyond the current connection count are created lazily on scale-up.
-        var bucketTimeoutCts = connectionCapacity > 1
+        CancellationTokenSource[] bucketTimeoutCts = connectionCapacity > 1
             ? new CancellationTokenSource[connectionCapacity]
             : Array.Empty<CancellationTokenSource>();
-        for (var c = 0; c < _connectionCount && c < bucketTimeoutCts.Length; c++)
+        for (int c = 0; c < _connectionCount && c < bucketTimeoutCts.Length; c++)
         {
             bucketTimeoutCts[c] = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         }
@@ -1748,7 +1748,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // Records an UNEXPECTED loop exit (escaped exception) as opposed to shutdown —
         // set at the one catch site that knows, rather than derived in the finally from
         // shared state that a concurrent RequestCancellation mutates in two steps.
-        var crashed = false;
+        bool crashed = false;
 
         try
         {
@@ -1757,7 +1757,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 cancellationToken.ThrowIfCancellationRequested();
 
                 LogSendLoopIteration(_brokerId, carryOver.Count, _totalPendingResponseCount);
-                var transactionEnrollmentReady = false;
+                bool transactionEnrollmentReady = false;
 
                 // ── 1. Poll pending responses (like Java's client.poll()) ──
                 // Signal events (ResponseReady, Unmute) may have woken us up — processing
@@ -1772,7 +1772,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // Process these through the common retriable-error path. In particular, a
                 // stopped leader often fails before returning a ProduceResponse, so this is
                 // the only point that can request fresh metadata before the stale route retries.
-                while (_sendFailedRetries.TryDequeue(out var retry))
+                while (_sendFailedRetries.TryDequeue(out (ReadyBatch Batch, int Generation) retry))
                 {
                     if (retry.Batch.IsCurrentIncarnation(retry.Generation))
                     {
@@ -1793,7 +1793,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // Crash-recovered batches predate all work already owned by this replacement
                 // sender. Persistent carry-over insertion preserves FIFO across loop cycles
                 // while keeping every recovery ahead of send-failure retries and normal work.
-                while (_loopExitRedeliveries.TryDequeue(out var redelivery))
+                while (_loopExitRedeliveries.TryDequeue(out (ReadyBatch Batch, int Generation) redelivery))
                 {
                     if (redelivery.Batch.IsCurrentIncarnation(redelivery.Generation))
                     {
@@ -1810,13 +1810,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                 // After both retry intakes, so a send-failed retry or a crash-recovered retry
                 // of the same partition is already in carry-over when the mute is decided.
-                while (_deferredUnmutes.TryDequeue(out var deferredUnmute))
+                while (_deferredUnmutes.TryDequeue(out TopicPartition deferredUnmute))
                 {
                     UnmuteUnlessRetryQueued(deferredUnmute, carryOver);
                 }
 
                 // ── 3. Handle timed-out requests (Java handleTimedOutRequests pattern) ──
-                var pendingResponseCount = Volatile.Read(ref _totalPendingResponseCount);
+                int pendingResponseCount = Volatile.Read(ref _totalPendingResponseCount);
                 if (pendingResponseCount > 0
                     && (pendingResponseCount > 1
                         || carryOver.Count > 0
@@ -1838,7 +1838,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // first (AwaitProducerIdResetAsync). A producer whose epoch already
                 // moved past staleEpoch (another sender bumped, or a successor of an already
                 // recovered batch reports the same rejection) just returns the current state.
-                var staleEpoch = Volatile.Read(ref _epochBumpRequestedForEpoch);
+                int staleEpoch = Volatile.Read(ref _epochBumpRequestedForEpoch);
                 if (staleEpoch >= 0 && _bumpEpoch is not null)
                 {
                     try
@@ -1848,7 +1848,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         // max.block.ms; the loop waits for it no longer than the earliest
                         // delivery deadline it owns, or delivery.timeout.ms would be overrun
                         // by up to max.block.ms for every batch of this broker.
-                        var bump = _bumpEpoch((short)staleEpoch, cancellationToken);
+                        ValueTask<ProducerIdAndEpoch> bump = _bumpEpoch((short)staleEpoch, cancellationToken);
                         if (bump.IsCompleted)
                         {
                             await bump.ConfigureAwait(false);
@@ -1889,8 +1889,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // ── 4b. Adaptive connection scaling ──
                 if (_adaptiveScalingEnabled)
                 {
-                    var hasUnreadEvent = !_isIdempotent && eventReader.TryPeek(out _);
-                    var scaledToCount = MaybeScaleConnections(carryOver, hasUnreadEvent);
+                    bool hasUnreadEvent = !_isIdempotent && eventReader.TryPeek(out _);
+                    int scaledToCount = MaybeScaleConnections(carryOver, hasUnreadEvent);
 
                     if (scaledToCount == ScaleUpAwaitingSlotZeroDrain)
                     {
@@ -1913,7 +1913,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         // used. Entries persist across a scale-down for reuse on the next
                         // scale-up; the CTS entries are disposed in the send loop's
                         // finally block (scratches and buckets are plain managed objects).
-                        for (var i = 0; i < scaledToCount; i++)
+                        for (int i = 0; i < scaledToCount; i++)
                         {
                             scratches[i] ??= new ProduceRequestScratch(_options, _compressionCodecs, maxCoalesce);
                             if (connectionBuckets[i].Batches is null)
@@ -1957,13 +1957,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // Drain carry-over into temp list for iteration. Per-partition FIFO order
                 // ensures oldest batch per partition is seen first (Java's Deque.pollFirst).
                 drainList.Clear();
-                var hadCarryOver = carryOver.Count > 0;
+                bool hadCarryOver = carryOver.Count > 0;
                 if (hadCarryOver)
                 {
                     carryOver.DrainTo(drainList);
                 }
 
-                for (var i = 0; i < drainList.Count; i++)
+                for (int i = 0; i < drainList.Count; i++)
                 {
                     CoalesceBatch(drainList[i], coalescedBatches, coalescedGenerations, ref coalescedCount,
                         ref coalescedRequestBudgetUsed, coalescedPartitions, carryOver,
@@ -1980,16 +1980,16 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // A pending reroute barrier bypasses that budget to reach the marker;
                 // carry-over can temporarily grow with the channel's pre-barrier backlog.
                 {
-                    var carryOverBudget = maxCoalesce - carryOver.Count;
-                    var channelReads = 0;
-                    var channelCarryOvers = 0;
+                    int carryOverBudget = maxCoalesce - carryOver.Count;
+                    int channelReads = 0;
+                    int channelCarryOvers = 0;
                     while (((coalescedCount < maxCoalesce && channelReads < maxCoalesce)
                             || _rerouteBarriersPending > 0)
-                        && eventReader.TryRead(out var evt))
+                        && eventReader.TryRead(out SendLoopEvent evt))
                     {
                         if (evt.Type == SendLoopEventType.NewBatch)
                         {
-                            var carryBefore = carryOver.Count;
+                            int carryBefore = carryOver.Count;
                             channelReads++;
                             CoalesceBatch(evt.GetBatchReference(), coalescedBatches, coalescedGenerations, ref coalescedCount,
                                 ref coalescedRequestBudgetUsed, coalescedPartitions, carryOver,
@@ -2056,20 +2056,20 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         _options.TransactionalId is not null))
                 {
                     waveCoalesceArmed = false;
-                    var coalescedCountBeforeSpin = coalescedCount;
-                    var started = Stopwatch.GetTimestamp();
-                    var hardDeadline = started + waveCoalesceMaxTicks;
-                    var quietDeadline = Math.Min(started + waveCoalesceQuietTicks, hardDeadline);
-                    var previousArrival = 0L;
-                    var maximumArrivalGap = 0L;
-                    var additionalBatchCount = 0;
+                    int coalescedCountBeforeSpin = coalescedCount;
+                    long started = Stopwatch.GetTimestamp();
+                    long hardDeadline = started + waveCoalesceMaxTicks;
+                    long quietDeadline = Math.Min(started + waveCoalesceQuietTicks, hardDeadline);
+                    long previousArrival = 0L;
+                    long maximumArrivalGap = 0L;
+                    int additionalBatchCount = 0;
                     _onWaveCoalesceStarted?.Invoke();
                     // Probe once before consulting the deadline. A queued sibling must not be
                     // split into a later request solely because this thread was preempted here.
                     do
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        if (!eventReader.TryRead(out var evt))
+                        if (!eventReader.TryRead(out SendLoopEvent evt))
                         {
                             // Fixed CPU spin never escalates to Sleep(1), so it preserves
                             // the configured microsecond deadline.
@@ -2079,19 +2079,19 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                         if (evt.Type == SendLoopEventType.NewBatch)
                         {
-                            var countBefore = coalescedCount;
+                            int countBefore = coalescedCount;
                             CoalesceBatch(evt.GetBatchReference(), coalescedBatches, coalescedGenerations, ref coalescedCount,
                                 ref coalescedRequestBudgetUsed, coalescedPartitions, carryOver,
                                 fromCarryOver: false);
                             if (coalescedCount > countBefore)
                             {
-                                var now = Stopwatch.GetTimestamp();
+                                long now = Stopwatch.GetTimestamp();
                                 RecordWaveArrival(
                                     now,
                                     ref previousArrival,
                                     ref maximumArrivalGap,
                                     ref additionalBatchCount);
-                                var tailTicks = SelectWaveCoalesceTailTicks(
+                                long tailTicks = SelectWaveCoalesceTailTicks(
                                     waveCoalesceQuietTicks,
                                     maximumArrivalGap,
                                     additionalBatchCount);
@@ -2132,18 +2132,18 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     CompletePartitionReroutes(carryOver);
                 }
 
-                var sentThisIteration = false;
-                var requeuedBlockedBuckets = false;
+                bool sentThisIteration = false;
+                bool requeuedBlockedBuckets = false;
                 if (coalescedCount > 0)
                 {
-                    var pendingCount = Volatile.Read(ref _totalPendingResponseCount);
+                    int pendingCount = Volatile.Read(ref _totalPendingResponseCount);
                     if (pendingCount >= _totalMaxInFlight)
                     {
                         RecordSendLoopPressureIfScaleUseful();
                         LogWaitingForInFlightCapacity(_brokerId, pendingCount, _totalMaxInFlight);
                     }
 
-                    var pendingBytes = Interlocked.Read(ref _totalPendingResponseBytes);
+                    long pendingBytes = Interlocked.Read(ref _totalPendingResponseBytes);
                     while (pendingCount >= _totalMaxInFlight
                         || (_connectionCount == 1 && pendingBytes >= _totalMaxInFlightBytes))
                     {
@@ -2189,11 +2189,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // batches back to carry-over so they're re-sent after the retry completes.
                     if (coalescedCount > 0)
                     {
-                        var dst = 0;
-                        for (var src = 0; src < coalescedCount; src++)
+                        int dst = 0;
+                        for (int src = 0; src < coalescedCount; src++)
                         {
-                            var batch = coalescedBatches[src];
-                            var generation = coalescedGenerations[src];
+                            ReadyBatch batch = coalescedBatches[src];
+                            int generation = coalescedGenerations[src];
 
                             if (!batch.IsCurrentIncarnation(generation))
                             {
@@ -2219,7 +2219,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         }
 
                         // Clear trailing slots so we don't hold stale references
-                        for (var i = dst; i < coalescedCount; i++)
+                        for (int i = dst; i < coalescedCount; i++)
                         {
                             coalescedBatches[i] = null!;
                             coalescedGenerations[i] = 0;
@@ -2241,7 +2241,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                     if (coalescedCount > 0)
                     {
-                        var throttleDelayMs = GetRemainingBrokerThrottleMs();
+                        int throttleDelayMs = GetRemainingBrokerThrottleMs();
                         if (throttleDelayMs > 0)
                         {
                             MoveCoalescedToCarryOver(
@@ -2253,13 +2253,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 continue;
                             }
 
-                            var nextDeadlineMs = ComputeNextWakeupMs(carryOver);
+                            int nextDeadlineMs = ComputeNextWakeupMs(carryOver);
 
                             // Keep polling already-sent requests while new sends are throttled.
                             // Their acknowledgements must not wait behind the broker delay.
                             if (Volatile.Read(ref _totalPendingResponseCount) > 0)
                             {
-                                var responseWaitMs = ComputeThrottledResponseWaitMs(
+                                int responseWaitMs = ComputeThrottledResponseWaitMs(
                                     throttleDelayMs,
                                     nextDeadlineMs);
                                 await WaitForAnyResponseAsync(responseWaitMs, cancellationToken)
@@ -2267,7 +2267,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 continue;
                             }
 
-                            var delayMs = Math.Min(throttleDelayMs, nextDeadlineMs);
+                            int delayMs = Math.Min(throttleDelayMs, nextDeadlineMs);
                             if (delayMs > 0)
                             {
                                 // A transactional sender waits out the throttle on the response
@@ -2300,7 +2300,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         if (_isTransactional() && _tryEnsurePartitionsInTransaction is not null)
                         {
                             _transactionEnrollmentFailedPartitions.Clear();
-                            var enrollment = _tryEnsurePartitionsInTransaction(
+                            TransactionPartitionEnrollmentResult enrollment = _tryEnsurePartitionsInTransaction(
                                 coalescedBatches,
                                 coalescedCount,
                                 _transactionEnrollmentCompleted,
@@ -2354,7 +2354,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         }
 
                         LogSendingCoalesced(_brokerId, coalescedCount);
-                        for (var si = 0; si < coalescedCount; si++)
+                        for (int si = 0; si < coalescedCount; si++)
                         {
                             coalescedBatches[si].AppendDiag('S');
                         }
@@ -2365,11 +2365,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                             // Every coalesced batch is sent now (the epoch bump check passed),
                             // so clear IsRetry and unmute partitions.
                             FinalizeCoalescedRetries(coalescedBatches, coalescedCount, carryOver);
-                            var batchesToSend = ArrayPool<ReadyBatch>.Shared.Rent(coalescedCount);
-                            var countToSend = 0;
-                            for (var i = 0; i < coalescedCount; i++)
+                            ReadyBatch[] batchesToSend = ArrayPool<ReadyBatch>.Shared.Rent(coalescedCount);
+                            int countToSend = 0;
+                            for (int i = 0; i < coalescedCount; i++)
                             {
-                                var batch = coalescedBatches[i];
+                                ReadyBatch batch = coalescedBatches[i];
                                 if (batch.IsCurrentIncarnation(coalescedGenerations[i]))
                                 {
                                     batchesToSend[countToSend++] = batch;
@@ -2392,7 +2392,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                             if (_options.Acks == Acks.None)
                             {
-                                var slot = nextSingleConnectionFireAndForgetSlot;
+                                int slot = nextSingleConnectionFireAndForgetSlot;
                                 nextSingleConnectionFireAndForgetSlot = 1 - nextSingleConnectionFireAndForgetSlot;
 
                                 // The single-connection fire-and-forget path starts the next write
@@ -2404,7 +2404,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 ResetBucketTimeout(ref singleConnectionFireAndForgetTimeoutCts[slot],
                                     cancellationToken);
 
-                                var currentSend = SendCoalescedAsync(
+                                ValueTask currentSend = SendCoalescedAsync(
                                     batchesToSend,
                                     countToSend,
                                     singleConnectionFireAndForgetScratches[slot],
@@ -2454,7 +2454,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         {
                             // === Multi-connection path ===
 
-                            var metadataRefreshTopics = retryMetadataRefreshTopics ??=
+                            HashSet<string> metadataRefreshTopics = retryMetadataRefreshTopics ??=
                                 new HashSet<string>(StringComparer.Ordinal);
                             metadataRefreshTopics.Clear();
 
@@ -2464,10 +2464,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                             // Note: when ConnectionsPerBroker exceeds the partition count, some
                             // connections will be idle. Adaptive scaling handles this naturally
                             // by scaling down unused connections.
-                            for (var i = 0; i < coalescedCount; i++)
+                            for (int i = 0; i < coalescedCount; i++)
                             {
-                                var connIdx = GetConnectionForPartition(coalescedBatches[i].TopicPartition);
-                                ref var bucket = ref connectionBuckets[connIdx];
+                                int connIdx = GetConnectionForPartition(coalescedBatches[i].TopicPartition);
+                                ref ConnectionBucket bucket = ref connectionBuckets[connIdx];
                                 bucket.Batches[bucket.Count] = coalescedBatches[i];
                                 bucket.Generations[bucket.Count] = coalescedGenerations[i];
                                 bucket.Count++;
@@ -2478,8 +2478,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                             coalescedCount = 0;
 
                             // Count buckets with batches to avoid O(N) scans in the wait loop.
-                            var remainingBuckets = 0;
-                            for (var c = 0; c < _connectionCount; c++)
+                            int remainingBuckets = 0;
+                            for (int c = 0; c < _connectionCount; c++)
                             {
                                 if (connectionBuckets[c].HasBatches)
                                 {
@@ -2491,8 +2491,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                             // Fire all eligible connection sends concurrently so TCP
                             // FlushAsync waits overlap instead of serializing.
-                            var pendingSendCount = 0;
-                            for (var c = 0; c < _connectionCount; c++)
+                            int pendingSendCount = 0;
+                            for (int c = 0; c < _connectionCount; c++)
                             {
                                 if (!connectionBuckets[c].Dispatch)
                                 {
@@ -2506,7 +2506,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                     scratches[c], carryOver, metadataRefreshTopics, bucketTimeoutCts[c].Token);
                             }
 
-                            var completedSends = await AwaitParallelSendsAsync(parallelSends, pendingSendCount)
+                            int completedSends = await AwaitParallelSendsAsync(parallelSends, pendingSendCount)
                                 .ConfigureAwait(false);
                             if (completedSends > 0)
                             {
@@ -2521,9 +2521,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                             if (remainingBuckets > 0)
                             {
                                 requeuedBlockedBuckets = true;
-                                for (var c = 0; c < _connectionCount; c++)
+                                for (int c = 0; c < _connectionCount; c++)
                                 {
-                                    ref var bucket = ref connectionBuckets[c];
+                                    ref ConnectionBucket bucket = ref connectionBuckets[c];
                                     if (!bucket.HasBatches)
                                     {
                                         continue;
@@ -2565,7 +2565,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     continue;
                 }
 
-                var waitPendingCount = Volatile.Read(ref _totalPendingResponseCount);
+                int waitPendingCount = Volatile.Read(ref _totalPendingResponseCount);
                 if (carryOver.Count == 0
                     && waitPendingCount == 0
                     && _sendFailedRetries.IsEmpty
@@ -2651,7 +2651,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // A request limit of 1 always fills capacity and takes the response-wait path.
                     // Non-idempotent producers can still pipeline batches for other partitions;
                     // their same-partition batches remain in carry-over while muted.
-                    var canPipeline = sentThisIteration
+                    bool canPipeline = sentThisIteration
                         && carryOver.Count == 0
                         && waitPendingCount < _totalMaxInFlight
                         && (_connectionCount > 1
@@ -2702,7 +2702,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                     // Carry-over exists but no pending responses (e.g. retry backoff waiting).
                     // Timed wait — loop back after earliest retry backoff or delivery deadline.
-                    var wakeupMs = ComputeNextWakeupMs(carryOver);
+                    int wakeupMs = ComputeNextWakeupMs(carryOver);
                     if (wakeupMs > 0)
                     {
                         await WaitForNoPendingCarryOverAsync(wakeupMs, cancellationToken)
@@ -2723,7 +2723,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             UnregisterInflightCompletionWake();
             EmitPartitionLimitedDiagnostic(Dekaf.MonotonicClock.GetMilliseconds());
 
-            var redeliver = crashed
+            bool redeliver = crashed
                 && Volatile.Read(ref _disposed) == 0
                 && _rerouteBatch is not null;
             List<TopicPartition>? crashBarriers = null;
@@ -2740,7 +2740,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // death. Replacement senders consult the accumulator mute, so newer work
                     // cannot be sent during survivor discovery and handoff.
                     crashBarriers = new List<TopicPartition>(_enqueuedPartitions.Count);
-                    foreach (var topicPartition in _enqueuedPartitions)
+                    foreach (TopicPartition topicPartition in _enqueuedPartitions)
                     {
                         _accumulator.MutePartition(topicPartition);
                         crashBarriers.Add(topicPartition);
@@ -2763,12 +2763,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
 
                 sendTimeoutCts.Dispose();
-                for (var c = 0; c < singleConnectionFireAndForgetTimeoutCts.Length; c++)
+                for (int c = 0; c < singleConnectionFireAndForgetTimeoutCts.Length; c++)
                 {
                     singleConnectionFireAndForgetTimeoutCts[c].Dispose();
                 }
 
-                for (var c = 0; c < bucketTimeoutCts.Length; c++)
+                for (int c = 0; c < bucketTimeoutCts.Length; c++)
                 {
                     bucketTimeoutCts[c]?.Dispose();
                 }
@@ -2787,8 +2787,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
 
                 var disposedException = new ObjectDisposedException(nameof(BrokerSender));
-                var recoveredBatches = redeliver ? new List<BatchReference>() : null;
-                var recoveredBatchSet = redeliver ? new HashSet<(ReadyBatch Batch, int Generation)>() : null;
+                List<BatchReference>? recoveredBatches = redeliver ? new List<BatchReference>() : null;
+                HashSet<(ReadyBatch Batch, int Generation)>? recoveredBatchSet = redeliver ? new HashSet<(ReadyBatch Batch, int Generation)>() : null;
 
                 // Disposition order preserves per-partition FIFO for redelivery:
                 // in-flight pending responses hold the oldest batches, then already-recovered work,
@@ -2799,7 +2799,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     recoveredBatches,
                     recoveredBatchSet);
 
-                while (_loopExitRedeliveries.TryDequeue(out var redelivery))
+                while (_loopExitRedeliveries.TryDequeue(out (ReadyBatch Batch, int Generation) redelivery))
                 {
                     if (redelivery.Batch.IsCurrentIncarnation(redelivery.Generation))
                     {
@@ -2810,7 +2810,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     }
                 }
 
-                while (_sendFailedRetries.TryDequeue(out var retry))
+                while (_sendFailedRetries.TryDequeue(out (ReadyBatch Batch, int Generation) retry))
                 {
                     if (retry.Batch.IsCurrentIncarnation(retry.Generation))
                     {
@@ -2821,7 +2821,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     }
                 }
 
-                for (var i = 0; i < coalescedCount; i++)
+                for (int i = 0; i < coalescedCount; i++)
                 {
                     if (coalescedBatches[i].IsCurrentIncarnation(coalescedGenerations[i]))
                     {
@@ -2840,11 +2840,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                 // Drain remaining events — only NewBatch events carry batches that need cleanup.
                 // ResponseReady and Unmute events are lightweight signals with no data.
-                while (eventReader.TryRead(out var evt))
+                while (eventReader.TryRead(out SendLoopEvent evt))
                 {
                     if (evt.Type == SendLoopEventType.NewBatch)
                     {
-                        var batchRef = evt.GetBatchReference();
+                        BatchReference batchRef = evt.GetBatchReference();
                         if (batchRef.IsCurrentIncarnation())
                         {
                             CollectOrFailOnLoopExit(batchRef, redeliver, disposedException,
@@ -2857,9 +2857,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     // All recovery mute references were registered before the first callback,
                     // so even synchronous completion cannot expose a later sibling or newer work.
-                    for (var i = 0; i < recoveredBatches.Count; i++)
+                    for (int i = 0; i < recoveredBatches.Count; i++)
                     {
-                        var batchRef = recoveredBatches[i];
+                        BatchReference batchRef = recoveredBatches[i];
                         if (batchRef.IsCurrentIncarnation())
                         {
                             RedeliverOrFailOnLoopExit(batchRef.Batch, batchRef.Generation,
@@ -2872,7 +2872,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             {
                 if (crashBarriers is not null)
                 {
-                    for (var i = 0; i < crashBarriers.Count; i++)
+                    for (int i = 0; i < crashBarriers.Count; i++)
                     {
                         _accumulator.UnmutePartition(crashBarriers[i]);
                     }
@@ -2883,7 +2883,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // preventing Ready()/Drain() from ever picking up queued batches for those
                 // partitions. This causes orphaned batch timeouts on slow CI runners where
                 // transient connection errors kill the send loop while retries are pending.
-                foreach (var (tp, _) in _mutedPartitions)
+                foreach ((TopicPartition tp, _) in _mutedPartitions)
                 {
                     _accumulator.UnmutePartition(tp);
                 }
@@ -2920,7 +2920,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return;
         }
 
-        var batch = batchRef.Batch;
+        ReadyBatch batch = batchRef.Batch;
 
         // First sight of the batch in this send loop: its place in its partition's retry order
         // (PartitionCarryOver.AddAfterRetries). One increment and one field write per batch.
@@ -2941,12 +2941,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // broker keeps returning fast retriable errors — the batch is coalesced/sent/
             // responded/retried in a tight loop, and SweepExpiredCarryOver never sees it
             // because it's already drained from carry-over by the time the sweep runs.
-            var now = Stopwatch.GetTimestamp();
+            long now = Stopwatch.GetTimestamp();
             if (now >= batch.StopwatchCreatedTicks + _options.DeliveryTimeoutTicks)
             {
                 LogDeliveryTimeoutExceeded(_brokerId, batch.TopicPartition.Topic, batch.TopicPartition.Partition);
                 UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
-                var elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
+                TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
                 var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
                 FailAndCleanupBatch(batch, new KafkaTimeoutException(
                     TimeoutKind.Delivery,
@@ -2958,7 +2958,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
             // An older retry of this partition went back to carry-over earlier in this pass.
             if (_partitionsWithRequeuedRetry.Count > 0
-                && _partitionsWithRequeuedRetry.TryGetValue(batch.TopicPartition, out var olderRetryNotBefore))
+                && _partitionsWithRequeuedRetry.TryGetValue(batch.TopicPartition, out long olderRetryNotBefore))
             {
                 if (olderRetryNotBefore > batch.RetryNotBefore)
                 {
@@ -2990,7 +2990,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // Check if leader changed (synchronous cache check — no async needed)
             if (_rerouteBatch is not null)
             {
-                var leader = _metadataManager.TryGetCachedPartitionLeader(
+                BrokerNode? leader = _metadataManager.TryGetCachedPartitionLeader(
                     batch.TopicPartition.Topic, batch.TopicPartition.Partition);
                 if (leader is not null && leader.NodeId != _brokerId)
                 {
@@ -3050,7 +3050,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     coalescedRequestBudgetUsed,
                     carryOver,
                     fromCarryOver,
-                    out var batchRequestBodySize))
+                    out int batchRequestBodySize))
             {
                 _partitionsWithRequeuedRetry[batch.TopicPartition] = 0;
                 return;
@@ -3078,7 +3078,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         {
             // A channel batch follows any unready suffix still owned by carry-over.
             if (!fromCarryOver
-                && carryOver.Partitions.TryGetValue(batch.TopicPartition, out var queue) && queue.Count > 0)
+                && carryOver.Partitions.TryGetValue(batch.TopicPartition, out List<BatchReference>? queue) && queue.Count > 0)
             {
                 RequeueBatch(carryOver, batchRef, fromCarryOver);
                 return;
@@ -3091,7 +3091,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // Normal batch: skip any local retry/recovery mute and crash barriers owned by
         // another sender. The accumulator check closes the handoff gap before the first
         // recovered batch reaches this replacement sender.
-        var locallyMuted = _transactionEnrollmentPendingPartitions.Contains(batch.TopicPartition)
+        bool locallyMuted = _transactionEnrollmentPendingPartitions.Contains(batch.TopicPartition)
             || _mutedPartitions.ContainsKey(batch.TopicPartition);
         if (locallyMuted || _accumulator.IsMuted(batch.TopicPartition))
         {
@@ -3121,7 +3121,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 coalescedRequestBudgetUsed,
                 carryOver,
                 fromCarryOver,
-                out var normalBatchRequestBodySize))
+                out int normalBatchRequestBodySize))
         {
             return;
         }
@@ -3155,11 +3155,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return;
         }
 
-        foreach (var topicPartition in _partitionsRerouting!)
+        foreach (TopicPartition topicPartition in _partitionsRerouting!)
         {
             // An unready split suffix or a retry still in backoff can span passes. Its
             // successors stay behind the source mute until that suffix has transferred.
-            if (carryOver.Partitions.TryGetValue(topicPartition, out var queue) && queue.Count > 0)
+            if (carryOver.Partitions.TryGetValue(topicPartition, out List<BatchReference>? queue) && queue.Count > 0)
             {
                 continue;
             }
@@ -3188,7 +3188,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return true;
         }
 
-        var batch = coalescedBatches[0];
+        ReadyBatch batch = coalescedBatches[0];
         return batch.RecordCount != 1 || batch.CompletionSourcesCount != 1;
     }
 
@@ -3216,12 +3216,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return (ZeroLingerWaveCoalesceQuietMicroseconds, ZeroLingerWaveCoalesceMaxMicroseconds);
         }
 
-        var lingerMicroseconds = (long)lingerMs * 1_000;
-        var quietMicroseconds = Math.Clamp(
+        long lingerMicroseconds = (long)lingerMs * 1_000;
+        long quietMicroseconds = Math.Clamp(
             lingerMicroseconds / WaveCoalesceLingerDivisor,
             1,
             WaveCoalesceQuietMicroseconds);
-        var maximumMicroseconds = Math.Clamp(
+        long maximumMicroseconds = Math.Clamp(
             lingerMicroseconds * 2 / WaveCoalesceLingerDivisor,
             quietMicroseconds,
             WaveCoalesceMaxMicroseconds);
@@ -3258,8 +3258,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return configuredQuietTicks;
         }
 
-        var minimumTailTicks = Math.Max(1, configuredQuietTicks / WaveCoalesceTailDivisor);
-        var arrivalTailTicks = maximumArrivalGapTicks * WaveCoalesceGapMultiplier;
+        long minimumTailTicks = Math.Max(1, configuredQuietTicks / WaveCoalesceTailDivisor);
+        long arrivalTailTicks = maximumArrivalGapTicks * WaveCoalesceGapMultiplier;
         return Math.Min(configuredQuietTicks, Math.Max(minimumTailTicks, arrivalTailTicks));
     }
 
@@ -3275,8 +3275,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     internal static long GetOldestBatchOriginTimestamp(ReadyBatch[] batches, int count)
     {
-        var oldestBatchTimestamp = long.MaxValue;
-        for (var i = 0; i < count; i++)
+        long oldestBatchTimestamp = long.MaxValue;
+        for (int i = 0; i < count; i++)
         {
             oldestBatchTimestamp = Math.Min(oldestBatchTimestamp, batches[i].GovernedOriginTicks);
         }
@@ -3291,13 +3291,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return 0;
         }
 
-        var generation = batches[0].AdmissionGeneration;
+        long generation = batches[0].AdmissionGeneration;
         if (generation <= 0)
         {
             return 0;
         }
 
-        for (var i = 1; i < count; i++)
+        for (int i = 1; i < count; i++)
         {
             if (batches[i].AdmissionGeneration != generation)
             {
@@ -3321,12 +3321,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         batchRequestBodySize = 0;
         if (coalescedCount < coalescedBatches.Length)
         {
-            var candidateBatch = batchRef.Batch;
+            ReadyBatch candidateBatch = batchRef.Batch;
             batchRequestBodySize = ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
                 _options.TransactionalId,
                 candidateBatch.TopicPartition.Topic,
                 candidateBatch.EncodedSize);
-            var maxRequestSize = _options.MaxRequestSize > 0
+            int maxRequestSize = _options.MaxRequestSize > 0
                 ? _options.MaxRequestSize
                 : ProduceRequestSizeCalculator.DefaultMaxRequestSize;
             if (coalescedCount == 0
@@ -3336,7 +3336,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             }
         }
 
-        var batch = batchRef.Batch;
+        ReadyBatch batch = batchRef.Batch;
         batch.AppendDiag('O');
         RequeueBatch(carryOver, batchRef, fromCarryOver);
         return true;
@@ -3367,7 +3367,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         ref long coalescedRequestBudgetUsed,
         int batchRequestBodySize)
     {
-        var batch = batchRef.Batch;
+        ReadyBatch batch = batchRef.Batch;
         batch.AppendDiag('C');
         coalescedBatches[coalescedCount] = batch;
         coalescedGenerations[coalescedCount] = batchRef.Generation;
@@ -3381,10 +3381,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private static int RemoveHeldBatches(ReadyBatch[] batches, int[] generations, int count)
     {
-        var writeIdx = 0;
-        for (var readIdx = 0; readIdx < count; readIdx++)
+        int writeIdx = 0;
+        for (int readIdx = 0; readIdx < count; readIdx++)
         {
-            var batch = batches[readIdx];
+            ReadyBatch batch = batches[readIdx];
             if (batch is null)
             {
                 continue;
@@ -3395,7 +3395,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             writeIdx++;
         }
 
-        for (var i = writeIdx; i < count; i++)
+        for (int i = writeIdx; i < count; i++)
         {
             batches[i] = null!;
             generations[i] = 0;
@@ -3406,11 +3406,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private int CompactCurrentBatches(ReadyBatch[] batches, int[] generations, int count)
     {
-        var writeIdx = 0;
-        for (var readIdx = 0; readIdx < count; readIdx++)
+        int writeIdx = 0;
+        for (int readIdx = 0; readIdx < count; readIdx++)
         {
-            var batch = batches[readIdx];
-            var generation = generations[readIdx];
+            ReadyBatch batch = batches[readIdx];
+            int generation = generations[readIdx];
             if (!batch.IsCurrentIncarnation(generation))
             {
                 LogStaleBatchInSendSkipped(_instanceId, _brokerId);
@@ -3422,7 +3422,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             writeIdx++;
         }
 
-        for (var i = writeIdx; i < count; i++)
+        for (int i = writeIdx; i < count; i++)
         {
             batches[i] = null!;
             generations[i] = 0;
@@ -3433,11 +3433,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private int AcquireResourcePins(ReadyBatch[] batches, int[] generations, int count)
     {
-        var writeIdx = 0;
-        for (var readIdx = 0; readIdx < count; readIdx++)
+        int writeIdx = 0;
+        for (int readIdx = 0; readIdx < count; readIdx++)
         {
-            var batch = batches[readIdx];
-            var generation = generations[readIdx];
+            ReadyBatch batch = batches[readIdx];
+            int generation = generations[readIdx];
             if (!batch.TryAcquireResourcePin(generation))
             {
                 if (!_accumulator.TryCleanupFailedPreSerializationBatch(batch, generation))
@@ -3453,7 +3453,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             writeIdx++;
         }
 
-        for (var i = writeIdx; i < count; i++)
+        for (int i = writeIdx; i < count; i++)
         {
             batches[i] = null!;
             generations[i] = 0;
@@ -3464,7 +3464,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private static void ReleaseResourcePins(ReadyBatch[] batches, int count)
     {
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             batches[i]?.ReleaseResourcePin();
         }
@@ -3502,9 +3502,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         int count,
         PartitionCarryOver carryOver)
     {
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var batch = batches[i];
+            ReadyBatch batch = batches[i];
             if (batch.IsRetry)
             {
                 batch.IsRetry = false;
@@ -3526,9 +3526,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     internal void MarkDispatchableBuckets(ConnectionBucket[] connectionBuckets, PartitionCarryOver carryOver)
     {
-        for (var c = 0; c < _connectionCount; c++)
+        for (int c = 0; c < _connectionCount; c++)
         {
-            ref var bucket = ref connectionBuckets[c];
+            ref ConnectionBucket bucket = ref connectionBuckets[c];
             bucket.Dispatch = bucket.HasBatches
                 && _pendingResponsesByConnection[c].Count < _maxInFlight
                 && Interlocked.Read(ref _pendingResponseBytesByConnection[c]) < _maxInFlightBytesPerConnection;
@@ -3587,12 +3587,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private bool RegisterWithNextSequence(ReadyBatch batch, ProducerIdAndEpoch? sequenceState, bool restamp)
     {
-        var topicPartition = batch.TopicPartition;
-        var recordBatch = batch.RecordBatch;
-        var stampState = sequenceState;
-        var entry = _accumulator.RegisterWithNextSequence(
+        TopicPartition topicPartition = batch.TopicPartition;
+        RecordBatch recordBatch = batch.RecordBatch;
+        ProducerIdAndEpoch? stampState = sequenceState;
+        InflightEntry? entry = _accumulator.RegisterWithNextSequence(
             _inflightTracker, topicPartition, recordBatch.Records.Count, recordBatch.BaseSequence,
-            ref stampState, out var restarted);
+            ref stampState, out bool restarted);
         if (entry is null)
         {
             return false;
@@ -3637,7 +3637,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private void HoldUnsentForSequenceRestart(ReadyBatch batch, int generation, PartitionCarryOver carryOver)
     {
-        var topicPartition = batch.TopicPartition;
+        TopicPartition topicPartition = batch.TopicPartition;
         _sequenceRestartHoldArmed = true;
         _previousStateBatchInflight = true;
         if (_muteOnSend && !batch.IsLoopExitRedelivery)
@@ -3672,7 +3672,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         int staleEpoch,
         CancellationToken cancellationToken)
     {
-        var deadlineTicks = GetEarliestDeliveryDeadlineTicks(carryOver);
+        long deadlineTicks = GetEarliestDeliveryDeadlineTicks(carryOver);
         if (deadlineTicks == long.MaxValue)
         {
             await reset.ConfigureAwait(false);
@@ -3682,16 +3682,16 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // The deadline is a Stopwatch time and the timer runs on the coarser system tick, which
         // lets it fire several milliseconds early. Waking before the batch is due would send it
         // once more instead of expiring it, so wait again until the Stopwatch agrees.
-        var waitedFrom = Stopwatch.GetTimestamp();
+        long waitedFrom = Stopwatch.GetTimestamp();
         while (true)
         {
-            var remainingTicks = deadlineTicks - Stopwatch.GetTimestamp();
+            long remainingTicks = deadlineTicks - Stopwatch.GetTimestamp();
             if (remainingTicks < 0)
             {
                 break;
             }
 
-            var remainingMs = (long)(remainingTicks / StopwatchTicksPerMillisecond) + 1;
+            long remainingMs = (long)(remainingTicks / StopwatchTicksPerMillisecond) + 1;
             try
             {
                 await reset.WaitAsync(TimeSpan.FromMilliseconds(remainingMs), cancellationToken).ConfigureAwait(false);
@@ -3714,12 +3714,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private long GetEarliestDeliveryDeadlineTicks(PartitionCarryOver carryOver)
     {
-        var earliestCreatedTicks = long.MaxValue;
-        foreach (var queue in carryOver.Partitions.Values)
+        long earliestCreatedTicks = long.MaxValue;
+        foreach (List<BatchReference> queue in carryOver.Partitions.Values)
         {
-            for (var i = 0; i < queue.Count; i++)
+            for (int i = 0; i < queue.Count; i++)
             {
-                var batchRef = queue[i];
+                BatchReference batchRef = queue[i];
                 if (batchRef.IsCurrentIncarnation())
                 {
                     earliestCreatedTicks = Math.Min(earliestCreatedTicks, batchRef.Batch.StopwatchCreatedTicks);
@@ -3727,13 +3727,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             }
         }
 
-        for (var connIdx = 0; connIdx < _pendingResponsesByConnection.Length; connIdx++)
+        for (int connIdx = 0; connIdx < _pendingResponsesByConnection.Length; connIdx++)
         {
-            var pendingList = CollectionsMarshal.AsSpan(_pendingResponsesByConnection[connIdx]);
-            for (var i = 0; i < pendingList.Length; i++)
+            Span<PendingResponse> pendingList = CollectionsMarshal.AsSpan(_pendingResponsesByConnection[connIdx]);
+            for (int i = 0; i < pendingList.Length; i++)
             {
-                ref readonly var pending = ref pendingList[i];
-                for (var j = 0; j < pending.Count; j++)
+                ref readonly PendingResponse pending = ref pendingList[i];
+                for (int j = 0; j < pending.Count; j++)
                 {
                     if (pending.IsSameIncarnation(j))
                     {
@@ -3759,7 +3759,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private void RefreshIterationProducerState(PartitionCarryOver carryOver)
     {
-        var state = _getProducerState!();
+        ProducerIdAndEpoch state = _getProducerState!();
         if (!ReferenceEquals(state, _iterationProducerState))
         {
             _iterationProducerState = state;
@@ -3772,7 +3772,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
 
         _partitionsPendingUnderPreviousState.Clear();
-        var retryKeepsPreviousStamp = false;
+        bool retryKeepsPreviousStamp = false;
         _previousStateBatchInflight = false;
         if (state.Epoch >= 0)
         {
@@ -3840,13 +3840,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return false;
         }
 
-        var retryKeepsPreviousStamp = false;
-        foreach (var queue in carryOver.Partitions.Values)
+        bool retryKeepsPreviousStamp = false;
+        foreach (List<BatchReference> queue in carryOver.Partitions.Values)
         {
-            var isOldest = true;
-            for (var i = 0; i < queue.Count; i++)
+            bool isOldest = true;
+            for (int i = 0; i < queue.Count; i++)
             {
-                var batchRef = queue[i];
+                BatchReference batchRef = queue[i];
                 if (!batchRef.IsCurrentIncarnation())
                 {
                     continue;
@@ -3878,7 +3878,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool KeepsPreviousStateStamp(ReadyBatch batch, ProducerIdAndEpoch state)
     {
-        var recordBatch = batch.RecordBatch;
+        RecordBatch recordBatch = batch.RecordBatch;
         return batch.InflightEntry is not null
             && recordBatch.BaseSequence >= 0
             && recordBatch.ProducerEpoch >= 0
@@ -3895,21 +3895,21 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         ProducerIdAndEpoch state,
         HashSet<TopicPartition> partitions)
     {
-        for (var connIdx = 0; connIdx < _pendingResponsesByConnection.Length; connIdx++)
+        for (int connIdx = 0; connIdx < _pendingResponsesByConnection.Length; connIdx++)
         {
-            var pendingList = CollectionsMarshal.AsSpan(_pendingResponsesByConnection[connIdx]);
-            for (var i = 0; i < pendingList.Length; i++)
+            Span<PendingResponse> pendingList = CollectionsMarshal.AsSpan(_pendingResponsesByConnection[connIdx]);
+            for (int i = 0; i < pendingList.Length; i++)
             {
-                ref readonly var pending = ref pendingList[i];
-                for (var j = 0; j < pending.Count; j++)
+                ref readonly PendingResponse pending = ref pendingList[i];
+                for (int j = 0; j < pending.Count; j++)
                 {
                     if (!pending.IsSameIncarnation(j))
                     {
                         continue;
                     }
 
-                    var batch = pending.Batches[j];
-                    var recordBatch = batch.RecordBatch;
+                    ReadyBatch batch = pending.Batches[j];
+                    RecordBatch recordBatch = batch.RecordBatch;
                     if (recordBatch.ProducerEpoch != state.Epoch || recordBatch.ProducerId != state.ProducerId)
                     {
                         partitions.Add(batch.TopicPartition);
@@ -3943,14 +3943,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private bool ShouldHoldForSequenceRestartArmed(ReadyBatch batch)
     {
-        var topicPartition = batch.TopicPartition;
-        var pendingHere = _partitionsPendingUnderPreviousState.Contains(topicPartition);
+        TopicPartition topicPartition = batch.TopicPartition;
+        bool pendingHere = _partitionsPendingUnderPreviousState.Contains(topicPartition);
         if (!pendingHere && !_previousStateBatchInflight)
         {
             return false;
         }
 
-        var state = _iterationProducerState!;
+        ProducerIdAndEpoch state = _iterationProducerState!;
         if (!_accumulator.HasStaleSequenceState(topicPartition, state))
         {
             // Restarted, possibly by a rejected head ahead of its unanswered successors. They are
@@ -3979,7 +3979,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private static bool ClaimsSequence(ReadyBatch batch, ProducerIdAndEpoch state)
     {
-        var recordBatch = batch.RecordBatch;
+        RecordBatch recordBatch = batch.RecordBatch;
         return recordBatch.BaseSequence < 0
             || recordBatch.ProducerEpoch != state.Epoch
             || recordBatch.ProducerId != state.ProducerId;
@@ -3990,7 +3990,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         PartitionCarryOver carryOver,
         bool fromCarryOver)
     {
-        var topicPartition = batchRef.Batch.TopicPartition;
+        TopicPartition topicPartition = batchRef.Batch.TopicPartition;
         LogSequenceRestartHeld(_brokerId, topicPartition.Topic, topicPartition.Partition, _iterationProducerState!.Epoch);
         _onSequenceRestartHeld?.Invoke(topicPartition);
         RequeueBatch(carryOver, batchRef, fromCarryOver);
@@ -4006,10 +4006,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         ref int count,
         PartitionCarryOver carryOver)
     {
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var batch = batches[i];
-            var generation = generations[i];
+            ReadyBatch batch = batches[i];
+            int generation = generations[i];
             if (!batch.IsCurrentIncarnation(generation))
             {
                 LogStaleBatchInSendSkipped(_instanceId, _brokerId);
@@ -4039,11 +4039,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         PartitionCarryOver carryOver,
         HashSet<TopicPartition> pendingPartitions)
     {
-        var writeIdx = 0;
-        for (var readIdx = 0; readIdx < count; readIdx++)
+        int writeIdx = 0;
+        for (int readIdx = 0; readIdx < count; readIdx++)
         {
-            var batch = batches[readIdx];
-            var generation = generations[readIdx];
+            ReadyBatch batch = batches[readIdx];
+            int generation = generations[readIdx];
             if (!batch.IsCurrentIncarnation(generation))
             {
                 LogStaleBatchInSendSkipped(_instanceId, _brokerId);
@@ -4080,9 +4080,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         HashSet<TopicPartition> pendingPartitions,
         Exception error)
     {
-        foreach (var topicPartition in pendingPartitions)
+        foreach (TopicPartition topicPartition in pendingPartitions)
         {
-            if (!carryOver.Partitions.TryGetValue(topicPartition, out var queue))
+            if (!carryOver.Partitions.TryGetValue(topicPartition, out List<BatchReference>? queue))
             {
                 continue;
             }
@@ -4093,9 +4093,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // exception leaves unprocessed entries queued for the loop-exit sweep — the
             // old remove-then-finalize order could drop a batch (removed but not yet
             // failed) with no cleanup path.
-            for (var i = 0; i < queue.Count; i++)
+            for (int i = 0; i < queue.Count; i++)
             {
-                var batchReference = queue[i];
+                BatchReference batchReference = queue[i];
                 if (!batchReference.IsCurrentIncarnation())
                 {
                     LogStaleBatchInSendSkipped(_instanceId, _brokerId);
@@ -4116,11 +4116,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         HashSet<TopicPartition> failedPartitions,
         Exception error)
     {
-        var writeIdx = 0;
-        for (var readIdx = 0; readIdx < count; readIdx++)
+        int writeIdx = 0;
+        for (int readIdx = 0; readIdx < count; readIdx++)
         {
-            var batch = batches[readIdx];
-            var generation = generations[readIdx];
+            ReadyBatch batch = batches[readIdx];
+            int generation = generations[readIdx];
             if (!batch.IsCurrentIncarnation(generation))
             {
                 LogStaleBatchInSendSkipped(_instanceId, _brokerId);
@@ -4192,10 +4192,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return;
         }
 
-        var now = _getTimestamp();
-        var delayTicks = (long)Math.Ceiling(
+        long now = _getTimestamp();
+        long delayTicks = (long)Math.Ceiling(
             throttleTimeMs * (double)Stopwatch.Frequency / 1000);
-        var throttleUntil = delayTicks >= long.MaxValue - now
+        long throttleUntil = delayTicks >= long.MaxValue - now
             ? long.MaxValue
             : now + delayTicks;
 
@@ -4217,14 +4217,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return 0;
         }
 
-        var remainingTicks = _fallbackBrokerThrottleUntilTimestamp - _getTimestamp();
+        long remainingTicks = _fallbackBrokerThrottleUntilTimestamp - _getTimestamp();
         if (remainingTicks <= 0)
         {
             _fallbackBrokerThrottleUntilTimestamp = 0;
             return 0;
         }
 
-        var remainingMs = (long)Math.Ceiling(
+        long remainingMs = (long)Math.Ceiling(
             remainingTicks * 1000d / Stopwatch.Frequency);
         return (int)Math.Min(remainingMs, int.MaxValue);
     }
@@ -4247,25 +4247,25 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // preserving per-partition FIFO ordering during the next coalescing pass.
         // Reverse iteration (swap-with-last O(1) removal) would process R2 before R1,
         // causing the newer batch to be coalesced first and violating ordering.
-        var anyAckedThisPass = false;
+        bool anyAckedThisPass = false;
         long lastAckTimestamp = 0;
-        for (var connIdx = 0; connIdx < _pendingResponsesByConnection.Length; connIdx++)
+        for (int connIdx = 0; connIdx < _pendingResponsesByConnection.Length; connIdx++)
         {
-            var pendingList = _pendingResponsesByConnection[connIdx];
+            List<PendingResponse> pendingList = _pendingResponsesByConnection[connIdx];
             if (pendingList.Count == 0)
             {
                 continue;
             }
 
-            var removedAny = false;
+            bool removedAny = false;
             // First entry this scan skipped as incomplete. A connection completes its responses
             // in request order, but an earlier response can complete after the scan skipped it
             // and before the scan reaches a later completed one. Going back keeps the order, so a
             // rejected batch is queued before a later batch of its partition is judged (#3823).
-            var firstSkipped = -1;
-            for (var i = 0; i < pendingList.Count; i++)
+            int firstSkipped = -1;
+            for (int i = 0; i < pendingList.Count; i++)
             {
-                var pending = pendingList[i];
+                PendingResponse pending = pendingList[i];
                 if (pending.IsClaimed)
                 {
                     continue;
@@ -4293,9 +4293,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                 pending = ClaimPendingResponseAt(connIdx, i);
                 removedAny = true;
-                var task = pending.ResponseTask;
-                var batches = pending.Batches;
-                var count = pending.Count;
+                PipelinedResponse<ProduceResponse> task = pending.ResponseTask;
+                ReadyBatch[] batches = pending.Batches;
+                int count = pending.Count;
                 ProduceResponse? responseToReturn = null;
 
                 try
@@ -4316,7 +4316,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         LogResponseFailedRetrying(ex, _brokerId);
                         _pinnedConnections[connIdx] = null; // Invalidate only the affected connection
 
-                        for (var j = 0; j < count; j++)
+                        for (int j = 0; j < count; j++)
                         {
                             if (pending.IsSameIncarnation(j))
                             {
@@ -4345,15 +4345,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         continue;
                     }
 
-                    var response = task.GetResult();
+                    ProduceResponse response = task.GetResult();
                     responseToReturn = response;
                     ObserveBrokerThrottleFallback(response.ThrottleTimeMs);
-                    var allPartitionsSucceeded = true;
-                    var anyPartitionSucceeded = false;
+                    bool allPartitionsSucceeded = true;
+                    bool anyPartitionSucceeded = false;
                     ProduceResponsePartitionData? directResponse = null;
                     // Reuse caller-provided dictionary to avoid per-response allocation.
                     // The dictionary is cleared after use in ProcessResponseBatches.
-                    var responseLookup = reusableResponseLookup;
+                    Dictionary<ProduceResponseKey, ProduceResponsePartitionData>? responseLookup = reusableResponseLookup;
                     if (count == 1
                         && batches[0] is { } directBatch
                         && response.TopicCount == 1
@@ -4365,17 +4365,17 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                             response.Responses[0],
                             response.Responses[0].PartitionResponses[0].Index))
                     {
-                        var partitionResponse = response.Responses[0].PartitionResponses[0];
+                        ProduceResponsePartitionData partitionResponse = response.Responses[0].PartitionResponses[0];
                         directResponse = partitionResponse;
                         allPartitionsSucceeded = partitionResponse.ErrorCode == ErrorCode.None;
                         anyPartitionSucceeded = allPartitionsSucceeded;
                     }
                     else
                     {
-                        for (var t = 0; t < response.TopicCount; t++)
+                        for (int t = 0; t < response.TopicCount; t++)
                         {
-                            ref var topicResp = ref response.Responses[t];
-                            for (var p = 0; p < topicResp.PartitionCount; p++)
+                            ref ProduceResponseTopicData topicResp = ref response.Responses[t];
+                            for (int p = 0; p < topicResp.PartitionCount; p++)
                             {
                                 if (topicResp.PartitionResponses[p].ErrorCode != ErrorCode.None)
                                 {
@@ -4387,7 +4387,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 }
 
                                 responseLookup ??= new Dictionary<ProduceResponseKey, ProduceResponsePartitionData>();
-                                var responseKey = pending.ApiVersion >= ProduceRequest.TopicIdVersion
+                                ProduceResponseKey responseKey = pending.ApiVersion >= ProduceRequest.TopicIdVersion
                                     ? ProduceResponseKey.FromId(topicResp.TopicId, topicResp.PartitionResponses[p].Index)
                                     : ProduceResponseKey.FromName(topicResp.Name, topicResp.PartitionResponses[p].Index);
                                 responseLookup[responseKey] = topicResp.PartitionResponses[p];
@@ -4417,8 +4417,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // Diagnostic: log response content and expected batches for mismatch diagnosis
                     if (_logger.IsEnabled(LogLevel.Debug))
                     {
-                        var batchKeys = FormatBatchKeys(batches, count);
-                        var respKeys = directResponse is not null
+                        string batchKeys = FormatBatchKeys(batches, count);
+                        string respKeys = directResponse is not null
                             ? $"{batches[0].TopicPartition.Topic}-{directResponse.Value.Index}"
                             : responseLookup is not null
                                 ? string.Join(", ", responseLookup.Keys)
@@ -4485,7 +4485,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // Check if any migrating partitions can be unfenced after responses completed
                 if (_hasMigratingPartitions)
                 {
-                    var beforeCount = GetMigratingPartitionCount();
+                    int beforeCount = GetMigratingPartitionCount();
                     CompleteMigrations(connIdx);
 
                     if (!_hasMigratingPartitions)
@@ -4516,12 +4516,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         CancellationToken cancellationToken,
         int responseTaskId = 0)
     {
-        var batches = pending.Batches;
-        var count = pending.Count;
+        ReadyBatch[] batches = pending.Batches;
+        int count = pending.Count;
 
-        for (var j = 0; j < count; j++)
+        for (int j = 0; j < count; j++)
         {
-            var batch = batches[j];
+            ReadyBatch batch = batches[j];
             if (batch is null)
             {
                 continue;
@@ -4540,14 +4540,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             try
             {
                 batch.AppendDiag('R');
-                var expectedTopic = batch.TopicPartition.Topic;
-                var expectedPartition = batch.TopicPartition.Partition;
+                string expectedTopic = batch.TopicPartition.Topic;
+                int expectedPartition = batch.TopicPartition.Partition;
 
                 // default() zero-initializes (LogAppendTimeMs/LogStartOffset get 0, not -1 from property initializers).
                 // This is safe because partitionResponse is only consumed when foundResponse is true,
                 // in which case TryGetValue has populated it with the real response data.
                 var partitionResponse = default(ProduceResponsePartitionData);
-                var foundResponse = false;
+                bool foundResponse = false;
                 if (directResponse is { } direct)
                 {
                     partitionResponse = direct;
@@ -4555,7 +4555,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
                 else if (responseLookup is not null)
                 {
-                    var expectedKey = pending.ApiVersion >= ProduceRequest.TopicIdVersion
+                    ProduceResponseKey expectedKey = pending.ApiVersion >= ProduceRequest.TopicIdVersion
                         ? ProduceResponseKey.FromId(pending.TopicIds![j], expectedPartition)
                         : ProduceResponseKey.FromName(expectedTopic, expectedPartition);
                     foundResponse = responseLookup.TryGetValue(expectedKey, out partitionResponse);
@@ -4566,8 +4566,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // Log what the response actually contains for diagnosis.
                     // The response may be empty (broker didn't respond for this partition),
                     // or contain different topic-partitions than expected.
-                    var responseTopicCount = responseLookup?.Count ?? 0;
-                    var responseKeys = responseLookup is not null
+                    int responseTopicCount = responseLookup?.Count ?? 0;
+                    string responseKeys = responseLookup is not null
                         ? string.Join(", ", responseLookup.Keys)
                         : "(null)";
                     LogNoResponseForPartition(_instanceId, expectedTopic, expectedPartition,
@@ -4588,7 +4588,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         && batch.RecordCount > 1
                         && !batch.IsSendCompleted)
                     {
-                        var splitTopicPartition = batch.TopicPartition;
+                        TopicPartition splitTopicPartition = batch.TopicPartition;
                         LogBatchSplit(
                             _brokerId,
                             splitTopicPartition.Topic,
@@ -4598,7 +4598,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         try
                         {
                             CompleteInflightEntry(batch);
-                            var splitRetries = _accumulator.SplitForSenderRetry(
+                            List<ReadyBatch>? splitRetries = _accumulator.SplitForSenderRetry(
                                 batch,
                                 pending.BatchGenerations[j],
                                 _senderRetryReadyCallback);
@@ -4607,9 +4607,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 // ProcessCompletedResponses walks requests oldest-first. Put
                                 // every child on that same retry path now, so a later response
                                 // cannot publish a newer retry ahead of this split range.
-                                for (var i = 0; i < splitRetries.Count; i++)
+                                for (int i = 0; i < splitRetries.Count; i++)
                                 {
-                                    var splitRetry = splitRetries[i];
+                                    ReadyBatch splitRetry = splitRetries[i];
                                     carryOver.AddAfterRetries(new BatchReference(
                                         splitRetry,
                                         splitRetry.Generation));
@@ -4634,13 +4634,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // earlier batch lands, so this batch is resent with its sequence unchanged
                     // behind it, without failing the transaction or bumping the epoch (Java's
                     // TransactionManager.canRetry, !isNextSequence). Error path only.
-                    var behindRejectedPredecessor = partitionResponse.ErrorCode == ErrorCode.OutOfOrderSequenceNumber
+                    bool behindRejectedPredecessor = partitionResponse.ErrorCode == ErrorCode.OutOfOrderSequenceNumber
                         && HasRejectedPredecessor(batch, carryOver);
 
                     // A transactional producer has no epoch-bump recovery, so resending the same
                     // stamp after a fence or a sequence error can only be rejected again until the
                     // delivery timeout. Fail the batch now with the transaction's own error.
-                    var transactionalStampRejected = partitionResponse.ErrorCode is ErrorCode.ProducerFenced
+                    bool transactionalStampRejected = partitionResponse.ErrorCode is ErrorCode.ProducerFenced
                             or ErrorCode.InvalidProducerEpoch
                             or ErrorCode.OutOfOrderSequenceNumber
                             or ErrorCode.UnknownProducerId
@@ -4743,7 +4743,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
 
                 LogBatchCompleted(_brokerId, expectedTopic, expectedPartition, partitionResponse.BaseOffset);
-                var timestamp = partitionResponse.LogAppendTimeMs > 0
+                DateTimeOffset timestamp = partitionResponse.LogAppendTimeMs > 0
                     ? DateTimeOffset.FromUnixTimeMilliseconds(partitionResponse.LogAppendTimeMs)
                     : DateTimeOffset.UtcNow;
                 try
@@ -4811,21 +4811,21 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         PartitionCarryOver carryOver,
         CancellationToken cancellationToken)
     {
-        var now = _getTimestamp();
-        var requestTimeoutTicks = _options.RequestTimeoutTicks;
+        long now = _getTimestamp();
+        long requestTimeoutTicks = _options.RequestTimeoutTicks;
 
         // Check each connection's pending responses for timeout.
-        for (var connIdx = 0; connIdx < _pendingResponsesByConnection.Length; connIdx++)
+        for (int connIdx = 0; connIdx < _pendingResponsesByConnection.Length; connIdx++)
         {
-            var pendingList = _pendingResponsesByConnection[connIdx];
+            List<PendingResponse> pendingList = _pendingResponsesByConnection[connIdx];
             if (pendingList.Count == 0)
             {
                 continue;
             }
 
             // Check if ANY pending response in this connection's list has exceeded the request timeout.
-            var hasTimedOut = false;
-            for (var i = 0; i < pendingList.Count; i++)
+            bool hasTimedOut = false;
+            for (int i = 0; i < pendingList.Count; i++)
             {
                 if (now >= pendingList[i].RequestStartTime + requestTimeoutTicks)
                 {
@@ -4851,15 +4851,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // connection's own receive timeout further out.
             var retirementPool = _connectionPool as IConnectionRetirementPool;
 
-            var deliveryTimeoutTicks = _options.DeliveryTimeoutTicks;
+            long deliveryTimeoutTicks = _options.DeliveryTimeoutTicks;
 
             // Claim entries in a single forward scan (preserving per-partition FIFO
             // redelivery order) and clear the list once at the end. Repeated RemoveAt(0)
             // would be O(n²) over up to MaxInFlightRequestsPerConnection entries — a
             // send-loop stall at the worst moment, right as a request timeout fires.
-            for (var entryIdx = 0; entryIdx < pendingList.Count; entryIdx++)
+            for (int entryIdx = 0; entryIdx < pendingList.Count; entryIdx++)
             {
-                var pending = ClaimPendingResponseAt(connIdx, entryIdx);
+                PendingResponse pending = ClaimPendingResponseAt(connIdx, entryIdx);
                 if (pending.IsClaimed)
                 {
                     continue;
@@ -4876,14 +4876,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         retirementPool.RetireConnection(_brokerId, timedOutConnection);
                     }
 
-                    for (var j = 0; j < pending.Count; j++)
+                    for (int j = 0; j < pending.Count; j++)
                     {
                         if (!pending.IsSameIncarnation(j))
                         {
                             continue;
                         }
 
-                        var batch = pending.Batches[j];
+                        ReadyBatch batch = pending.Batches[j];
 
                         batch.AppendDiag('T'); // Timed-out request
 
@@ -4892,7 +4892,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         if (now >= batch.StopwatchCreatedTicks + deliveryTimeoutTicks)
                         {
                             UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
-                            var elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
+                            TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
                             var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
                             try
                             {
@@ -4974,16 +4974,16 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private int ComputeNextWakeupMs(PartitionCarryOver carryOver)
     {
-        var now = _getTimestamp();
-        var earliestTicks = long.MaxValue;
+        long now = _getTimestamp();
+        long earliestTicks = long.MaxValue;
 
         // Use request timeout for pending responses (Java handleTimedOutRequests pattern).
-        for (var connIdx = 0; connIdx < _pendingResponsesByConnection.Length; connIdx++)
+        for (int connIdx = 0; connIdx < _pendingResponsesByConnection.Length; connIdx++)
         {
-            var pendingList = _pendingResponsesByConnection[connIdx];
-            for (var i = 0; i < pendingList.Count; i++)
+            List<PendingResponse> pendingList = _pendingResponsesByConnection[connIdx];
+            for (int i = 0; i < pendingList.Count; i++)
             {
-                var deadline = pendingList[i].RequestStartTime + _options.RequestTimeoutTicks;
+                long deadline = pendingList[i].RequestStartTime + _options.RequestTimeoutTicks;
                 if (deadline < earliestTicks)
                 {
                     earliestTicks = deadline;
@@ -4991,25 +4991,25 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             }
         }
 
-        var deliveryTimeoutTicks = _options.DeliveryTimeoutTicks;
-        foreach (var kvp in carryOver.Partitions)
+        long deliveryTimeoutTicks = _options.DeliveryTimeoutTicks;
+        foreach (KeyValuePair<TopicPartition, List<BatchReference>> kvp in carryOver.Partitions)
         {
-            var queue = kvp.Value;
-            for (var i = 0; i < queue.Count; i++)
+            List<BatchReference> queue = kvp.Value;
+            for (int i = 0; i < queue.Count; i++)
             {
-                var batchRef = queue[i];
+                BatchReference batchRef = queue[i];
                 if (!batchRef.IsCurrentIncarnation())
                 {
                     continue;
                 }
 
-                var batch = batchRef.Batch;
+                ReadyBatch batch = batchRef.Batch;
                 if (batch.RetryNotBefore > 0 && batch.RetryNotBefore < earliestTicks)
                 {
                     earliestTicks = batch.RetryNotBefore;
                 }
 
-                var deadlineTicks = batch.StopwatchCreatedTicks + deliveryTimeoutTicks;
+                long deadlineTicks = batch.StopwatchCreatedTicks + deliveryTimeoutTicks;
                 if (deadlineTicks < earliestTicks)
                 {
                     earliestTicks = deadlineTicks;
@@ -5022,7 +5022,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return int.MaxValue;
         }
 
-        var delayTicks = earliestTicks - now;
+        long delayTicks = earliestTicks - now;
         if (delayTicks <= 0)
         {
             return 0;
@@ -5045,7 +5045,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return;
         }
 
-        var wakeupMs = ComputeNextWakeupMs(carryOver);
+        int wakeupMs = ComputeNextWakeupMs(carryOver);
         if (wakeupMs == int.MaxValue)
         {
             return;
@@ -5077,14 +5077,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private bool IsRequestTimeoutDue()
     {
-        var now = _getTimestamp();
-        var requestTimeoutTicks = _options.RequestTimeoutTicks;
-        for (var connectionIndex = 0;
+        long now = _getTimestamp();
+        long requestTimeoutTicks = _options.RequestTimeoutTicks;
+        for (int connectionIndex = 0;
              connectionIndex < _pendingResponsesByConnection.Length;
              connectionIndex++)
         {
-            var pendingResponses = _pendingResponsesByConnection[connectionIndex];
-            for (var i = 0; i < pendingResponses.Count; i++)
+            List<PendingResponse> pendingResponses = _pendingResponsesByConnection[connectionIndex];
+            for (int i = 0; i < pendingResponses.Count; i++)
             {
                 if (now >= pendingResponses[i].RequestStartTime + requestTimeoutTicks)
                 {
@@ -5127,14 +5127,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
 
         // Check delivery deadline
-        var deliveryDeadlineTicks = batch.StopwatchCreatedTicks +
+        long deliveryDeadlineTicks = batch.StopwatchCreatedTicks +
             _options.DeliveryTimeoutTicks;
 
         if (Stopwatch.GetTimestamp() >= deliveryDeadlineTicks)
         {
             LogDeliveryTimeoutExceeded(_brokerId, batch.TopicPartition.Topic, batch.TopicPartition.Partition);
             UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
-            var elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
             var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
             var ex = new KafkaTimeoutException(
                 TimeoutKind.Delivery,
@@ -5176,7 +5176,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
         // An OutOfOrderSequenceNumber behind a rejected predecessor is a gap that the predecessor's
         // resend closes, not lost sequence state: no epoch bump.
-        var isEpochBumpError = !behindRejectedPredecessor
+        bool isEpochBumpError = !behindRejectedPredecessor
             && errorCode is ErrorCode.OutOfOrderSequenceNumber
                 or ErrorCode.InvalidProducerEpoch or ErrorCode.UnknownProducerId;
 
@@ -5205,13 +5205,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
         else if (behindRejectedPredecessor)
         {
-            var delayMs = ApplyRetryBackoff(batch);
+            int delayMs = ApplyRetryBackoff(batch);
             LogOutOfOrderSequenceBehindRejectedPredecessor(batch.TopicPartition.Topic,
                 batch.TopicPartition.Partition, batch.RecordBatch.BaseSequence, delayMs);
         }
         else if (!networkRetryPrepared)
         {
-            var inlineLeaderApplied = TryApplyInlineLeader(
+            bool inlineLeaderApplied = TryApplyInlineLeader(
                 batch.TopicPartition,
                 errorCode,
                 currentLeader,
@@ -5226,7 +5226,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             }
             else
             {
-                var delayMs = ApplyRetryBackoff(batch);
+                int delayMs = ApplyRetryBackoff(batch);
                 LogRetriableErrorWithBackoff(errorCode, batch.TopicPartition.Topic, batch.TopicPartition.Partition,
                     delayMs);
 
@@ -5268,18 +5268,18 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private bool HasRejectedPredecessor(ReadyBatch batch, PartitionCarryOver carryOver)
     {
-        var recordBatch = batch.RecordBatch;
-        var baseSequence = recordBatch.BaseSequence;
+        RecordBatch recordBatch = batch.RecordBatch;
+        int baseSequence = recordBatch.BaseSequence;
         if (baseSequence < 0)
         {
             return false;
         }
 
-        if (carryOver.Partitions.TryGetValue(batch.TopicPartition, out var queue))
+        if (carryOver.Partitions.TryGetValue(batch.TopicPartition, out List<BatchReference>? queue))
         {
-            for (var i = 0; i < queue.Count; i++)
+            for (int i = 0; i < queue.Count; i++)
             {
-                var queued = queue[i];
+                BatchReference queued = queue[i];
                 if (!queued.IsCurrentIncarnation() || ReferenceEquals(queued.Batch, batch))
                 {
                     continue;
@@ -5288,11 +5288,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // Only a batch resent with its stamp closes the gap: a split child, or a retry
                 // that kept its in-flight entry. A retry that gave its entry up for an epoch bump
                 // is re-stamped, and this batch must take the epoch recovery too.
-                var queuedBatch = queued.Batch;
-                var keepsStamp = queuedBatch.InflightEntry is { } queuedEntry
+                ReadyBatch queuedBatch = queued.Batch;
+                bool keepsStamp = queuedBatch.InflightEntry is { } queuedEntry
                     ? Volatile.Read(ref queuedEntry.Resent)
                     : queuedBatch.IsSplitBatch;
-                var queuedRecordBatch = queuedBatch.RecordBatch;
+                RecordBatch queuedRecordBatch = queuedBatch.RecordBatch;
                 if (keepsStamp
                     && queuedRecordBatch.BaseSequence >= 0
                     && queuedRecordBatch.ProducerId == recordBatch.ProducerId
@@ -5319,7 +5319,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return false;
         }
 
-        var endpoint = LeaderDiscoveryFields.FindNodeEndpoint(nodeEndpoints, currentLeader.LeaderId);
+        NodeEndpoint? endpoint = LeaderDiscoveryFields.FindNodeEndpoint(nodeEndpoints, currentLeader.LeaderId);
         return _metadataManager.TryUpdatePartitionLeader(
             topicPartition.Topic,
             topicPartition.Partition,
@@ -5414,8 +5414,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // exclusive ownership handed over by the send loop's coalesce step. If the request
         // builder sorts batches in place, it sorts this generation array in lockstep so
         // every later liveness check still compares the matching batch/generation pair.
-        var generations = ArrayPool<int>.Shared.Rent(count);
-        for (var i = 0; i < count; i++)
+        int[] generations = ArrayPool<int>.Shared.Rent(count);
+        for (int i = 0; i < count; i++)
         {
             generations[i] = batches[i].Generation;
         }
@@ -5424,7 +5424,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // Once added, ProcessCompletedResponses owns the batches array AND the generations
         // array — catch blocks must NOT return them to ArrayPool, or they will be recycled
         // while PendingResponse still references them (causing cross-request batch contamination).
-        var pendingResponseAdded = false;
+        bool pendingResponseAdded = false;
         Guid[]? topicIds = null;
         var responseTask = default(PipelinedResponse<ProduceResponse>);
         try
@@ -5450,20 +5450,20 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // request of the wave: the producer ID and epoch come from the same publication,
                 // so a batch is never stamped with a new ID and an old epoch, and a partition
                 // held in step 5 was held against the state its batches are stamped with here.
-                var producerState = _iterationProducerState;
-                var currentEpoch = producerState?.Epoch ?? (short)-1;
-                var currentPid = currentEpoch >= 0 ? producerState!.ProducerId : -1L;
-                var sequenceState = currentEpoch >= 0 ? producerState : null;
-                var heldForSequenceRestart = false;
+                ProducerIdAndEpoch? producerState = _iterationProducerState;
+                short currentEpoch = producerState?.Epoch ?? (short)-1;
+                long currentPid = currentEpoch >= 0 ? producerState!.ProducerId : -1L;
+                ProducerIdAndEpoch? sequenceState = currentEpoch >= 0 ? producerState : null;
+                bool heldForSequenceRestart = false;
 
-                for (var i = 0; i < count; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    var batch = batches[i];
-                    var tp = batch.TopicPartition;
+                    ReadyBatch batch = batches[i];
+                    TopicPartition tp = batch.TopicPartition;
                     // A batch sealed under an older epoch, or under the previous producer ID after
                     // an exhausted-epoch reset (including a batch that tore across the accumulator's
                     // separate ID and epoch writes), must be re-stamped before it goes on the wire.
-                    var isStaleEpoch = currentEpoch >= 0
+                    bool isStaleEpoch = currentEpoch >= 0
                         && batch.RecordBatch.ProducerEpoch >= 0
                         && (batch.RecordBatch.ProducerEpoch != currentEpoch
                             || batch.RecordBatch.ProducerId != currentPid);
@@ -5494,7 +5494,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         // A refused claim keeps the old entry, so the fence keeps counting it.
                         LogStaleEpochResequencing(_brokerId, tp.Topic, tp.Partition,
                             batch.RecordBatch.ProducerEpoch, currentEpoch);
-                        var previousEntry = batch.InflightEntry;
+                        InflightEntry? previousEntry = batch.InflightEntry;
                         if (!RegisterWithNextSequence(batch, sequenceState, restamp: true))
                         {
                             HoldUnsentForSequenceRestart(batch, generations[i], carryOver);
@@ -5537,12 +5537,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // Fresh and re-stamped batches were registered above with their sequences. Retry
                 // batches with correct epoch keep their existing inflight entries. Only retries
                 // that lost theirs need registration.
-                for (var i = 0; i < count; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    var batch = batches[i];
+                    ReadyBatch batch = batches[i];
                     if (batch.InflightEntry is null && batch.RecordBatch.BaseSequence >= 0)
                     {
-                        var entry = _inflightTracker.Register(
+                        InflightEntry entry = _inflightTracker.Register(
                             batch.TopicPartition,
                             batch.RecordBatch.BaseSequence,
                             batch.RecordCount);
@@ -5554,9 +5554,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
             }
 
-            using var connectionLease = await GetConnectionLeaseAtIndexAsync(connectionIndex, cancellationToken)
+            using KafkaConnectionLease connectionLease = await GetConnectionLeaseAtIndexAsync(connectionIndex, cancellationToken)
                 .ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            IKafkaConnection connection = connectionLease.Connection;
 
             count = CompactCurrentBatches(batches, generations, count);
             if (count == 0)
@@ -5568,12 +5568,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // Diagnostic: mark batches as having acquired a connection.
             // If orphan trace shows 'S' but no 'G' (Got connection), the hang is at
             // GetConnectionLeaseAtIndexAsync (connection creation or write lock contention).
-            for (var i = 0; i < count; i++)
+            for (int i = 0; i < count; i++)
             {
                 batches[i].AppendDiag('G');
             }
 
-            var apiVersion = EnsureApiVersion(connection);
+            int apiVersion = EnsureApiVersion(connection);
 
             count = AcquireResourcePins(batches, generations, count);
             if (count == 0)
@@ -5582,8 +5582,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 return;
             }
 
-            var resourcePinCount = count;
-            var requestStartTime = Stopwatch.GetTimestamp();
+            int resourcePinCount = count;
+            long requestStartTime = Stopwatch.GetTimestamp();
 
             try
             {
@@ -5593,7 +5593,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     topicIds = ArrayPool<Guid>.Shared.Rent(count);
                 }
 
-                var request = scratch.Build(batches, generations, topicIds, count, (short)apiVersion,
+                ProduceRequest request = scratch.Build(batches, generations, topicIds, count, (short)apiVersion,
                     _metadataManager, StandardTelemetryMetrics, requestStartTime);
                 request.TelemetryMetricCollector = TelemetryMetricCollector;
                 _accumulator.RecordProduceRequest(_brokerId, count, request.RequestBodySizeHint);
@@ -5611,7 +5611,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // before resource pins so each batch still owns its original partition.
                     if (_muteOnSend)
                     {
-                        for (var i = 0; i < count; i++)
+                        for (int i = 0; i < count; i++)
                         {
                             UnmutePartition(batches[i].TopicPartition);
                         }
@@ -5622,10 +5622,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     ReleaseResourcePins(batches, resourcePinCount);
                     resourcePinCount = 0;
 
-                    var fireAndForgetTimestamp = DateTimeOffset.UtcNow;
-                    for (var i = 0; i < count; i++)
+                    DateTimeOffset fireAndForgetTimestamp = DateTimeOffset.UtcNow;
+                    for (int i = 0; i < count; i++)
                     {
-                        var batch = batches[i];
+                        ReadyBatch batch = batches[i];
                         // Null slot = array corrupted by another owner (pool poisoning); an NRE
                         // here would skip the completion of every remaining batch in this request.
                         if (batch is null || !batch.IsCurrentIncarnation(generations[i]))
@@ -5651,7 +5651,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                     // Release everything synchronously (no pipelined response — fire-and-forget
                     // doesn't add to _pendingResponsesByConnection, so no in-flight slot to release)
-                    for (var i = 0; i < count; i++)
+                    for (int i = 0; i < count; i++)
                     {
                         if (batches[i] is not null)
                         {
@@ -5677,10 +5677,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // RTT samples and disabled the budget's RTT safety floor. Including TCP write
                 // time biases individual RTT samples high, which the budget's minimum filter
                 // discards.
-                var oldestBatchTimestamp = GetOldestBatchOriginTimestamp(batches, count);
-                var admissionGeneration = GetCommonAdmissionGeneration(batches, count);
+                long oldestBatchTimestamp = GetOldestBatchOriginTimestamp(batches, count);
+                long admissionGeneration = GetCommonAdmissionGeneration(batches, count);
 
-                var deliverySnapshotAtSend = _unackedBudget?.SnapshotDelivery(
+                BrokerUnackedByteBudget.DeliverySnapshot deliverySnapshotAtSend = _unackedBudget?.SnapshotDelivery(
                     Stopwatch.GetTimestamp(),
                     appLimited: Volatile.Read(ref _totalPendingResponseCount) == 0,
                     oldestBatchTimestamp,
@@ -5705,9 +5705,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // CleanupBatch still releases for error paths where TCP send wasn't reached.
                 long encodedBytes = 0;
                 long dataBytes = 0;
-                for (var i = 0; i < count; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    var batch = batches[i];
+                    ReadyBatch batch = batches[i];
                     // A null slot means the array was corrupted by another owner (pool
                     // poisoning) — an NRE here would skip the memory release of every
                     // remaining batch in this request, permanently orphaning their
@@ -5762,13 +5762,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // This traces which batches are paired with which response task.
                 if (_logger.IsEnabled(LogLevel.Debug))
                 {
-                    var pipelinedPartitions = FormatBatchKeys(batches, count);
+                    string pipelinedPartitions = FormatBatchKeys(batches, count);
                     LogPendingResponseCreated(_instanceId, _brokerId, responseTask.Id, count, pipelinedPartitions);
                 }
 
                 // Diagnostic: mark batches as successfully pipelined to _pendingResponsesByConnection.
                 // If an orphan trace shows 'S' but no 'W' (Wire), the batch never reached here.
-                for (var i = 0; i < count; i++)
+                for (int i = 0; i < count; i++)
                 {
                     batches[i]?.AppendDiag('W');
                 }
@@ -5819,9 +5819,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // Check _cts (BrokerSender lifetime token) instead of cancellationToken because
             // the parameter may be a linked timeout CTS. On timeout, we want retry (Z path),
             // not permanent failure — only true shutdown should permanently fail batches.
-            for (var i = 0; i < count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var batch = batches[i];
+                ReadyBatch batch = batches[i];
 
                 // Skip batches recycled by a racing owner (e.g. ForceFailAllInFlightBatches
                 // during disposal) — failing a re-rented batch would fail its new owner's data.
@@ -5846,9 +5846,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         {
             // A broker capability mismatch cannot be repaired by retrying the same
             // partition leader. Surface the negotiated-version failure immediately.
-            for (var i = 0; i < count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var batch = batches[i];
+                ReadyBatch batch = batches[i];
                 if (batch is null || !batch.IsCurrentIncarnation(generations[i]))
                 {
                     continue;
@@ -5871,9 +5871,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // immediately instead of hiding the actionable error behind delivery timeout.
             _pinnedConnections[connectionIndex] = null;
             LogResponseFailed(ex, _brokerId);
-            for (var i = 0; i < count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var batch = batches[i];
+                ReadyBatch batch = batches[i];
                 if (batch is null || !batch.IsCurrentIncarnation(generations[i]))
                 {
                     continue;
@@ -5920,9 +5920,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 LogResponseFailedRetrying(ex, _brokerId);
             }
 
-            for (var i = 0; i < count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var batch = batches[i];
+                ReadyBatch batch = batches[i];
 
                 // Batch may have been recycled by a racing owner (disposal ForceFail, or a
                 // completion that outran this handler). IsReturnedToPool alone is insufficient —
@@ -5941,13 +5941,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // the batch finally completes (success or permanent failure).
 
                     // Check delivery deadline before retrying
-                    var deliveryDeadlineTicks = batch.StopwatchCreatedTicks +
+                    long deliveryDeadlineTicks = batch.StopwatchCreatedTicks +
                         _options.DeliveryTimeoutTicks;
 
                     if (Stopwatch.GetTimestamp() >= deliveryDeadlineTicks)
                     {
                         DeferUnmuteUnlessRetryQueued(batch.TopicPartition);
-                        var elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
+                        TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
                         var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
                         FailAndCleanupBatch(batch, new KafkaTimeoutException(
                             TimeoutKind.Delivery,
@@ -6007,10 +6007,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     internal static string FormatBatchKeys(ReadyBatch[] batches, int count)
     {
-        var length = 0;
-        for (var i = 0; i < count; i++)
+        int length = 0;
+        for (int i = 0; i < count; i++)
         {
-            var batch = batches[i];
+            ReadyBatch batch = batches[i];
             if (batch is null)
             {
                 continue;
@@ -6035,10 +6035,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             (Batches: batches, Count: count),
             static (destination, state) =>
             {
-                var position = 0;
-                for (var i = 0; i < state.Count; i++)
+                int position = 0;
+                for (int i = 0; i < state.Count; i++)
                 {
-                    var batch = state.Batches[i];
+                    ReadyBatch batch = state.Batches[i];
                     if (batch is null)
                     {
                         continue;
@@ -6050,14 +6050,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         destination[position++] = ' ';
                     }
 
-                    var topic = batch.TopicPartition.Topic;
+                    string topic = batch.TopicPartition.Topic;
                     topic.AsSpan().CopyTo(destination[position..]);
                     position += topic.Length;
                     destination[position++] = '-';
 
                     if (!batch.TopicPartition.Partition.TryFormat(
                             destination[position..],
-                            out var partitionLength,
+                            out int partitionLength,
                             provider: CultureInfo.CurrentCulture))
                     {
                         throw new InvalidOperationException("Partition could not be formatted.");
@@ -6070,8 +6070,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private static int GetPartitionFormattedLength(int partition)
     {
-        var magnitude = partition < 0 ? (uint)-(long)partition : (uint)partition;
-        var digitCount = magnitude switch
+        uint magnitude = partition < 0 ? (uint)-(long)partition : (uint)partition;
+        int digitCount = magnitude switch
         {
             >= 1_000_000_000 => 10,
             >= 100_000_000 => 9,
@@ -6114,7 +6114,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             MutePartition(batch.TopicPartition);
         }
 
-        var delayMs = ApplyRetryBackoff(batch);
+        int delayMs = ApplyRetryBackoff(batch);
         LogRetriableErrorWithBackoff(ErrorCode.NetworkException, batch.TopicPartition.Topic,
             batch.TopicPartition.Partition, delayMs);
 
@@ -6134,7 +6134,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private int ApplyRetryBackoff(ReadyBatch batch)
     {
-        var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+        int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
             _options.RetryBackoffMs,
             _options.RetryBackoffMaxMs,
             ++batch.RetryFailureCount);
@@ -6205,7 +6205,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             _topicData = new ProduceRequestTopicData[capacity];
             _partitionData = new ProduceRequestPartitionData[capacity];
             _recordBatches = new RecordBatch[capacity][];
-            for (var i = 0; i < capacity; i++)
+            for (int i = 0; i < capacity; i++)
             {
                 _topicData[i] = new ProduceRequestTopicData();
                 _partitionData[i] = new ProduceRequestPartitionData
@@ -6251,13 +6251,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // Fast-path: skip the O(n log n) sort when count <= 1 or already sorted.
             // The pre-scan uses string.Compare (ordinal) because it needs the sign of the
             // comparison to detect out-of-order elements, not just inequality.
-            var batchesSpan = batches.AsSpan(0, count);
-            var alreadySorted = true;
-            var topicCount = count > 0 ? 1 : 0;
+            Span<ReadyBatch> batchesSpan = batches.AsSpan(0, count);
+            bool alreadySorted = true;
+            int topicCount = count > 0 ? 1 : 0;
 
-            for (var i = 1; i < count; i++)
+            for (int i = 1; i < count; i++)
             {
-                var cmp = string.Compare(batchesSpan[i - 1].TopicPartition.Topic,
+                int cmp = string.Compare(batchesSpan[i - 1].TopicPartition.Topic,
                     batchesSpan[i].TopicPartition.Topic, StringComparison.Ordinal);
 
                 if (cmp > 0)
@@ -6283,7 +6283,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // Post-sort, topics are contiguous so simple != equality suffices (no need for
                 // the three-way comparison the pre-scan uses to detect ordering violations).
                 topicCount = count > 0 ? 1 : 0;
-                for (var i = 1; i < count; i++)
+                for (int i = 1; i < count; i++)
                 {
                     if (batchesSpan[i].TopicPartition.Topic != batchesSpan[i - 1].TopicPartition.Topic)
                     {
@@ -6292,12 +6292,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
             }
 
-            var topicIdx = 0;
-            var partIdx = 0;
-            var runStart = 0;
-            var queueTimes = telemetryMetrics?.BeginQueueTimeBatch() ?? default;
-            var flexible = ProduceRequest.IsFlexibleVersion(apiVersion);
-            var requestBodySizeHint = checked(
+            int topicIdx = 0;
+            int partIdx = 0;
+            int runStart = 0;
+            Telemetry.StandardClientTelemetryMetrics.QueueTimeBatch queueTimes = telemetryMetrics?.BeginQueueTimeBatch() ?? default;
+            bool flexible = ProduceRequest.IsFlexibleVersion(apiVersion);
+            int requestBodySizeHint = checked(
                 ProduceRequestSizeCalculator.StringSize(_request.TransactionalId, flexible) +
                 2 + // Acks
                 4 + // TimeoutMs
@@ -6307,20 +6307,20 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // Single pass: populate scratch topic and partition data from contiguous runs
             while (runStart < count)
             {
-                var topicName = batchesSpan[runStart].TopicPartition.Topic;
-                var runEnd = runStart + 1;
+                string topicName = batchesSpan[runStart].TopicPartition.Topic;
+                int runEnd = runStart + 1;
                 while (runEnd < count && batchesSpan[runEnd].TopicPartition.Topic == topicName)
                 {
                     runEnd++;
                 }
 
-                var partCount = runEnd - runStart;
-                var partitionDataStart = partIdx;
-                var topicId = Guid.Empty;
+                int partCount = runEnd - runStart;
+                int partitionDataStart = partIdx;
+                Guid topicId = Guid.Empty;
                 if (apiVersion >= ProduceRequest.TopicIdVersion)
                 {
                     if (topicIds is null
-                        || !metadataManager.TryGetCachedTopicMetadata(topicName, out var topicMetadata)
+                        || !metadataManager.TryGetCachedTopicMetadata(topicName, out TopicInfo? topicMetadata)
                         || topicMetadata is null
                         || topicMetadata.TopicId == Guid.Empty)
                     {
@@ -6344,12 +6344,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     ProduceRequestSizeCalculator.ArrayLengthSize(partCount, flexible) +
                     (flexible ? 1 : 0)); // Topic tagged fields
 
-                for (var p = 0; p < partCount; p++)
+                for (int p = 0; p < partCount; p++)
                 {
-                    var batch = batchesSpan[runStart + p];
+                    ReadyBatch batch = batchesSpan[runStart + p];
                     queueTimes.Record(batch.StopwatchCreatedTicks, drainedTimestamp);
                     _recordBatches[partIdx][0] = batch.RecordBatch;
-                    var partData = _partitionData[partIdx];
+                    ProduceRequestPartitionData partData = _partitionData[partIdx];
                     partData.Index = batch.TopicPartition.Partition;
                     partData.Records = _recordBatches[partIdx];
                     requestBodySizeHint = checked(
@@ -6361,7 +6361,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     partIdx++;
                 }
 
-                var topicData = _topicData[topicIdx];
+                ProduceRequestTopicData topicData = _topicData[topicIdx];
                 topicData.Name = topicName;
                 topicData.TopicId = topicId;
                 topicData.SetPartitionDataScratch(_partitionData, partitionDataStart, partCount);
@@ -6387,14 +6387,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             _request.TelemetryMetricCollector = null;
             _request.ClearTopicDataScratch();
             _request.RequestBodySizeHint = 0;
-            for (var i = 0; i < _lastTopicCount; i++)
+            for (int i = 0; i < _lastTopicCount; i++)
             {
                 _topicData[i].Name = string.Empty;
                 _topicData[i].TopicId = Guid.Empty;
                 _topicData[i].ClearPartitionDataScratch();
             }
 
-            for (var i = 0; i < _lastPartitionCount; i++)
+            for (int i = 0; i < _lastPartitionCount; i++)
             {
                 _partitionData[i].Records = [];
                 _recordBatches[i][0] = default!;
@@ -6485,12 +6485,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         HashSet<string> metadataRefreshTopics,
         CancellationToken cancellationToken)
     {
-        ref var bucket = ref connectionBuckets[connIdx];
-        var batchesToSend = ArrayPool<ReadyBatch>.Shared.Rent(bucket.Count);
-        var countToSend = 0;
-        for (var i = 0; i < bucket.Count; i++)
+        ref ConnectionBucket bucket = ref connectionBuckets[connIdx];
+        ReadyBatch[] batchesToSend = ArrayPool<ReadyBatch>.Shared.Rent(bucket.Count);
+        int countToSend = 0;
+        for (int i = 0; i < bucket.Count; i++)
         {
-            var batch = bucket.Batches[i];
+            ReadyBatch batch = bucket.Batches[i];
             if (batch.IsCurrentIncarnation(bucket.Generations[i]))
             {
                 batchesToSend[countToSend++] = batch;
@@ -6538,7 +6538,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     {
         Exception? firstException = null;
 
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             try
             {
@@ -6575,13 +6575,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // Common case: no migrations active — dictionary Count check is a single branch on 0.
         // During migration: one hash lookup per batch, negligible vs TCP write cost.
         int connectionIndex;
-        if (TryGetMigratingConnection(topicPartition, out var oldConn))
+        if (TryGetMigratingConnection(topicPartition, out int oldConn))
         {
             connectionIndex = oldConn;
         }
         else
         {
-            if (!_partitionOrdinals.TryGetValue(topicPartition, out var ordinal))
+            if (!_partitionOrdinals.TryGetValue(topicPartition, out int ordinal))
             {
                 // First route can precede CoalesceBatch in focused callers/tests. Production
                 // normally refreshes once per coalesced batch, before connection selection.
@@ -6604,7 +6604,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private void RefreshPartitionRouting()
     {
-        var metadataPartitions = _metadataManager.GetPartitionsForNode(_brokerId);
+        IReadOnlyList<TopicPartition> metadataPartitions = _metadataManager.GetPartitionsForNode(_brokerId);
         if (ReferenceEquals(metadataPartitions, _partitionRoutingSnapshot))
         {
             return;
@@ -6612,16 +6612,16 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
         _rankedPartitions.Clear();
         _rankedPartitionSet.Clear();
-        for (var i = 0; i < metadataPartitions.Count; i++)
+        for (int i = 0; i < metadataPartitions.Count; i++)
         {
-            var topicPartition = metadataPartitions[i];
+            TopicPartition topicPartition = metadataPartitions[i];
             _rankedPartitions.Add(topicPartition);
             _rankedPartitionSet.Add(topicPartition);
         }
 
         _rankedPartitions.Sort(static (left, right) =>
         {
-            var topicComparison = string.CompareOrdinal(left.Topic, right.Topic);
+            int topicComparison = string.CompareOrdinal(left.Topic, right.Topic);
             return topicComparison != 0
                 ? topicComparison
                 : left.Partition.CompareTo(right.Partition);
@@ -6632,9 +6632,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // Without acknowledgements there is no safe point to move an existing
             // partition to another TCP stream. Preserve every assigned ordinal for this
             // sender's lifetime and distribute only newly discovered partitions.
-            for (var i = 0; i < _rankedPartitions.Count; i++)
+            for (int i = 0; i < _rankedPartitions.Count; i++)
             {
-                var topicPartition = _rankedPartitions[i];
+                TopicPartition topicPartition = _rankedPartitions[i];
                 if (_partitionOrdinals.TryAdd(topicPartition, _nextStablePartitionOrdinal))
                 {
                     _nextStablePartitionOrdinal++;
@@ -6645,16 +6645,16 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return;
         }
 
-        for (var newOrdinal = 0; newOrdinal < _rankedPartitions.Count; newOrdinal++)
+        for (int newOrdinal = 0; newOrdinal < _rankedPartitions.Count; newOrdinal++)
         {
-            var topicPartition = _rankedPartitions[newOrdinal];
-            if (!_partitionOrdinals.TryGetValue(topicPartition, out var oldOrdinal))
+            TopicPartition topicPartition = _rankedPartitions[newOrdinal];
+            if (!_partitionOrdinals.TryGetValue(topicPartition, out int oldOrdinal))
             {
                 continue;
             }
 
-            var oldConnection = oldOrdinal % _connectionCount;
-            var newConnection = newOrdinal % _connectionCount;
+            int oldConnection = oldOrdinal % _connectionCount;
+            int newConnection = newOrdinal % _connectionCount;
             if (oldConnection != newConnection
                 && HasInflightForPartition(oldConnection, topicPartition))
             {
@@ -6666,11 +6666,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // flight (unknown leader, leader move, or a partial refresh). Remember its old
         // connection even though it has no current dense ordinal. If it returns before
         // the request completes, the migration fence prevents a cross-stream reorder.
-        foreach (var (topicPartition, oldOrdinal) in _partitionOrdinals)
+        foreach ((TopicPartition topicPartition, int oldOrdinal) in _partitionOrdinals)
         {
             if (!_rankedPartitionSet.Contains(topicPartition))
             {
-                var oldConnection = oldOrdinal % _connectionCount;
+                int oldConnection = oldOrdinal % _connectionCount;
                 if (HasInflightForPartition(oldConnection, topicPartition))
                 {
                     AddMigratingPartition(topicPartition, oldConnection);
@@ -6679,7 +6679,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
 
         _partitionOrdinals.Clear();
-        for (var ordinal = 0; ordinal < _rankedPartitions.Count; ordinal++)
+        for (int ordinal = 0; ordinal < _rankedPartitions.Count; ordinal++)
         {
             _partitionOrdinals.Add(_rankedPartitions[ordinal], ordinal);
         }
@@ -6718,11 +6718,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return false;
         }
 
-        var pendingList = _pendingResponsesByConnection[connectionIndex];
-        for (var i = 0; i < pendingList.Count; i++)
+        List<PendingResponse> pendingList = _pendingResponsesByConnection[connectionIndex];
+        for (int i = 0; i < pendingList.Count; i++)
         {
-            var pr = pendingList[i];
-            for (var j = 0; j < pr.Count; j++)
+            PendingResponse pr = pendingList[i];
+            for (int j = 0; j < pr.Count; j++)
             {
                 // Entries within Count can legally be null: batches with stale generations
                 // are nulled out before PendingResponse captures the array.
@@ -6790,10 +6790,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // they cannot race migration state or this reusable scratch buffer with the loop.
         lock (_migrationRemovalBuffer)
         {
-            var pendingList = _pendingResponsesByConnection[connectionIndex];
+            List<PendingResponse> pendingList = _pendingResponsesByConnection[connectionIndex];
             _migrationRemovalBuffer.Clear();
 
-            foreach (var (topicPartition, oldConnection) in _migratingPartitions)
+            foreach ((TopicPartition topicPartition, int oldConnection) in _migratingPartitions)
             {
                 if (oldConnection != connectionIndex)
                 {
@@ -6807,7 +6807,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
             }
 
-            for (var i = 0; i < _migrationRemovalBuffer.Count; i++)
+            for (int i = 0; i < _migrationRemovalBuffer.Count; i++)
             {
                 _migratingPartitions.Remove(_migrationRemovalBuffer[i]);
             }
@@ -6828,13 +6828,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     {
         lock (_migrationRemovalBuffer)
         {
-            foreach (var tp in _knownPartitions)
+            foreach (TopicPartition tp in _knownPartitions)
             {
-                var routeKey = _partitionOrdinals.TryGetValue(tp, out var ordinal)
+                int routeKey = _partitionOrdinals.TryGetValue(tp, out int ordinal)
                     ? ordinal
                     : tp.Partition;
-                var oldConn = routeKey % oldConnCount;
-                var newConn = routeKey % newConnCount;
+                int oldConn = routeKey % oldConnCount;
+                int newConn = routeKey % newConnCount;
 
                 if (oldConn != newConn && HasInflightForPartition(oldConn, tp))
                 {
@@ -6850,7 +6850,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             _hasMigratingPartitions = _migratingPartitions.Count > 0;
         }
 
-        var migratingPartitionCount = GetMigratingPartitionCount();
+        int migratingPartitionCount = GetMigratingPartitionCount();
         if (migratingPartitionCount > 0)
         {
             LogPartitionMigrationStarted(_brokerId, migratingPartitionCount, oldConnCount, newConnCount);
@@ -6873,16 +6873,16 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     {
         while (true)
         {
-            var conn = _pinnedConnections[connIdx];
+            IKafkaConnection? conn = _pinnedConnections[connIdx];
             if (conn is not null
                 && conn.IsConnected
-                && KafkaConnectionLease.TryAcquire(conn, out var pinnedLease))
+                && KafkaConnectionLease.TryAcquire(conn, out KafkaConnectionLease pinnedLease))
             {
                 return pinnedLease;
             }
 
-            var pending = _pendingConnections[connIdx];
-            var startedHere = pending is null;
+            Task<IKafkaConnection>? pending = _pendingConnections[connIdx];
+            bool startedHere = pending is null;
             if (pending is null)
             {
                 pending = StartConnectionAcquisition(connIdx);
@@ -6914,9 +6914,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // sends on slot 0, so a continuation resuming here must not clear a newer
             // acquisition the loop has started since.
             _ = Interlocked.CompareExchange(ref _pendingConnections[connIdx], null, pending);
-            var connection = await pending.ConfigureAwait(false);
+            IKafkaConnection connection = await pending.ConfigureAwait(false);
             _pinnedConnections[connIdx] = connection;
-            if (KafkaConnectionLease.TryAcquire(connection, out var lease))
+            if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
             {
                 return lease;
             }
@@ -6932,7 +6932,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // Shared pools may retain an expanded group owned by another client. An owning
         // sender also retains a one-slot group after scaling back down. Keep those slots
         // indexed, while preserving the singleton path before this sender first scales up.
-        var usesIndexedGroup = _connectionCount > 1
+        bool usesIndexedGroup = _connectionCount > 1
             || !_canPhysicallyShrinkConnections
             || _hasScaledConnectionGroup;
         if (usesIndexedGroup)
@@ -6940,7 +6940,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             RetainConnectionIndex(connIdx);
         }
 
-        var acquisition = usesIndexedGroup
+        Task<IKafkaConnection> acquisition = usesIndexedGroup
             ? _connectionPool.GetConnectionByIndexAsync(_brokerId, connIdx, _cts.Token).AsTask()
             : _connectionPool.GetConnectionAsync(_brokerId, _cts.Token).AsTask();
 
@@ -6962,9 +6962,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     private async ValueTask ObservePendingConnectionsAsync()
     {
         List<Task<IKafkaConnection>>? pendingTasks = null;
-        for (var i = 0; i < _pendingConnections.Length; i++)
+        for (int i = 0; i < _pendingConnections.Length; i++)
         {
-            var pending = _pendingConnections[i];
+            Task<IKafkaConnection>? pending = _pendingConnections[i];
             if (pending is null)
             {
                 continue;
@@ -7012,7 +7012,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     {
         if (_mutedPartitions.TryAdd(tp, 0))
         {
-            var mutedPartitionCount = Interlocked.Increment(ref _mutedPartitionCount);
+            int mutedPartitionCount = Interlocked.Increment(ref _mutedPartitionCount);
             AtomicMax(ref _mutedPartitionHighWatermark, mutedPartitionCount);
             _accumulator.MutePartition(tp);
         }
@@ -7025,7 +7025,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return;
         }
 
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             if (!batches[i].IsLoopExitRedelivery)
             {
@@ -7076,10 +7076,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private static void AtomicMax(ref int target, int value)
     {
-        var current = Volatile.Read(ref target);
+        int current = Volatile.Read(ref target);
         while (value > current)
         {
-            var original = Interlocked.CompareExchange(ref target, value, current);
+            int original = Interlocked.CompareExchange(ref target, value, current);
             if (original == current)
             {
                 return;
@@ -7128,21 +7128,21 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private void FailCarryOverForTransactionAbort(PartitionCarryOver carryOver)
     {
-        var aborted = RecordAccumulator.CreateTransactionAbortedException(
+        ProduceException aborted = RecordAccumulator.CreateTransactionAbortedException(
             "The transaction was aborted before this record's batch could be sent again.");
-        foreach (var kvp in carryOver.Partitions)
+        foreach (KeyValuePair<TopicPartition, List<BatchReference>> kvp in carryOver.Partitions)
         {
-            var queue = kvp.Value;
-            for (var i = queue.Count - 1; i >= 0; i--)
+            List<BatchReference> queue = kvp.Value;
+            for (int i = queue.Count - 1; i >= 0; i--)
             {
-                var batchRef = queue[i];
+                BatchReference batchRef = queue[i];
                 if (!batchRef.IsCurrentIncarnation())
                 {
                     carryOver.RemoveAt(queue, i);
                     continue;
                 }
 
-                var batch = batchRef.Batch;
+                ReadyBatch batch = batchRef.Batch;
                 if (batch.IsRetry)
                 {
                     batch.IsRetry = false;
@@ -7165,11 +7165,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private void FailCoalescedForTransactionAbort(ReadyBatch[] batches, int[] generations, ref int count)
     {
-        var aborted = RecordAccumulator.CreateTransactionAbortedException(
+        ProduceException aborted = RecordAccumulator.CreateTransactionAbortedException(
             "The transaction was aborted before this record's batch was sent.");
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var batch = batches[i];
+            ReadyBatch batch = batches[i];
             if (!batch.IsCurrentIncarnation(generations[i]))
             {
                 LogStaleBatchInSendSkipped(_instanceId, _brokerId);
@@ -7205,29 +7205,29 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private void SweepExpiredCarryOver(PartitionCarryOver carryOver)
     {
-        var now = _getTimestamp();
-        var deliveryTimeoutTicks = _options.DeliveryTimeoutTicks;
+        long now = _getTimestamp();
+        long deliveryTimeoutTicks = _options.DeliveryTimeoutTicks;
         if (!carryOver.MayContainExpiredBatch(now, deliveryTimeoutTicks))
         {
             return;
         }
 
-        var earliestCreatedTicks = long.MaxValue;
+        long earliestCreatedTicks = long.MaxValue;
 
-        foreach (var kvp in carryOver.Partitions)
+        foreach (KeyValuePair<TopicPartition, List<BatchReference>> kvp in carryOver.Partitions)
         {
-            var queue = kvp.Value;
-            for (var i = queue.Count - 1; i >= 0; i--)
+            List<BatchReference> queue = kvp.Value;
+            for (int i = queue.Count - 1; i >= 0; i--)
             {
-                var batchRef = queue[i];
+                BatchReference batchRef = queue[i];
                 if (!batchRef.IsCurrentIncarnation())
                 {
                     carryOver.RemoveAt(queue, i);
                     continue;
                 }
 
-                var batch = batchRef.Batch;
-                var createdTicks = batch.StopwatchCreatedTicks;
+                ReadyBatch batch = batchRef.Batch;
+                long createdTicks = batch.StopwatchCreatedTicks;
                 if (now < createdTicks + deliveryTimeoutTicks)
                 {
                     if (createdTicks < earliestCreatedTicks)
@@ -7247,7 +7247,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                 LogDeliveryTimeoutExceeded(_brokerId, batch.TopicPartition.Topic,
                     batch.TopicPartition.Partition);
-                var elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks, now);
+                TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks, now);
                 var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
                 FailAndCleanupBatch(batch, new KafkaTimeoutException(
                     TimeoutKind.Delivery,
@@ -7271,8 +7271,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private PendingResponse ClaimPendingResponseAt(int connectionIndex, int index)
     {
-        var pendingList = _pendingResponsesByConnection[connectionIndex];
-        var pending = pendingList[index];
+        List<PendingResponse> pendingList = _pendingResponsesByConnection[connectionIndex];
+        PendingResponse pending = pendingList[index];
         pendingList[index] = default;
         if (pending.IsClaimed)
         {
@@ -7287,10 +7287,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private static void CompactClaimedPendingResponses(List<PendingResponse> pendingResponses)
     {
-        var writeIndex = 0;
-        for (var readIndex = 0; readIndex < pendingResponses.Count; readIndex++)
+        int writeIndex = 0;
+        for (int readIndex = 0; readIndex < pendingResponses.Count; readIndex++)
         {
-            var pending = pendingResponses[readIndex];
+            PendingResponse pending = pendingResponses[readIndex];
             if (pending.IsClaimed)
             {
                 continue;
@@ -7307,7 +7307,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private void QueueDetachedPendingResponseForLoopExit(in PendingResponse pending)
     {
-        for (var i = 0; i < pending.Count; i++)
+        for (int i = 0; i < pending.Count; i++)
         {
             if (pending.IsSameIncarnation(i))
             {
@@ -7322,15 +7322,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         List<BatchReference>? recoveredBatches,
         HashSet<(ReadyBatch Batch, int Generation)>? recoveredBatchSet)
     {
-        for (var connectionIndex = 0;
+        for (int connectionIndex = 0;
              connectionIndex < _pendingResponsesByConnection.Length;
              connectionIndex++)
         {
-            var pendingList = _pendingResponsesByConnection[connectionIndex];
+            List<PendingResponse> pendingList = _pendingResponsesByConnection[connectionIndex];
             // Forward-scan claim + single Clear, as in HandleTimedOutRequests.
-            for (var entryIdx = 0; entryIdx < pendingList.Count; entryIdx++)
+            for (int entryIdx = 0; entryIdx < pendingList.Count; entryIdx++)
             {
-                var pending = ClaimPendingResponseAt(connectionIndex, entryIdx);
+                PendingResponse pending = ClaimPendingResponseAt(connectionIndex, entryIdx);
                 if (pending.IsClaimed)
                 {
                     continue;
@@ -7338,7 +7338,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                 try
                 {
-                    for (var i = 0; i < pending.Count; i++)
+                    for (int i = 0; i < pending.Count; i++)
                     {
                         if (!pending.IsSameIncarnation(i))
                         {
@@ -7386,12 +7386,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         List<BatchReference>? recoveredBatches,
         HashSet<(ReadyBatch Batch, int Generation)>? recoveredBatchSet)
     {
-        foreach (var kvp in carryOver.Partitions)
+        foreach (KeyValuePair<TopicPartition, List<BatchReference>> kvp in carryOver.Partitions)
         {
-            var queue = kvp.Value;
-            for (var i = 0; i < queue.Count; i++)
+            List<BatchReference> queue = kvp.Value;
+            for (int i = 0; i < queue.Count; i++)
             {
-                var batchRef = queue[i];
+                BatchReference batchRef = queue[i];
                 if (batchRef.IsCurrentIncarnation())
                 {
                     CollectOrFailOnLoopExit(batchRef, redeliver, disposedException,
@@ -7466,7 +7466,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
             if (Stopwatch.GetTimestamp() >= batch.StopwatchCreatedTicks + _options.DeliveryTimeoutTicks)
             {
-                var elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
+                TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
                 var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs);
                 FailAndCleanupBatch(batch, expectedGeneration, new KafkaTimeoutException(
                     TimeoutKind.Delivery, elapsed, configured,
@@ -7521,7 +7521,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return;
         }
 
-        var sendCompletionClaimed = false;
+        bool sendCompletionClaimed = false;
         try
         {
             sendCompletionClaimed = batch.TryClaimSendCompletion(expectedGeneration);
@@ -7578,7 +7578,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             LogBatchCleanupStepFailed(cleanupEx, _brokerId);
         }
 
-        var deliveredException = ex;
+        Exception deliveredException = ex;
         try
         {
             // The acknowledgement sees the exception the records were failed with (the failure
@@ -7636,7 +7636,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
             // An authorization or producer-ID-mapping failure: keep the typed broker error
             // (for example AuthorizationException) as the cause.
-            var message = $"Produce to {topic}-{partition} failed: {errorCode}. The producer must be closed.";
+            string message = $"Produce to {topic}-{partition} failed: {errorCode}. The producer must be closed.";
             return new FatalTransactionException(errorCode, message,
                 KafkaException.FromErrorCode(errorCode, message))
             {
@@ -7657,8 +7657,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private bool IsStampedWithEarlierProducerIdentity(ReadyBatch batch)
     {
-        var currentEpoch = _accumulator.ProducerEpoch;
-        var recordBatch = batch.RecordBatch;
+        short currentEpoch = _accumulator.ProducerEpoch;
+        RecordBatch recordBatch = batch.RecordBatch;
         return currentEpoch >= 0
             && recordBatch.ProducerEpoch >= 0
             && (recordBatch.ProducerEpoch != currentEpoch || recordBatch.ProducerId != _accumulator.ProducerId);
@@ -7738,7 +7738,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private void RecordDeferredPendingResponseCleanupRecovered()
     {
-        var recoveredCount = Interlocked.Exchange(ref _deferredPendingResponseCleanupCount, 0);
+        int recoveredCount = Interlocked.Exchange(ref _deferredPendingResponseCleanupCount, 0);
         if (recoveredCount == 0)
         {
             return;
@@ -7806,7 +7806,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             await ObservePendingConnectionsAsync().ConfigureAwait(false);
         }
 
-        var deferredPendingCount = Volatile.Read(ref _totalPendingResponseCount);
+        int deferredPendingCount = Volatile.Read(ref _totalPendingResponseCount);
         if (deferredPendingCount > 0 && !_sendLoopTask.IsCompleted)
         {
             RecordDeferredPendingResponseCleanup(deferredPendingCount);
@@ -7816,7 +7816,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // A final send-loop iteration may have already detached a retirement drain after
         // clearing the raw connection fields. Wait for every such drain before inspecting
         // the remaining scale-down state.
-        var retirementDrainTasks = _retirementDrainTasks.Keys.ToArray();
+        Task[] retirementDrainTasks = _retirementDrainTasks.Keys.ToArray();
         if (retirementDrainTasks.Length > 0)
         {
             await WaitForDisposalDrainAsync(
@@ -7904,7 +7904,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     {
         try
         {
-            var removedConnection = await shrinkTask.ConfigureAwait(false);
+            IKafkaConnection? removedConnection = await shrinkTask.ConfigureAwait(false);
             if (removedConnection is not null)
             {
                 await RetiredConnectionDisposer.DrainAndDisposeAsync(
@@ -7955,17 +7955,17 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 return 0; // Still connecting — send loop continues unblocked
             }
 
-            var task = _pendingScaleTask;
+            Task<int> task = _pendingScaleTask;
 
             if (task.Status == TaskStatus.RanToCompletion)
             {
-                var actualCount = task.Result;
+                int actualCount = task.Result;
                 if (actualCount > _connectionCount)
                 {
                     // Use one identity snapshot for both the drain decision and pin update.
                     // A concurrent slot replacement between separate checks could otherwise
                     // skip the drain using the old identity, then drop the pin using the new one.
-                    var slotZeroIdentitySwap = IsFirstSlotZeroIdentitySwap();
+                    bool slotZeroIdentitySwap = IsFirstSlotZeroIdentitySwap();
 
                     // A pool configured at width one serves slot 0 from its endpoint cache.
                     // The first adaptive group owns a different physical slot 0. Logical
@@ -8005,12 +8005,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 return 0; // Still shrinking — send loop continues unblocked
             }
 
-            var task = _pendingShrinkTask;
+            Task<IKafkaConnection?> task = _pendingShrinkTask;
             _pendingShrinkTask = null;
 
             if (task.Status == TaskStatus.RanToCompletion)
             {
-                var removedConnection = task.Result;
+                IKafkaConnection? removedConnection = task.Result;
                 if (removedConnection is not null)
                 {
                     return ApplyScaleDown(removedConnection);
@@ -8027,7 +8027,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // width so the extra connection isn't orphaned. _connectionCount cannot
                 // have changed since initiation: this Phase 1b poll runs before any
                 // other scale event can start.
-                var reducedConnectionCount = _connectionCount;
+                int reducedConnectionCount = _connectionCount;
                 _connectionCount++;
                 _totalMaxInFlight = _connectionCount * _maxInFlight;
                 UpdateInFlightByteBudget(_connectionCount);
@@ -8043,12 +8043,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return 0;
         }
 
-        var now = Dekaf.MonotonicClock.GetMilliseconds();
-        var trackMutedPartitionLoad = _muteOnSend || !_isIdempotent;
-        var activeMutedPartitionCount = trackMutedPartitionLoad
+        long now = Dekaf.MonotonicClock.GetMilliseconds();
+        bool trackMutedPartitionLoad = _muteOnSend || !_isIdempotent;
+        int activeMutedPartitionCount = trackMutedPartitionLoad
             ? Volatile.Read(ref _mutedPartitionCount)
             : 0;
-        var mutedPartitionHighWatermark = trackMutedPartitionLoad
+        int mutedPartitionHighWatermark = trackMutedPartitionLoad
             ? Interlocked.Exchange(ref _mutedPartitionHighWatermark, activeMutedPartitionCount)
             : 0;
         if (Math.Max(activeMutedPartitionCount, mutedPartitionHighWatermark) >= _connectionCount)
@@ -8070,19 +8070,19 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return 0;
         }
 
-        var utilization = _accumulator.BufferUtilization;
-        var bufferPressureDelta = _accumulator.BufferPressureEvents - _lastPressureSnapshot;
-        var partitionLimitedBufferPressureDelta =
+        double utilization = _accumulator.BufferUtilization;
+        long bufferPressureDelta = _accumulator.BufferPressureEvents - _lastPressureSnapshot;
+        long partitionLimitedBufferPressureDelta =
             _accumulator.BufferPressureEvents - _lastPartitionLimitedBufferPressureSnapshot;
-        var sendLoopPressureDelta = _sendLoopPressureEvents - _lastSendLoopPressureSnapshot;
-        var partitionLimitedPressureDelta =
+        long sendLoopPressureDelta = _sendLoopPressureEvents - _lastSendLoopPressureSnapshot;
+        long partitionLimitedPressureDelta =
             _partitionLimitedPressureEvents - _lastPartitionLimitedPressureSnapshot;
         // The unacked-byte admission gate holds BufferUtilization near zero while it binds,
         // which would silently starve scale-up (and the budget would self-limit at the drain
         // rate of the initial width). Blocked admissions therefore feed scale pressure directly.
-        var unackedBlockEvents = _unackedBudget?.AdmissionBlockEvents ?? 0;
-        var unackedBlockDelta = unackedBlockEvents - _lastUnackedBlockSnapshot;
-        var partitionLimitedUnackedBlockDelta =
+        long unackedBlockEvents = _unackedBudget?.AdmissionBlockEvents ?? 0;
+        long unackedBlockDelta = unackedBlockEvents - _lastUnackedBlockSnapshot;
+        long partitionLimitedUnackedBlockDelta =
             unackedBlockEvents - _lastPartitionLimitedUnackedBlockSnapshot;
         if (unackedBlockEvents != _lastUnackedBlockObserved)
         {
@@ -8090,12 +8090,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             _lastUnackedBlockObservedMs = now;
         }
 
-        var partitionLimitedScalePressure = IsPartitionLimitedScalePressure(
+        bool partitionLimitedScalePressure = IsPartitionLimitedScalePressure(
             _adaptiveScalingEnabled,
             _connectionCount,
             _maxConnectionsPerBroker,
             _knownPartitions.Count);
-        var usefulUnackedBlockDelta = IsPartitionPressureScaleUseful(
+        long usefulUnackedBlockDelta = IsPartitionPressureScaleUseful(
             _adaptiveScalingEnabled,
             _connectionCount,
             _maxConnectionsPerBroker,
@@ -8122,9 +8122,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             EndPartitionLimitedDiagnosticState(now);
         }
 
-        var scalePressureDelta = ComputeScalePressureDelta(
+        long scalePressureDelta = ComputeScalePressureDelta(
             bufferPressureDelta + usefulUnackedBlockDelta, sendLoopPressureDelta);
-        var hasScalePressure = scalePressureDelta >= ScalePressureDeltaThreshold;
+        bool hasScalePressure = scalePressureDelta >= ScalePressureDeltaThreshold;
 
         // Phase 2: Check if we should start a new scale-up
         if (sendLoopPressureDelta >= ScalePressureDeltaThreshold
@@ -8139,7 +8139,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 return 0; // At ceiling — cannot scale up, but scale-down remains active
             }
 
-            var targetCount = ComputeScaleTarget(scalePressureDelta, _connectionCount, _maxConnectionsPerBroker);
+            int targetCount = ComputeScaleTarget(scalePressureDelta, _connectionCount, _maxConnectionsPerBroker);
 
             // Dense partition affinity means connections beyond the partition
             // count can never receive traffic — they'd sit idle and immediately arm
@@ -8210,16 +8210,16 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // sustained window after the muted width was large enough to occupy every
         // connection. Tracking the peak catches mute/unmute cycles between scale checks
         // without treating continuous single-partition trickle as full-width load.
-        var pendingResponseCount = Volatile.Read(ref _totalPendingResponseCount);
-        var effectiveInFlightCapacity = activeMutedPartitionCount > 0
+        int pendingResponseCount = Volatile.Read(ref _totalPendingResponseCount);
+        int effectiveInFlightCapacity = activeMutedPartitionCount > 0
             ? Math.Min(_totalMaxInFlight, activeMutedPartitionCount)
             : _totalMaxInFlight;
-        var inFlightUtilization = effectiveInFlightCapacity > 0
+        double inFlightUtilization = effectiveInFlightCapacity > 0
             ? (double)pendingResponseCount / effectiveInFlightCapacity
             : 0;
-        var hasRecentMutedPartitionLoad = _lastMutedPartitionLoadTicks > 0
+        bool hasRecentMutedPartitionLoad = _lastMutedPartitionLoadTicks > 0
             && now - _lastMutedPartitionLoadTicks < _scaleDownSustainedMs;
-        var hasLoadBearingMutedWidth = activeMutedPartitionCount >= _connectionCount;
+        bool hasLoadBearingMutedWidth = activeMutedPartitionCount >= _connectionCount;
         if (inFlightUtilization >= ScaleDownInFlightUtilizationThreshold
             || hasLoadBearingMutedWidth
             || hasRecentMutedPartitionLoad
@@ -8240,7 +8240,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
         // Sustained low utilization with no in-flight on the connection being removed —
         // initiate scale-down.
-        var targetShrinkCount = _connectionCount - 1;
+        int targetShrinkCount = _connectionCount - 1;
 
         // Reduce the routing width IMMEDIATELY, before the pool shrink runs in the background.
         // This closes the race where sends later in this same iteration (or in iterations
@@ -8319,13 +8319,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private void EmitPartitionLimitedDiagnostic(long now)
     {
-        var observationCount = _partitionLimitedDiagnosticObservationCount;
+        long observationCount = _partitionLimitedDiagnosticObservationCount;
         if (observationCount == 0)
         {
             return;
         }
 
-        var observedDurationMs = _lastPartitionLimitedDiagnosticMs == 0
+        long observedDurationMs = _lastPartitionLimitedDiagnosticMs == 0
             ? 0
             : Math.Max(0, now - _lastPartitionLimitedDiagnosticMs);
         // Partition-limited pressure means no additional connection can serve a distinct
@@ -8364,9 +8364,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return true;
         }
 
-        foreach (var (topicPartition, _) in _mutedPartitions)
+        foreach ((TopicPartition topicPartition, _) in _mutedPartitions)
         {
-            if ((carryOver.Partitions.TryGetValue(topicPartition, out var carryOverQueue)
+            if ((carryOver.Partitions.TryGetValue(topicPartition, out List<BatchReference>? carryOverQueue)
                  && carryOverQueue.Count > 0)
                 || _accumulator.HasQueuedBatches(topicPartition))
             {
@@ -8387,7 +8387,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // higher MaxConnectionsPerBroker may have grown it) — clamp to our array capacity.
         actualCount = Math.Min(actualCount, _pendingResponsesByConnection.Length);
 
-        var oldCount = _connectionCount;
+        int oldCount = _connectionCount;
         // A true singleton comes from the endpoint cache, while the new indexed group owns
         // a different slot 0. Drop the old pin so routing adopts the group's real connection.
         if (slotZeroIdentitySwap)
@@ -8441,7 +8441,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return false;
         }
 
-        var pinnedConnection = _pinnedConnections[0];
+        IKafkaConnection? pinnedConnection = _pinnedConnections[0];
         // Custom pools cannot prove group identity, so preserve the correctness fence.
         return pinnedConnection is null
             || _connectionPool is not IConnectionGroupIdentitySource identitySource
@@ -8462,14 +8462,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// </summary>
     private int ApplyScaleDown(IKafkaConnection removedConnection)
     {
-        var removedIdx = _connectionCount; // Width was reduced at initiation — removed slot is one past it.
+        int removedIdx = _connectionCount; // Width was reduced at initiation — removed slot is one past it.
         ReleaseConnectionIndex(removedIdx);
 
         // Reset the sustained-low-utilization timer so the next scale-down cycle
         // must observe the full sustained window from this point forward.
         _lowUtilizationStartTicks = 0;
 
-        var pendingOnRemoved = _pendingResponsesByConnection[removedIdx].Count;
+        int pendingOnRemoved = _pendingResponsesByConnection[removedIdx].Count;
         if (pendingOnRemoved > 0)
         {
             LogScaleDownSlotNotEmpty(_brokerId, removedIdx, pendingOnRemoved);
@@ -8511,7 +8511,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             return;
         }
 
-        var connection = _drainingConnection;
+        IKafkaConnection connection = _drainingConnection;
         _drainingConnection = null;
 
         // This sender's pending list is empty. The shared retirement helper also waits for
@@ -8521,7 +8521,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private void StartRetirementDrain(IKafkaConnection connection)
     {
-        var drainTask = RetiredConnectionDisposer.DrainAndDisposeAsync(
+        Task drainTask = RetiredConnectionDisposer.DrainAndDisposeAsync(
             connection,
             CancellationToken.None).AsTask();
         _retirementDrainTasks.TryAdd(drainTask, 0);
@@ -8549,7 +8549,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // Caller guarantees pressureDelta >= ScalePressureDeltaThreshold, so step >= 1.
         Debug.Assert(pressureDelta >= ScalePressureDeltaThreshold,
             $"ComputeScaleTarget called with pressureDelta {pressureDelta} < threshold {ScalePressureDeltaThreshold}");
-        var step = (int)Math.Min(pressureDelta / ScalePressureDeltaThreshold, MaxScaleStep);
+        int step = (int)Math.Min(pressureDelta / ScalePressureDeltaThreshold, MaxScaleStep);
         return Math.Min(currentConnections + step, maxConnections);
     }
 

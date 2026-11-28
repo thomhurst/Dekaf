@@ -95,8 +95,8 @@ internal static class PoolSizing
         }
 
         const ulong maxUsefulBatches = MaxValueTaskSources / EstimatedMessagesPerBatch; // 64
-        var maxBatches = Math.Min(bufferMemory / (ulong)batchSize, maxUsefulBatches);
-        var estimatedMessages = (int)(maxBatches * EstimatedMessagesPerBatch);
+        ulong maxBatches = Math.Min(bufferMemory / (ulong)batchSize, maxUsefulBatches);
+        int estimatedMessages = (int)(maxBatches * EstimatedMessagesPerBatch);
 
         // InflightEntries must cover the worst-case concurrent in-flight working set.
         // The pool is shared across all BrokerSenders in the producer, but in single-broker
@@ -106,16 +106,16 @@ internal static class PoolSizing
         // If the pool is too small, Rent() falls through to `new InflightEntry()` and Return()
         // drops on full, producing a steady stream of mid-lived (Gen0→Gen2 promoted) garbage
         // — which is the failure mode previously observed in single-broker idempotent stress.
-        var clampedMaxConns = Math.Max(1, maxConnectionsPerBroker);
-        var clampedMaxInFlight = Math.Max(1, maxInFlightRequestsPerConnection);
+        int clampedMaxConns = Math.Max(1, maxConnectionsPerBroker);
+        int clampedMaxInFlight = Math.Max(1, maxInFlightRequestsPerConnection);
         // Compute in long to make the final Math.Clamp ceiling unconditional — pathological
         // inputs (e.g. misconfigured maxConnectionsPerBroker) would otherwise overflow int
         // and produce a negative intermediate that clamps to the floor instead of the ceiling.
-        var peakInflightEntries = (long)clampedMaxConns * clampedMaxInFlight * InflightEntriesPerBatch;
-        var bufferDerivedEntries = (long)maxBatches * InflightEntriesPerBatch;
-        var inflightEntries = Math.Max(peakInflightEntries, bufferDerivedEntries);
+        long peakInflightEntries = (long)clampedMaxConns * clampedMaxInFlight * InflightEntriesPerBatch;
+        long bufferDerivedEntries = (long)maxBatches * InflightEntriesPerBatch;
+        long inflightEntries = Math.Max(peakInflightEntries, bufferDerivedEntries);
 
-        var pendingAppends = (int)Math.Clamp((long)clampedMaxConns * clampedMaxInFlight * 4, 64L, 1024L);
+        int pendingAppends = (int)Math.Clamp((long)clampedMaxConns * clampedMaxInFlight * 4, 64L, 1024L);
 
         return new ProducerPoolSizes
         {
@@ -129,8 +129,8 @@ internal static class PoolSizing
 
     internal static ConnectionPoolSizes ForConnection(int maxInFlightRequestsPerConnection)
     {
-        var clampedMaxInFlight = Math.Max(1, maxInFlightRequestsPerConnection);
-        var pendingRequests = (int)Math.Clamp((long)clampedMaxInFlight * 4, 64L, 1024L);
+        int clampedMaxInFlight = Math.Max(1, maxInFlightRequestsPerConnection);
+        int pendingRequests = (int)Math.Clamp((long)clampedMaxInFlight * 4, 64L, 1024L);
 
         return new ConnectionPoolSizes
         {
@@ -141,8 +141,8 @@ internal static class PoolSizing
 
     internal static ConsumerPoolSizes ForConsumer(int maxPartitionCount)
     {
-        var partitionCount = Math.Max((long)maxPartitionCount, 0L);
-        var fetchDataPool = (int)Math.Clamp(partitionCount * 2L, 32L, 512L);
+        long partitionCount = Math.Max((long)maxPartitionCount, 0L);
+        int fetchDataPool = (int)Math.Clamp(partitionCount * 2L, 32L, 512L);
         return new ConsumerPoolSizes
         {
             FetchDataPool = fetchDataPool,
@@ -168,7 +168,7 @@ internal static class PoolSizing
         const int minWrappers = 2048;
         const int maxWrappers = 65536;
 
-        var estimatedLiveBatches = Math.Max(1L, prefetchMaxBytes) / estimatedWireBatchBytes;
+        long estimatedLiveBatches = Math.Max(1L, prefetchMaxBytes) / estimatedWireBatchBytes;
         return (int)Math.Clamp(estimatedLiveBatches, minWrappers, maxWrappers);
     }
 
@@ -179,17 +179,17 @@ internal static class PoolSizing
         int prefetchPipelineDepth,
         int connectionsPerBroker)
     {
-        var queuedMaxBytes = Math.Max(1L, (long)queuedMaxMessagesKbytes * 1024L);
-        var partitionFetchBytes = Math.Max(1L, (long)maxPartitionFetchBytes);
-        var byteBoundItems = CeilingDivide(queuedMaxBytes, partitionFetchBytes);
+        long queuedMaxBytes = Math.Max(1L, (long)queuedMaxMessagesKbytes * 1024L);
+        long partitionFetchBytes = Math.Max(1L, (long)maxPartitionFetchBytes);
+        long byteBoundItems = CeilingDivide(queuedMaxBytes, partitionFetchBytes);
 
-        var responseMaxBytes = Math.Max(1L, (long)fetchMaxBytes);
-        var fetchResponseItems = CeilingDivide(responseMaxBytes, partitionFetchBytes);
-        var pipelineDepth = Math.Max((long)prefetchPipelineDepth, 1L);
-        var connectionCount = Math.Max((long)connectionsPerBroker, 1L);
-        var pipelineItems = fetchResponseItems * (pipelineDepth + 1L);
-        var pipelineFloor = pipelineDepth * connectionCount;
-        var capacity = Math.Max(Math.Max(byteBoundItems, pipelineItems), pipelineFloor);
+        long responseMaxBytes = Math.Max(1L, (long)fetchMaxBytes);
+        long fetchResponseItems = CeilingDivide(responseMaxBytes, partitionFetchBytes);
+        long pipelineDepth = Math.Max((long)prefetchPipelineDepth, 1L);
+        long connectionCount = Math.Max((long)connectionsPerBroker, 1L);
+        long pipelineItems = fetchResponseItems * (pipelineDepth + 1L);
+        long pipelineFloor = pipelineDepth * connectionCount;
+        long capacity = Math.Max(Math.Max(byteBoundItems, pipelineItems), pipelineFloor);
 
         return (int)Math.Clamp(
             capacity,
@@ -208,10 +208,10 @@ internal static class PoolSizing
         int prefetchPipelineDepth,
         int connectionsPerBroker)
     {
-        var brokers = Math.Max((long)brokerCount, 1L);
-        var pipelineSlots = Math.Max((long)prefetchPipelineDepth, 1L) + 2L;
-        var connections = Math.Max((long)connectionsPerBroker, 1L);
-        var liveResponseBuffers = SaturatingMultiply(
+        long brokers = Math.Max((long)brokerCount, 1L);
+        long pipelineSlots = Math.Max((long)prefetchPipelineDepth, 1L) + 2L;
+        long connections = Math.Max((long)connectionsPerBroker, 1L);
+        long liveResponseBuffers = SaturatingMultiply(
             SaturatingMultiply(brokers, pipelineSlots),
             connections);
 
@@ -302,29 +302,29 @@ internal static class PoolSizing
         int batchSize = 1048576,
         int maxConnectionsPerBroker = 10)
     {
-        var clampedBrokers = Math.Clamp(brokerCount, 1, 16);
-        var clampedConnections = Math.Max(1, connectionsPerBroker);
-        var clampedMaxConnections = Math.Max(clampedConnections, maxConnectionsPerBroker);
-        var clampedMaxInFlight = Math.Max(1, maxInFlightRequestsPerConnection);
-        var totalConnections = (long)clampedBrokers * clampedConnections;
-        var totalMaxConnections = (long)clampedBrokers * clampedMaxConnections;
+        int clampedBrokers = Math.Clamp(brokerCount, 1, 16);
+        int clampedConnections = Math.Max(1, connectionsPerBroker);
+        int clampedMaxConnections = Math.Max(clampedConnections, maxConnectionsPerBroker);
+        int clampedMaxInFlight = Math.Max(1, maxInFlightRequestsPerConnection);
+        long totalConnections = (long)clampedBrokers * clampedConnections;
+        long totalMaxConnections = (long)clampedBrokers * clampedMaxConnections;
 
         // ProducerDataPool: depth must cover in-flight PooledMemory arrays on the cold path.
         // When buffer pressure forces messages through AppendFromSpansAsync's cold path,
         // each message rents key+value arrays that are held until batch cleanup.
         // Arrays in-flight ≈ messagesPerBatch × inFlightBatches × connections.
         // Use maxConnectionsPerBroker (not current) since adaptive scaling can ramp up.
-        var clampedBatchSize = Math.Clamp(batchSize, 1024, 4 * 1024 * 1024);
-        var estimatedMessagesPerBatch = Math.Clamp(clampedBatchSize / 256, 8, 512);
-        var peakInFlightBatches = SaturatingMultiply(totalMaxConnections, clampedMaxInFlight);
-        var producerDataArrays = ClampPoolDepth(
+        int clampedBatchSize = Math.Clamp(batchSize, 1024, 4 * 1024 * 1024);
+        int estimatedMessagesPerBatch = Math.Clamp(clampedBatchSize / 256, 8, 512);
+        long peakInFlightBatches = SaturatingMultiply(totalMaxConnections, clampedMaxInFlight);
+        int producerDataArrays = ClampPoolDepth(
             SaturatingMultiply(estimatedMessagesPerBatch, peakInFlightBatches),
             floor: 64,
             ceiling: SharedArrayPoolDepthCeiling);
 
         // Header[] arrays are rented once per header-bearing message and held until
         // the owning batch completes, so they need the same working-set depth.
-        var headerArrays = producerDataArrays;
+        int headerArrays = producerDataArrays;
 
         // PipeMemoryPool: 32 arrays per peak connection. Each connection's
         // ResponseFrameReader holds one receive buffer for the connection's lifetime;
@@ -333,7 +333,7 @@ internal static class PoolSizing
         // traffic on one shared pool before metadata/broker spread can help.
         // ArrayPool<T>.Create eagerly allocates per-bucket metadata based on depth,
         // so keep even producer-driven sizing bounded for pathological options.
-        var pipeMemoryArrays = ClampPoolDepth(
+        int pipeMemoryArrays = ClampPoolDepth(
             SaturatingMultiply(totalMaxConnections, 32L),
             floor: 32,
             ceiling: SharedArrayPoolDepthCeiling);
@@ -341,14 +341,14 @@ internal static class PoolSizing
         // SerializationBuffers: covers concurrent request serialization across all connections.
         // Each RentedBufferWriter growth step rents/returns arrays; with multiple connections
         // serializing concurrently, the pool needs depth proportional to peak connections.
-        var serializationArrays = ClampPoolDepth(
+        int serializationArrays = ClampPoolDepth(
             SaturatingMultiply(totalMaxConnections, SerializationArraysPerConnection),
             floor: 16,
             ceiling: SharedArrayPoolDepthCeiling);
 
         // ProduceResponsePool: one response per in-flight request per connection,
         // with 2x headroom for concurrent rent/return overlap.
-        var responsePoolSize = ClampPoolDepth(
+        int responsePoolSize = ClampPoolDepth(
             SaturatingMultiply(SaturatingMultiply(totalConnections, clampedMaxInFlight), 2L),
             floor: 64,
             ceiling: ProduceResponsePoolSizeCeiling);

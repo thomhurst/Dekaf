@@ -61,38 +61,38 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
     public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
         // Write xerial header: magic (8 bytes) + version (4 bytes) + compat version (4 bytes)
-        var headerSpan = destination.GetSpan(HeaderSize);
+        Span<byte> headerSpan = destination.GetSpan(HeaderSize);
         XerialMagic.CopyTo(headerSpan);
         BinaryPrimitives.WriteInt32BigEndian(headerSpan.Slice(XerialMagic.Length), 1); // version
         BinaryPrimitives.WriteInt32BigEndian(headerSpan.Slice(XerialMagic.Length + 4), 1); // min compat version
         destination.Advance(HeaderSize);
 
         // Process in blocks
-        var position = source.Start;
-        var remaining = source.Length;
+        SequencePosition position = source.Start;
+        long remaining = source.Length;
 
         while (remaining > 0)
         {
-            var blockLength = (int)Math.Min(remaining, _blockSize);
-            var blockSequence = source.Slice(position, blockLength);
+            int blockLength = (int)Math.Min(remaining, _blockSize);
+            ReadOnlySequence<byte> blockSequence = source.Slice(position, blockLength);
 
             if (blockSequence.IsSingleSegment)
             {
-                var maxCompressedLength = Snappier.Snappy.GetMaxCompressedLength(blockLength);
-                var blockSpan = destination.GetSpan(4 + maxCompressedLength);
-                var compressedLength = Snappier.Snappy.Compress(blockSequence.FirstSpan, blockSpan[4..]);
+                int maxCompressedLength = Snappier.Snappy.GetMaxCompressedLength(blockLength);
+                Span<byte> blockSpan = destination.GetSpan(4 + maxCompressedLength);
+                int compressedLength = Snappier.Snappy.Compress(blockSequence.FirstSpan, blockSpan[4..]);
 
                 BinaryPrimitives.WriteInt32BigEndian(blockSpan, compressedLength);
                 destination.Advance(4 + compressedLength);
             }
             else
             {
-                var compressedBuffer = t_compressedBuffer ??= new ArrayBufferWriter<byte>();
+                ArrayBufferWriter<byte> compressedBuffer = t_compressedBuffer ??= new ArrayBufferWriter<byte>();
                 compressedBuffer.ResetWrittenCount();
                 Snappier.Snappy.Compress(blockSequence, compressedBuffer);
-                var compressedLength = compressedBuffer.WrittenCount;
+                int compressedLength = compressedBuffer.WrittenCount;
 
-                var blockSpan = destination.GetSpan(4 + compressedLength);
+                Span<byte> blockSpan = destination.GetSpan(4 + compressedLength);
                 BinaryPrimitives.WriteInt32BigEndian(blockSpan, compressedLength);
                 compressedBuffer.WrittenSpan.CopyTo(blockSpan[4..]);
                 destination.Advance(4 + compressedLength);
@@ -118,8 +118,8 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
         }
 
         // Skip xerial header (magic + version + compat version).
-        var position = source.GetPosition(HeaderSize);
-        var remaining = source.Length - HeaderSize;
+        SequencePosition position = source.GetPosition(HeaderSize);
+        long remaining = source.Length - HeaderSize;
 
         // Process blocks
         Span<byte> blockHeader = stackalloc byte[4];
@@ -128,7 +128,7 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
         {
             // Read block header: [compressed size (4 bytes BE)]
             source.Slice(position, 4).CopyTo(blockHeader);
-            var compressedSize = BinaryPrimitives.ReadInt32BigEndian(blockHeader);
+            int compressedSize = BinaryPrimitives.ReadInt32BigEndian(blockHeader);
 
             position = source.GetPosition(4, position);
             remaining -= 4;
@@ -143,7 +143,7 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
                 throw new InvalidDataException("Truncated xerial-snappy block.");
             }
 
-            var compressedSequence = source.Slice(position, compressedSize);
+            ReadOnlySequence<byte> compressedSequence = source.Slice(position, compressedSize);
             DecompressBlock(compressedSequence, destination);
 
             position = source.GetPosition(compressedSize, position);
@@ -170,7 +170,7 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
 
     private static void DecompressBlock(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
-        var trackedDestination = GetTrackedDestination(destination);
+        ExceptionTrackingBufferWriter trackedDestination = GetTrackedDestination(destination);
         try
         {
             Snappier.Snappy.Decompress(source, trackedDestination);
@@ -187,7 +187,7 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
 
     private static ExceptionTrackingBufferWriter GetTrackedDestination(IBufferWriter<byte> destination)
     {
-        var trackedDestination = t_decompressionDestination;
+        ExceptionTrackingBufferWriter? trackedDestination = t_decompressionDestination;
         if (trackedDestination is null)
         {
             trackedDestination = new ExceptionTrackingBufferWriter();

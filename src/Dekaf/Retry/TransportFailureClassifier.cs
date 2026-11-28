@@ -164,7 +164,7 @@ internal static class TransportFailureClassifier
 
         if (exception is AggregateException aggregateException)
         {
-            foreach (var innerException in aggregateException.InnerExceptions)
+            foreach (Exception innerException in aggregateException.InnerExceptions)
             {
                 if (IsRetriable(innerException, policy, ownerDisposed))
                 {

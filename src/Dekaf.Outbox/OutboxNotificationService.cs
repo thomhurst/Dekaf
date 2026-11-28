@@ -41,12 +41,12 @@ internal sealed partial class OutboxNotificationService : BackgroundService
 
     private async Task SendAsync(CancellationToken stoppingToken)
     {
-        var buckets = new int[_options.BucketCount];
+        int[] buckets = new int[_options.BucketCount];
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                var count = await _outgoing.ReadAsync(buckets, stoppingToken).ConfigureAwait(false);
+                int count = await _outgoing.ReadAsync(buckets, stoppingToken).ConfigureAwait(false);
                 if (count == 0)
                 {
                     continue;

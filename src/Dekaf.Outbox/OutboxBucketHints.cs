@@ -22,8 +22,8 @@ internal sealed class OutboxBucketHints(int bucketCount)
             return;
         }
 
-        ref var word = ref _words[bucket / 64];
-        var bit = 1L << (bucket % 64);
+        ref long word = ref _words[bucket / 64];
+        long bit = 1L << (bucket % 64);
         // A set bit already covers this committed write. If a drain races after this
         // read, its subsequent fetch covers the write; if it races before, set again.
         if ((Volatile.Read(ref word) & bit) == 0)
@@ -35,8 +35,8 @@ internal sealed class OutboxBucketHints(int bucketCount)
     public int Drain(Span<int> destination, out bool unknown)
     {
         unknown = Volatile.Read(ref _unknown) != 0 && Interlocked.Exchange(ref _unknown, 0) != 0;
-        var count = 0;
-        for (var index = 0; index < _words.Length; index++)
+        int count = 0;
+        for (int index = 0; index < _words.Length; index++)
         {
             // Leave a concurrently arriving hint for the next signalled cycle. Empty
             // sweeps need no write barrier or cache-line invalidation.
@@ -45,10 +45,10 @@ internal sealed class OutboxBucketHints(int bucketCount)
                 continue;
             }
 
-            var bits = (ulong)Interlocked.Exchange(ref _words[index], 0);
+            ulong bits = (ulong)Interlocked.Exchange(ref _words[index], 0);
             while (bits != 0)
             {
-                var bit = BitOperations.TrailingZeroCount(bits);
+                int bit = BitOperations.TrailingZeroCount(bits);
                 if (count == destination.Length)
                 {
                     // A manually constructed notifier may use a different bucket count.

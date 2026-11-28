@@ -77,7 +77,7 @@ internal sealed class MpscFetchBuffer
         }
 
         // Round up to next power of 2 for mask-based indexing
-        var size = 1;
+        int size = 1;
         while (size < capacity)
         {
             size <<= 1;
@@ -102,8 +102,8 @@ internal sealed class MpscFetchBuffer
     {
         get
         {
-            var head = Volatile.Read(ref _headReserved.Value);
-            var tail = Volatile.Read(ref _tail.Value);
+            long head = Volatile.Read(ref _headReserved.Value);
+            long tail = Volatile.Read(ref _tail.Value);
             return (int)Math.Clamp(head - tail, 0, _buffer.Length);
         }
     }
@@ -123,8 +123,8 @@ internal sealed class MpscFetchBuffer
     {
         while (true)
         {
-            var head = Volatile.Read(ref _headReserved.Value);
-            var tail = Volatile.Read(ref _tail.Value);
+            long head = Volatile.Read(ref _headReserved.Value);
+            long tail = Volatile.Read(ref _tail.Value);
 
             if (head - tail >= _buffer.Length)
             {
@@ -138,7 +138,7 @@ internal sealed class MpscFetchBuffer
 
             _afterProducerSlotReservedForTesting?.Invoke(head);
 
-            var index = (int)(head & _mask);
+            int index = (int)(head & _mask);
             _buffer[index] = item;
             Volatile.Write(ref _committedSequences[index], head + 1);
 
@@ -203,8 +203,8 @@ internal sealed class MpscFetchBuffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryRead([NotNullWhen(true)] out PendingFetchData? item)
     {
-        var tail = Volatile.Read(ref _tail.Value);
-        var index = (int)(tail & _mask);
+        long tail = Volatile.Read(ref _tail.Value);
+        int index = (int)(tail & _mask);
 
         if (Volatile.Read(ref _committedSequences[index]) != tail + 1)
         {
@@ -348,7 +348,7 @@ internal sealed class MpscFetchBuffer
             return new ValueTask<bool>(false);
         }
 
-        var waitInstalled = false;
+        bool waitInstalled = false;
         try
         {
             if (!_readWaiter.TrySetCancellationToken(cancellationToken))
@@ -386,7 +386,7 @@ internal sealed class MpscFetchBuffer
                     return new ValueTask<bool>(false);
                 }
 
-                var wait = _readWaiter.Prepare(timeoutMs);
+                ValueTask<bool> wait = _readWaiter.Prepare(timeoutMs);
                 _readWaiterActive = true;
                 waitInstalled = true;
                 return wait;
@@ -433,7 +433,7 @@ internal sealed class MpscFetchBuffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool HasDataAvailable()
     {
-        var tail = Volatile.Read(ref _tail.Value);
+        long tail = Volatile.Read(ref _tail.Value);
         return Volatile.Read(ref _committedSequences[tail & _mask]) == tail + 1;
     }
 
@@ -638,7 +638,7 @@ internal sealed class MpscFetchBuffer
 
         private void ExecuteQueuedCompletion()
         {
-            var exception = _queuedException;
+            Exception? exception = _queuedException;
             _queuedException = null;
             if (exception is not null)
             {
@@ -681,10 +681,10 @@ internal sealed class MpscFetchBuffer
                         return;
                     }
 
-                    var remainingTicks = _timeoutDeadline - Stopwatch.GetTimestamp();
+                    long remainingTicks = _timeoutDeadline - Stopwatch.GetTimestamp();
                     if (remainingTicks > 0)
                     {
-                        var remainingMs = Math.Max(
+                        int remainingMs = Math.Max(
                             1,
                             (int)((remainingTicks * 1_000 + Stopwatch.Frequency - 1) / Stopwatch.Frequency));
                         _timeoutTimer!.Change(remainingMs, Timeout.Infinite);
@@ -712,7 +712,7 @@ internal sealed class MpscFetchBuffer
         {
             try
             {
-                var signaled = _core.GetResult(token);
+                bool signaled = _core.GetResult(token);
                 if (!signaled)
                 {
                     return false;

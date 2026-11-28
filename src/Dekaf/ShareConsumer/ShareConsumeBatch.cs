@@ -58,9 +58,9 @@ public readonly struct ShareBatchHeaders
             }
 
             var reader = new KafkaProtocolReader(_bytes[_position..]);
-            var key = reader.ReadContiguousMemorySlice(reader.ReadVarInt());
-            var valueLength = reader.ReadVarInt();
-            var value = valueLength < 0 ? ReadOnlyMemory<byte>.Empty : reader.ReadContiguousMemorySlice(valueLength);
+            ReadOnlyMemory<byte> key = reader.ReadContiguousMemorySlice(reader.ReadVarInt());
+            int valueLength = reader.ReadVarInt();
+            ReadOnlyMemory<byte> value = valueLength < 0 ? ReadOnlyMemory<byte>.Empty : reader.ReadContiguousMemorySlice(valueLength);
             Current = new ShareBatchHeader(key, value, valueLength < 0);
             _position += checked((int)reader.Consumed);
             _remaining--;
@@ -114,7 +114,7 @@ public readonly struct ShareBatchRecord<TKey, TValue>
     {
         get
         {
-            ref readonly var entry = ref batch.GetEntry(index);
+            ref readonly ShareBatchEntry<TKey, TValue> entry = ref batch.GetEntry(index);
             return new ShareBatchHeaders(entry.Raw.HeaderBytes, entry.Raw.HeaderCount);
         }
     }
@@ -232,8 +232,8 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
                 return false;
             }
 
-            var position = batch._nextIndex++;
-            var index = batch._replayIndices is null ? position : batch._replayIndices[position];
+            int position = batch._nextIndex++;
+            int index = batch._replayIndices is null ? position : batch._replayIndices[position];
             batch._storage.Deliver(index);
             if (batch._replayIndices is not null)
             {
@@ -388,7 +388,7 @@ internal sealed class ShareBatchStorage<TKey, TValue>
 
     internal void Deliver(int index)
     {
-        ref var entry = ref Entries[index];
+        ref ShareBatchEntry<TKey, TValue> entry = ref Entries[index];
         if (entry.Delivered)
         {
             return;
@@ -414,7 +414,7 @@ internal sealed class ShareBatchStorage<TKey, TValue>
             throw new InvalidOperationException("Renew acknowledgements require explicit acknowledgement mode.");
         }
 
-        ref var entry = ref Entries[index];
+        ref ShareBatchEntry<TKey, TValue> entry = ref Entries[index];
         Tracker?.ThrowIfDisposed();
         if (entry.Settled || entry.Superseded)
         {
@@ -441,7 +441,7 @@ internal sealed class ShareBatchStorage<TKey, TValue>
 
     internal void Submit(int index, byte type, byte[] acknowledgements)
     {
-        ref var entry = ref Entries[index];
+        ref ShareBatchEntry<TKey, TValue> entry = ref Entries[index];
         entry.SubmittedAcknowledgements = acknowledgements;
         entry.SubmittedAcknowledgement = type;
         entry.PendingAcknowledgement = 0;
@@ -454,9 +454,9 @@ internal sealed class ShareBatchStorage<TKey, TValue>
     // once when leaving the subscription.
     internal void ReleaseActiveAcquisitions()
     {
-        for (var index = 0; index < Count; index++)
+        for (int index = 0; index < Count; index++)
         {
-            ref var entry = ref Entries[index];
+            ref ShareBatchEntry<TKey, TValue> entry = ref Entries[index];
             if (entry.Settled || entry.Superseded
                 || entry.PendingAcknowledgement != 0 || entry.SubmittedAcknowledgement != 0)
             {
@@ -471,7 +471,7 @@ internal sealed class ShareBatchStorage<TKey, TValue>
 
     internal void Complete(int index, byte type, byte[] acknowledgements, bool successful, bool dropRenewal = false)
     {
-        ref var entry = ref Entries[index];
+        ref ShareBatchEntry<TKey, TValue> entry = ref Entries[index];
         if (!ReferenceEquals(entry.SubmittedAcknowledgements, acknowledgements)
             || entry.SubmittedAcknowledgement != type || entry.Superseded)
         {
@@ -510,7 +510,7 @@ internal sealed class ShareBatchStorage<TKey, TValue>
 
     internal void Supersede(int index)
     {
-        ref var entry = ref Entries[index];
+        ref ShareBatchEntry<TKey, TValue> entry = ref Entries[index];
         entry.Superseded = true;
         entry.Renewed = false;
         if (entry.PendingAcknowledgement != 0)

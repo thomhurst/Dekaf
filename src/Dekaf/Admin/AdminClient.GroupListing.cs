@@ -33,7 +33,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
         return await WithRetryAsync<IReadOnlyList<GroupListing>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken, operationName).ConfigureAwait(false);
-            var brokers = _metadataManager.Metadata.GetBrokers();
+            IReadOnlyList<Metadata.BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
             if (brokers.Count == 0)
             {
                 throw new InvalidOperationException("No brokers available");
@@ -41,15 +41,15 @@ public sealed partial class AdminClient : IGroupListingAdminClient
 
             // Listing is an administrative operation. Fan out once per broker, not per group.
             var pending = new Task<ListGroupsResponse>[brokers.Count];
-            for (var i = 0; i < brokers.Count; i++)
+            for (int i = 0; i < brokers.Count; i++)
             {
                 pending[i] = ListBrokerGroupsAsync(brokers[i].NodeId, states, types, typesOptional, attemptToken);
             }
 
-            var responses = await Task.WhenAll(pending).ConfigureAwait(false);
+            ListGroupsResponse[] responses = await Task.WhenAll(pending).ConfigureAwait(false);
 
-            var capacity = 0;
-            foreach (var response in responses)
+            int capacity = 0;
+            foreach (ListGroupsResponse response in responses)
             {
                 capacity = checked(capacity + response.Groups.Count);
             }
@@ -62,11 +62,11 @@ public sealed partial class AdminClient : IGroupListingAdminClient
             var seen = new HashSet<string>(capacity, StringComparer.Ordinal);
 #endif
             var result = new List<GroupListing>(capacity);
-            foreach (var response in responses)
+            foreach (ListGroupsResponse response in responses)
             {
-                for (var i = 0; i < response.Groups.Count; i++)
+                for (int i = 0; i < response.Groups.Count; i++)
                 {
-                    var group = response.Groups[i];
+                    ListGroupsResponseGroup group = response.Groups[i];
                     // Filter before deduplication: a stale nonmatching coordinator response
                     // must not hide a matching response from the current coordinator.
                     if (!MatchesGroupFilter(states, group.GroupState, StringComparison.OrdinalIgnoreCase) ||
@@ -98,9 +98,9 @@ public sealed partial class AdminClient : IGroupListingAdminClient
         IReadOnlyList<string>? states, IReadOnlyList<string>? types, bool typesOptional,
         CancellationToken cancellationToken)
     {
-        using var lease = await _connectionPool.LeaseConnectionAsync(brokerId, cancellationToken).ConfigureAwait(false);
-        var connection = lease.Connection;
-        var version = _metadataManager.GetNegotiatedApiVersion(connection, ApiKey.ListGroups,
+        using KafkaConnectionLease lease = await _connectionPool.LeaseConnectionAsync(brokerId, cancellationToken).ConfigureAwait(false);
+        IKafkaConnection connection = lease.Connection;
+        short version = _metadataManager.GetNegotiatedApiVersion(connection, ApiKey.ListGroups,
             ListGroupsRequest.LowestSupportedVersion, ListGroupsRequest.HighestSupportedVersion);
         if (states is { Count: > 0 } && version < 4)
         {
@@ -120,7 +120,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
             types = null;
         }
 
-        var response = await connection.SendAsync<ListGroupsRequest, ListGroupsResponse>(new ListGroupsRequest
+        ListGroupsResponse response = await connection.SendAsync<ListGroupsRequest, ListGroupsResponse>(new ListGroupsRequest
         {
             StatesFilter = states,
             TypesFilter = types
@@ -146,7 +146,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
             return false;
         }
 
-        for (var i = 0; i < filter.Count; i++)
+        for (int i = 0; i < filter.Count; i++)
         {
             if (string.Equals(filter[i], value, comparison))
             {
@@ -162,7 +162,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
     {
         if (states is not null)
         {
-            for (var i = 0; i < states.Count; i++)
+            for (int i = 0; i < states.Count; i++)
             {
                 ArgumentException.ThrowIfNullOrWhiteSpace(states[i], nameof(states));
             }
@@ -170,7 +170,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
 
         if (types is not null)
         {
-            for (var i = 0; i < types.Count; i++)
+            for (int i = 0; i < types.Count; i++)
             {
                 ArgumentException.ThrowIfNullOrWhiteSpace(types[i], nameof(types));
             }
@@ -178,7 +178,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
 
         if (protocols is not null)
         {
-            for (var i = 0; i < protocols.Count; i++)
+            for (int i = 0; i < protocols.Count; i++)
             {
                 ArgumentNullException.ThrowIfNull(protocols[i], nameof(protocols));
             }

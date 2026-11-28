@@ -11,7 +11,7 @@ public sealed partial class AdminClient : IClusterDiscoveryAdminClient
     {
         ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
-        var endpointType = _controllerMetadataManager is null
+        DescribeClusterEndpointType endpointType = _controllerMetadataManager is null
             ? DescribeClusterEndpointType.Broker
             : DescribeClusterEndpointType.Controller;
         if (options.IncludeFencedBrokers && endpointType == DescribeClusterEndpointType.Controller)
@@ -23,19 +23,19 @@ public sealed partial class AdminClient : IClusterDiscoveryAdminClient
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var lease = endpointType == DescribeClusterEndpointType.Broker
+            using Networking.KafkaConnectionLease lease = endpointType == DescribeClusterEndpointType.Broker
                 ? await LeaseAnyBrokerConnectionAsync(attemptToken).ConfigureAwait(false)
                 : await LeaseControllerAsync(ApiKey.DescribeCluster, attemptToken).ConfigureAwait(false);
-            var connection = lease.Connection;
-            var minimumVersion = endpointType == DescribeClusterEndpointType.Controller ? (short)1 : (short)0;
+            Networking.IKafkaConnection connection = lease.Connection;
+            short minimumVersion = endpointType == DescribeClusterEndpointType.Controller ? (short)1 : (short)0;
             if (options.IncludeFencedBrokers)
             {
                 minimumVersion = 2;
             }
 
-            var version = _metadataManager.GetNegotiatedApiVersion(
+            short version = _metadataManager.GetNegotiatedApiVersion(
                 connection, ApiKey.DescribeCluster, minimumVersion, DescribeClusterRequest.HighestSupportedVersion);
-            var response = await connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
+            DescribeClusterResponse response = await connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
                 new DescribeClusterRequest
                 {
                     EndpointType = endpointType,
@@ -53,9 +53,9 @@ public sealed partial class AdminClient : IClusterDiscoveryAdminClient
             }
 
             var nodes = new ClusterNodeDescription[response.Nodes.Count];
-            for (var i = 0; i < nodes.Length; i++)
+            for (int i = 0; i < nodes.Length; i++)
             {
-                var node = response.Nodes[i];
+                DescribeClusterNode node = response.Nodes[i];
                 nodes[i] = new ClusterNodeDescription
                 {
                     NodeId = node.NodeId,

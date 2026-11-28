@@ -145,7 +145,7 @@ public ref struct KafkaProtocolReader
     [MethodImpl(MethodImplOptions.NoInlining)]
     private sbyte ReadInt8Slow()
     {
-        if (!_reader.TryRead(out var value))
+        if (!_reader.TryRead(out byte value))
         {
             ThrowInsufficientData();
         }
@@ -172,7 +172,7 @@ public ref struct KafkaProtocolReader
     [MethodImpl(MethodImplOptions.NoInlining)]
     private byte ReadUInt8Slow()
     {
-        if (!_reader.TryRead(out var value))
+        if (!_reader.TryRead(out byte value))
         {
             ThrowInsufficientData();
         }
@@ -190,7 +190,7 @@ public ref struct KafkaProtocolReader
                 ThrowInsufficientData();
             }
 
-            var result = BinaryPrimitives.ReadInt16BigEndian(_span.Slice(_position));
+            short result = BinaryPrimitives.ReadInt16BigEndian(_span.Slice(_position));
             _position += 2;
             return result;
         }
@@ -203,7 +203,7 @@ public ref struct KafkaProtocolReader
     {
         if (_reader.UnreadSpan.Length >= 2)
         {
-            var result = BinaryPrimitives.ReadInt16BigEndian(_reader.UnreadSpan);
+            short result = BinaryPrimitives.ReadInt16BigEndian(_reader.UnreadSpan);
             _reader.Advance(2);
             return result;
         }
@@ -228,7 +228,7 @@ public ref struct KafkaProtocolReader
                 ThrowInsufficientData();
             }
 
-            var result = BinaryPrimitives.ReadInt32BigEndian(_span.Slice(_position));
+            int result = BinaryPrimitives.ReadInt32BigEndian(_span.Slice(_position));
             _position += 4;
             return result;
         }
@@ -241,7 +241,7 @@ public ref struct KafkaProtocolReader
     {
         if (_reader.UnreadSpan.Length >= 4)
         {
-            var result = BinaryPrimitives.ReadInt32BigEndian(_reader.UnreadSpan);
+            int result = BinaryPrimitives.ReadInt32BigEndian(_reader.UnreadSpan);
             _reader.Advance(4);
             return result;
         }
@@ -266,7 +266,7 @@ public ref struct KafkaProtocolReader
                 ThrowInsufficientData();
             }
 
-            var result = BinaryPrimitives.ReadInt64BigEndian(_span.Slice(_position));
+            long result = BinaryPrimitives.ReadInt64BigEndian(_span.Slice(_position));
             _position += 8;
             return result;
         }
@@ -279,7 +279,7 @@ public ref struct KafkaProtocolReader
     {
         if (_reader.UnreadSpan.Length >= 8)
         {
-            var result = BinaryPrimitives.ReadInt64BigEndian(_reader.UnreadSpan);
+            long result = BinaryPrimitives.ReadInt64BigEndian(_reader.UnreadSpan);
             _reader.Advance(8);
             return result;
         }
@@ -304,7 +304,7 @@ public ref struct KafkaProtocolReader
                 ThrowInsufficientData();
             }
 
-            var result = BinaryPrimitives.ReadUInt16BigEndian(_span.Slice(_position));
+            ushort result = BinaryPrimitives.ReadUInt16BigEndian(_span.Slice(_position));
             _position += 2;
             return result;
         }
@@ -317,7 +317,7 @@ public ref struct KafkaProtocolReader
     {
         if (_reader.UnreadSpan.Length >= 2)
         {
-            var result = BinaryPrimitives.ReadUInt16BigEndian(_reader.UnreadSpan);
+            ushort result = BinaryPrimitives.ReadUInt16BigEndian(_reader.UnreadSpan);
             _reader.Advance(2);
             return result;
         }
@@ -342,7 +342,7 @@ public ref struct KafkaProtocolReader
                 ThrowInsufficientData();
             }
 
-            var result = BinaryPrimitives.ReadUInt32BigEndian(_span.Slice(_position));
+            uint result = BinaryPrimitives.ReadUInt32BigEndian(_span.Slice(_position));
             _position += 4;
             return result;
         }
@@ -355,7 +355,7 @@ public ref struct KafkaProtocolReader
     {
         if (_reader.UnreadSpan.Length >= 4)
         {
-            var result = BinaryPrimitives.ReadUInt32BigEndian(_reader.UnreadSpan);
+            uint result = BinaryPrimitives.ReadUInt32BigEndian(_reader.UnreadSpan);
             _reader.Advance(4);
             return result;
         }
@@ -380,7 +380,7 @@ public ref struct KafkaProtocolReader
                 ThrowInsufficientData();
             }
 
-            var result = Dekaf.KafkaGuid.ReadBigEndian(_span.Slice(_position, 16));
+            Guid result = Dekaf.KafkaGuid.ReadBigEndian(_span.Slice(_position, 16));
             _position += 16;
             return result;
         }
@@ -393,7 +393,7 @@ public ref struct KafkaProtocolReader
     {
         if (_reader.UnreadSpan.Length >= 16)
         {
-            var result = Dekaf.KafkaGuid.ReadBigEndian(_reader.UnreadSpan[..16]);
+            Guid result = Dekaf.KafkaGuid.ReadBigEndian(_reader.UnreadSpan[..16]);
             _reader.Advance(16);
             return result;
         }
@@ -418,7 +418,7 @@ public ref struct KafkaProtocolReader
                 ThrowInsufficientData();
             }
 
-            var result = BinaryPrimitives.ReadDoubleBigEndian(_span.Slice(_position));
+            double result = BinaryPrimitives.ReadDoubleBigEndian(_span.Slice(_position));
             _position += 8;
             return result;
         }
@@ -431,7 +431,7 @@ public ref struct KafkaProtocolReader
     {
         if (_reader.UnreadSpan.Length >= 8)
         {
-            var result = BinaryPrimitives.ReadDoubleBigEndian(_reader.UnreadSpan);
+            double result = BinaryPrimitives.ReadDoubleBigEndian(_reader.UnreadSpan);
             _reader.Advance(8);
             return result;
         }
@@ -452,7 +452,7 @@ public ref struct KafkaProtocolReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int ReadVarInt()
     {
-        var value = ReadVarUInt();
+        uint value = ReadVarUInt();
         return ZigZagDecode(value);
     }
 
@@ -462,7 +462,7 @@ public ref struct KafkaProtocolReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long ReadVarLong()
     {
-        var value = ReadVarULong();
+        ulong value = ReadVarULong();
         return ZigZagDecode(value);
     }
 
@@ -472,7 +472,7 @@ public ref struct KafkaProtocolReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int ReadUnsignedVarInt()
     {
-        var value = ReadVarUInt();
+        uint value = ReadVarUInt();
         if (value > int.MaxValue)
         {
             ThrowInvalidProtocolData();
@@ -501,7 +501,7 @@ public ref struct KafkaProtocolReader
         }
 
         // Fast path: single byte (0-127) - most common case
-        var b0 = _span[_position];
+        byte b0 = _span[_position];
         if ((b0 & 0x80) == 0)
         {
             _position++;
@@ -514,7 +514,7 @@ public ref struct KafkaProtocolReader
             ThrowInsufficientData();
         }
 
-        var b1 = _span[_position + 1];
+        byte b1 = _span[_position + 1];
         if ((b1 & 0x80) == 0)
         {
             _position += 2;
@@ -536,7 +536,7 @@ public ref struct KafkaProtocolReader
                 ThrowInsufficientData();
             }
 
-            var b = _span[_position++];
+            byte b = _span[_position++];
             result |= (uint)(b & 0x7F) << shift;
             if ((b & 0x80) == 0)
             {
@@ -555,11 +555,11 @@ public ref struct KafkaProtocolReader
     private uint ReadVarUIntSlow()
     {
         uint result = 0;
-        var shift = 0;
+        int shift = 0;
 
         while (shift < 35)
         {
-            if (!_reader.TryRead(out var b))
+            if (!_reader.TryRead(out byte b))
             {
                 ThrowInsufficientData();
             }
@@ -599,7 +599,7 @@ public ref struct KafkaProtocolReader
         }
 
         // Fast path: single byte (0-127) - most common for small timestamp deltas
-        var b0 = _span[_position];
+        byte b0 = _span[_position];
         if ((b0 & 0x80) == 0)
         {
             _position++;
@@ -612,7 +612,7 @@ public ref struct KafkaProtocolReader
             ThrowInsufficientData();
         }
 
-        var b1 = _span[_position + 1];
+        byte b1 = _span[_position + 1];
         if ((b1 & 0x80) == 0)
         {
             _position += 2;
@@ -634,7 +634,7 @@ public ref struct KafkaProtocolReader
                 ThrowInsufficientData();
             }
 
-            var b = _span[_position++];
+            byte b = _span[_position++];
             result |= (ulong)(b & 0x7F) << shift;
 
             if ((b & 0x80) == 0)
@@ -654,11 +654,11 @@ public ref struct KafkaProtocolReader
     private ulong ReadVarULongSlow()
     {
         ulong result = 0;
-        var shift = 0;
+        int shift = 0;
 
         while (shift < 70)
         {
-            if (!_reader.TryRead(out var b))
+            if (!_reader.TryRead(out byte b))
             {
                 ThrowInsufficientData();
             }
@@ -704,7 +704,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public string? ReadString()
     {
-        var length = ReadInt16();
+        short length = ReadInt16();
         if (length < 0)
         {
             return null;
@@ -720,7 +720,7 @@ public ref struct KafkaProtocolReader
 
     internal string? ReadInternedString(Utf8StringInternCache cache)
     {
-        var length = ReadInt16();
+        short length = ReadInt16();
         return length < 0 ? null : ReadInternedStringContent(cache, length);
     }
 
@@ -730,7 +730,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public string? ReadCompactString()
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length < 0)
         {
             return null;
@@ -758,7 +758,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public ReadOnlyMemory<byte>? ReadCompactStringBytes()
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length < 0)
         {
             return null;
@@ -769,7 +769,7 @@ public ref struct KafkaProtocolReader
 
     internal string? ReadCompactInternedString(Utf8StringInternCache cache)
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         return length < 0 ? null : ReadInternedStringContent(cache, length);
     }
 
@@ -783,7 +783,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length);
         if (_isContiguous)
         {
-            var result = cache.Intern(_span.Slice(_position, length));
+            string result = cache.Intern(_span.Slice(_position, length));
             _position += length;
             return result;
         }
@@ -796,12 +796,12 @@ public ref struct KafkaProtocolReader
     {
         if (_reader.UnreadSpan.Length >= length)
         {
-            var result = cache.Intern(_reader.UnreadSpan[..length]);
+            string result = cache.Intern(_reader.UnreadSpan[..length]);
             _reader.Advance(length);
             return result;
         }
 
-        var buffer = ArrayPool<byte>.Shared.Rent(length);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
         try
         {
             if (!_reader.TryCopyTo(buffer.AsSpan(0, length)))
@@ -832,7 +832,7 @@ public ref struct KafkaProtocolReader
 
         if (_isContiguous)
         {
-            var result = Encoding.UTF8.GetString(_span.Slice(_position, length));
+            string result = Encoding.UTF8.GetString(_span.Slice(_position, length));
             _position += length;
             return result;
         }
@@ -845,13 +845,13 @@ public ref struct KafkaProtocolReader
     {
         if (_reader.UnreadSpan.Length >= length)
         {
-            var result = Encoding.UTF8.GetString(_reader.UnreadSpan[..length]);
+            string result = Encoding.UTF8.GetString(_reader.UnreadSpan[..length]);
             _reader.Advance(length);
             return result;
         }
 
         // Slow path: data spans multiple segments
-        var buffer = ArrayPool<byte>.Shared.Rent(length);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
         try
         {
             if (!_reader.TryCopyTo(buffer.AsSpan(0, length)))
@@ -873,7 +873,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public byte[]? ReadBytes()
     {
-        var length = ReadInt32();
+        int length = ReadInt32();
         if (length < 0)
         {
             return null;
@@ -892,7 +892,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public byte[]? ReadCompactBytes()
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length < 0)
         {
             return null;
@@ -910,7 +910,7 @@ public ref struct KafkaProtocolReader
     {
         ValidateReadableLength(length);
 
-        var result = new byte[length];
+        byte[] result = new byte[length];
         if (_isContiguous)
         {
             _span.Slice(_position, length).CopyTo(result);
@@ -964,7 +964,7 @@ public ref struct KafkaProtocolReader
 
         ValidateReadableLength(count);
 
-        var result = new byte[count];
+        byte[] result = new byte[count];
         ReadRawBytes(result);
         return result;
     }
@@ -986,7 +986,7 @@ public ref struct KafkaProtocolReader
         // Fast path: Return a slice of the backing memory (zero-allocation)
         if (_isContiguous && _hasMemory)
         {
-            var result = _memory.Slice(_position, count);
+            ReadOnlyMemory<byte> result = _memory.Slice(_position, count);
             _position += count;
             return result;
         }
@@ -994,7 +994,7 @@ public ref struct KafkaProtocolReader
         // Fallback for span-only mode: must allocate since spans can't become Memory
         if (_isContiguous)
         {
-            var result = _span.Slice(_position, count).ToArray();
+            byte[] result = _span.Slice(_position, count).ToArray();
             _position += count;
             return result;
         }
@@ -1003,15 +1003,15 @@ public ref struct KafkaProtocolReader
         if (_reader.UnreadSpan.Length >= count)
         {
             // Get the underlying memory from the current position
-            var sequence = _reader.UnreadSequence;
-            var first = sequence.First;
-            var result = first.Slice(0, count);
+            ReadOnlySequence<byte> sequence = _reader.UnreadSequence;
+            ReadOnlyMemory<byte> first = sequence.First;
+            ReadOnlyMemory<byte> result = first.Slice(0, count);
             _reader.Advance(count);
             return result;
         }
 
         // Slow path: data spans multiple segments, need to copy
-        var buffer = new byte[count];
+        byte[] buffer = new byte[count];
         if (!_reader.TryCopyTo(buffer))
         {
             ThrowInsufficientData();
@@ -1037,7 +1037,7 @@ public ref struct KafkaProtocolReader
         }
 
         ValidateReadableLength(count);
-        var result = _memory.Slice(_position, count);
+        ReadOnlyMemory<byte> result = _memory.Slice(_position, count);
         _position += count;
         return result;
     }
@@ -1071,7 +1071,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[] ReadArray<T>(ReadFunc<T> readItem)
     {
-        var length = ReadInt32();
+        int length = ReadInt32();
         if (length <= 0)
         {
             return [];
@@ -1080,7 +1080,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this);
         }
@@ -1094,7 +1094,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[] ReadArray<T>(ReadFunc<T> readItem, int minElementSize, int maxCount)
     {
-        var length = ReadInt32();
+        int length = ReadInt32();
         if (length <= 0)
         {
             return [];
@@ -1103,7 +1103,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length, minElementSize, maxCount);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this);
         }
@@ -1116,7 +1116,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[]? ReadNullableArray<T>(ReadFunc<T> readItem)
     {
-        var length = ReadInt32();
+        int length = ReadInt32();
         if (length < 0)
         {
             return null;
@@ -1130,7 +1130,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this);
         }
@@ -1143,7 +1143,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[] ReadCompactArray<T>(ReadFunc<T> readItem)
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length <= 0)
         {
             return [];
@@ -1152,7 +1152,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this);
         }
@@ -1167,7 +1167,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[] ReadCompactArray<T>(ReadFunc<T> readItem, int minElementSize, int maxCount)
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length <= 0)
         {
             return [];
@@ -1176,7 +1176,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length, minElementSize, maxCount);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this);
         }
@@ -1189,7 +1189,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[]? ReadCompactNullableArray<T>(ReadFunc<T> readItem)
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length < 0)
         {
             return null;
@@ -1203,7 +1203,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this);
         }
@@ -1217,7 +1217,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[]? ReadCompactNullableArray<T>(ReadFunc<T> readItem, int minElementSize, int maxCount)
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length < 0)
         {
             return null;
@@ -1231,7 +1231,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length, minElementSize, maxCount);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this);
         }
@@ -1244,11 +1244,11 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public void SkipTaggedFields()
     {
-        var numFields = ReadUnsignedVarInt();
-        for (var i = 0; i < numFields; i++)
+        int numFields = ReadUnsignedVarInt();
+        for (int i = 0; i < numFields; i++)
         {
             _ = ReadUnsignedVarInt(); // tag
-            var size = ReadUnsignedVarInt();
+            int size = ReadUnsignedVarInt();
             Skip(size);
         }
     }
@@ -1308,7 +1308,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[] ReadArray<T, TState>(ReadFunc<T, TState> readItem, TState state)
     {
-        var length = ReadInt32();
+        int length = ReadInt32();
         if (length <= 0)
         {
             return [];
@@ -1317,7 +1317,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this, state);
         }
@@ -1335,7 +1335,7 @@ public ref struct KafkaProtocolReader
         int minElementSize,
         int maxCount)
     {
-        var length = ReadInt32();
+        int length = ReadInt32();
         if (length <= 0)
         {
             return [];
@@ -1344,7 +1344,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length, minElementSize, maxCount);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this, state);
         }
@@ -1357,7 +1357,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[]? ReadNullableArray<T, TState>(ReadFunc<T, TState> readItem, TState state)
     {
-        var length = ReadInt32();
+        int length = ReadInt32();
         if (length < 0)
         {
             return null;
@@ -1371,7 +1371,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this, state);
         }
@@ -1390,7 +1390,7 @@ public ref struct KafkaProtocolReader
         int minElementSize,
         int maxCount)
     {
-        var length = ReadInt32();
+        int length = ReadInt32();
         if (length < 0)
         {
             return null;
@@ -1404,7 +1404,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length, minElementSize, maxCount);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this, state);
         }
@@ -1418,7 +1418,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[] ReadCompactArray<T, TState>(ReadFunc<T, TState> readItem, TState state)
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length <= 0)
         {
             return [];
@@ -1427,7 +1427,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this, state);
         }
@@ -1442,7 +1442,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[] ReadCompactArray<T, TState>(ReadFunc<T, TState> readItem, TState state, int minElementSize, int maxCount)
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length <= 0)
         {
             return [];
@@ -1451,7 +1451,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length, minElementSize, maxCount);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this, state);
         }
@@ -1465,7 +1465,7 @@ public ref struct KafkaProtocolReader
     /// </summary>
     public T[]? ReadCompactNullableArray<T, TState>(ReadFunc<T, TState> readItem, TState state)
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length < 0)
         {
             return null;
@@ -1479,7 +1479,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this, state);
         }
@@ -1498,7 +1498,7 @@ public ref struct KafkaProtocolReader
         int minElementSize,
         int maxCount)
     {
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length < 0)
         {
             return null;
@@ -1512,7 +1512,7 @@ public ref struct KafkaProtocolReader
         ValidateReadableLength(length, minElementSize, maxCount);
 
         var result = new T[length];
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             result[i] = readItem(ref this, state);
         }
@@ -1527,7 +1527,7 @@ public ref struct KafkaProtocolReader
     public int ReadArrayInto<T, TState>(List<T> destination, ReadFunc<T, TState> readItem, TState state)
     {
         destination.Clear();
-        var length = ReadInt32();
+        int length = ReadInt32();
         if (length <= 0)
         {
             return 0;
@@ -1535,7 +1535,7 @@ public ref struct KafkaProtocolReader
 
         ValidateReadableLength(length);
 
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             destination.Add(readItem(ref this, state));
         }
@@ -1550,7 +1550,7 @@ public ref struct KafkaProtocolReader
     public int ReadCompactArrayInto<T, TState>(List<T> destination, ReadFunc<T, TState> readItem, TState state)
     {
         destination.Clear();
-        var length = ReadUnsignedVarInt() - 1;
+        int length = ReadUnsignedVarInt() - 1;
         if (length <= 0)
         {
             return 0;
@@ -1558,7 +1558,7 @@ public ref struct KafkaProtocolReader
 
         ValidateReadableLength(length);
 
-        for (var i = 0; i < length; i++)
+        for (int i = 0; i < length; i++)
         {
             destination.Add(readItem(ref this, state));
         }

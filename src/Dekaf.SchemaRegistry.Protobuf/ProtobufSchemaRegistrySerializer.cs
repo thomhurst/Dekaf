@@ -149,7 +149,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        if (_subjectSchemaIdCache.TryGet(topic, isKey, out var cached))
+        if (_subjectSchemaIdCache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached))
         {
             return new ValueTask<ResolvedSchemaContext>(ToResolvedContext(cached));
         }
@@ -163,7 +163,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
         SerializationContext context,
         CancellationToken cancellationToken = default)
     {
-        var preparation = PrepareAsync(
+        ValueTask<ResolvedSchemaContext> preparation = PrepareAsync(
             context.Topic,
             value,
             context.Component == SerializationComponent.Key,
@@ -188,7 +188,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
             SerializationContext context,
             CancellationToken cancellationToken)
     {
-        var preparation = PrepareAsync(
+        ValueTask<ResolvedSchemaContext> preparation = PrepareAsync(
             context.Topic,
             value,
             context.Component == SerializationComponent.Key,
@@ -211,10 +211,10 @@ public sealed class ProtobufSchemaRegistrySerializer<
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        var schemaEntry = GetSchemaForContext(context.Topic, context.Component == SerializationComponent.Key);
-        var schemaId = schemaEntry.SchemaId;
+        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry schemaEntry = GetSchemaForContext(context.Topic, context.Component == SerializationComponent.Key);
+        int schemaId = schemaEntry.SchemaId;
 
-        var protoSize = value.CalculateSize();
+        int protoSize = value.CalculateSize();
         ReadOnlyMemory<byte> transformedPayload = default;
         if (_payloadTransformMode == ProtobufPayloadTransformMode.RuleExecutor)
         {
@@ -235,18 +235,18 @@ public sealed class ProtobufSchemaRegistrySerializer<
             }
         }
 
-        var protobufPayloadLength = _payloadTransformMode == ProtobufPayloadTransformMode.RuleExecutor
+        int protobufPayloadLength = _payloadTransformMode == ProtobufPayloadTransformMode.RuleExecutor
             ? transformedPayload.Length
             : protoSize;
-        var messageIndexes = GetMessageIndexes(schemaEntry.Schema);
-        var payloadOffset = _schemaIdStrategy == SchemaIdSerializerStrategy.Prefix
+        byte[] messageIndexes = GetMessageIndexes(schemaEntry.Schema);
+        int payloadOffset = _schemaIdStrategy == SchemaIdSerializerStrategy.Prefix
             ? SchemaIdentityFraming.SchemaIdFrameSize + messageIndexes.Length
             : 0;
-        var totalSize = payloadOffset + protobufPayloadLength;
+        int totalSize = payloadOffset + protobufPayloadLength;
         if (_payloadTransformMode == ProtobufPayloadTransformMode.InlineValidation)
         {
-            var memory = destination.GetMemory(totalSize);
-            var validatedSpan = memory.Span;
+            Memory<byte> memory = destination.GetMemory(totalSize);
+            Span<byte> validatedSpan = memory.Span;
             if (_schemaIdStrategy == SchemaIdSerializerStrategy.Prefix)
             {
                 SchemaIdentityFraming.WriteSchemaId(validatedSpan, schemaId);
@@ -269,7 +269,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
             return;
         }
 
-        var span = destination.GetSpan(totalSize);
+        Span<byte> span = destination.GetSpan(totalSize);
 
         if (_schemaIdStrategy == SchemaIdSerializerStrategy.Prefix)
         {
@@ -301,7 +301,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
         in SerializerPreparationAdmission admission)
     {
         ArgumentNullException.ThrowIfNull(value);
-        var schemaEntry = SubjectSchemaIdCache.FromAdmission(
+        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry schemaEntry = SubjectSchemaIdCache.FromAdmission(
             context.Topic,
             context.Component == SerializationComponent.Key,
             admission);
@@ -318,9 +318,9 @@ public sealed class ProtobufSchemaRegistrySerializer<
         where TWriter : IBufferWriter<byte>
         , allows ref struct
     {
-        var schemaId = schemaEntry.SchemaId;
+        int schemaId = schemaEntry.SchemaId;
 
-        var protoSize = value.CalculateSize();
+        int protoSize = value.CalculateSize();
         ReadOnlyMemory<byte> transformedPayload = default;
         if (_payloadTransformMode == ProtobufPayloadTransformMode.RuleExecutor)
         {
@@ -341,18 +341,18 @@ public sealed class ProtobufSchemaRegistrySerializer<
             }
         }
 
-        var protobufPayloadLength = _payloadTransformMode == ProtobufPayloadTransformMode.RuleExecutor
+        int protobufPayloadLength = _payloadTransformMode == ProtobufPayloadTransformMode.RuleExecutor
             ? transformedPayload.Length
             : protoSize;
-        var messageIndexes = GetMessageIndexes(schemaEntry.Schema);
-        var payloadOffset = _schemaIdStrategy == SchemaIdSerializerStrategy.Prefix
+        byte[] messageIndexes = GetMessageIndexes(schemaEntry.Schema);
+        int payloadOffset = _schemaIdStrategy == SchemaIdSerializerStrategy.Prefix
             ? SchemaIdentityFraming.SchemaIdFrameSize + messageIndexes.Length
             : 0;
-        var totalSize = payloadOffset + protobufPayloadLength;
+        int totalSize = payloadOffset + protobufPayloadLength;
         if (_payloadTransformMode == ProtobufPayloadTransformMode.InlineValidation)
         {
-            var memory = destination.GetMemory(totalSize);
-            var validatedSpan = memory.Span;
+            Memory<byte> memory = destination.GetMemory(totalSize);
+            Span<byte> validatedSpan = memory.Span;
             if (_schemaIdStrategy == SchemaIdSerializerStrategy.Prefix)
             {
                 SchemaIdentityFraming.WriteSchemaId(validatedSpan, schemaId);
@@ -375,7 +375,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
             return;
         }
 
-        var span = destination.GetSpan(totalSize);
+        Span<byte> span = destination.GetSpan(totalSize);
 
         if (_schemaIdStrategy == SchemaIdSerializerStrategy.Prefix)
         {
@@ -440,7 +440,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
 
     private SubjectSchemaIdCache.SubjectSchemaIdCacheEntry GetSchemaForContext(string topic, bool isKey)
     {
-        if (_subjectSchemaIdCache.TryGet(topic, isKey, out var cached))
+        if (_subjectSchemaIdCache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached))
         {
             return cached;
         }
@@ -451,10 +451,10 @@ public sealed class ProtobufSchemaRegistrySerializer<
     [MethodImpl(MethodImplOptions.NoInlining)]
     private SubjectSchemaIdCache.SubjectSchemaIdCacheEntry GetSchemaForContextSlow(string topic, bool isKey)
     {
-        var cache = _asyncSubjectNameStrategy is null
+        SubjectSchemaIdCache cache = _asyncSubjectNameStrategy is null
             ? _subjectSchemaIdCache
             : Volatile.Read(ref _associatedSubjectSchemaIdCache)!;
-        if (cache.TryGet(topic, isKey, out var cached))
+        if (cache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached))
         {
             return cached;
         }
@@ -475,8 +475,8 @@ public sealed class ProtobufSchemaRegistrySerializer<
 
     private SubjectSchemaIdCache.SubjectSchemaIdCacheEntry ResolveSchemaSync(string topic, bool isKey)
     {
-        var subject = GetSubjectName(topic, isKey);
-        var resolved = ResolveSchemaShared(
+        string subject = GetSubjectName(topic, isKey);
+        SubjectSchemaIdCache.SubjectSchemaIdCacheValue resolved = ResolveSchemaShared(
             subject,
             topic,
             isKey,
@@ -497,8 +497,8 @@ public sealed class ProtobufSchemaRegistrySerializer<
     {
         if (_asyncSubjectNameStrategy is not null)
         {
-            var cache = Volatile.Read(ref _associatedSubjectSchemaIdCache)!;
-            if (cache.TryGet(topic, isKey, out var cached))
+            SubjectSchemaIdCache cache = Volatile.Read(ref _associatedSubjectSchemaIdCache)!;
+            if (cache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached))
             {
                 return new ValueTask<ResolvedSchemaContext>(ToResolvedContext(cached));
             }
@@ -510,16 +510,16 @@ public sealed class ProtobufSchemaRegistrySerializer<
                 cancellationToken);
         }
 
-        var standardCache = _subjectSchemaIdCache;
-        var subject = GetSubjectName(topic, isKey);
-        var resolved = ResolveSchemaSharedAsync(
+        SubjectSchemaIdCache standardCache = _subjectSchemaIdCache;
+        string subject = GetSubjectName(topic, isKey);
+        ValueTask<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> resolved = ResolveSchemaSharedAsync(
             subject,
             topic,
             isKey,
             cancellationToken);
         if (resolved.IsCompletedSuccessfully)
         {
-            var value = resolved.Result;
+            SubjectSchemaIdCache.SubjectSchemaIdCacheValue value = resolved.Result;
             return new ValueTask<ResolvedSchemaContext>(ToResolvedContext(
                 standardCache.CacheEntry(
                     topic,
@@ -537,7 +537,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
             SubjectSchemaIdCache cache,
             ValueTask<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> resolved)
         {
-            var value = await resolved.ConfigureAwait(false);
+            SubjectSchemaIdCache.SubjectSchemaIdCacheValue value = await resolved.ConfigureAwait(false);
             return ToResolvedContext(cache.CacheEntry(
                 topic,
                 isKey,
@@ -552,18 +552,18 @@ public sealed class ProtobufSchemaRegistrySerializer<
         SubjectSchemaIdCache cache,
         CancellationToken cancellationToken)
     {
-        for (var attempt = 0; attempt < MaxAssociatedNameInvalidationRetries; attempt++)
+        for (int attempt = 0; attempt < MaxAssociatedNameInvalidationRetries; attempt++)
         {
-            var subject = await _asyncSubjectNameStrategy!.GetSubjectNameAsync(
+            string subject = await _asyncSubjectNameStrategy!.GetSubjectNameAsync(
                 topic,
                 _descriptor.FullName,
                 isKey,
                 cancellationToken).ConfigureAwait(false);
-            var value = await ResolveSchemaSharedAsync(subject, topic, isKey, cancellationToken)
+            SubjectSchemaIdCache.SubjectSchemaIdCacheValue value = await ResolveSchemaSharedAsync(subject, topic, isKey, cancellationToken)
                 .ConfigureAwait(false);
             if (ReferenceEquals(cache, Volatile.Read(ref _associatedSubjectSchemaIdCache)))
             {
-                var cached = cache.CacheEntry(
+                SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached = cache.CacheEntry(
                     topic,
                     isKey,
                     subject,
@@ -575,7 +575,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
             }
 
             cache = Volatile.Read(ref _associatedSubjectSchemaIdCache)!;
-            if (cache.TryGet(topic, isKey, out var current))
+            if (cache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry current))
             {
                 return ToResolvedContext(current);
             }
@@ -649,8 +649,8 @@ public sealed class ProtobufSchemaRegistrySerializer<
     {
         if (_schemaSelectionMode == SchemaSelectionMode.ExplicitId)
         {
-            var schemaId = _config.UseSchemaId!.Value;
-            var explicitSchema = await GetSerializedSchemaAsync(
+            int schemaId = _config.UseSchemaId!.Value;
+            Schema explicitSchema = await GetSerializedSchemaAsync(
                     schemaId,
                     subject,
                     cancellationToken)
@@ -673,7 +673,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
 
         if (_schemaSelectionMode == SchemaSelectionMode.Latest)
         {
-            var latest = await _schemaRegistry.GetSchemaBySubjectAsync(
+            RegisteredSchema latest = await _schemaRegistry.GetSchemaBySubjectAsync(
                 subject,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (latest.Schema.SchemaType != SchemaType.Protobuf)
@@ -682,7 +682,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
                     $"Schema ID {latest.Id} has format {latest.Schema.SchemaType}; expected {SchemaType.Protobuf}.");
             }
 
-            var latestMessageIndexes = await ResolveLatestMessageIndexesAsync(
+            byte[] latestMessageIndexes = await ResolveLatestMessageIndexesAsync(
                     subject,
                     latest,
                     cancellationToken)
@@ -716,7 +716,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
 
         if (_schemaSelectionMode == SchemaSelectionMode.AutoRegister)
         {
-            var id = _config.NormalizeSchemas
+            int id = _config.NormalizeSchemas
                 ? await _schemaRegistry.GetOrRegisterSchemaAsync(
                     subject,
                     schema,
@@ -726,7 +726,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
                     subject,
                     schema,
                     cancellationToken).ConfigureAwait(false);
-            var executionSchema = _config.RuleExecutor is SchemaRegistryRuleExecutor
+            Schema executionSchema = _config.RuleExecutor is SchemaRegistryRuleExecutor
                 ? await _schemaRegistry.GetSchemaAsync(id, subject, cancellationToken).ConfigureAwait(false)
                 : schema;
             return await CreateResolvedValueAsync(
@@ -739,7 +739,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
                 .ConfigureAwait(false);
         }
 
-        var registered = await _schemaRegistry.LookupSchemaAsync(
+        RegisteredSchema registered = await _schemaRegistry.LookupSchemaAsync(
             subject,
             schema,
             ignoreDeletedSchemas: true,
@@ -783,17 +783,17 @@ public sealed class ProtobufSchemaRegistrySerializer<
         Dictionary<SchemaReferenceKey, Schema> resolvedReferences,
         CancellationToken cancellationToken)
     {
-        var references = schema.References;
-        var referenceCount = references?.Count ?? 0;
-        var matchedReferenceCount = 0;
+        IReadOnlyList<SchemaReference>? references = schema.References;
+        int referenceCount = references?.Count ?? 0;
+        int matchedReferenceCount = 0;
 
-        for (var dependencyIndex = 0; dependencyIndex < descriptor.Dependencies.Count; dependencyIndex++)
+        for (int dependencyIndex = 0; dependencyIndex < descriptor.Dependencies.Count; dependencyIndex++)
         {
-            var dependency = descriptor.Dependencies[dependencyIndex];
+            FileDescriptor dependency = descriptor.Dependencies[dependencyIndex];
             SchemaReference? matchingReference = null;
-            for (var referenceIndex = 0; referenceIndex < referenceCount; referenceIndex++)
+            for (int referenceIndex = 0; referenceIndex < referenceCount; referenceIndex++)
             {
-                var candidate = references![referenceIndex];
+                SchemaReference candidate = references![referenceIndex];
                 if (!string.Equals(candidate.Name, dependency.Name, StringComparison.Ordinal))
                 {
                     continue;
@@ -821,9 +821,9 @@ public sealed class ProtobufSchemaRegistrySerializer<
 
             matchedReferenceCount++;
             var key = new SchemaReferenceKey(matchingReference.Subject, matchingReference.Version);
-            if (!resolvedReferences.TryGetValue(key, out var resolvedSchema))
+            if (!resolvedReferences.TryGetValue(key, out Schema? resolvedSchema))
             {
-                var registered = await GetSerializedSchemaBySubjectAsync(
+                RegisteredSchema registered = await GetSerializedSchemaBySubjectAsync(
                         matchingReference.Subject,
                         matchingReference.Version.ToString(CultureInfo.InvariantCulture),
                         cancellationToken)
@@ -869,14 +869,14 @@ public sealed class ProtobufSchemaRegistrySerializer<
     {
         try
         {
-            var selectedDescriptor = FileDescriptorProto.Parser.ParseFrom(
+            FileDescriptorProto selectedDescriptor = FileDescriptorProto.Parser.ParseFrom(
                 Convert.FromBase64String(schemaString));
             if (!string.Equals(selectedDescriptor.Name, RegistrySerializedRootName, StringComparison.Ordinal))
             {
                 return false;
             }
 
-            var expectedDescriptor = descriptor.ToProto();
+            FileDescriptorProto expectedDescriptor = descriptor.ToProto();
             selectedDescriptor.Name = expectedDescriptor.Name;
             return selectedDescriptor.Equals(expectedDescriptor);
         }
@@ -932,7 +932,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
         byte[] messageIndexes,
         CancellationToken cancellationToken)
     {
-        var resolved = await SchemaIdentityResolution.CreateSerializerValueAsync(
+        SubjectSchemaIdCache.SubjectSchemaIdCacheValue resolved = await SchemaIdentityResolution.CreateSerializerValueAsync(
                 _schemaRegistry,
                 subject,
                 schemaId,
@@ -961,7 +961,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
             return _encodedMessageIndexes;
         }
 
-        var last = Volatile.Read(ref _lastResolvedMessageIndexes);
+        ResolvedMessageIndexes? last = Volatile.Read(ref _lastResolvedMessageIndexes);
         return last is not null && ReferenceEquals(last.Schema, schema)
             ? last.Value
             : GetResolvedMessageIndexesSlow(schema);
@@ -970,7 +970,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
     [MethodImpl(MethodImplOptions.NoInlining)]
     private byte[] GetResolvedMessageIndexesSlow(Schema? schema)
     {
-        if (schema is null || !_resolvedMessageIndexes!.TryGetValue(schema, out var resolved))
+        if (schema is null || !_resolvedMessageIndexes!.TryGetValue(schema, out ResolvedMessageIndexes? resolved))
         {
             throw new InvalidOperationException(
                 $"Protobuf message indexes for '{_descriptor.FullName}' were not resolved for the selected schema.");
@@ -986,7 +986,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
         CancellationToken cancellationToken)
     {
         // Schema Registry returns Protobuf schemas as .proto text unless the serialized format is requested.
-        var schemaString = ProtobufInlineRuleValidator.IsSerializedDescriptor(latest.Schema.SchemaString)
+        string schemaString = ProtobufInlineRuleValidator.IsSerializedDescriptor(latest.Schema.SchemaString)
             ? latest.Schema.SchemaString
             : (await GetSerializedSchemaBySubjectAsync(
                     subject,
@@ -1006,7 +1006,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
                 exception);
         }
 
-        var indexes = FindMessageIndexes(file, _descriptor.FullName)
+        int[] indexes = FindMessageIndexes(file, _descriptor.FullName)
             ?? throw new InvalidOperationException(
                 $"Schema ID {latest.Id} for subject '{subject}' does not declare Protobuf message type " +
                 $"'{_descriptor.FullName}'.");
@@ -1016,7 +1016,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
     // Mirrors Confluent's ProtobufSchema.toMessageIndexes: the index path of the named message in the schema.
     private static int[]? FindMessageIndexes(FileDescriptorProto file, string fullName)
     {
-        var relativeName = fullName;
+        string relativeName = fullName;
         if (file.Package.Length != 0)
         {
             if (fullName.Length <= file.Package.Length + 1 ||
@@ -1029,13 +1029,13 @@ public sealed class ProtobufSchemaRegistrySerializer<
             relativeName = fullName[(file.Package.Length + 1)..];
         }
 
-        var names = relativeName.Split('.');
-        var indexes = new int[names.Length];
+        string[] names = relativeName.Split('.');
+        int[] indexes = new int[names.Length];
         IList<DescriptorProto> messages = file.MessageType;
-        for (var depth = 0; depth < names.Length; depth++)
+        for (int depth = 0; depth < names.Length; depth++)
         {
-            var index = -1;
-            for (var candidate = 0; candidate < messages.Count; candidate++)
+            int index = -1;
+            for (int candidate = 0; candidate < messages.Count; candidate++)
             {
                 if (string.Equals(messages[candidate].Name, names[depth], StringComparison.Ordinal))
                 {
@@ -1064,7 +1064,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
                 $"Schema Registry GUID framing is unavailable for schema ID {schemaId}.");
         }
 
-        var frame = GC.AllocateUninitializedArray<byte>(encodedGuid.Length + messageIndexes.Length);
+        byte[] frame = GC.AllocateUninitializedArray<byte>(encodedGuid.Length + messageIndexes.Length);
         encodedGuid.AsSpan().CopyTo(frame);
         messageIndexes.CopyTo(frame.AsSpan(encodedGuid.Length));
         _identityHeaderFrames.AddOrUpdate(schema, new IdentityHeaderFrame(frame));
@@ -1081,7 +1081,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
                 "Header schema identity framing requires a record Headers collection.");
         }
 
-        if (!_identityHeaderFrames.TryGetValue(schemaEntry.Schema!, out var frame))
+        if (!_identityHeaderFrames.TryGetValue(schemaEntry.Schema!, out IdentityHeaderFrame? frame))
         {
             throw new InvalidDataException(
                 $"Schema Registry GUID framing is unavailable for schema ID {schemaEntry.SchemaId}.");
@@ -1108,7 +1108,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
     private static MessageDescriptor GetMessageDescriptor()
     {
         // Get the Descriptor property from the message type
-        var descriptorProperty = typeof(T).GetProperty("Descriptor",
+        System.Reflection.PropertyInfo? descriptorProperty = typeof(T).GetProperty("Descriptor",
             System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
 
         if (descriptorProperty == null)
@@ -1142,15 +1142,15 @@ public sealed class ProtobufSchemaRegistrySerializer<
         CancellationToken cancellationToken)
     {
         List<SchemaReference>? references = null;
-        for (var index = 0; index < file.Dependencies.Count; index++)
+        for (int index = 0; index < file.Dependencies.Count; index++)
         {
-            var dependency = file.Dependencies[index];
+            FileDescriptor dependency = file.Dependencies[index];
             if (_config.SkipKnownTypes && IsKnownType(dependency.Name))
             {
                 continue;
             }
 
-            var registered = await RegisterOrLookupDependencyAsync(
+            RegisteredDependency registered = await RegisterOrLookupDependencyAsync(
                 dependency,
                 state,
                 cancellationToken).ConfigureAwait(false);
@@ -1170,7 +1170,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
         ReferenceRegistrationState state,
         CancellationToken cancellationToken)
     {
-        if (state.Completed.TryGetValue(dependency.Name, out var completed))
+        if (state.Completed.TryGetValue(dependency.Name, out RegisteredDependency completed))
         {
             return completed;
         }
@@ -1182,7 +1182,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
 
         try
         {
-            var references = await ResolveDirectReferencesAsync(
+            IReadOnlyList<SchemaReference>? references = await ResolveDirectReferencesAsync(
                 dependency,
                 state,
                 cancellationToken).ConfigureAwait(false);
@@ -1192,8 +1192,8 @@ public sealed class ProtobufSchemaRegistrySerializer<
                 SchemaString = dependency.SerializedData.ToBase64(),
                 References = references
             };
-            var subject = GetReferenceSubjectName(state.Topic, dependency.Name, state.IsKey);
-            var result = await _referenceResolutionCache.ResolveAsync(
+            string subject = GetReferenceSubjectName(state.Topic, dependency.Name, state.IsKey);
+            RegisteredDependency result = await _referenceResolutionCache.ResolveAsync(
                 subject,
                 schema,
                 this,
@@ -1243,7 +1243,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
             }
         }
 
-        var registered = await _schemaRegistry.LookupSchemaAsync(
+        RegisteredSchema registered = await _schemaRegistry.LookupSchemaAsync(
             subject,
             schema,
             ignoreDeletedSchemas: true,
@@ -1381,8 +1381,8 @@ public sealed class ProtobufSchemaRegistrySerializer<
         if (descriptor.ContainingType != null)
         {
             CalculateMessageIndexesRecursive(descriptor.ContainingType, indexes);
-            var index = 0;
-            foreach (var nested in descriptor.ContainingType.NestedTypes)
+            int index = 0;
+            foreach (MessageDescriptor nested in descriptor.ContainingType.NestedTypes)
             {
                 if (nested == descriptor)
                 {
@@ -1396,8 +1396,8 @@ public sealed class ProtobufSchemaRegistrySerializer<
         else
         {
             // Top-level message - find index in file
-            var index = 0;
-            foreach (var message in descriptor.File.MessageTypes)
+            int index = 0;
+            foreach (MessageDescriptor message in descriptor.File.MessageTypes)
             {
                 if (message == descriptor)
                 {

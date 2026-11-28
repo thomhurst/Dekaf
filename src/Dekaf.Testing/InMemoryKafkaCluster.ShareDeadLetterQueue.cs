@@ -31,15 +31,15 @@ public sealed partial class InMemoryKafkaCluster
         TaskCompletionSource signal;
         lock (_gate)
         {
-            if (!_topics.TryGetValue(deadLetterTopic, out var state)
-                || !state.Configs.TryGetValue(ShareDeadLetterQueueConfiguration.TopicEnableConfig, out var enabled)
+            if (!_topics.TryGetValue(deadLetterTopic, out TopicState? state)
+                || !state.Configs.TryGetValue(ShareDeadLetterQueueConfiguration.TopicEnableConfig, out string? enabled)
                 || !string.Equals(enabled, "true", StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
 
-            var key = copyRecord ? source.Key : [];
-            var value = copyRecord ? source.Value : [];
+            byte[] key = copyRecord ? source.Key : [];
+            byte[] value = copyRecord ? source.Value : [];
             AppendRecordUnderLock(
                 deadLetterTopic,
                 state,

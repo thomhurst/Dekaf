@@ -128,7 +128,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     /// <summary>Builds the owned routing producer. Overrides must provide broker-acknowledged durable delivery.</summary>
     protected virtual IKafkaProducer<byte[]?, byte[]?> CreateDeadLetterProducer()
     {
-        var builder = Kafka.CreateProducer<byte[]?, byte[]?>();
+        ProducerBuilder<byte[]?, byte[]?> builder = Kafka.CreateProducer<byte[]?, byte[]?>();
         if (_deadLetterOptions?.BootstrapServers is { } servers)
         {
             builder.WithBootstrapServers(servers);
@@ -141,15 +141,15 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var stoppingRegistration = stoppingToken.UnsafeRegister(static state =>
+        using CancellationTokenRegistration stoppingRegistration = stoppingToken.UnsafeRegister(static state =>
             ((KafkaShareConsumerService<TKey, TValue>)state!).BeginShutdown(), this);
-        using var shutdownRegistration = _shutdownCancellation.Token.UnsafeRegister(static state =>
+        using CancellationTokenRegistration shutdownRegistration = _shutdownCancellation.Token.UnsafeRegister(static state =>
             ((KafkaShareConsumerService<TKey, TValue>)state!).CancelProcessing(), this);
-        using var processingRegistration = _processingCancellation.Token.UnsafeRegister(static state =>
+        using CancellationTokenRegistration processingRegistration = _processingCancellation.Token.UnsafeRegister(static state =>
             ((AsyncAutoResetSignal)state!).Signal(), _operationCompleted);
         ShareConsumeResult<TKey, TValue>? current = null;
-        var initialized = false;
-        var restartAttempt = 0;
+        bool initialized = false;
+        int restartAttempt = 0;
         Exception? executionFailure = null;
         try
         {
@@ -179,7 +179,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 _producer = CreateDeadLetterProducer();
             }
 
-            var topics = BuildTopics();
+            string[] topics = BuildTopics();
             // No record is acquired yet, so a transient failure (see ServiceRestartPolicy) delays
             // this consumer instead of faulting the host. Both clients return immediately once
             // initialized, so a restart repeats only the failed work.
@@ -208,7 +208,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             {
                 try
                 {
-                    await foreach (var record in _consumer.PollAsync(_pollCancellation.Token).ConfigureAwait(false))
+                    await foreach (ShareConsumeResult<TKey, TValue> record in _consumer.PollAsync(_pollCancellation.Token).ConfigureAwait(false))
                     {
                         current = record;
                         restartAttempt = 0;
@@ -235,14 +235,14 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                             continue;
                         }
 
-                        var processingToken = _processingCancellation.Token;
+                        CancellationToken processingToken = _processingCancellation.Token;
                         _recordDisposition = AcknowledgeType.Accept;
                         Exception? processingFailure = null;
                         while (true)
                         {
                             try
                             {
-                                var operation = processingFailure is null
+                                ValueTask operation = processingFailure is null
                                     ? BeginProcessingAsync(record, processingToken)
                                     : HandleFailureAsync(processingFailure, record, processingToken);
                                 Exception? renewalFailure = null;
@@ -253,7 +253,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                                     operation.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(_processingCompletedCallback);
                                     while (!operation.IsCompleted)
                                     {
-                                        var renewalStarted = 0L;
+                                        long renewalStarted = 0L;
                                         try
                                         {
                                             if (processingToken.IsCancellationRequested || _acquisitionLost)
@@ -488,7 +488,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
 
     private void ObserveAcknowledgements(ReadOnlySpan<ShareAcknowledgementCommitResult> results)
     {
-        foreach (ref readonly var result in results)
+        foreach (ref readonly ShareAcknowledgementCommitResult result in results)
         {
             if (result.Exception is not { } exception)
             {
@@ -595,7 +595,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     private ValueTask BeginProcessingAsync(ShareConsumeResult<TKey, TValue> record, CancellationToken cancellationToken)
     {
         if (_retrySourceTopics?.ContainsKey(record.Topic) == true &&
-            RetryTopicHeaders.TryGetDueAt(record.Headers, out var dueAt) && dueAt > DateTimeOffset.UtcNow)
+            RetryTopicHeaders.TryGetDueAt(record.Headers, out DateTimeOffset dueAt) && dueAt > DateTimeOffset.UtcNow)
         {
             return ProcessWhenDueAsync(record, dueAt, cancellationToken);
         }
@@ -608,7 +608,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     {
         while (dueAt > DateTimeOffset.UtcNow)
         {
-            var remaining = dueAt - DateTimeOffset.UtcNow;
+            TimeSpan remaining = dueAt - DateTimeOffset.UtcNow;
             if (remaining <= TimeSpan.Zero)
             {
                 break;
@@ -622,10 +622,10 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
 
     private int GetRenewalDelayMs()
     {
-        var intervalMs = _options.RenewalInterval.TotalMilliseconds;
+        double intervalMs = _options.RenewalInterval.TotalMilliseconds;
         if (_consumer.AcquisitionLockTimeoutMs is > 0 and var timeout)
         {
-            var remaining = timeout - Stopwatch.GetElapsedTime(_lastRenewal).TotalMilliseconds;
+            double remaining = timeout - Stopwatch.GetElapsedTime(_lastRenewal).TotalMilliseconds;
             intervalMs = Math.Min(intervalMs, remaining / 3);
         }
 
@@ -647,12 +647,12 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     private async ValueTask HandleFailureAsync(Exception exception,
         ShareConsumeResult<TKey, TValue> record, CancellationToken cancellationToken)
     {
-        var sourceTopic = record.Topic;
-        var isRetryTopic = _retrySourceTopics is not null && _retrySourceTopics.TryGetValue(record.Topic, out sourceTopic);
+        string? sourceTopic = record.Topic;
+        bool isRetryTopic = _retrySourceTopics is not null && _retrySourceTopics.TryGetValue(record.Topic, out sourceTopic);
         sourceTopic ??= record.Topic;
-        var previousFailures = isRetryTopic ? RetryTopicHeaders.GetFailureCount(record.Headers) : 0;
-        var attempt = 1;
-        var retryTopics = _deadLetterOptions?.RetryTopics;
+        int previousFailures = isRetryTopic ? RetryTopicHeaders.GetFailureCount(record.Headers) : 0;
+        int attempt = 1;
+        RetryTopicOptions? retryTopics = _deadLetterOptions?.RetryTopics;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -664,8 +664,8 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 return;
             }
 
-            var delay = _retryPolicy?.GetNextDelay(attempt, exception);
-            var retryInPlace = delay is not null || (_retryPolicy is null && retryTopics?.IsEnabled != true &&
+            TimeSpan? delay = _retryPolicy?.GetNextDelay(attempt, exception);
+            bool retryInPlace = delay is not null || (_retryPolicy is null && retryTopics?.IsEnabled != true &&
                 attempt < (_deadLetterOptions?.MaxFailures ?? 1));
             if (retryInPlace)
             {
@@ -691,16 +691,16 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 }
             }
 
-            var failureCount = checked(previousFailures + attempt);
-            var routingHeaders = BuildRoutingHeaders(record, sourceTopic, isRetryTopic);
+            int failureCount = checked(previousFailures + attempt);
+            Serialization.Headers routingHeaders = BuildRoutingHeaders(record, sourceTopic, isRetryTopic);
             var converted = new ConsumeResult<TKey, TValue>(record.Topic, record.Partition, record.Offset,
                 record.Key, record.Value, routingHeaders, record.TimestampMs, TimestampType.CreateTime, null);
             Exception? routingException = null;
-            var stage = MessageFailureStage.Processing;
-            var exhausted = false;
+            MessageFailureStage stage = MessageFailureStage.Processing;
+            bool exhausted = false;
             if (retryTopics?.IsEnabled == true)
             {
-                if (retryTopics.TryGetRetryTopic(sourceTopic, checked(previousFailures + 1), out var topic, out var retryDelay))
+                if (retryTopics.TryGetRetryTopic(sourceTopic, checked(previousFailures + 1), out string topic, out TimeSpan retryDelay))
                 {
                     // Each routing write and the disposition start only while the lock is held. A write
                     // already in flight is not cancelled: a cancelled produce may still be delivered, so
@@ -756,7 +756,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 }
             }
 
-            var disposition = await GetFailureDispositionAsync(new ShareMessageFailureContext<TKey, TValue>(record,
+            MessageFailureDisposition disposition = await GetFailureDispositionAsync(new ShareMessageFailureContext<TKey, TValue>(record,
                 exception, attempt, failureCount, stage, routingException), cancellationToken).ConfigureAwait(false);
             if (disposition == MessageFailureDisposition.Discard)
             {
@@ -783,7 +783,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         Dekaf.Serialization.Headers headers, CancellationToken cancellationToken)
     {
         if (_producer is null || _consumer is not IRawShareRecordAccessor raw ||
-            !raw.TryGetRawRecord(new TopicPartitionOffset(record.Topic, record.Partition, record.Offset), out var key, out var value))
+            !raw.TryGetRawRecord(new TopicPartitionOffset(record.Topic, record.Partition, record.Offset), out byte[]? key, out byte[]? value))
         {
             throw new InvalidOperationException("Raw record data is unavailable; the source record cannot be accepted.");
         }
@@ -799,7 +799,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
 
     private string[] BuildTopics()
     {
-        var source = Topics.ToArray();
+        string[] source = Topics.ToArray();
         if (_deadLetterOptions?.RetryTopics is not { IsEnabled: true } retryTopics)
         {
             return source;
@@ -808,9 +808,9 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         var sourceTopics = new HashSet<string>(source, StringComparer.Ordinal);
         var topics = new HashSet<string>(source, StringComparer.Ordinal);
         _retrySourceTopics = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var topic in source)
+        foreach (string topic in source)
         {
-            foreach (var retryTopic in retryTopics.GetRetryTopics(topic))
+            foreach (string retryTopic in retryTopics.GetRetryTopics(topic))
             {
                 topics.Add(retryTopic);
                 // Explicit source topics never inherit retry-control semantics from their names.
@@ -819,7 +819,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     continue;
                 }
 
-                if (_retrySourceTopics.TryGetValue(retryTopic, out var existingSource) && existingSource != topic)
+                if (_retrySourceTopics.TryGetValue(retryTopic, out string? existingSource) && existingSource != topic)
                 {
                     throw new InvalidOperationException($"Retry topic '{retryTopic}' belongs to multiple source topics.");
                 }
@@ -837,9 +837,9 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         // Error path only. Keep the original record intact for application hooks, and strip
         // source-supplied retry controls before either shared header builder can interpret them.
         var headers = new Dekaf.Serialization.Headers(record.Headers.Count + 1);
-        for (var index = 0; index < record.Headers.Count; index++)
+        for (int index = 0; index < record.Headers.Count; index++)
         {
-            var header = record.Headers[index];
+            Serialization.Header header = record.Headers[index];
             if (header.Key == RetryTopicHeaders.SourceTopicKey || (!isRetryTopic && header.Key is
                 RetryTopicHeaders.SourcePartitionKey or RetryTopicHeaders.SourceOffsetKey or
                 RetryTopicHeaders.FailureCountKey or RetryTopicHeaders.DelayMsKey or RetryTopicHeaders.DueTimestampMsKey))
@@ -876,7 +876,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         BeginShutdown();
-        using var registration = cancellationToken.UnsafeRegister(static state =>
+        using CancellationTokenRegistration registration = cancellationToken.UnsafeRegister(static state =>
             ((CancellationTokenSource)state!).Cancel(), _shutdownCancellation);
         try
         {

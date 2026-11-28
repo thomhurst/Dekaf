@@ -27,10 +27,10 @@ public sealed class NodeEndpoint
 
     public static NodeEndpoint Read(ref KafkaProtocolReader reader)
     {
-        var nodeId = reader.ReadInt32();
-        var host = reader.ReadCompactNonNullableString();
-        var port = reader.ReadInt32();
-        var rack = reader.ReadCompactString();
+        int nodeId = reader.ReadInt32();
+        string host = reader.ReadCompactNonNullableString();
+        int port = reader.ReadInt32();
+        string? rack = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 
@@ -50,7 +50,7 @@ internal static class LeaderDiscoveryFields
     {
         EnsureMinSize(size, 8);
 
-        var start = reader.Consumed;
+        long start = reader.Consumed;
         var leader = new LeaderIdAndEpoch
         {
             LeaderId = reader.ReadInt32(),
@@ -65,7 +65,7 @@ internal static class LeaderDiscoveryFields
     {
         EnsureMinSize(size, 12);
 
-        var start = reader.Consumed;
+        long start = reader.Consumed;
         var epochEndOffset = new EpochEndOffset
         {
             Epoch = reader.ReadInt32(),
@@ -80,7 +80,7 @@ internal static class LeaderDiscoveryFields
     {
         EnsureMinSize(size, 12);
 
-        var start = reader.Consumed;
+        long start = reader.Consumed;
         var snapshotId = new SnapshotId
         {
             EndOffset = reader.ReadInt64(),
@@ -93,7 +93,7 @@ internal static class LeaderDiscoveryFields
 
     public static NodeEndpoint? FindNodeEndpoint(IReadOnlyList<NodeEndpoint> nodeEndpoints, int nodeId)
     {
-        for (var i = 0; i < nodeEndpoints.Count; i++)
+        for (int i = 0; i < nodeEndpoints.Count; i++)
         {
             if (nodeEndpoints[i].NodeId == nodeId)
             {
@@ -106,7 +106,7 @@ internal static class LeaderDiscoveryFields
 
     public static void SkipRemaining(ref KafkaProtocolReader reader, long start, int size)
     {
-        var consumed = reader.Consumed - start;
+        long consumed = reader.Consumed - start;
         if (consumed < size)
         {
             reader.Skip((int)(size - consumed));

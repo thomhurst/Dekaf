@@ -15,14 +15,14 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            if (!_topics.TryGetValue(resource.Name, out var topic))
+            if (!_topics.TryGetValue(resource.Name, out TopicState? topic))
             {
                 throw new KafkaException(ErrorCode.UnknownTopicOrPartition, $"Topic '{resource.Name}' does not exist.");
             }
 
             var entries = new ConfigEntry[topic.Configs.Count];
-            var index = 0;
-            foreach (var config in topic.Configs)
+            int index = 0;
+            foreach (KeyValuePair<string, string> config in topic.Configs)
             {
                 entries[index++] = new ConfigEntry
                 {
@@ -45,7 +45,7 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            if (!_topics.TryGetValue(resource.Name, out var topic))
+            if (!_topics.TryGetValue(resource.Name, out TopicState? topic))
             {
                 return ErrorCode.UnknownTopicOrPartition;
             }
@@ -57,7 +57,7 @@ public sealed partial class InMemoryKafkaCluster
 
             // Replacement removes omitted overrides; null values also reset an override.
             topic.Configs.Clear();
-            foreach (var change in changes)
+            foreach (ConfigAlter change in changes)
             {
                 if (change.Value is { } value)
                 {

@@ -123,7 +123,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
         {
             return _ruleExecutor is not null
                 && _subjectNames is { RequiresPreparation: true } prefixSubjectNames
-                && DeserializerSubjectNameCache.TryReadSchemaId(data, out var prefixSchemaId)
+                && DeserializerSubjectNameCache.TryReadSchemaId(data, out int prefixSchemaId)
                 ? prefixSubjectNames.PrepareAsync(
                     _schemaRegistry,
                     prefixSchemaId,
@@ -134,7 +134,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
                 : default;
         }
 
-        var identity = SchemaIdentityFraming.Read(
+        SchemaIdentity identity = SchemaIdentityFraming.Read(
             data.Span,
             identityHeader,
             _config.SchemaIdStrategy,
@@ -196,7 +196,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
 
         string? preparedSubject = null;
         SchemaIdentity identity = default;
-        var payloadOffset = 0;
+        int payloadOffset = 0;
         ReadOnlyMemory<byte> headerMessageIndexes = default;
         if (_config.SchemaIdStrategy != SchemaIdDeserializerStrategy.Prefix)
         {
@@ -229,7 +229,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
                         identity.SchemaId!.Value,
                         context.Topic,
                         context.Component == SerializationComponent.Key,
-                        out var prepared))
+                        out DeserializerSubjectNameCache.PreparedSubject prepared))
                 {
                     value = default!;
                     return false;
@@ -240,13 +240,13 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
         }
         else if (_ruleExecutor is not null
                  && _subjectNames is { RequiresPreparation: true } prefixSubjectNames
-                 && DeserializerSubjectNameCache.TryReadSchemaId(data, out var prefixSchemaId))
+                 && DeserializerSubjectNameCache.TryReadSchemaId(data, out int prefixSchemaId))
         {
             if (!prefixSubjectNames.TryGetPreparedSubject(
                     prefixSchemaId,
                     context.Topic,
                     context.Component == SerializationComponent.Key,
-                    out var prepared))
+                    out DeserializerSubjectNameCache.PreparedSubject prepared))
             {
                 value = default!;
                 return false;
@@ -314,12 +314,12 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             return default!;
         }
 
-        var identity = SchemaIdentityFraming.Read(
+        SchemaIdentity identity = SchemaIdentityFraming.Read(
             data.Span,
             identityHeader,
             _config.SchemaIdStrategy,
-            out var payloadOffset,
-            out var headerMessageIndexes);
+            out int payloadOffset,
+            out ReadOnlyMemory<byte> headerMessageIndexes);
         return DeserializeCore(
             data,
             context,
@@ -337,12 +337,12 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
         ReadOnlyMemory<byte> headerMessageIndexes,
         string? preparedSubject)
     {
-        var schemaId = identity.SchemaId ?? -1;
-        var needsSchema = !_config.SkipSchemaValidation
+        int schemaId = identity.SchemaId ?? -1;
+        bool needsSchema = !_config.SkipSchemaValidation
                           || _config.RuleExecutor is SchemaRegistryRuleExecutor
                           || _inlineRuleExecutor is not null
                           || _migrationRunner is not null;
-        var guidSchema = identity.SchemaGuid is { } schemaGuid
+        GuidResolvedSchema? guidSchema = identity.SchemaGuid is { } schemaGuid
                          && RequiresGuidSchema
             ? GetGuidSchemaCached(schemaGuid, context)
             : null;
@@ -391,20 +391,20 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
         }
 
         // Read the message indexes (varints)
-        var indexesMemory = identity.SchemaGuid.HasValue
+        ReadOnlyMemory<byte> indexesMemory = identity.SchemaGuid.HasValue
             ? headerMessageIndexes
             : data[payloadOffset..];
-        var indexes = indexesMemory.Span;
-        var (indexCount, bytesRead) = ReadVarint(indexes, _config.UseDeprecatedFormat);
+        ReadOnlySpan<byte> indexes = indexesMemory.Span;
+        (int indexCount, int bytesRead) = ReadVarint(indexes, _config.UseDeprecatedFormat);
         if (indexCount < 0)
         {
             throw new InvalidOperationException("Message index array length cannot be negative");
         }
 
         // Skip past the index array
-        for (var i = 0; i < indexCount; i++)
+        for (int i = 0; i < indexCount; i++)
         {
-            var (index, indexBytesRead) = ReadVarint(indexes[bytesRead..], _config.UseDeprecatedFormat);
+            (int index, int indexBytesRead) = ReadVarint(indexes[bytesRead..], _config.UseDeprecatedFormat);
             if (index < 0)
             {
                 throw new InvalidOperationException("Message index cannot be negative");
@@ -430,7 +430,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             protobufData = data[(payloadOffset + bytesRead)..];
         }
 
-        var validationSubject = guidSchema?.Subject ?? ruleSubject;
+        string? validationSubject = guidSchema?.Subject ?? ruleSubject;
         if (_inlineRuleExecutor is not null &&
             validationSubject is null &&
             schema is not null &&
@@ -441,7 +441,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
 
         if (_ruleExecutor is not null)
         {
-            var subject = validationSubject ?? GetSubjectName(schemaId, schema, context);
+            string subject = validationSubject ?? GetSubjectName(schemaId, schema, context);
             if (guidSchema is null && schema is not null && ruleSubject is null)
             {
                 schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
@@ -499,7 +499,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             }
             else
             {
-                var migration = _config.ValidationRulesExecution == ValidationRulesExecution.BeforeDomainRules
+                SchemaRegistryMigrationRunner.MigrationResult migration = _config.ValidationRulesExecution == ValidationRulesExecution.BeforeDomainRules
                     ? _migrationRunner.TransformWithBeforeDomainValidation(
                         protobufData,
                         schemaId,
@@ -551,7 +551,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             context.Topic,
             context.Component == SerializationComponent.Key,
             _subjectNames?.Generation ?? 0);
-        if (!_guidSchemaCache.TryGetValue(key, out var lazy))
+        if (!_guidSchemaCache.TryGetValue(key, out Lazy<Task<GuidResolvedSchema>>? lazy))
         {
             lazy = _guidSchemaCache.GetOrAdd(
                 key,
@@ -559,7 +559,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
                 this);
         }
 
-        var task = lazy.Value;
+        Task<GuidResolvedSchema> task = lazy.Value;
         return task.IsCompletedSuccessfully
             ? task.Result
             : task.WaitAsync(SchemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
@@ -567,7 +567,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
 
     private bool HasResolvedGuidSchema(GuidTopicKey key)
     {
-        return _guidSchemaCache.TryGetValue(key, out var lazy)
+        return _guidSchemaCache.TryGetValue(key, out Lazy<Task<GuidResolvedSchema>>? lazy)
         && lazy.IsValueCreated
         && lazy.Value.IsCompletedSuccessfully;
     }
@@ -580,7 +580,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
         GuidTopicKey key,
         CancellationToken cancellationToken)
     {
-        var lazy = _guidSchemaCache.GetOrAdd(
+        Lazy<Task<GuidResolvedSchema>> lazy = _guidSchemaCache.GetOrAdd(
             key,
             static (cacheKey, deserializer) => deserializer.CreateGuidSchemaLazy(cacheKey),
             this);
@@ -596,7 +596,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
     {
         try
         {
-            var resolved = await SchemaRegistryOperationTimeout.ExecuteAsync(
+            GuidResolvedSchema resolved = await SchemaRegistryOperationTimeout.ExecuteAsync(
                     cancellationToken => FetchGuidSchemaCoreAsync(key, cancellationToken),
                     SchemaRegistryTimeout,
                     $"Schema GUID {key.SchemaGuid:D} resolution timed out.")
@@ -620,7 +620,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
         GuidTopicKey key,
         CancellationToken cancellationToken)
     {
-        var unscopedSchema = await _schemaRegistry.GetSchemaByGuidAsync(
+        Schema unscopedSchema = await _schemaRegistry.GetSchemaByGuidAsync(
                 key.SchemaGuid.ToString("D"),
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
@@ -635,7 +635,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             return new GuidResolvedSchema(-1, null, unscopedSchema);
         }
 
-        var subject = _subjectNames is null
+        string subject = _subjectNames is null
             ? SubjectNameResolver.GetTopicSubjectName(key.Topic, key.IsKey)
             : await _subjectNames.ResolveSubjectNameAsync(
                     unscopedSchema,
@@ -644,7 +644,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
                     RecordName,
                     cancellationToken)
                 .ConfigureAwait(false);
-        var registered = await _schemaRegistry.LookupSchemaAsync(
+        RegisteredSchema registered = await _schemaRegistry.LookupSchemaAsync(
                 subject,
                 unscopedSchema,
                 ignoreDeletedSchemas: true,
@@ -656,7 +656,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
                 $"Schema with GUID {key.SchemaGuid:D} resolved to type {registered.Schema.SchemaType}; expected {SchemaType.Protobuf}.");
         }
 
-        if (!Guid.TryParse(registered.Guid, out var registeredGuid) || registeredGuid != key.SchemaGuid)
+        if (!Guid.TryParse(registered.Guid, out Guid registeredGuid) || registeredGuid != key.SchemaGuid)
         {
             throw new InvalidDataException(
                 $"Schema Registry returned a conflicting GUID for subject '{subject}'.");
@@ -701,7 +701,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
     {
         if (_config.SchemaIdStrategy == SchemaIdDeserializerStrategy.Prefix
             || context.Headers is not { } headers
-            || !headers.TryGetLastSchemaIdentity(context.Component, out var header))
+            || !headers.TryGetLastSchemaIdentity(context.Component, out Header header))
         {
             return null;
         }
@@ -714,7 +714,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
         in RecordHeaderRoutingLookup headers)
     {
         return _config.SchemaIdStrategy != SchemaIdDeserializerStrategy.Prefix
-        && headers.TryGetLast(GetIdentityHeaderName(context.Component), out var header)
+        && headers.TryGetLast(GetIdentityHeaderName(context.Component), out Header header)
             ? header
             : null;
     }
@@ -729,7 +729,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
 
     private string GetSubjectName(int schemaId, Schema? schema, SerializationContext context)
     {
-        var isKey = context.Component == SerializationComponent.Key;
+        bool isKey = context.Component == SerializationComponent.Key;
         return _subjectNames?.GetSubjectName(
                 schemaId,
                 schema,
@@ -742,10 +742,10 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
     private static (int value, int bytesRead) ReadVarint(ReadOnlySpan<byte> data, bool useDeprecatedFormat)
     {
         ulong rawValue = 0;
-        var shift = 0;
-        var bytesRead = 0;
+        int shift = 0;
+        int bytesRead = 0;
 
-        foreach (var b in data)
+        foreach (byte b in data)
         {
             bytesRead++;
             rawValue |= (ulong)(b & 0x7F) << shift;
@@ -777,7 +777,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             return (int)rawValue;
         }
 
-        var decoded = (long)(rawValue >> 1);
+        long decoded = (long)(rawValue >> 1);
         if ((rawValue & 1) != 0)
         {
             decoded = ~decoded;

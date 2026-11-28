@@ -29,9 +29,9 @@ public sealed class ListOffsetsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
-        var topics = reader.ReadCompactArray(
+        ListOffsetsResponseTopic[] topics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => ListOffsetsResponseTopic.Read(ref r, v),
             version,
             minElementSize: 3,
@@ -62,9 +62,9 @@ public sealed class ListOffsetsResponseTopic
 
     public static ListOffsetsResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = reader.ReadCompactString()!;
+        string name = reader.ReadCompactString()!;
 
-        var partitions = reader.ReadCompactArray(
+        ListOffsetsResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => ListOffsetsResponsePartition.Read(ref r, v),
             version,
             minElementSize: version == 0 ? 11 : 27,
@@ -127,13 +127,13 @@ public sealed class ListOffsetsResponsePartition
 
     public static ListOffsetsResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         IReadOnlyList<long>? oldStyleOffsets = null;
         long timestamp = -1;
         long offset = -1;
-        var leaderEpoch = -1;
+        int leaderEpoch = -1;
 
         if (version == 0)
         {

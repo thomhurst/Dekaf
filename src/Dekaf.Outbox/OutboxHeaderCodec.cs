@@ -28,23 +28,23 @@ public static class OutboxHeaderCodec
             return null;
         }
 
-        var size = 5;
-        for (var i = 0; i < headers.Count; i++)
+        int size = 5;
+        for (int i = 0; i < headers.Count; i++)
         {
-            var header = headers[i];
+            Header header = headers[i];
             size += 8 + Encoding.UTF8.GetByteCount(header.Key) + (header.IsValueNull ? 0 : header.Value.Length);
         }
 
-        var buffer = new byte[size];
-        var span = buffer.AsSpan();
+        byte[] buffer = new byte[size];
+        Span<byte> span = buffer.AsSpan();
         span[0] = FormatVersion;
         BinaryPrimitives.WriteInt32LittleEndian(span[1..], headers.Count);
-        var offset = 5;
+        int offset = 5;
 
-        for (var i = 0; i < headers.Count; i++)
+        for (int i = 0; i < headers.Count; i++)
         {
-            var header = headers[i];
-            var keyLength = Encoding.UTF8.GetBytes(header.Key, span[(offset + 4)..]);
+            Header header = headers[i];
+            int keyLength = Encoding.UTF8.GetBytes(header.Key, span[(offset + 4)..]);
             BinaryPrimitives.WriteInt32LittleEndian(span[offset..], keyLength);
             offset += 4 + keyLength;
 
@@ -75,13 +75,13 @@ public static class OutboxHeaderCodec
             return null;
         }
 
-        var span = data.AsSpan();
+        Span<byte> span = data.AsSpan();
         if (span[0] != FormatVersion)
         {
             throw new FormatException($"Unknown outbox header blob version {span[0]}; expected {FormatVersion}.");
         }
 
-        var count = BinaryPrimitives.ReadInt32LittleEndian(span[1..]);
+        int count = BinaryPrimitives.ReadInt32LittleEndian(span[1..]);
         if (count < 0)
         {
             throw new FormatException("Outbox header blob has a negative header count.");
@@ -96,16 +96,16 @@ public static class OutboxHeaderCodec
         }
 
         var headers = new Headers(count);
-        var offset = 5;
+        int offset = 5;
 
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var keyLength = BinaryPrimitives.ReadInt32LittleEndian(span[offset..]);
+            int keyLength = BinaryPrimitives.ReadInt32LittleEndian(span[offset..]);
             offset += 4;
-            var key = Encoding.UTF8.GetString(span.Slice(offset, keyLength));
+            string key = Encoding.UTF8.GetString(span.Slice(offset, keyLength));
             offset += keyLength;
 
-            var valueLength = BinaryPrimitives.ReadInt32LittleEndian(span[offset..]);
+            int valueLength = BinaryPrimitives.ReadInt32LittleEndian(span[offset..]);
             offset += 4;
             if (valueLength < 0)
             {

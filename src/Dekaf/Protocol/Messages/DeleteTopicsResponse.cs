@@ -31,7 +31,7 @@ public sealed class DeleteTopicsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         IReadOnlyList<DeleteTopicsResponseTopic> responses;
         responses = reader.ReadCompactArray(
@@ -89,9 +89,9 @@ public sealed class DeleteTopicsResponseTopic
 
     public static DeleteTopicsResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = reader.ReadCompactString() ?? string.Empty;
+        string name = reader.ReadCompactString() ?? string.Empty;
 
-        var topicId = version >= 6 ? reader.ReadUuid() : Guid.Empty;
+        Guid topicId = version >= 6 ? reader.ReadUuid() : Guid.Empty;
 
         var errorCode = (ErrorCode)reader.ReadInt16();
 

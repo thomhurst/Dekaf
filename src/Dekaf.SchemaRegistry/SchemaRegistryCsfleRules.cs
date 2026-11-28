@@ -105,7 +105,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         SchemaRegistryRuleHandlerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var settings = GetSettings(context);
+        EncryptionSettings settings = GetSettings(context);
         return TransformTaggedFields(payload, context, settings, encrypt: true) ??
             EncryptPayload(payload, context, settings);
     }
@@ -116,7 +116,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         SchemaRegistryRuleHandlerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var settings = GetSettings(context);
+        EncryptionSettings settings = GetSettings(context);
         return TransformTaggedFields(payload, context, settings, encrypt: false) ??
             DecryptPayload(payload, context, settings);
     }
@@ -127,7 +127,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         SchemaRegistryRuleHandlerContext context,
         out bool payloadChanged)
     {
-        var result = TransformDeserializedPayload(payload, context);
+        ReadOnlyMemory<byte> result = TransformDeserializedPayload(payload, context);
         payloadChanged = context.Rule.Kind == SchemaRuleKind.Transform && !payload.Equals(result);
         return result;
     }
@@ -145,11 +145,11 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         if (context.PayloadContext.PayloadFormat == SchemaRegistryPayloadFormat.Avro)
         {
-            var transformer = context.PayloadContext.TaggedFieldTransformer ??
+            ISchemaRegistryTaggedFieldTransformer transformer = context.PayloadContext.TaggedFieldTransformer ??
                 throw new SchemaRegistryRuleException(
                     $"Schema Registry rule '{context.Rule.Name}' cannot apply tagged Avro encryption without an Avro field transformer.");
             var operation = new FieldEncryptionOperation(this, settings, encrypt);
-            var workspace = GetWorkspace();
+            CsfleWorkspace workspace = GetWorkspace();
             try
             {
                 return transformer.Transform(payload, context, operation, TransformField);
@@ -184,15 +184,15 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             return null;
         }
 
-        var schema = context.PayloadContext.Schema;
-        var metadata = schema?.Metadata;
+        Schema? schema = context.PayloadContext.Schema;
+        SchemaMetadata? metadata = schema?.Metadata;
         if (metadata?.Tags is not { Count: > 0 })
         {
             throw new SchemaRegistryRuleException(
                 $"Schema Registry rule '{context.Rule.Name}' requires schema metadata tags for tagged field encryption.");
         }
 
-        var plan = _taggedJsonPlans
+        TaggedJsonPlan plan = _taggedJsonPlans
             .GetValue(metadata, static value => new TaggedJsonPlanCache(value))
             .Get(
                 context.Rule,
@@ -212,15 +212,15 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         TaggedJsonPlan plan,
         bool encrypt)
     {
-        var workspace = GetWorkspace();
+        CsfleWorkspace workspace = GetWorkspace();
         using var workspaceOperation = new CsfleWorkspaceOperation(workspace);
         workspace.JsonNodes[0] = plan.Root;
-        var output = workspace.CreateOutput(payload.Span, payload.Length + 128);
+        PooledBufferBuilder output = workspace.CreateOutput(payload.Span, payload.Length + 128);
         var reader = new Utf8JsonReader(payload.Span);
         JsonPathNode? pendingNode = null;
-        var pendingProperty = false;
-        var copiedThrough = 0;
-        var matchedTarget = false;
+        bool pendingProperty = false;
+        int copiedThrough = 0;
+        bool matchedTarget = false;
 
         while (reader.Read())
         {
@@ -246,7 +246,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                             workspace);
                     }
 
-                    var isTarget = plan.IsTarget(valueNode, context.Rule);
+                    bool isTarget = plan.IsTarget(valueNode, context.Rule);
                     matchedTarget |= isTarget;
                     if (isTarget)
                     {
@@ -270,7 +270,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                     break;
             }
 
-            var transformsValue = plan.IsTarget(valueNode, context.Rule);
+            bool transformsValue = plan.IsTarget(valueNode, context.Rule);
             matchedTarget |= transformsValue;
             if (!transformsValue || reader.TokenType == JsonTokenType.Null)
             {
@@ -283,7 +283,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                     $"Schema Registry rule '{context.Rule.Name}' can only encrypt JSON string fields; the tagged path is {reader.TokenType}.");
             }
 
-            var tokenStart = checked((int)reader.TokenStartIndex);
+            int tokenStart = checked((int)reader.TokenStartIndex);
             output.Append(payload.Span[copiedThrough..tokenStart]);
             WriteTransformedJsonString(ref output, ref reader, context, settings, workspace, encrypt);
             copiedThrough = checked((int)reader.BytesConsumed);
@@ -305,11 +305,11 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         EncryptionSettings settings,
         bool retainOversizedOutput = false)
     {
-        var dek = GetWriteDek(settings);
+        ResolvedDek dek = GetWriteDek(settings);
         ValidateKeyMaterial(dek.KeyMaterial, settings.Algorithm, context.Rule.Name);
-        var workspace = GetWorkspace();
-        var length = GetEncryptedPayloadLength(payload.Length, settings.Algorithm, settings.IsDekRotated);
-        var output = workspace.CreateOutput(payload.Span, length, retainOversizedOutput);
+        CsfleWorkspace workspace = GetWorkspace();
+        int length = GetEncryptedPayloadLength(payload.Length, settings.Algorithm, settings.IsDekRotated);
+        PooledBufferBuilder output = workspace.CreateOutput(payload.Span, length, retainOversizedOutput);
         EncryptPayload(payload.Span, dek, settings, workspace, output.GetSpan(length)[..length]);
         GC.KeepAlive(dek);
         output.Advance(length);
@@ -322,21 +322,21 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         EncryptionSettings settings,
         bool retainOversizedOutput = false)
     {
-        var ciphertext = payload.Span;
+        ReadOnlySpan<byte> ciphertext = payload.Span;
         int? dekVersion = null;
         if (settings.IsDekRotated)
         {
-            var versionedPayload = ExtractVersionPrefix(ciphertext, context.Rule.Name);
+            VersionedPayload versionedPayload = ExtractVersionPrefix(ciphertext, context.Rule.Name);
             dekVersion = versionedPayload.DekVersion;
             ciphertext = versionedPayload.Ciphertext;
         }
 
-        var dek = GetReadDek(settings, dekVersion);
+        ResolvedDek dek = GetReadDek(settings, dekVersion);
 
         ValidateKeyMaterial(dek.KeyMaterial, dek.Algorithm, context.Rule.Name);
-        var plaintextLength = GetPlaintextLength(ciphertext, dek.Algorithm, context.Rule.Name);
-        var workspace = GetWorkspace();
-        var output = workspace.CreateOutput(payload.Span, plaintextLength, retainOversizedOutput);
+        int plaintextLength = GetPlaintextLength(ciphertext, dek.Algorithm, context.Rule.Name);
+        CsfleWorkspace workspace = GetWorkspace();
+        PooledBufferBuilder output = workspace.CreateOutput(payload.Span, plaintextLength, retainOversizedOutput);
         DecryptPayload(
             ciphertext,
             dek,
@@ -362,13 +362,13 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         if (pendingProperty)
         {
             pendingProperty = false;
-            var result = pendingNode;
+            JsonPathNode? result = pendingNode;
             pendingNode = null;
             return result;
         }
 
-        var parentDepth = depth - 1;
-        var index = workspace.JsonArrayIndices[parentDepth]++;
+        int parentDepth = depth - 1;
+        int index = workspace.JsonArrayIndices[parentDepth]++;
         return workspace.JsonNodes[parentDepth]?.FindIndex(index);
     }
 
@@ -380,24 +380,24 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         CsfleWorkspace workspace,
         bool encrypt)
     {
-        var encodedValue = workspace.GetTemporary(0, reader.ValueSpan.Length);
-        var valueLength = reader.CopyString(encodedValue);
+        Span<byte> encodedValue = workspace.GetTemporary(0, reader.ValueSpan.Length);
+        int valueLength = reader.CopyString(encodedValue);
         if (encrypt)
         {
-            var dek = GetWriteDek(settings);
+            ResolvedDek dek = GetWriteDek(settings);
             ValidateKeyMaterial(dek.KeyMaterial, settings.Algorithm, context.Rule.Name);
-            var outputLength = GetEncryptedPayloadLength(valueLength, settings.Algorithm, settings.IsDekRotated);
-            var encrypted = workspace.GetTemporary(1, outputLength);
+            int outputLength = GetEncryptedPayloadLength(valueLength, settings.Algorithm, settings.IsDekRotated);
+            Span<byte> encrypted = workspace.GetTemporary(1, outputLength);
             EncryptPayload(encodedValue[..valueLength], dek, settings, workspace, encrypted[..outputLength]);
             GC.KeepAlive(dek);
 
             output.Append((byte)'"');
-            var encodedLength = Base64.GetMaxEncodedToUtf8Length(outputLength);
-            var encodeStatus = Base64.EncodeToUtf8(
+            int encodedLength = Base64.GetMaxEncodedToUtf8Length(outputLength);
+            OperationStatus encodeStatus = Base64.EncodeToUtf8(
                 encrypted[..outputLength],
                 output.GetSpan(encodedLength),
                 out _,
-                out var written);
+                out int written);
             if (encodeStatus != OperationStatus.Done)
             {
                 throw new SchemaRegistryRuleException($"Schema Registry rule '{context.Rule.Name}' failed to encode an encrypted JSON field.");
@@ -408,7 +408,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             return;
         }
 
-        var status = Base64.DecodeFromUtf8InPlace(encodedValue[..valueLength], out var encryptedLength);
+        OperationStatus status = Base64.DecodeFromUtf8InPlace(encodedValue[..valueLength], out int encryptedLength);
         if (status != OperationStatus.Done)
         {
             throw new SchemaRegistryRuleException(
@@ -419,15 +419,15 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         int? dekVersion = null;
         if (settings.IsDekRotated)
         {
-            var versioned = ExtractVersionPrefix(ciphertext, context.Rule.Name);
+            VersionedPayload versioned = ExtractVersionPrefix(ciphertext, context.Rule.Name);
             dekVersion = versioned.DekVersion;
             ciphertext = versioned.Ciphertext;
         }
 
-        var readDek = GetReadDek(settings, dekVersion);
+        ResolvedDek readDek = GetReadDek(settings, dekVersion);
         ValidateKeyMaterial(readDek.KeyMaterial, readDek.Algorithm, context.Rule.Name);
-        var plaintextLength = GetPlaintextLength(ciphertext, readDek.Algorithm, context.Rule.Name);
-        var plaintext = workspace.GetTemporary(1, plaintextLength);
+        int plaintextLength = GetPlaintextLength(ciphertext, readDek.Algorithm, context.Rule.Name);
+        Span<byte> plaintext = workspace.GetTemporary(1, plaintextLength);
         DecryptPayload(ciphertext, readDek, workspace, plaintext[..plaintextLength], context.Rule.Name);
         GC.KeepAlive(readDek);
         WriteJsonString(ref output, plaintext[..plaintextLength]);
@@ -436,10 +436,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     private static void WriteJsonString(ref PooledBufferBuilder output, ReadOnlySpan<byte> value)
     {
         output.Append((byte)'"');
-        var copiedThrough = 0;
+        int copiedThrough = 0;
         Span<byte> unicodeEscape = stackalloc byte[6];
         "\\u00"u8.CopyTo(unicodeEscape);
-        for (var i = 0; i < value.Length; i++)
+        for (int i = 0; i < value.Length; i++)
         {
             ReadOnlySpan<byte> escape = value[i] switch
             {
@@ -495,11 +495,11 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     {
         var root = new JsonPathNode();
         List<JsonPathNode>? mutableTargets = mutableTags ? [] : null;
-        var matched = false;
-        foreach (var (path, tags) in metadata.Tags!)
+        bool matched = false;
+        foreach ((string path, IReadOnlySet<string> tags) in metadata.Tags!)
         {
-            var applies = false;
-            foreach (var tag in tags)
+            bool applies = false;
+            foreach (string tag in tags)
             {
                 if (rule.Tags!.Contains(tag))
                 {
@@ -513,7 +513,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 continue;
             }
 
-            var target = AddJsonPath(root, path, rule.Name);
+            JsonPathNode target = AddJsonPath(root, path, rule.Name);
             if (mutableTags)
             {
                 target.IsTarget = applies;
@@ -546,13 +546,13 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             throw InvalidJsonPath(ruleName, path);
         }
 
-        var node = root;
-        var offset = 1;
+        JsonPathNode node = root;
+        int offset = 1;
         while (offset < path.Length)
         {
             if (path[offset] == '.')
             {
-                var start = ++offset;
+                int start = ++offset;
                 while (offset < path.Length && path[offset] is not ('.' or '['))
                 {
                     offset++;
@@ -569,14 +569,14 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
             if (path[offset] == '[')
             {
-                var start = ++offset;
+                int start = ++offset;
                 while (offset < path.Length && char.IsAsciiDigit(path[offset]))
                 {
                     offset++;
                 }
 
                 if (offset == start || offset >= path.Length || path[offset] != ']' ||
-                    !int.TryParse(path.AsSpan(start, offset - start), NumberStyles.None, CultureInfo.InvariantCulture, out var index))
+                    !int.TryParse(path.AsSpan(start, offset - start), NumberStyles.None, CultureInfo.InvariantCulture, out int index))
                 {
                     throw InvalidJsonPath(ruleName, path);
                 }
@@ -622,7 +622,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     {
         if (tags is HashSet<string> hashSet)
         {
-            foreach (var tag in hashSet)
+            foreach (string tag in hashSet)
             {
                 if (ruleTags.Contains(tag))
                 {
@@ -635,7 +635,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         if (ruleTags is not HashSet<string> ruleHashSet)
         {
-            foreach (var tag in tags)
+            foreach (string tag in tags)
             {
                 if (ruleTags.Contains(tag))
                 {
@@ -646,7 +646,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             return false;
         }
 
-        foreach (var tag in ruleHashSet)
+        foreach (string tag in ruleHashSet)
         {
             if (tags.Contains(tag))
             {
@@ -667,7 +667,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         var key = new WriteDekCacheKey(settings.KekName, settings.Subject, settings.Algorithm);
         while (true)
         {
-            if (!_writeDeks.TryGetValue(key, out var entry))
+            if (!_writeDeks.TryGetValue(key, out DekCacheEntry? entry))
             {
                 entry = _writeDeks.GetOrAdd(
                     key,
@@ -684,7 +684,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
             try
             {
-                if (entry.TryGetValue(out var dek))
+                if (entry.TryGetValue(out ResolvedDek dek))
                 {
                     if (!IsExpired(settings, dek))
                     {
@@ -707,7 +707,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         var key = new ReadDekCacheKey(settings.KekName, settings.Subject, settings.Algorithm, version);
         while (true)
         {
-            if (!_readDeks.TryGetValue(key, out var entry))
+            if (!_readDeks.TryGetValue(key, out DekCacheEntry? entry))
             {
                 entry = _readDeks.GetOrAdd(
                     key,
@@ -724,7 +724,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
             try
             {
-                if (entry.TryGetValue(out var dek))
+                if (entry.TryGetValue(out ResolvedDek dek))
                 {
                     return dek;
                 }
@@ -757,7 +757,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             order.Enqueue((key, entry));
             while (order.Count > DekCacheCapacity)
             {
-                var evicted = order.Dequeue();
+                (TKey Key, DekCacheEntry Entry) evicted = order.Dequeue();
                 RemoveCachedDek(cache, evicted.Key, evicted.Entry);
             }
         }
@@ -765,7 +765,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private ResolvedDek ResolveWriteDek(EncryptionSettings settings)
     {
-        var kek = ResolveWriteKek(settings);
+        Kek kek = ResolveWriteKek(settings);
         Dek? existing = null;
         try
         {
@@ -788,7 +788,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         if (!kek.Shared)
         {
             rawKey = RandomNumberGenerator.GetBytes(GetKeyLength(settings.Algorithm));
-            var keyMaterial = CreateTinkKeyMaterial(settings.Algorithm, rawKey);
+            byte[] keyMaterial = CreateTinkKeyMaterial(settings.Algorithm, rawKey);
             encryptedKeyMaterial = Convert.ToBase64String(WaitFor(
                 _kmsProviders.WrapKeyAsync(keyMaterial, ToKeyReference(kek))));
         }
@@ -817,7 +817,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 CryptographicOperations.ZeroMemory(rawKey);
             }
 
-            var winner = version is { } dekVersion
+            Dek winner = version is { } dekVersion
                 ? WaitFor(_schemaRegistryClient.GetDekAsync(
                     settings.KekName,
                     settings.Subject,
@@ -834,8 +834,8 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private ResolvedDek ResolveReadDek(EncryptionSettings settings, int? version)
     {
-        var kek = WaitFor(_schemaRegistryClient.GetKekAsync(settings.KekName, deleted: true));
-        var dek = version is { } dekVersion
+        Kek kek = WaitFor(_schemaRegistryClient.GetKekAsync(settings.KekName, deleted: true));
+        Dek dek = version is { } dekVersion
             ? WaitFor(_schemaRegistryClient.GetDekAsync(
                 settings.KekName,
                 settings.Subject,
@@ -858,7 +858,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         string ruleName,
         DekAlgorithm fallbackAlgorithm)
     {
-        var algorithm = dek.Algorithm == DekAlgorithm.Unknown ? fallbackAlgorithm : dek.Algorithm;
+        DekAlgorithm algorithm = dek.Algorithm == DekAlgorithm.Unknown ? fallbackAlgorithm : dek.Algorithm;
         if (!string.IsNullOrWhiteSpace(dek.KeyMaterial))
         {
             return new ResolvedDek(
@@ -877,9 +877,9 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 $"Schema Registry DEK for subject '{subject}' has no key material.");
         }
 
-        var encryptedKeyMaterial = DecodeBase64(dek.EncryptedKeyMaterial, "encrypted DEK key material", ruleName);
-        var keyMaterial = WaitFor(_kmsProviders.UnwrapKeyAsync(encryptedKeyMaterial, ToKeyReference(kek)));
-        var rawKey = NormalizeKeyMaterial(keyMaterial, algorithm, ruleName);
+        byte[] encryptedKeyMaterial = DecodeBase64(dek.EncryptedKeyMaterial, "encrypted DEK key material", ruleName);
+        byte[] keyMaterial = WaitFor(_kmsProviders.UnwrapKeyAsync(encryptedKeyMaterial, ToKeyReference(kek)));
+        byte[] rawKey = NormalizeKeyMaterial(keyMaterial, algorithm, ruleName);
         return new ResolvedDek(algorithm, dek.Version, rawKey, dek.Timestamp);
     }
 
@@ -922,8 +922,8 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private EncryptionSettings GetSettings(SchemaRegistryRuleHandlerContext context)
     {
-        var rule = context.Rule;
-        var subject = ResolveSubject(context, rule);
+        SchemaRule rule = context.Rule;
+        string subject = ResolveSubject(context, rule);
         if (context.PayloadContext.Schema?.RuleSet?.HasFixedRuleCollections != true)
         {
             return _settings
@@ -939,16 +939,16 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         string subject,
         bool cacheKmsProps = true)
     {
-        if (!TryGetParameter(rule, KekNameParameter, out var kekName))
+        if (!TryGetParameter(rule, KekNameParameter, out string kekName))
         {
             throw new SchemaRegistryRuleException(
                 $"Schema Registry rule '{rule.Name}' is missing required parameter '{KekNameParameter}'.");
         }
 
-        var algorithm = ResolveAlgorithm(rule);
-        var dekExpiryDays = ResolveDekExpiryDays(rule);
-        TryGetParameter(rule, KmsTypeParameter, out var kmsType);
-        TryGetParameter(rule, KmsKeyIdParameter, out var kmsKeyId);
+        DekAlgorithm algorithm = ResolveAlgorithm(rule);
+        int dekExpiryDays = ResolveDekExpiryDays(rule);
+        TryGetParameter(rule, KmsTypeParameter, out string kmsType);
+        TryGetParameter(rule, KmsKeyIdParameter, out string kmsKeyId);
 
         return new EncryptionSettings(
             kekName,
@@ -964,7 +964,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private static string ResolveSubject(SchemaRegistryRuleHandlerContext context, SchemaRule rule)
     {
-        if (TryGetParameter(rule, DekSubjectParameter, out var subject))
+        if (TryGetParameter(rule, DekSubjectParameter, out string subject))
         {
             return subject;
         }
@@ -985,13 +985,13 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private static DekAlgorithm ResolveAlgorithm(SchemaRule rule)
     {
-        if (TryGetParameter(rule, DekAlgorithmParameter, out var algorithm))
+        if (TryGetParameter(rule, DekAlgorithmParameter, out string algorithm))
         {
             return ParseDekAlgorithmParameter(algorithm, rule.Name);
         }
 
-        if (TryGetParameter(rule, DeterministicParameter, out var deterministic) &&
-            bool.TryParse(deterministic, out var deterministicValue) &&
+        if (TryGetParameter(rule, DeterministicParameter, out string deterministic) &&
+            bool.TryParse(deterministic, out bool deterministicValue) &&
             deterministicValue)
         {
             return DekAlgorithm.Aes256Siv;
@@ -1002,12 +1002,12 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private static int ResolveDekExpiryDays(SchemaRule rule)
     {
-        if (!TryGetParameter(rule, DekExpiryDaysParameter, out var expiryDays))
+        if (!TryGetParameter(rule, DekExpiryDaysParameter, out string expiryDays))
         {
             return 0;
         }
 
-        if (!int.TryParse(expiryDays, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value < 0)
+        if (!int.TryParse(expiryDays, NumberStyles.None, CultureInfo.InvariantCulture, out int value) || value < 0)
         {
             throw new SchemaRegistryRuleException(
                 $"Schema Registry rule '{rule.Name}' has invalid '{DekExpiryDaysParameter}' value '{expiryDays}'.");
@@ -1024,7 +1024,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         }
 
         Dictionary<string, string>? props = null;
-        foreach (var (key, value) in rule.Parameters)
+        foreach ((string key, string value) in rule.Parameters)
         {
             if (!key.StartsWith(KmsPropsPrefix, StringComparison.Ordinal) || string.IsNullOrEmpty(value))
             {
@@ -1041,7 +1041,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     private static bool TryGetParameter(SchemaRule rule, string name, out string value)
     {
         if (rule.Parameters is not null &&
-            rule.Parameters.TryGetValue(name, out var parameterValue) &&
+            rule.Parameters.TryGetValue(name, out string? parameterValue) &&
             !string.IsNullOrWhiteSpace(parameterValue))
         {
             value = parameterValue;
@@ -1082,7 +1082,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private static void ValidateKeyMaterial(byte[] keyMaterial, DekAlgorithm algorithm, string ruleName)
     {
-        var expectedLength = GetKeyLength(algorithm);
+        int expectedLength = GetKeyLength(algorithm);
         if (keyMaterial.Length != expectedLength)
         {
             throw new SchemaRegistryRuleException(
@@ -1092,13 +1092,13 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private static byte[] CreateTinkKeyMaterial(DekAlgorithm algorithm, ReadOnlySpan<byte> rawKey)
     {
-        var expectedLength = GetKeyLength(algorithm);
+        int expectedLength = GetKeyLength(algorithm);
         if (rawKey.Length != expectedLength)
         {
             throw new SchemaRegistryRuleException("Unsupported DEK algorithm.");
         }
 
-        var keyMaterial = new byte[2 + rawKey.Length];
+        byte[] keyMaterial = new byte[2 + rawKey.Length];
         keyMaterial[0] = 0x12;
         keyMaterial[1] = checked((byte)rawKey.Length);
         rawKey.CopyTo(keyMaterial.AsSpan(2));
@@ -1107,13 +1107,13 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private static byte[] NormalizeKeyMaterial(byte[] keyMaterial, DekAlgorithm algorithm, string ruleName)
     {
-        var expectedLength = GetKeyLength(algorithm);
+        int expectedLength = GetKeyLength(algorithm);
         if (keyMaterial.Length == expectedLength)
         {
             return keyMaterial;
         }
 
-        if (TryReadTinkKeyValue(keyMaterial, expectedLength, out var rawKey))
+        if (TryReadTinkKeyValue(keyMaterial, expectedLength, out byte[] rawKey))
         {
             return rawKey;
         }
@@ -1124,19 +1124,19 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private static bool TryReadTinkKeyValue(ReadOnlySpan<byte> keyMaterial, int expectedLength, out byte[] rawKey)
     {
-        var offset = 0;
+        int offset = 0;
         while (offset < keyMaterial.Length)
         {
-            if (!TryReadVarInt(keyMaterial, ref offset, out var tag))
+            if (!TryReadVarInt(keyMaterial, ref offset, out ulong tag))
             {
                 break;
             }
 
-            var fieldNumber = (int)(tag >> 3);
-            var wireType = (int)(tag & 0x07);
+            int fieldNumber = (int)(tag >> 3);
+            int wireType = (int)(tag & 0x07);
             if (fieldNumber == 2 && wireType == 2)
             {
-                if (!TryReadVarInt(keyMaterial, ref offset, out var length) ||
+                if (!TryReadVarInt(keyMaterial, ref offset, out ulong length) ||
                     length != (ulong)expectedLength ||
                     keyMaterial.Length - offset < (int)length)
                 {
@@ -1167,7 +1167,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 offset += sizeof(ulong);
                 return offset <= data.Length;
             case 2:
-                if (!TryReadVarInt(data, ref offset, out var length) || length > int.MaxValue)
+                if (!TryReadVarInt(data, ref offset, out ulong length) || length > int.MaxValue)
                 {
                     return false;
                 }
@@ -1185,10 +1185,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     private static bool TryReadVarInt(ReadOnlySpan<byte> data, ref int offset, out ulong value)
     {
         value = 0;
-        var shift = 0;
+        int shift = 0;
         while (offset < data.Length && shift < 64)
         {
-            var current = data[offset++];
+            byte current = data[offset++];
             value |= (ulong)(current & 0x7F) << shift;
             if ((current & 0x80) == 0)
             {
@@ -1239,7 +1239,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         CsfleWorkspace workspace,
         Span<byte> destination)
     {
-        var offset = 0;
+        int offset = 0;
         if (settings.IsDekRotated)
         {
             destination[0] = VersionPrefixMagic;
@@ -1249,17 +1249,17 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         if (settings.Algorithm == DekAlgorithm.Aes256Siv)
         {
-            var siv = destination.Slice(offset, AesSivLength);
-            var ciphertext = destination[(offset + AesSivLength)..];
-            var ciphers = workspace.GetSivCiphers(dek.KeyMaterial);
+            Span<byte> siv = destination.Slice(offset, AesSivLength);
+            Span<byte> ciphertext = destination[(offset + AesSivLength)..];
+            SivCiphers ciphers = workspace.GetSivCiphers(dek.KeyMaterial);
             ComputeSiv(ciphers, plaintext, siv);
             AesCtrCrypt(ciphers.Encryption, siv, plaintext, ciphertext);
             return;
         }
 
-        var nonce = destination.Slice(offset, AesGcmNonceLength);
-        var encrypted = destination.Slice(offset + AesGcmNonceLength, plaintext.Length);
-        var tag = destination[^AesGcmTagLength..];
+        Span<byte> nonce = destination.Slice(offset, AesGcmNonceLength);
+        Span<byte> encrypted = destination.Slice(offset + AesGcmNonceLength, plaintext.Length);
+        Span<byte> tag = destination[^AesGcmTagLength..];
         RandomNumberGenerator.Fill(nonce);
         EncryptAesGcm(workspace.GetGcmCipher(dek.KeyMaterial), nonce, plaintext, encrypted, tag);
     }
@@ -1272,7 +1272,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 $"Schema Registry rule '{ruleName}' expected a CSFLE DEK version prefix.");
         }
 
-        var version = BinaryPrimitives.ReadInt32BigEndian(payload[1..VersionPrefixLength]);
+        int version = BinaryPrimitives.ReadInt32BigEndian(payload[1..VersionPrefixLength]);
         return new VersionedPayload(version, payload[VersionPrefixLength..]);
     }
 
@@ -1281,7 +1281,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         DekAlgorithm algorithm,
         string ruleName)
     {
-        var overhead = algorithm switch
+        int overhead = algorithm switch
         {
             DekAlgorithm.Aes128Gcm or DekAlgorithm.Aes256Gcm => AesGcmNonceLength + AesGcmTagLength,
             DekAlgorithm.Aes256Siv => AesSivLength,
@@ -1307,15 +1307,15 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         {
             if (dek.Algorithm == DekAlgorithm.Aes256Siv)
             {
-                var siv = payload[..AesSivLength];
-                var ciphers = workspace.GetSivCiphers(dek.KeyMaterial);
+                ReadOnlySpan<byte> siv = payload[..AesSivLength];
+                SivCiphers ciphers = workspace.GetSivCiphers(dek.KeyMaterial);
                 AesCtrCrypt(ciphers.Encryption, siv, payload[AesSivLength..], destination);
                 Span<byte> expectedSiv = stackalloc byte[AesSivLength];
                 Span<byte> legacySiv = stackalloc byte[AesSivLength];
                 // Authenticate both constructions using a shared CMAC prefix. Legacy reads
                 // must not require a second pass over large messages after correcting writes.
                 ComputeSiv(ciphers, destination, expectedSiv, legacySiv);
-                var valid = CryptographicOperations.FixedTimeEquals(expectedSiv, siv)
+                bool valid = CryptographicOperations.FixedTimeEquals(expectedSiv, siv)
                     | CryptographicOperations.FixedTimeEquals(legacySiv, siv);
                 if (!valid)
                 {
@@ -1393,13 +1393,13 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         Span<byte> output)
     {
         Span<byte> keyStream = stackalloc byte[16];
-        var offset = 0;
+        int offset = 0;
         while (offset < input.Length)
         {
             IncrementCounter32(counter);
             cipher.EncryptBlock(counter, keyStream);
-            var count = Math.Min(16, input.Length - offset);
-            for (var i = 0; i < count; i++)
+            int count = Math.Min(16, input.Length - offset);
+            for (int i = 0; i < count; i++)
             {
                 output[offset + i] = (byte)(input[offset + i] ^ keyStream[i]);
             }
@@ -1412,7 +1412,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
     {
         UInt128 state = 0;
         Span<byte> block = stackalloc byte[16];
-        var offset = 0;
+        int offset = 0;
         while (ciphertext.Length - offset >= 16)
         {
             state ^= BinaryPrimitives.ReadUInt128BigEndian(ciphertext.Slice(offset, 16));
@@ -1437,7 +1437,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private static void IncrementCounter32(Span<byte> counter)
     {
-        var value = BinaryPrimitives.ReadUInt32BigEndian(counter[12..]);
+        uint value = BinaryPrimitives.ReadUInt32BigEndian(counter[12..]);
         BinaryPrimitives.WriteUInt32BigEndian(counter[12..], unchecked(value + 1));
     }
 
@@ -1486,11 +1486,11 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         // The two S2V constructions differ only in their final 16 plaintext bytes.
         // Process their common prefix once, then finish at most two blocks per tag.
-        var commonBlockCount = Math.Max(0, (message.Length - 16) / 16);
+        int commonBlockCount = Math.Max(0, (message.Length - 16) / 16);
         Span<byte> state = stackalloc byte[16];
         state.Clear();
         Span<byte> block = stackalloc byte[16];
-        for (var index = 0; index < commonBlockCount; index++)
+        for (int index = 0; index < commonBlockCount; index++)
         {
             message.Slice(index * 16, 16).CopyTo(block);
             XorInPlace(block, state);
@@ -1514,11 +1514,11 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         ReadOnlySpan<byte> k2,
         Span<byte> destination)
     {
-        var blockCount = Math.Max(1, (message.Length + 15) / 16);
+        int blockCount = Math.Max(1, (message.Length + 15) / 16);
         Span<byte> state = stackalloc byte[16];
         prefixState.CopyTo(state);
         Span<byte> block = stackalloc byte[16];
-        for (var index = startBlock; index < blockCount - 1; index++)
+        for (int index = startBlock; index < blockCount - 1; index++)
         {
             message.Slice(index * 16, 16).CopyTo(block);
             XorSivTail(block, index * 16, message.Length, xorLast16);
@@ -1527,8 +1527,8 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         }
 
         block.Clear();
-        var lastOffset = (blockCount - 1) * 16;
-        var remaining = message.Length - lastOffset;
+        int lastOffset = (blockCount - 1) * 16;
+        int remaining = message.Length - lastOffset;
         if (remaining > 0)
         {
             message.Slice(lastOffset, remaining).CopyTo(block);
@@ -1560,10 +1560,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             return;
         }
 
-        var xorStart = messageLength - AesSivLength;
-        var start = Math.Max(blockOffset, xorStart);
-        var end = Math.Min(blockOffset + block.Length, messageLength);
-        for (var position = start; position < end; position++)
+        int xorStart = messageLength - AesSivLength;
+        int start = Math.Max(blockOffset, xorStart);
+        int end = Math.Min(blockOffset + block.Length, messageLength);
+        for (int position = start; position < end; position++)
         {
             block[position - blockOffset] ^= xorLast16[position - xorStart];
         }
@@ -1582,12 +1582,12 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         Span<byte> keyStream = stackalloc byte[16];
 
-        var offset = 0;
+        int offset = 0;
         while (offset < input.Length)
         {
             cipher.EncryptBlock(counter, keyStream);
-            var count = Math.Min(16, input.Length - offset);
-            for (var i = 0; i < count; i++)
+            int count = Math.Min(16, input.Length - offset);
+            for (int i = 0; i < count; i++)
             {
                 output[offset + i] = (byte)(input[offset + i] ^ keyStream[i]);
             }
@@ -1599,7 +1599,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private static void IncrementCounter(Span<byte> counter)
     {
-        for (var i = counter.Length - 1; i >= 0; i--)
+        for (int i = counter.Length - 1; i >= 0; i--)
         {
             counter[i]++;
             if (counter[i] != 0)
@@ -1611,10 +1611,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private static void DoubleBlock(Span<byte> block)
     {
-        var carry = 0;
-        for (var i = block.Length - 1; i >= 0; i--)
+        int carry = 0;
+        for (int i = block.Length - 1; i >= 0; i--)
         {
-            var nextCarry = (block[i] & 0x80) != 0 ? 1 : 0;
+            int nextCarry = (block[i] & 0x80) != 0 ? 1 : 0;
             block[i] = (byte)((block[i] << 1) | carry);
             carry = nextCarry;
         }
@@ -1627,7 +1627,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
     private static void XorInPlace(Span<byte> target, ReadOnlySpan<byte> value)
     {
-        for (var i = 0; i < target.Length; i++)
+        for (int i = 0; i < target.Length; i++)
         {
             target[i] ^= value[i];
         }
@@ -1650,7 +1650,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             return false;
         }
 
-        var ageMillis = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - timestamp.Value;
+        long ageMillis = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - timestamp.Value;
         return ageMillis >= 0 && ageMillis / MillisInDay >= settings.DekExpiryDays;
     }
 
@@ -1742,7 +1742,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         public bool TryGetValue(out ResolvedDek value)
         {
-            var lazy = _value;
+            Lazy<ResolvedDek>? lazy = _value;
             if (lazy is null)
             {
                 value = null!;
@@ -1810,7 +1810,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 return true;
             }
 
-            for (var i = 0; i < mutableTargets.Length; i++)
+            for (int i = 0; i < mutableTargets.Length; i++)
             {
                 if (mutableTargets[i].RefreshMutableTarget(rule, mutableMetadata!))
                 {
@@ -1844,8 +1844,8 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         {
             if (_rule.Parameters is Dictionary<string, string> parameters)
             {
-                var version = Volatile.Read(ref GetRuleParameterVersion(parameters));
-                if (_mutableSettings.TryGetValue(subject, out var versionedCached)
+                int version = Volatile.Read(ref GetRuleParameterVersion(parameters));
+                if (_mutableSettings.TryGetValue(subject, out MutableRuleSettings versionedCached)
                     && versionedCached.Version == version
                     && versionedCached.Snapshot.Matches(parameters))
                 {
@@ -1853,19 +1853,19 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 }
 
                 var versionedSnapshot = RuleParameterSnapshot.Create(_rule);
-                var versionedSettings = ResolveSettings(_rule, subject, cacheKmsProps: false);
+                EncryptionSettings versionedSettings = ResolveSettings(_rule, subject, cacheKmsProps: false);
                 _mutableSettings[subject] = new MutableRuleSettings(version, versionedSnapshot, versionedSettings);
                 return versionedSettings;
             }
 
             var snapshot = RuleParameterSnapshot.Create(_rule);
-            if (_mutableSettings.TryGetValue(subject, out var cached)
+            if (_mutableSettings.TryGetValue(subject, out MutableRuleSettings cached)
                 && cached.Snapshot == snapshot)
             {
                 return cached.Settings;
             }
 
-            var settings = ResolveSettings(_rule, subject, cacheKmsProps: false);
+            EncryptionSettings settings = ResolveSettings(_rule, subject, cacheKmsProps: false);
             _mutableSettings[subject] = new MutableRuleSettings(-1, snapshot, settings);
             return settings;
         }
@@ -1912,7 +1912,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         private static string? GetParameter(SchemaRule rule, string name)
         {
-            return rule.Parameters is { } parameters && parameters.TryGetValue(name, out var value)
+            return rule.Parameters is { } parameters && parameters.TryGetValue(name, out string? value)
                 ? value
                 : null;
         }
@@ -1922,7 +1922,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             string name,
             string? expected)
         {
-            if (!parameters.TryGetValue(name, out var current))
+            if (!parameters.TryGetValue(name, out string? current))
             {
                 return expected is null;
             }
@@ -2004,7 +2004,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         private bool IsCurrent()
         {
-            var tags = _metadata.Tags!;
+            IReadOnlyDictionary<string, IReadOnlySet<string>> tags = _metadata.Tags!;
             if (tags.Count != _metadataCount)
             {
                 return false;
@@ -2026,7 +2026,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         private void CaptureVersions()
         {
-            var tags = _metadata.Tags!;
+            IReadOnlyDictionary<string, IReadOnlySet<string>> tags = _metadata.Tags!;
             _metadataCount = tags.Count;
             switch (tags)
             {
@@ -2059,7 +2059,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         {
             try
             {
-                var version = _sortedMetadataVersion;
+                SortedDictionary<string, IReadOnlySet<string>>.Enumerator version = _sortedMetadataVersion;
                 return !version.MoveNext();
             }
             catch (InvalidOperationException)
@@ -2114,20 +2114,20 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             SchemaRule rule,
             IReadOnlyDictionary<string, IReadOnlySet<string>> metadata)
         {
-            if (!metadata.TryGetValue(MutablePath!, out var tags))
+            if (!metadata.TryGetValue(MutablePath!, out IReadOnlySet<string>? tags))
             {
                 IsTarget = false;
                 return false;
             }
 
-            var tagsChanged = !ReferenceEquals(tags, MutableTags);
+            bool tagsChanged = !ReferenceEquals(tags, MutableTags);
             if (tagsChanged)
             {
                 MutableTags = tags;
             }
 
-            var tagsVersion = GetSetVersion(tags);
-            var ruleTagsVersion = GetSetVersion(rule.Tags!);
+            int tagsVersion = GetSetVersion(tags);
+            int ruleTagsVersion = GetSetVersion(rule.Tags!);
             if (!tagsChanged
                 && tagsVersion == Volatile.Read(ref MutableTagsVersion)
                 && ruleTagsVersion == Volatile.Read(ref MutableRuleTagsVersion))
@@ -2143,10 +2143,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         public JsonPathNode GetOrAddProperty(string property)
         {
-            var utf8Name = Encoding.UTF8.GetBytes(property);
+            byte[] utf8Name = Encoding.UTF8.GetBytes(property);
             var hash = PathSegmentHash.Create(utf8Name);
             _properties ??= new Dictionary<PathSegmentHash, JsonPathNode>();
-            if (!_properties.TryGetValue(hash, out var node))
+            if (!_properties.TryGetValue(hash, out JsonPathNode? node))
             {
                 node = new JsonPathNode { PropertyName = utf8Name };
                 _properties.Add(hash, node);
@@ -2170,7 +2170,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         public JsonPathNode GetOrAddIndex(int index)
         {
             _indices ??= new Dictionary<int, JsonPathNode>();
-            if (!_indices.TryGetValue(index, out var node))
+            if (!_indices.TryGetValue(index, out JsonPathNode? node))
             {
                 node = new JsonPathNode();
                 _indices.Add(index, node);
@@ -2189,7 +2189,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             ReadOnlySpan<byte> propertyName;
             if (reader.ValueIsEscaped)
             {
-                var scratch = workspace.GetTemporary(0, reader.ValueSpan.Length);
+                Span<byte> scratch = workspace.GetTemporary(0, reader.ValueSpan.Length);
                 propertyName = scratch[..reader.CopyString(scratch)];
             }
             else
@@ -2197,7 +2197,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 propertyName = reader.ValueSpan;
             }
 
-            if (!_properties.TryGetValue(PathSegmentHash.Create(propertyName), out var node))
+            if (!_properties.TryGetValue(PathSegmentHash.Create(propertyName), out JsonPathNode? node))
             {
                 return null;
             }
@@ -2216,7 +2216,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         public JsonPathNode? FindIndex(int index)
         {
-            return _indices is not null && _indices.TryGetValue(index, out var node) ? node : null;
+            return _indices is not null && _indices.TryGetValue(index, out JsonPathNode? node) ? node : null;
         }
     }
 
@@ -2228,9 +2228,9 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             const ulong secondOffset = 7809847782465536322UL;
             const ulong firstPrime = 1099511628211UL;
             const ulong secondPrime = 14029467366897019727UL;
-            var first = firstOffset;
-            var second = secondOffset;
-            foreach (var current in value)
+            ulong first = firstOffset;
+            ulong second = secondOffset;
+            foreach (byte current in value)
             {
                 first = (first ^ current) * firstPrime;
                 second = (second ^ current) * secondPrime;
@@ -2254,12 +2254,12 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             Span<byte> zero = stackalloc byte[16];
             Span<byte> hashBytes = stackalloc byte[16];
             Cipher.EncryptBlock(zero, hashBytes);
-            var hash = BinaryPrimitives.ReadUInt128BigEndian(hashBytes);
-            for (var position = 0; position < NibbleCount; position++)
+            UInt128 hash = BinaryPrimitives.ReadUInt128BigEndian(hashBytes);
+            for (int position = 0; position < NibbleCount; position++)
             {
-                var shift = (NibbleCount - 1 - position) * 4;
-                var tableOffset = position * NibbleValues;
-                for (var value = 1; value < NibbleValues; value++)
+                int shift = (NibbleCount - 1 - position) * 4;
+                int tableOffset = position * NibbleValues;
+                for (int value = 1; value < NibbleValues; value++)
                 {
                     _multiplicationTable[tableOffset + value] = MultiplySlow((UInt128)value << shift, hash);
                 }
@@ -2276,10 +2276,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         public UInt128 Multiply(UInt128 value)
         {
             UInt128 result = 0;
-            for (var position = 0; position < NibbleCount; position++)
+            for (int position = 0; position < NibbleCount; position++)
             {
-                var shift = (NibbleCount - 1 - position) * 4;
-                var nibble = (int)((value >> shift) & 0x0F);
+                int shift = (NibbleCount - 1 - position) * 4;
+                int nibble = (int)((value >> shift) & 0x0F);
                 result ^= _multiplicationTable[(position * NibbleValues) + nibble];
             }
 
@@ -2298,10 +2298,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         private static UInt128 MultiplySlow(UInt128 value, UInt128 hash)
         {
-            var reduction = (UInt128)0xE1 << 120;
+            UInt128 reduction = (UInt128)0xE1 << 120;
             UInt128 result = 0;
-            var current = hash;
-            for (var bit = 127; bit >= 0; bit--)
+            UInt128 current = hash;
+            for (int bit = 127; bit >= 0; bit--)
             {
                 if (((value >> bit) & 1) != 0)
                 {
@@ -2370,10 +2370,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             int capacity,
             bool retainOversizedOutput = false)
         {
-            for (var attempt = 0; attempt < OutputBufferCount; attempt++)
+            for (int attempt = 0; attempt < OutputBufferCount; attempt++)
             {
-                var slot = (_nextOutput + attempt) % OutputBufferCount;
-                var buffer = _outputs[slot];
+                int slot = (_nextOutput + attempt) % OutputBufferCount;
+                byte[]? buffer = _outputs[slot];
                 if (buffer is not null && input.Overlaps(buffer))
                 {
                     continue;
@@ -2389,10 +2389,10 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         public Span<byte> GetTemporary(int slot, int length)
         {
-            var buffer = _temporaries[slot];
+            byte[]? buffer = _temporaries[slot];
             if (buffer is null || buffer.Length < length)
             {
-                var replacement = ArrayPool<byte>.Shared.Rent(Math.Max(1, length));
+                byte[] replacement = ArrayPool<byte>.Shared.Rent(Math.Max(1, length));
                 if (buffer is not null)
                 {
                     ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
@@ -2407,7 +2407,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         public GcmCipher GetGcmCipher(byte[] key)
         {
-            if (_gcmCiphers.TryGetValue(key, out var cipher))
+            if (_gcmCiphers.TryGetValue(key, out GcmCipher? cipher))
             {
                 return cipher;
             }
@@ -2424,7 +2424,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         public SivCiphers GetSivCiphers(byte[] key)
         {
-            if (!_sivCiphers.TryGetValue(key, out var ciphers))
+            if (!_sivCiphers.TryGetValue(key, out SivCiphers? ciphers))
             {
                 if (_sivCiphers.Count < CryptoFastCacheCapacity)
                 {
@@ -2447,9 +2447,9 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         public ReadOnlyMemory<byte> GetOutputMemory(int slot, int written, bool retainOversizedOutput)
         {
-            var buffer = _outputs[slot]!;
-            var memory = buffer.AsMemory(0, written);
-            var slotMask = 1 << slot;
+            byte[] buffer = _outputs[slot]!;
+            Memory<byte> memory = buffer.AsMemory(0, written);
+            int slotMask = 1 << slot;
             if (buffer.Length > MaxRetainedBufferSize)
             {
                 if (retainOversizedOutput)
@@ -2482,14 +2482,14 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void ReleaseOversizedOutputsSlow()
         {
-            for (var slot = 0; slot < _outputs.Length; slot++)
+            for (int slot = 0; slot < _outputs.Length; slot++)
             {
                 if ((_oversizedOutputMask & (1 << slot)) == 0)
                 {
                     continue;
                 }
 
-                var buffer = _outputs[slot]!;
+                byte[] buffer = _outputs[slot]!;
                 _outputs[slot] = null;
                 ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
             }
@@ -2505,13 +2505,13 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         private void EnsureOutputCapacity(int slot, int capacity, int written)
         {
-            var buffer = _outputs[slot];
+            byte[]? buffer = _outputs[slot];
             if (buffer is not null && buffer.Length >= capacity)
             {
                 return;
             }
 
-            var replacement = ArrayPool<byte>.Shared.Rent(Math.Max(1, capacity));
+            byte[] replacement = ArrayPool<byte>.Shared.Rent(Math.Max(1, capacity));
             if (buffer is not null)
             {
                 buffer.AsSpan(0, written).CopyTo(replacement);
@@ -2523,7 +2523,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
 
         private void ReleaseOversizedTemporary(int slot)
         {
-            var buffer = _temporaries[slot];
+            byte[]? buffer = _temporaries[slot];
             if (buffer is null || buffer.Length <= MaxRetainedBufferSize)
             {
                 return;

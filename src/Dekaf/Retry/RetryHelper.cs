@@ -85,7 +85,7 @@ internal static class RetryHelper
             return;
         }
 
-        for (var attempt = 0; ; attempt++)
+        for (int attempt = 0; ; attempt++)
         {
             try
             {
@@ -105,7 +105,7 @@ internal static class RetryHelper
                     await onRetry(cancellationToken).ConfigureAwait(false);
                 }
 
-                var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     retryBackoffMs,
                     retryBackoffMaxMs,
                     attempt + 1);
@@ -152,7 +152,7 @@ internal static class RetryHelper
                 cancellationToken).ConfigureAwait(false);
         }
 
-        for (var attempt = 0; ; attempt++)
+        for (int attempt = 0; ; attempt++)
         {
             try
             {
@@ -171,7 +171,7 @@ internal static class RetryHelper
                     await onRetry(cancellationToken).ConfigureAwait(false);
                 }
 
-                var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     retryBackoffMs,
                     retryBackoffMaxMs,
                     attempt + 1);
@@ -211,16 +211,16 @@ internal static class RetryHelper
         CancellationToken cancellationToken)
     {
         // A budget-less loop (the caller's token is the deadline) never reads the clock.
-        var startedAt = deadline.Budget == Timeout.InfiniteTimeSpan ? 0 : Stopwatch.GetTimestamp();
+        long startedAt = deadline.Budget == Timeout.InfiniteTimeSpan ? 0 : Stopwatch.GetTimestamp();
         Exception? lastFailure = null;
-        var recoveryOwed = false;
-        var brokerAnsweredRetries = 0;
+        bool recoveryOwed = false;
+        int brokerAnsweredRetries = 0;
 
         try
         {
-            for (var attempt = 0; ; attempt++)
+            for (int attempt = 0; ; attempt++)
             {
-                var recovering = false;
+                bool recovering = false;
                 try
                 {
                     if (recoveryOwed)
@@ -246,7 +246,7 @@ internal static class RetryHelper
 
                     lastFailure = ex;
 
-                    var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                    int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                         retryBackoffMs,
                         retryBackoffMaxMs,
                         attempt + 1);
@@ -300,7 +300,7 @@ internal static class RetryHelper
                 return;
             }
 
-            var elapsed = Stopwatch.GetElapsedTime(startedAt);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(startedAt);
             if (elapsed + TimeSpan.FromMilliseconds(delayMs) < deadline.Budget)
             {
                 return;
@@ -349,7 +349,7 @@ internal static class RetryHelper
     // not an error response that should spend the broker-answered retry count.
     private static bool HasTransportCause(Exception exception)
     {
-        for (var current = exception; current is not null; current = current.InnerException)
+        for (Exception? current = exception; current is not null; current = current.InnerException)
         {
             if (current is ObjectDisposedException
                 or ControllerUnavailableException
@@ -459,7 +459,7 @@ internal static class RetryHelper
 
         if (exception is AggregateException aggregateException)
         {
-            foreach (var innerException in aggregateException.InnerExceptions)
+            foreach (Exception innerException in aggregateException.InnerExceptions)
             {
                 if (IsRetriableRequestFailure(innerException))
                 {

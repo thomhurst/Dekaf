@@ -33,7 +33,7 @@ internal sealed class FetchedLeaderEpoch
 
     public void Record(long fetchOffset, int leaderEpoch)
     {
-        var version = _version;
+        int version = _version;
         Volatile.Write(ref _version, version + 1);
         Volatile.Write(ref _fetchOffset, fetchOffset);
         Volatile.Write(ref _leaderEpoch, leaderEpoch);
@@ -53,9 +53,9 @@ internal sealed class FetchedLeaderEpoch
     public bool TryResolve(long fetchOffset, out int leaderEpoch)
     {
         leaderEpoch = -1;
-        var version = Volatile.Read(ref _version);
-        var recordedOffset = Volatile.Read(ref _fetchOffset);
-        var recordedEpoch = Volatile.Read(ref _leaderEpoch);
+        int version = Volatile.Read(ref _version);
+        long recordedOffset = Volatile.Read(ref _fetchOffset);
+        int recordedEpoch = Volatile.Read(ref _leaderEpoch);
         if ((version & 1) != 0 || Volatile.Read(ref _version) != version)
         {
             return true;

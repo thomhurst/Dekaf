@@ -32,7 +32,7 @@ public sealed class DescribeConfigsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         IReadOnlyList<DescribeConfigsResult> results;
         results = reader.ReadCompactArray(
@@ -103,7 +103,7 @@ public sealed class DescribeConfigsResult
         string? errorMessage;
         errorMessage = reader.ReadCompactString();
 
-        var resourceType = reader.ReadInt8();
+        sbyte resourceType = reader.ReadInt8();
 
         string resourceName;
         resourceName = reader.ReadCompactString() ?? string.Empty;
@@ -213,15 +213,15 @@ public sealed class DescribeConfigsResourceResult
         string? value;
         value = reader.ReadCompactString();
 
-        var readOnly = reader.ReadBoolean();
+        bool readOnly = reader.ReadBoolean();
 
         // v0 has IsDefault; v1+ uses ConfigSource instead
-        var isDefault = version == 0 && reader.ReadBoolean();
+        bool isDefault = version == 0 && reader.ReadBoolean();
 
         sbyte configSource = -1;
         configSource = reader.ReadInt8();
 
-        var isSensitive = reader.ReadBoolean();
+        bool isSensitive = reader.ReadBoolean();
 
         IReadOnlyList<DescribeConfigsSynonym>? synonyms = null;
         synonyms = reader.ReadCompactArray(
@@ -289,7 +289,7 @@ public sealed class DescribeConfigsSynonym
         name = reader.ReadCompactString() ?? string.Empty;
         value = reader.ReadCompactString();
 
-        var source = reader.ReadInt8();
+        sbyte source = reader.ReadInt8();
 
         reader.SkipTaggedFields();
 

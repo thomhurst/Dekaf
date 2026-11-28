@@ -349,11 +349,11 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             throw new SchemaRegistryKmsException("Alibaba Cloud KMS wrap failed. Key material cannot be empty.");
         }
 
-        var operation = ResolveOperation(keyReference);
-        var client = _clients.GetOrAdd(operation.ClientConfiguration);
+        OperationConfiguration operation = ResolveOperation(keyReference);
+        Lazy<IAliCloudKmsClient> client = _clients.GetOrAdd(operation.ClientConfiguration);
         try
         {
-            var ciphertext = await client.Value
+            byte[] ciphertext = await client.Value
                 .EncryptAsync(operation.KeyId, keyMaterial, cancellationToken)
                 .ConfigureAwait(false);
             return RequireMaterial(ciphertext, "wrap");
@@ -400,11 +400,11 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
                 "Alibaba Cloud KMS unwrap failed. Encrypted key material cannot be empty.");
         }
 
-        var operation = ResolveOperation(keyReference);
-        var client = _clients.GetOrAdd(operation.ClientConfiguration);
+        OperationConfiguration operation = ResolveOperation(keyReference);
+        Lazy<IAliCloudKmsClient> client = _clients.GetOrAdd(operation.ClientConfiguration);
         try
         {
-            var plaintext = await client.Value
+            byte[] plaintext = await client.Value
                 .DecryptAsync(encryptedKeyMaterial, cancellationToken)
                 .ConfigureAwait(false);
             return RequireMaterial(plaintext, "unwrap");
@@ -447,10 +447,10 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
                 $"Alibaba Cloud KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.");
         }
 
-        var keyUriValue = keyReference.KmsKeyId;
+        string keyUriValue = keyReference.KmsKeyId;
         if (string.IsNullOrWhiteSpace(keyUriValue)
             || !keyUriValue.StartsWith(KeyUriPrefix, StringComparison.OrdinalIgnoreCase)
-            || !Uri.TryCreate(keyUriValue, UriKind.Absolute, out var keyUri)
+            || !Uri.TryCreate(keyUriValue, UriKind.Absolute, out Uri? keyUri)
             || !string.Equals(keyUri.Scheme, DefaultType, StringComparison.OrdinalIgnoreCase)
             || string.IsNullOrWhiteSpace(keyUri.Host)
             || keyUri.AbsolutePath.Length <= 1)
@@ -459,8 +459,8 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
                 "Alibaba Cloud KMS key identifier must use 'alicloud-kms://<region>/<key>'.");
         }
 
-        var regionId = keyUri.Host;
-        var keyId = Uri.UnescapeDataString(keyUri.AbsolutePath[1..]);
+        string regionId = keyUri.Host;
+        string keyId = Uri.UnescapeDataString(keyUri.AbsolutePath[1..]);
         if (string.IsNullOrWhiteSpace(keyId) || ContainsInvalidKeyCharacter(keyId))
         {
             throw new SchemaRegistryKmsException(
@@ -476,32 +476,32 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         string regionId,
         IReadOnlyDictionary<string, string>? properties)
     {
-        var accessKeyId = ResolveCredentialValue(
+        string? accessKeyId = ResolveCredentialValue(
             properties,
             AccessKeyIdProperty,
             LegacyAccessKeyIdProperty,
             _options.AccessKeyId,
             "ALIBABA_CLOUD_ACCESS_KEY_ID");
-        var accessKeySecret = ResolveCredentialValue(
+        string? accessKeySecret = ResolveCredentialValue(
             properties,
             AccessKeySecretProperty,
             LegacyAccessKeySecretProperty,
             _options.AccessKeySecret,
             "ALIBABA_CLOUD_ACCESS_KEY_SECRET");
-        var securityToken = ResolveCredentialValue(
+        string? securityToken = ResolveCredentialValue(
             properties,
             SecurityTokenProperty,
             LegacySecurityTokenProperty,
             _options.SecurityToken,
             "ALIBABA_CLOUD_SECURITY_TOKEN");
-        var roleArn = ResolveCredentialValue(
+        string? roleArn = ResolveCredentialValue(
             properties,
             RoleArnProperty,
             LegacyRoleArnProperty,
             _options.RoleArn,
             "ALICLOUD_KMS_ROLE_ARN",
             "ALIBABA_CLOUD_ROLE_ARN");
-        var roleSessionName = ResolveCredentialValue(
+        string? roleSessionName = ResolveCredentialValue(
             properties,
             RoleSessionNameProperty,
             LegacyRoleSessionNameProperty,
@@ -509,7 +509,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             "ALICLOUD_KMS_ROLE_SESSION_NAME",
             "ALIBABA_CLOUD_ROLE_SESSION_NAME");
 
-        var credentialType = ResolveCredentialType(properties, accessKeyId, accessKeySecret, securityToken, roleArn);
+        CredentialKind credentialType = ResolveCredentialType(properties, accessKeyId, accessKeySecret, securityToken, roleArn);
 
         if (credentialType != CredentialKind.Default
             && (accessKeyId is null) != (accessKeySecret is null))
@@ -563,11 +563,11 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             securityToken = null;
         }
 
-        var expiration = credentialType == CredentialKind.RamRoleArn
+        int? expiration = credentialType == CredentialKind.RamRoleArn
             ? ResolveRoleSessionExpiration(properties)
             : null;
 
-        var caFile = ResolveValue(
+        string? caFile = ResolveValue(
             properties,
             CaFileProperty,
             LegacyCaFileProperty,
@@ -606,7 +606,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
                 properties,
                 RoleSessionExpirationProperty,
                 LegacyRoleSessionExpirationProperty,
-                out var value))
+                out string value))
         {
             return ParseRoleSessionExpiration(value);
         }
@@ -629,7 +629,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
                 value,
                 System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture,
-                out var parsed))
+                out int parsed))
         {
             throw new SchemaRegistryKmsException(
                 $"Alibaba Cloud KMS property '{RoleSessionExpirationProperty}' must be an integer.");
@@ -651,7 +651,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         string? securityToken,
         string? roleArn)
     {
-        var configured = ResolveValue(
+        string? configured = ResolveValue(
             properties,
             CredentialTypeProperty,
             legacyPropertyName: null,
@@ -693,7 +693,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         string environmentVariable,
         string? alternateEnvironmentVariable = null)
     {
-        var value = ResolveValue(properties, propertyName, legacyPropertyName, optionValue);
+        string? value = ResolveValue(properties, propertyName, legacyPropertyName, optionValue);
         return value
             ?? Normalize(_environmentVariableReader(environmentVariable))
             ?? (alternateEnvironmentVariable is null
@@ -708,7 +708,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         string? optionValue,
         string? environmentVariable = null)
     {
-        return TryGetNonEmptyValue(properties, propertyName, legacyPropertyName, out var value)
+        return TryGetNonEmptyValue(properties, propertyName, legacyPropertyName, out string value)
             ? value
             : Normalize(optionValue)
                 ?? (environmentVariable is null
@@ -739,7 +739,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
         out string value)
     {
         if (properties is not null
-            && properties.TryGetValue(name, out var configured)
+            && properties.TryGetValue(name, out string? configured)
             && Normalize(configured) is { } normalized)
         {
             value = normalized;
@@ -764,7 +764,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
 
         try
         {
-            var content = File.ReadAllText(file);
+            string content = File.ReadAllText(file);
             if (string.IsNullOrWhiteSpace(content))
             {
                 throw new SchemaRegistryKmsException("Alibaba Cloud KMS CA file cannot be empty.");
@@ -787,7 +787,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
 
     private static bool ContainsInvalidKeyCharacter(string keyId)
     {
-        foreach (var character in keyId)
+        foreach (char character in keyId)
         {
             if (char.IsWhiteSpace(character) || char.IsControl(character))
             {
@@ -899,7 +899,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
 
         internal Lazy<IAliCloudKmsClient> GetOrAdd(ClientCacheKey configuration)
         {
-            if (_entries.TryGetValue(configuration, out var client))
+            if (_entries.TryGetValue(configuration, out Lazy<IAliCloudKmsClient>? client))
             {
                 return client;
             }
@@ -911,8 +911,8 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
                     return client;
                 }
 
-                var slot = GetInsertionSlot();
-                var evicted = _slots[slot];
+                int slot = GetInsertionSlot();
+                ClientCacheEntry? evicted = _slots[slot];
                 if (evicted is not null)
                 {
                     _entries.TryRemove(KeyValuePair.Create(evicted.Configuration, evicted.Client));
@@ -938,7 +938,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
                     return;
                 }
 
-                for (var slot = 0; slot < capacity; slot++)
+                for (int slot = 0; slot < capacity; slot++)
                 {
                     if (_slots[slot] is { } current && ReferenceEquals(current.Client, client))
                     {
@@ -953,9 +953,9 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
 
         private int GetInsertionSlot()
         {
-            for (var offset = 0; offset < capacity; offset++)
+            for (int offset = 0; offset < capacity; offset++)
             {
-                var slot = (_nextSlot + offset) % capacity;
+                int slot = (_nextSlot + offset) % capacity;
                 if (_slots[slot] is null)
                 {
                     return slot;

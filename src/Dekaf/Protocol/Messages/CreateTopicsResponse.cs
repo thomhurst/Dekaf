@@ -32,7 +32,7 @@ public sealed class CreateTopicsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         IReadOnlyList<CreateTopicsResponseTopic> topics;
         topics = reader.ReadCompactArray(
@@ -114,17 +114,17 @@ public sealed class CreateTopicsResponseTopic
 
     public static CreateTopicsResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = reader.ReadCompactString() ?? string.Empty;
+        string name = reader.ReadCompactString() ?? string.Empty;
 
-        var topicId = version >= 7 ? reader.ReadUuid() : Guid.Empty;
+        Guid topicId = version >= 7 ? reader.ReadUuid() : Guid.Empty;
 
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         string? errorMessage = null;
         errorMessage = reader.ReadCompactString();
 
-        var numPartitions = reader.ReadInt32();
-        var replicationFactor = reader.ReadInt16();
+        int numPartitions = reader.ReadInt32();
+        short replicationFactor = reader.ReadInt16();
 
         IReadOnlyList<CreateTopicsResponseConfig>? configs = null;
         configs = reader.ReadCompactArray(
@@ -195,13 +195,13 @@ public sealed class CreateTopicsResponseConfig
 
     public static CreateTopicsResponseConfig Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = reader.ReadCompactString() ?? string.Empty;
+        string name = reader.ReadCompactString() ?? string.Empty;
 
-        var value = reader.ReadCompactString();
+        string? value = reader.ReadCompactString();
 
-        var readOnly = reader.ReadBoolean();
-        var configSource = reader.ReadInt8();
-        var isSensitive = reader.ReadBoolean();
+        bool readOnly = reader.ReadBoolean();
+        sbyte configSource = reader.ReadInt8();
+        bool isSensitive = reader.ReadBoolean();
 
         reader.SkipTaggedFields();
 

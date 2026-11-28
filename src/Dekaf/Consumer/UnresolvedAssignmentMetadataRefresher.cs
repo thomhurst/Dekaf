@@ -151,7 +151,7 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
             generation = _refreshGeneration;
         }
 
-        var cancellationToken = _cts.Token;
+        CancellationToken cancellationToken = _cts.Token;
         try
         {
             await _metadataManager.RefreshMetadataAsync(cancellationToken).ConfigureAwait(false);
@@ -178,7 +178,7 @@ internal sealed partial class UnresolvedAssignmentMetadataRefresher
             _inFlight = false;
             if (generation == _generation)
             {
-                var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     _initialBackoffMs, _maxBackoffMs, ++_attempts);
                 _notBefore = Stopwatch.GetTimestamp() + (delayMs * Stopwatch.Frequency / 1000);
                 return;

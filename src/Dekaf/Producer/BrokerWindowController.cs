@@ -295,7 +295,7 @@ internal sealed class BrokerWindowController
 
         UpdateMinimumRtt(logicalBytes, rttTicks, nowTicks);
 
-        var controlledDelayTicks = Math.Max(0, sealToSendTicks)
+        long controlledDelayTicks = Math.Max(0, sealToSendTicks)
             + Math.Max(0, rttTicks - GetMinimumRtt(logicalBytes));
         _controlledDelayEwmaTicks = UpdateEwma(
             _controlledDelayEwmaTicks,
@@ -334,19 +334,19 @@ internal sealed class BrokerWindowController
             return CurrentDecision();
         }
 
-        var elapsedTicks = nowTicks - _epochStartedAt;
+        long elapsedTicks = nowTicks - _epochStartedAt;
         if (elapsedTicks < ControlIntervalTicks)
         {
             return CurrentDecision();
         }
 
-        var goodput = _epochBytes * (double)Stopwatch.Frequency / elapsedTicks;
+        double goodput = _epochBytes * (double)Stopwatch.Frequency / elapsedTicks;
         if (goodput > 0)
         {
             _maximumGoodputBytesPerSecond = Math.Max(_maximumGoodputBytesPerSecond, goodput);
         }
 
-        var generationQualified = _epochCurrentGenerationBytes > 0
+        bool generationQualified = _epochCurrentGenerationBytes > 0
             && _epochCurrentGenerationBytes >= _epochBytes / 2 + _epochBytes % 2;
         // The epoch's governed delay adds the admission-block wait scaled to the epoch's
         // load: the summed waits spread over one request quantum of traffic, i.e. the average
@@ -355,20 +355,20 @@ internal sealed class BrokerWindowController
         // rejected, while one that removes standing queue passes. A load-scaled sum, not the
         // epoch peak — a single outlier block swamped the paired delay comparison and vetoed
         // legitimate descents (run 29552281754, A-B-A REGRESSION).
-        var epochAdmissionDelayTicks = (double)_epochAdmissionWaitTicks
+        double epochAdmissionDelayTicks = (double)_epochAdmissionWaitTicks
             * _requestQuantumBytes
             / Math.Max(_epochBytes, _requestQuantumBytes);
         _admissionWaitEwmaTicks = UpdateEwma(_admissionWaitEwmaTicks, epochAdmissionDelayTicks);
-        var controlledDelayTicks = (generationQualified
+        double controlledDelayTicks = (generationQualified
             ? _epochCurrentGenerationDelayByteTicks / _epochCurrentGenerationBytes
             : _controlledDelayEwmaTicks) + epochAdmissionDelayTicks;
-        var admissionPressure = admissionBlockEvents != _lastAdmissionBlockEvents;
+        bool admissionPressure = admissionBlockEvents != _lastAdmissionBlockEvents;
         // Occupancy is a demand signal, not a floor. A floor would make the lower-window
         // treatment impossible to test; the 99% goodput guard below reverts a harmful probe
         // after the paired experiment instead.
-        var occupancyPressure = observedOutstandingBytes
+        bool occupancyPressure = observedOutstandingBytes
             >= _windowBytes - _windowBytes / 4;
-        var demand = admissionPressure || occupancyPressure || _epochLoaded;
+        bool demand = admissionPressure || occupancyPressure || _epochLoaded;
         if (_phase != BrokerWindowPhase.Steady && admissionPressure)
         {
             _probeSawAdmissionPressure = true;
@@ -411,7 +411,7 @@ internal sealed class BrokerWindowController
         // next doubling would only deepen it (run 29541359283: slow start reached the 3conn
         // optimistic window in ~1s with a 403ms delay EWMA). Ambient over-target delay with no
         // growth keeps doubling — a window-independent delay must not strangle the opening.
-        var governedDelay = GovernedDelayEwma;
+        double governedDelay = GovernedDelayEwma;
         if (_slowStartLastDelayEwmaTicks > 0
             && governedDelay > _targetDelayTicks
             && governedDelay > _slowStartLastDelayEwmaTicks * SlowStartDelayGrowthFactor)
@@ -421,7 +421,7 @@ internal sealed class BrokerWindowController
         }
 
         _slowStartLastDelayEwmaTicks = governedDelay;
-        var optimisticWindow = OptimisticWindowBytes;
+        long optimisticWindow = OptimisticWindowBytes;
         SetWindow(Math.Min(SaturatingMultiply(_windowBytes, 2), optimisticWindow));
         if (_windowBytes >= optimisticWindow)
         {
@@ -445,7 +445,7 @@ internal sealed class BrokerWindowController
             return CurrentDecision();
         }
 
-        var descentBias = DelayOverTarget;
+        bool descentBias = DelayOverTarget;
         if ((_probeDownNext || descentBias) && _windowBytes > ProbeFloorBytes(descentBias))
         {
             return StartDownProbe(descentBias);
@@ -459,7 +459,7 @@ internal sealed class BrokerWindowController
             return CurrentDecision();
         }
 
-        var requestedWindow = Math.Min(
+        long requestedWindow = Math.Min(
             _capBytes,
             Math.Max(
                 _windowBytes + _requestQuantumBytes,
@@ -479,10 +479,10 @@ internal sealed class BrokerWindowController
             && _windowBytes >= SaturatingMultiply(
                 _requestQuantumBytes,
                 MinimumAcceleratedDescentQuanta);
-        var multiplier = _probeUsedAcceleratedDescent
+        double multiplier = _probeUsedAcceleratedDescent
             ? LatencyBiasedDownProbeMultiplier
             : DownProbeMultiplier;
-        var requestedWindow = Math.Max(
+        long requestedWindow = Math.Max(
             ProbeFloorBytes(descentBias),
             (long)Math.Floor(_windowBytes * multiplier));
         return StartCapacityProbe(
@@ -546,15 +546,15 @@ internal sealed class BrokerWindowController
             return CompleteCapacityProbe(succeeded: false);
         }
 
-        var requiredEpochs = _probeStage == CapacityProbeStage.Baseline
+        int requiredEpochs = _probeStage == CapacityProbeStage.Baseline
             ? BaselineProbeEvaluationEpochs
             : OuterProbeEvaluationEpochs;
         if (!TryCompleteProbeEvaluation(
                 goodput,
                 controlledDelayTicks,
                 requiredEpochs,
-                out var averageGoodput,
-                out var averageControlledDelayTicks))
+                out double averageGoodput,
+                out double averageControlledDelayTicks))
         {
             return CurrentDecision();
         }
@@ -579,24 +579,24 @@ internal sealed class BrokerWindowController
             return CurrentDecision();
         }
 
-        var treatmentGoodput = (_probeTreatmentBeforeGoodput + averageGoodput) / 2;
-        var treatmentDelayTicks =
+        double treatmentGoodput = (_probeTreatmentBeforeGoodput + averageGoodput) / 2;
+        double treatmentDelayTicks =
             (_probeTreatmentBeforeDelayTicks + averageControlledDelayTicks) / 2;
-        var probingUp = _phase == BrokerWindowPhase.ProbeUp;
-        var delayLimit = Math.Max(
+        bool probingUp = _phase == BrokerWindowPhase.ProbeUp;
+        double delayLimit = Math.Max(
             _targetDelayTicks,
             _probeBaselineDelayTicks * DelayGrowthTolerance);
-        var goodputThreshold = probingUp
+        double goodputThreshold = probingUp
             ? _probeSawAdmissionPressure
                 ? BlockedUpProbeGoodputThreshold
                 : UpProbeGoodputThreshold
             : DownProbeGoodputThreshold;
-        var deepDescent = !probingUp
+        bool deepDescent = !probingUp
             && _probeCandidateWindow < QuantaFloorBytes(MinimumPipelineQuanta);
         // The governed delay includes the epoch's worst admission-block wait, so a descent
         // that only converts in-window queueing into blocked callers shows no delay gain and
         // fails deep descent, while growth that manufactures queueing trips the delay veto.
-        var succeeded = treatmentGoodput >= _probeBaselineGoodput * goodputThreshold
+        bool succeeded = treatmentGoodput >= _probeBaselineGoodput * goodputThreshold
             && (!probingUp || treatmentDelayTicks <= delayLimit)
             && (!deepDescent
                 || (_probeBaselineDelayTicks > _targetDelayTicks
@@ -612,7 +612,7 @@ internal sealed class BrokerWindowController
 
     private BrokerWindowDecision CompleteCapacityProbe(bool succeeded)
     {
-        var probingUp = _phase == BrokerWindowPhase.ProbeUp;
+        bool probingUp = _phase == BrokerWindowPhase.ProbeUp;
         if (succeeded)
         {
             CapacityProbeSuccessCount++;
@@ -703,9 +703,9 @@ internal sealed class BrokerWindowController
 
     private void UpdateMinimumRtt(long logicalBytes, long rttTicks, long nowTicks)
     {
-        var bucket = GetSizeBucket(logicalBytes);
-        var minimum = _minimumRttBySizeTicks[bucket];
-        var expired = nowTicks - _minimumRttTimestamps[bucket] >= MinimumRttRefreshTicks;
+        int bucket = GetSizeBucket(logicalBytes);
+        long minimum = _minimumRttBySizeTicks[bucket];
+        bool expired = nowTicks - _minimumRttTimestamps[bucket] >= MinimumRttRefreshTicks;
         if (minimum == 0 || rttTicks < minimum || expired)
         {
             _minimumRttBySizeTicks[bucket] = rttTicks;
@@ -718,16 +718,16 @@ internal sealed class BrokerWindowController
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private long GetMinimumRtt(long logicalBytes)
     {
-        var bucketMinimum = _minimumRttBySizeTicks[GetSizeBucket(logicalBytes)];
+        long bucketMinimum = _minimumRttBySizeTicks[GetSizeBucket(logicalBytes)];
         return bucketMinimum != 0 ? bucketMinimum : _minimumRttTicks;
     }
 
     private long GetGlobalMinimumRtt()
     {
-        var minimum = long.MaxValue;
-        for (var i = 0; i < _minimumRttBySizeTicks.Length; i++)
+        long minimum = long.MaxValue;
+        for (int i = 0; i < _minimumRttBySizeTicks.Length; i++)
         {
-            var value = _minimumRttBySizeTicks[i];
+            long value = _minimumRttBySizeTicks[i];
             if (value > 0)
             {
                 minimum = Math.Min(minimum, value);
@@ -749,7 +749,7 @@ internal sealed class BrokerWindowController
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void SetWindow(long requestedBytes)
     {
-        var next = NormalizeWindow(requestedBytes);
+        long next = NormalizeWindow(requestedBytes);
         if (next == _windowBytes)
         {
             return;
@@ -762,8 +762,8 @@ internal sealed class BrokerWindowController
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private long NormalizeWindow(long requestedBytes)
     {
-        var minimum = MinimumWindowBytes;
-        var next = Math.Clamp(requestedBytes, minimum, _capBytes);
+        long minimum = MinimumWindowBytes;
+        long next = Math.Clamp(requestedBytes, minimum, _capBytes);
         if (next > minimum && _requestQuantumBytes > 1)
         {
             next = next / _requestQuantumBytes * _requestQuantumBytes;

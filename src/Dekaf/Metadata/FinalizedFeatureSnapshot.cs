@@ -41,7 +41,7 @@ internal sealed class FinalizedFeatureSnapshot
             StringComparer.Ordinal);
         if (features is not null)
         {
-            foreach (var feature in features)
+            foreach (FinalizedFeature feature in features)
             {
                 var level = new FeatureLevel(feature.MinVersionLevel, feature.MaxVersionLevel);
                 if (!featureMap.TryAdd(feature.Name, level)
@@ -59,7 +59,7 @@ internal sealed class FinalizedFeatureSnapshot
 
     public FinalizedFeatureStatus GetFeatureStatus(string featureName, out short maxVersionLevel)
     {
-        if (_features.TryGetValue(featureName, out var level))
+        if (_features.TryGetValue(featureName, out FeatureLevel level))
         {
             maxVersionLevel = level.MaxVersionLevel;
             return FinalizedFeatureStatus.Present;
@@ -76,9 +76,9 @@ internal sealed class FinalizedFeatureSnapshot
             return false;
         }
 
-        foreach (var feature in _features)
+        foreach (KeyValuePair<string, FeatureLevel> feature in _features)
         {
-            if (!other._features.TryGetValue(feature.Key, out var level)
+            if (!other._features.TryGetValue(feature.Key, out FeatureLevel level)
                 || level != feature.Value)
             {
                 return false;
@@ -93,7 +93,7 @@ internal sealed class FinalizedFeatureSnapshot
         var copy = new Dictionary<string, (short MinVersion, short MaxVersion)>(
             _features.Count,
             StringComparer.Ordinal);
-        foreach (var feature in _features)
+        foreach (KeyValuePair<string, FeatureLevel> feature in _features)
         {
             copy.Add(feature.Key, (feature.Value.MinVersionLevel, feature.Value.MaxVersionLevel));
         }

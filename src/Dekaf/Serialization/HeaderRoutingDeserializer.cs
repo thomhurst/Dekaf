@@ -51,15 +51,15 @@ public sealed class HeaderRoutingDeserializer<T> :
         _headerName = headerName;
         _fallbackDeserializer = RecordHeaderDeserializer.WrapIfNeeded(fallbackDeserializer);
         _routes = new RouteEntry[routes.Length];
-        for (var i = 0; i < routes.Length; i++)
+        for (int i = 0; i < routes.Length; i++)
         {
-            var route = routes[i];
+            HeaderDeserializerRoute<T> route = routes[i];
             if (route.Deserializer is null)
             {
                 throw new ArgumentException("Header routes must specify a deserializer.", nameof(routes));
             }
 
-            var value = route.HeaderValue.ToArray();
+            byte[] value = route.HeaderValue.ToArray();
             _routes[i] = new RouteEntry(
                 Hash(value),
                 value,
@@ -67,10 +67,10 @@ public sealed class HeaderRoutingDeserializer<T> :
         }
 
         SortRoutes(_routes);
-        for (var i = 0; i < _routes.Length; i++)
+        for (int i = 0; i < _routes.Length; i++)
         {
-            ref readonly var candidate = ref _routes[i];
-            for (var j = i + 1; j < _routes.Length && _routes[j].Hash == candidate.Hash; j++)
+            ref readonly RouteEntry candidate = ref _routes[i];
+            for (int j = i + 1; j < _routes.Length && _routes[j].Hash == candidate.Hash; j++)
             {
                 if (candidate.Value.AsSpan().SequenceEqual(_routes[j].Value))
                 {
@@ -83,18 +83,18 @@ public sealed class HeaderRoutingDeserializer<T> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
     {
-        var headers = context.Headers;
+        Headers? headers = context.Headers;
         if (headers is not null)
         {
-            for (var i = headers.Count - 1; i >= 0; i--)
+            for (int i = headers.Count - 1; i >= 0; i--)
             {
-                var header = headers[i];
+                Header header = headers[i];
                 if (!string.Equals(header.Key, _headerName, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
-                if (!header.IsValueNull && TryGetDeserializer(header.Value.Span, out var deserializer))
+                if (!header.IsValueNull && TryGetDeserializer(header.Value.Span, out IDeserializer<T> deserializer))
                 {
                     return DeserializeChild(deserializer, data, context);
                 }
@@ -179,7 +179,7 @@ public sealed class HeaderRoutingDeserializer<T> :
     {
         AddHeaderName(names, _headerName);
         CollectChildHeaderNames(names, _fallbackDeserializer);
-        for (var index = 0; index < _routes.Length; index++)
+        for (int index = 0; index < _routes.Length; index++)
         {
             CollectChildHeaderNames(names, _routes[index].Deserializer);
         }
@@ -191,9 +191,9 @@ public sealed class HeaderRoutingDeserializer<T> :
         SerializationContext context,
         in RecordHeaderRoutingLookup headers)
     {
-        if (headers.TryGetLast(_headerName, out var header)
+        if (headers.TryGetLast(_headerName, out Header header)
             && !header.IsValueNull
-            && TryGetDeserializer(header.Value.Span, out var deserializer))
+            && TryGetDeserializer(header.Value.Span, out IDeserializer<T> deserializer))
         {
             return DeserializeChild(deserializer, data, context, in headers);
         }
@@ -204,18 +204,18 @@ public sealed class HeaderRoutingDeserializer<T> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private IDeserializer<T> SelectDeserializer(SerializationContext context)
     {
-        var headers = context.Headers;
+        Headers? headers = context.Headers;
         if (headers is not null)
         {
-            for (var index = headers.Count - 1; index >= 0; index--)
+            for (int index = headers.Count - 1; index >= 0; index--)
             {
-                var header = headers[index];
+                Header header = headers[index];
                 if (!string.Equals(header.Key, _headerName, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
-                if (!header.IsValueNull && TryGetDeserializer(header.Value.Span, out var deserializer))
+                if (!header.IsValueNull && TryGetDeserializer(header.Value.Span, out IDeserializer<T> deserializer))
                 {
                     return deserializer;
                 }
@@ -230,9 +230,9 @@ public sealed class HeaderRoutingDeserializer<T> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private IDeserializer<T> SelectDeserializer(in RecordHeaderRoutingLookup headers)
     {
-        return headers.TryGetLast(_headerName, out var header)
+        return headers.TryGetLast(_headerName, out Header header)
         && !header.IsValueNull
-        && TryGetDeserializer(header.Value.Span, out var deserializer)
+        && TryGetDeserializer(header.Value.Span, out IDeserializer<T> deserializer)
             ? deserializer
             : _fallbackDeserializer;
     }
@@ -244,7 +244,7 @@ public sealed class HeaderRoutingDeserializer<T> :
             return true;
         }
 
-        for (var i = 0; i < _routes.Length; i++)
+        for (int i = 0; i < _routes.Length; i++)
         {
             if (DeserializerPreparation.RequiresPreparation(_routes[i].Deserializer))
             {
@@ -261,15 +261,15 @@ public sealed class HeaderRoutingDeserializer<T> :
         SerializationContext context,
         ReadOnlySpan<Header> headers)
     {
-        for (var i = headers.Length - 1; i >= 0; i--)
+        for (int i = headers.Length - 1; i >= 0; i--)
         {
-            ref readonly var header = ref headers[i];
+            ref readonly Header header = ref headers[i];
             if (!string.Equals(header.Key, _headerName, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            if (!header.IsValueNull && TryGetDeserializer(header.Value.Span, out var deserializer))
+            if (!header.IsValueNull && TryGetDeserializer(header.Value.Span, out IDeserializer<T> deserializer))
             {
                 return deserializer is HeaderRoutingDeserializer<T> nested
                     ? nested.DeserializeWithHeaders(data, context, headers)
@@ -315,7 +315,7 @@ public sealed class HeaderRoutingDeserializer<T> :
 
     private static void AddHeaderName(List<string> names, string headerName)
     {
-        for (var index = 0; index < names.Count; index++)
+        for (int index = 0; index < names.Count; index++)
         {
             if (string.Equals(names[index], headerName, StringComparison.Ordinal))
             {
@@ -329,13 +329,13 @@ public sealed class HeaderRoutingDeserializer<T> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryGetDeserializer(ReadOnlySpan<byte> value, out IDeserializer<T> deserializer)
     {
-        var hash = Hash(value);
-        var low = 0;
-        var high = _routes.Length - 1;
+        ulong hash = Hash(value);
+        int low = 0;
+        int high = _routes.Length - 1;
         while (low <= high)
         {
-            var middle = (int)((uint)(low + high) >> 1);
-            var candidateHash = _routes[middle].Hash;
+            int middle = (int)((uint)(low + high) >> 1);
+            ulong candidateHash = _routes[middle].Hash;
             if (candidateHash < hash)
             {
                 low = middle + 1;
@@ -346,7 +346,7 @@ public sealed class HeaderRoutingDeserializer<T> :
             }
             else
             {
-                for (var i = middle; i >= 0 && _routes[i].Hash == hash; i--)
+                for (int i = middle; i >= 0 && _routes[i].Hash == hash; i--)
                 {
                     if (value.SequenceEqual(_routes[i].Value))
                     {
@@ -355,7 +355,7 @@ public sealed class HeaderRoutingDeserializer<T> :
                     }
                 }
 
-                for (var i = middle + 1; i < _routes.Length && _routes[i].Hash == hash; i++)
+                for (int i = middle + 1; i < _routes.Length && _routes[i].Hash == hash; i++)
                 {
                     if (value.SequenceEqual(_routes[i].Value))
                     {
@@ -377,8 +377,8 @@ public sealed class HeaderRoutingDeserializer<T> :
     {
         const ulong offsetBasis = 14695981039346656037UL;
         const ulong prime = 1099511628211UL;
-        var hash = offsetBasis;
-        for (var i = 0; i < value.Length; i++)
+        ulong hash = offsetBasis;
+        for (int i = 0; i < value.Length; i++)
         {
             hash ^= value[i];
             hash *= prime;
@@ -389,10 +389,10 @@ public sealed class HeaderRoutingDeserializer<T> :
 
     private static void SortRoutes(RouteEntry[] routes)
     {
-        for (var i = 1; i < routes.Length; i++)
+        for (int i = 1; i < routes.Length; i++)
         {
-            var route = routes[i];
-            var j = i - 1;
+            RouteEntry route = routes[i];
+            int j = i - 1;
             while (j >= 0 && routes[j].Hash > route.Hash)
             {
                 routes[j + 1] = routes[j];

@@ -93,7 +93,7 @@ internal sealed class Emitter<TKey, TValue>(Receiver<TKey, TValue>[] targets) : 
 {
     public void Forward(in Record<TKey, TValue> record)
     {
-        foreach (var target in targets)
+        foreach (Receiver<TKey, TValue> target in targets)
         {
             target.Process(in record);
         }
@@ -115,7 +115,7 @@ internal abstract class StreamNode<TKey, TValue>(string name) : GraphNode(name)
     protected Emitter<TKey, TValue> BuildEmitter(TaskBuilder builder)
     {
         var targets = new Receiver<TKey, TValue>[_downstream.Count];
-        for (var i = 0; i < targets.Length; i++)
+        for (int i = 0; i < targets.Length; i++)
         {
             targets[i] = _downstream[i].Build(builder);
         }
@@ -131,7 +131,7 @@ internal abstract class OperatorNode<TKeyIn, TValueIn, TKeyOut, TValueOut>(strin
     public Receiver<TKeyIn, TValueIn> Build(TaskBuilder builder)
     {
         // A node with several parents (a merge) is built once per task.
-        if (!builder.TryGetBuilt<Receiver<TKeyIn, TValueIn>>(this, out var receiver))
+        if (!builder.TryGetBuilt<Receiver<TKeyIn, TValueIn>>(this, out Receiver<TKeyIn, TValueIn> receiver))
         {
             receiver = Create(builder, BuildEmitter(builder));
             builder.SetBuilt(this, receiver);
@@ -151,13 +151,13 @@ internal static class SourceReader
         IDeserializer<TValue> valueDeserializer,
         in RawRecord raw)
     {
-        var key = raw.KeyIsNull
+        TKey? key = raw.KeyIsNull
             ? default!
             : keyDeserializer.Deserialize(
                 raw.Key,
                 new SerializationContext { Topic = topic, Component = SerializationComponent.Key, Headers = raw.Headers });
 
-        var value = raw.ValueIsNull
+        TValue? value = raw.ValueIsNull
             ? default!
             : valueDeserializer.Deserialize(
                 raw.Value,
@@ -259,7 +259,7 @@ internal sealed class TableSourceNode<TKey, TValue> : StreamNode<TKey, TValue>, 
                 return;
             }
 
-            var record = SourceReader.Read(node.Topic, node._keySerde, node._valueSerde, in raw);
+            Record<TKey, TValue> record = SourceReader.Read(node.Topic, node._keySerde, node._valueSerde, in raw);
             if (raw.ValueIsNull)
             {
                 store.Delete(record.Key);
@@ -303,22 +303,22 @@ internal sealed class SinkNode<TKey, TValue>(
 
         public override void Process(in Record<TKey, TValue> record)
         {
-            var keyIsNull = record.IsKeyNull;
+            bool keyIsNull = record.IsKeyNull;
             _keyBuffer.Reset();
             if (!keyIsNull)
             {
-                var writer = _keyBuffer;
+                ReusableBufferWriter writer = _keyBuffer;
                 keySerializer.Serialize(
                     record.Key,
                     ref writer,
                     new SerializationContext { Topic = topic, Component = SerializationComponent.Key, Headers = record.Headers });
             }
 
-            var valueIsNull = record.IsValueNull;
+            bool valueIsNull = record.IsValueNull;
             _valueBuffer.Reset();
             if (!valueIsNull)
             {
-                var writer = _valueBuffer;
+                ReusableBufferWriter writer = _valueBuffer;
                 valueSerializer.Serialize(
                     record.Value,
                     ref writer,
@@ -479,7 +479,7 @@ internal sealed class JoinNode<TKey, TValue, TTableValue, TResult>(
                 return;
             }
 
-            var found = table.TryGet(record.Key, out var tableValue);
+            bool found = table.TryGet(record.Key, out TTableValue? tableValue);
             if (leftJoiner is not null)
             {
                 output.Forward(record.WithValue(leftJoiner(record.Value, tableValue, found)));
@@ -541,7 +541,7 @@ internal sealed class AggregateNode<TKey, TValue, TAggregate> : OperatorNode<TKe
                 return;
             }
 
-            if (!store.TryGet(record.Key, out var aggregate))
+            if (!store.TryGet(record.Key, out TAggregate? aggregate))
             {
                 aggregate = node._initializer();
             }
@@ -599,7 +599,7 @@ internal sealed class ReduceNode<TKey, TValue> : OperatorNode<TKey, TValue, TKey
                 return;
             }
 
-            var reduced = store.TryGet(record.Key, out var current) ? reducer(current, record.Value) : record.Value;
+            TValue? reduced = store.TryGet(record.Key, out TValue? current) ? reducer(current, record.Value) : record.Value;
             store.Put(record.Key, reduced);
             output.Forward(record.WithValue(reduced));
         }
@@ -676,32 +676,32 @@ internal sealed class WindowAggregateNode<TKey, TValue, TAggregate> : OperatorNo
                 }
             }
 
-            var timestamp = record.Timestamp;
+            long timestamp = record.Timestamp;
             if (record.IsKeyNull || timestamp < 0)
             {
                 context.DroppedRecords++;
                 return;
             }
 
-            var advanced = timestamp > _streamTime;
+            bool advanced = timestamp > _streamTime;
             if (advanced)
             {
                 _streamTime = timestamp;
             }
 
             // A window is closed once stream time reaches its end plus the grace period.
-            var closedEnd = _streamTime - _grace;
-            var updated = false;
+            long closedEnd = _streamTime - _grace;
+            bool updated = false;
             store.SetKey(record.Key);
-            for (var start = timestamp - (timestamp % _advance); start >= 0 && start > timestamp - _size; start -= _advance)
+            for (long start = timestamp - (timestamp % _advance); start >= 0 && start > timestamp - _size; start -= _advance)
             {
-                var end = start + _size;
+                long end = start + _size;
                 if (end <= closedEnd)
                 {
                     continue;
                 }
 
-                if (!store.TryGet(start, out var aggregate))
+                if (!store.TryGet(start, out TAggregate? aggregate))
                 {
                     aggregate = node._initializer();
                 }
@@ -724,7 +724,7 @@ internal sealed class WindowAggregateNode<TKey, TValue, TAggregate> : OperatorNo
             if (advanced && closedEnd >= _size)
             {
                 // Every window that starts at or before this is closed now.
-                var closing = closedEnd - _size;
+                long closing = closedEnd - _size;
                 closing -= closing % _advance;
                 if (closing > _closedThrough)
                 {
@@ -767,7 +767,7 @@ internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : Oper
     {
         _factory = factory;
         _definitions = definitions;
-        foreach (var definition in definitions)
+        foreach (StoreDefinition definition in definitions)
         {
             Stores.Add(new StoreInfo(definition.Name, TopicNames.Changelog(applicationId, definition.Name)));
         }
@@ -775,7 +775,7 @@ internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : Oper
 
     public override void CreateStores(TaskBuilder builder)
     {
-        for (var i = 0; i < _definitions.Length; i++)
+        for (int i = 0; i < _definitions.Length; i++)
         {
             _definitions[i].Create(builder, Stores[i].ChangelogTopic);
         }
@@ -783,7 +783,7 @@ internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : Oper
 
     protected override Receiver<TKeyIn, TValueIn> Create(TaskBuilder builder, Emitter<TKeyOut, TValueOut> output)
     {
-        var processor = _factory()
+        IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut> processor = _factory()
             ?? throw new StreamsException($"The factory of processor '{Name}' returned null.");
         processor.Init(new Context(this, builder, output));
         return new Adapter(processor);
@@ -813,7 +813,7 @@ internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : Oper
 
         public IKeyValueStore<TKey, TValue> GetKeyValueStore<TKey, TValue>(string name)
         {
-            foreach (var definition in node._definitions)
+            foreach (StoreDefinition definition in node._definitions)
             {
                 if (definition.Name == name)
                 {

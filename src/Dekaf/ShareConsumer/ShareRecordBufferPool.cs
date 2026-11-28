@@ -22,10 +22,10 @@ internal sealed class ShareRecordBufferPool(int maximumRetainedBytes) : ArrayPoo
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (minimumLength > 0 && minimumLength <= maximumRetainedBytes && minimumLength <= 1 << 30)
         {
-            var bucket = BitOperations.Log2(BitOperations.RoundUpToPowerOf2((uint)Math.Max(16, minimumLength)));
+            int bucket = BitOperations.Log2(BitOperations.RoundUpToPowerOf2((uint)Math.Max(16, minimumLength)));
             if (_buckets[bucket] is { Count: > 0 } arrays)
             {
-                var array = arrays.Pop();
+                byte[] array = arrays.Pop();
                 _retainedBytes -= array.Length;
                 return array;
             }
@@ -53,7 +53,7 @@ internal sealed class ShareRecordBufferPool(int maximumRetainedBytes) : ArrayPoo
             Array.Clear(array, 0, array.Length);
         }
 
-        var bucket = BitOperations.Log2((uint)array.Length);
+        int bucket = BitOperations.Log2((uint)array.Length);
         (_buckets[bucket] ??= new Stack<byte[]>()).Push(array);
         _retainedBytes += array.Length;
     }
@@ -66,7 +66,7 @@ internal sealed class ShareRecordBufferPool(int maximumRetainedBytes) : ArrayPoo
         }
 
         _disposed = true;
-        foreach (var arrays in _buckets)
+        foreach (Stack<byte[]>? arrays in _buckets)
         {
             if (arrays is null)
             {

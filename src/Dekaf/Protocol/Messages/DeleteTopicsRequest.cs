@@ -40,7 +40,7 @@ public sealed class DeleteTopicsRequest : IKafkaRequest<DeleteTopicsResponse>
         if (version >= 6)
         {
             // v6+: Use Topics array
-            var topics = Topics ?? [];
+            IReadOnlyList<DeleteTopicState> topics = Topics ?? [];
             writer.WriteCompactArray(
                 topics,
                 static (ref KafkaProtocolWriter w, DeleteTopicState t, short v) => t.Write(ref w, v),
@@ -49,7 +49,7 @@ public sealed class DeleteTopicsRequest : IKafkaRequest<DeleteTopicsResponse>
         else
         {
             // v0-v5: Use TopicNames array
-            var topicNames = TopicNames ?? [];
+            IReadOnlyList<string> topicNames = TopicNames ?? [];
             writer.WriteCompactArray(
             topicNames,
             (ref KafkaProtocolWriter w, string name) => w.WriteCompactString(name));

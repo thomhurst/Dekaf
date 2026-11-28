@@ -38,7 +38,7 @@ public sealed class DekafShareConsumerHealthCheck<TKey, TValue> : IHealthCheck
         HealthCheckContext context,
         CancellationToken cancellationToken = default)
     {
-        var failureStatus = context.GetFailureStatus();
+        HealthStatus failureStatus = context.GetFailureStatus();
 
         if (_consumer is not IKafkaClientStatusProvider statusProvider)
         {
@@ -47,7 +47,7 @@ public sealed class DekafShareConsumerHealthCheck<TKey, TValue> : IHealthCheck
                 "Share consumer does not expose operational status."));
         }
 
-        var status = statusProvider.GetStatus();
+        KafkaClientStatus status = statusProvider.GetStatus();
         return Task.FromResult(Evaluate(status.IsStopped, status.ConsumerGroup, failureStatus));
     }
 

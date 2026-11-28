@@ -49,12 +49,12 @@ public sealed class PartitionedProcessingMonitor
     {
         get
         {
-            var oldest = long.MaxValue;
+            long oldest = long.MaxValue;
             lock (_sources)
             {
-                for (var i = 0; i < _sources.Count; i++)
+                for (int i = 0; i < _sources.Count; i++)
                 {
-                    if (_sources[i].TryGetOldestOutstandingUtcTicks(out var ticks) && ticks < oldest)
+                    if (_sources[i].TryGetOldestOutstandingUtcTicks(out long ticks) && ticks < oldest)
                     {
                         oldest = ticks;
                     }
@@ -153,7 +153,7 @@ internal sealed class OutstandingRecordTimeline
     public void Append(long lastEnqueuedOffset, long utcTicks)
     {
         BeginWrite();
-        var entries = _entries;
+        Entry[] entries = _entries;
         if (_count == entries.Length)
         {
             if (entries.Length < MaximumCapacity)
@@ -190,7 +190,7 @@ internal sealed class OutstandingRecordTimeline
         }
         else
         {
-            var entries = _entries;
+            Entry[] entries = _entries;
             while (_count > 0 && entries[_head].LastOffset < nextUnprocessedOffset)
             {
                 _head = (_head + 1) % entries.Length;
@@ -210,10 +210,10 @@ internal sealed class OutstandingRecordTimeline
         var spinner = new SpinWait();
         while (true)
         {
-            var sequence = Volatile.Read(ref _sequence);
+            int sequence = Volatile.Read(ref _sequence);
             if ((sequence & 1) == 0)
             {
-                var found = TryFind(offset, out utcTicks);
+                bool found = TryFind(offset, out utcTicks);
                 // Keep the reads above from moving after the second sequence read.
                 if (Interlocked.CompareExchange(ref _sequence, 0, 0) == sequence)
                 {
@@ -228,12 +228,12 @@ internal sealed class OutstandingRecordTimeline
     private bool TryFind(long offset, out long utcTicks)
     {
         // A torn snapshot is discarded by the caller; indexing stays inside the array read here.
-        var entries = _entries;
-        var head = _head;
-        var count = Math.Min(_count, entries.Length);
-        for (var i = 0; i < count; i++)
+        Entry[] entries = _entries;
+        int head = _head;
+        int count = Math.Min(_count, entries.Length);
+        for (int i = 0; i < count; i++)
         {
-            ref readonly var entry = ref entries[(head + i) % entries.Length];
+            ref readonly Entry entry = ref entries[(head + i) % entries.Length];
             if (entry.LastOffset >= offset)
             {
                 utcTicks = entry.UtcTicks;
@@ -258,7 +258,7 @@ internal sealed class OutstandingRecordTimeline
     private Entry[] Grow(Entry[] entries)
     {
         var grown = new Entry[entries.Length * 2];
-        for (var i = 0; i < _count; i++)
+        for (int i = 0; i < _count; i++)
         {
             grown[i] = entries[(_head + i) % entries.Length];
         }
@@ -272,10 +272,10 @@ internal sealed class OutstandingRecordTimeline
     // slots 2i and 2i + 1 are read, and every slot below 2i was read earlier.
     private void Merge(Entry[] entries)
     {
-        var merged = 0;
-        for (var i = 0; i < _count; i += 2, merged++)
+        int merged = 0;
+        for (int i = 0; i < _count; i += 2, merged++)
         {
-            var first = entries[(_head + i) % entries.Length];
+            Entry first = entries[(_head + i) % entries.Length];
             if (i + 1 < _count)
             {
                 first.LastOffset = entries[(_head + i + 1) % entries.Length].LastOffset;

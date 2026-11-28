@@ -95,7 +95,7 @@ internal sealed partial class StreamThread
 
     private async ValueTask StartAsync(CancellationToken cancellationToken)
     {
-        var isolation = _exactlyOnce ? IsolationLevel.ReadCommitted : IsolationLevel.ReadUncommitted;
+        IsolationLevel isolation = _exactlyOnce ? IsolationLevel.ReadCommitted : IsolationLevel.ReadUncommitted;
         _consumer = await _client.CreateConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>()
             .WithClientId($"{ThreadName}-consumer")
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
@@ -115,7 +115,7 @@ internal sealed partial class StreamThread
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var producer = _client.CreateProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>()
+        ProducerBuilder<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?> producer = _client.CreateProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>()
             .WithClientId($"{ThreadName}-producer")
             .WithKeySerializer(NullableBytesSerde.Instance)
             .WithValueSerializer(NullableBytesSerde.Instance);
@@ -183,7 +183,7 @@ internal sealed partial class StreamThread
 
     private async ValueTask LoopAsync(CancellationToken cancellationToken)
     {
-        var batches = _consumer.ConsumeRawBatchAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+        IAsyncEnumerator<ConsumeRawBatch> batches = _consumer.ConsumeRawBatchAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -215,7 +215,7 @@ internal sealed partial class StreamThread
 
             if (_nextBatch.IsCompleted)
             {
-                var hasBatch = await _nextBatch.ConfigureAwait(false);
+                bool hasBatch = await _nextBatch.ConfigureAwait(false);
                 _nextBatch = null;
                 if (!hasBatch)
                 {
@@ -235,15 +235,15 @@ internal sealed partial class StreamThread
     private async ValueTask ProcessBatchAsync(ConsumeRawBatch batch)
     {
         // A batch fetched before its partition was revoked is left unread.
-        if (!_tasksByPartition.TryGetValue(batch.TopicPartition, out var task))
+        if (!_tasksByPartition.TryGetValue(batch.TopicPartition, out ActiveTask? task))
         {
             return;
         }
 
-        var topic = batch.Topic;
-        var source = task.SourceIndex(topic);
+        string topic = batch.Topic;
+        int source = task.SourceIndex(topic);
         long processed = 0;
-        foreach (var record in batch)
+        foreach (ConsumeRawRecord record in batch)
         {
             // After a reset the consumer can still hold records from before the position it was moved to.
             if (record.Offset < task.NextOffsets[source])
@@ -303,7 +303,7 @@ internal sealed partial class StreamThread
         }
 
         var copy = new Headers(headers.Length);
-        foreach (ref readonly var header in headers.Span)
+        foreach (ref readonly Header header in headers.Span)
         {
             copy.Add(header.Key, header.IsValueNull ? null : header.Value.ToArray());
         }
@@ -317,7 +317,7 @@ internal sealed partial class StreamThread
     /// </summary>
     private async ValueTask ReconcileAsync(CancellationToken cancellationToken)
     {
-        var snapshot = _member.Snapshot;
+        StreamsGroupMemberSnapshot snapshot = _member.Snapshot;
         if (ReferenceEquals(snapshot, _seenSnapshot))
         {
             return;
@@ -349,17 +349,17 @@ internal sealed partial class StreamThread
         ObserveStatus(snapshot.Status);
 
         var target = new HashSet<TaskId>();
-        foreach (var taskSet in snapshot.Assignment.ActiveTasks)
+        foreach (StreamsGroupTaskSet taskSet in snapshot.Assignment.ActiveTasks)
         {
-            var subtopology = int.Parse(taskSet.SubtopologyId, System.Globalization.CultureInfo.InvariantCulture);
-            foreach (var partition in taskSet.Partitions)
+            int subtopology = int.Parse(taskSet.SubtopologyId, System.Globalization.CultureInfo.InvariantCulture);
+            foreach (int partition in taskSet.Partitions)
             {
                 target.Add(new TaskId(subtopology, partition));
             }
         }
 
         List<TaskId>? revoked = null;
-        foreach (var owned in _tasks.Keys)
+        foreach (TaskId owned in _tasks.Keys)
         {
             if (!target.Contains(owned))
             {
@@ -368,7 +368,7 @@ internal sealed partial class StreamThread
         }
 
         List<TaskId>? added = null;
-        foreach (var assigned in target)
+        foreach (TaskId assigned in target)
         {
             if (!_tasks.ContainsKey(assigned))
             {
@@ -396,7 +396,7 @@ internal sealed partial class StreamThread
         }
 
         // Standby and warmup assignments are part of what is acknowledged, so a change in them is reported too.
-        var owning = $"{DescribeOwnedTasks()} standby=[{Describe(snapshot.Assignment.StandbyTasks)}] warmup=[{Describe(snapshot.Assignment.WarmupTasks)}]";
+        string owning = $"{DescribeOwnedTasks()} standby=[{Describe(snapshot.Assignment.StandbyTasks)}] warmup=[{Describe(snapshot.Assignment.WarmupTasks)}]";
         if (owning != _reportedTasks)
         {
             await _member.UpdateAsync(
@@ -418,9 +418,9 @@ internal sealed partial class StreamThread
 
     private void ObserveStatus(IReadOnlyList<StreamsGroupStatus> statuses)
     {
-        var description = "";
-        var onlyMissingInternalTopics = true;
-        foreach (var status in statuses)
+        string description = "";
+        bool onlyMissingInternalTopics = true;
+        foreach (StreamsGroupStatus status in statuses)
         {
             switch (status.Code)
             {
@@ -463,9 +463,9 @@ internal sealed partial class StreamThread
         var created = new List<ActiveTask>(added.Count);
         try
         {
-            foreach (var id in added)
+            foreach (TaskId id in added)
             {
-                var directory = _stateDirectory is null ? null : await _stateDirectory.OpenAsync(id, cancellationToken).ConfigureAwait(false);
+                TaskDirectory? directory = _stateDirectory is null ? null : await _stateDirectory.OpenAsync(id, cancellationToken).ConfigureAwait(false);
                 try
                 {
                     var task = new StreamTask(
@@ -480,18 +480,18 @@ internal sealed partial class StreamThread
             }
 
             var sources = new List<TopicPartition>();
-            foreach (var task in created)
+            foreach (ActiveTask task in created)
             {
                 sources.AddRange(task.Sources);
             }
 
-            var committed = await FetchStartOffsetsAsync(sources, cancellationToken).ConfigureAwait(false);
+            Dictionary<TopicPartition, (long Offset, bool HasCommitted)> committed = await FetchStartOffsetsAsync(sources, cancellationToken).ConfigureAwait(false);
             await RestoreAsync(created, committed, cancellationToken).ConfigureAwait(false);
 
             var assignment = new List<TopicPartitionOffset>(sources.Count);
-            foreach (var task in created)
+            foreach (ActiveTask task in created)
             {
-                for (var i = 0; i < task.Sources.Length; i++)
+                for (int i = 0; i < task.Sources.Length; i++)
                 {
                     task.NextOffsets[i] = committed[task.Sources[i]].Offset;
                     assignment.Add(new TopicPartitionOffset(task.Sources[i].Topic, task.Sources[i].Partition, task.NextOffsets[i]));
@@ -502,7 +502,7 @@ internal sealed partial class StreamThread
         }
         catch
         {
-            foreach (var task in created)
+            foreach (ActiveTask task in created)
             {
                 task.Close(checkpoint: null);
             }
@@ -510,10 +510,10 @@ internal sealed partial class StreamThread
             throw;
         }
 
-        foreach (var task in created)
+        foreach (ActiveTask task in created)
         {
             _tasks.Add(task.Id, task);
-            foreach (var source in task.Sources)
+            foreach (TopicPartition source in task.Sources)
             {
                 _tasksByPartition.Add(source, task);
             }
@@ -552,8 +552,8 @@ internal sealed partial class StreamThread
 
             // A failed lookup must never read as "nothing committed": that would start the partition from
             // its beginning and process committed input again. The error can be on the group or on a partition.
-            var error = offsets.ErrorCode;
-            foreach (var description in offsets.Offsets.Values)
+            ErrorCode error = offsets.ErrorCode;
+            foreach (StreamsGroupOffsetDescription description in offsets.Offsets.Values)
             {
                 if (error == ErrorCode.None)
                 {
@@ -575,9 +575,9 @@ internal sealed partial class StreamThread
         }
 
         List<TopicPartitionOffsetSpec>? uncommitted = null;
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
-            if (offsets.Offsets.TryGetValue(partition, out var description) && description.Offset >= 0)
+            if (offsets.Offsets.TryGetValue(partition, out StreamsGroupOffsetDescription? description) && description.Offset >= 0)
             {
                 result[partition] = (description.Offset, true);
             }
@@ -589,8 +589,8 @@ internal sealed partial class StreamThread
 
         if (uncommitted is not null)
         {
-            var earliest = await _admin.ListOffsetsAsync(uncommitted, null, cancellationToken).ConfigureAwait(false);
-            foreach (var entry in earliest)
+            IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> earliest = await _admin.ListOffsetsAsync(uncommitted, null, cancellationToken).ConfigureAwait(false);
+            foreach (KeyValuePair<TopicPartition, ListOffsetsResultInfo> entry in earliest)
             {
                 result[entry.Key] = (entry.Value.Offset, false);
             }
@@ -612,13 +612,13 @@ internal sealed partial class StreamThread
         var plans = new Dictionary<TopicPartition, (ActiveTask Task, long End)>();
         var seeks = new List<TopicPartitionOffset>();
         var fromBeginning = new List<TopicPartition>();
-        foreach (var task in tasks)
+        foreach (ActiveTask task in tasks)
         {
-            foreach (var topic in task.Task.RestoreTopics)
+            foreach (string topic in task.Task.RestoreTopics)
             {
                 var partition = new TopicPartition(topic, task.Id.Partition);
-                var end = long.MaxValue;
-                if (committed.TryGetValue(partition, out var start))
+                long end = long.MaxValue;
+                if (committed.TryGetValue(partition, out (long Offset, bool HasCommitted) start))
                 {
                     if (!start.HasCommitted)
                     {
@@ -628,7 +628,7 @@ internal sealed partial class StreamThread
                     end = start.Offset;
                 }
 
-                var checkpoint = task.Directory?.CheckpointOf(topic) ?? -1;
+                long checkpoint = task.Directory?.CheckpointOf(topic) ?? -1;
                 if (checkpoint >= end)
                 {
                     continue;
@@ -651,12 +651,12 @@ internal sealed partial class StreamThread
             return;
         }
 
-        var started = Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
         long restored = 0;
         _restoreConsumer.Partitions.Assign([.. plans.Keys]);
         try
         {
-            foreach (var seek in seeks)
+            foreach (TopicPartitionOffset seek in seeks)
             {
                 _restoreConsumer.Positions.Seek(seek);
             }
@@ -666,15 +666,15 @@ internal sealed partial class StreamThread
                 _restoreConsumer.Positions.SeekToBeginning([.. fromBeginning]);
             }
 
-            await foreach (var record in _restoreConsumer.ConsumeSnapshotAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>?> record in _restoreConsumer.ConsumeSnapshotAsync(cancellationToken).ConfigureAwait(false))
             {
-                var plan = plans[new TopicPartition(record.Topic, record.Partition)];
+                (ActiveTask Task, long End) plan = plans[new TopicPartition(record.Topic, record.Partition)];
                 if (record.Offset >= plan.End || record.IsKeyNull)
                 {
                     continue;
                 }
 
-                var value = record.Value;
+                ReadOnlyMemory<byte>? value = record.Value;
                 plan.Task.Task.Restore(record.Topic, record.Key.Span, value.GetValueOrDefault().Span, value is null);
                 restored++;
             }
@@ -685,7 +685,7 @@ internal sealed partial class StreamThread
         }
 
         StreamsMetrics.RecordsRestored.Add(restored);
-        var elapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        double elapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         LogRestored(ThreadName, restored, plans.Count, elapsedMs);
     }
 
@@ -700,7 +700,7 @@ internal sealed partial class StreamThread
             return true;
         }
 
-        var started = Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
         try
         {
             if (_collector.HasPending)
@@ -711,21 +711,21 @@ internal sealed partial class StreamThread
             ThrowIfProduceFailed();
 
             _commitOffsets.Clear();
-            foreach (var task in _tasks.Values)
+            foreach (ActiveTask task in _tasks.Values)
             {
                 if (!task.Dirty)
                 {
                     continue;
                 }
 
-                for (var i = 0; i < task.Sources.Length; i++)
+                for (int i = 0; i < task.Sources.Length; i++)
                 {
                     _commitOffsets.Add(new TopicPartitionOffset(task.Sources[i].Topic, task.Sources[i].Partition, task.NextOffsets[i]));
                 }
             }
 
             // The commit is not cancelled half way: its outcome would be unknown.
-            var snapshot = _member.Snapshot;
+            StreamsGroupMemberSnapshot snapshot = _member.Snapshot;
             if (snapshot.MembershipGeneration != _generation || !snapshot.IsJoined)
             {
                 // Fenced since the tasks were built. The new epoch is valid, so the coordinator would
@@ -766,7 +766,7 @@ internal sealed partial class StreamThread
             return false;
         }
 
-        foreach (var task in _tasks.Values)
+        foreach (ActiveTask task in _tasks.Values)
         {
             task.Dirty = false;
         }
@@ -797,9 +797,9 @@ internal sealed partial class StreamThread
     private async ValueTask PurgeRepartitionTopicsAsync(CancellationToken cancellationToken)
     {
         Dictionary<TopicPartition, long>? consumed = null;
-        foreach (var task in _tasks.Values)
+        foreach (ActiveTask task in _tasks.Values)
         {
-            for (var i = 0; i < task.Sources.Length; i++)
+            for (int i = 0; i < task.Sources.Length; i++)
             {
                 if (_topology.IsRepartitionTopic(task.Sources[i].Topic) && task.NextOffsets[i] > task.PurgedOffsets[i])
                 {
@@ -822,7 +822,7 @@ internal sealed partial class StreamThread
         {
             // Purging only reclaims space; the next round covers these offsets again.
             LogPurgeFailed(exception, ThreadName);
-            foreach (var task in _tasks.Values)
+            foreach (ActiveTask task in _tasks.Values)
             {
                 Array.Clear(task.PurgedOffsets);
             }
@@ -898,12 +898,12 @@ internal sealed partial class StreamThread
 
         var partitions = new List<TopicPartition>();
         var closing = new List<ActiveTask>(ids.Count);
-        foreach (var id in ids)
+        foreach (TaskId id in ids)
         {
-            if (_tasks.Remove(id, out var task))
+            if (_tasks.Remove(id, out ActiveTask? task))
             {
                 closing.Add(task);
-                foreach (var source in task.Sources)
+                foreach (TopicPartition source in task.Sources)
                 {
                     _tasksByPartition.Remove(source);
                     partitions.Add(source);
@@ -928,7 +928,7 @@ internal sealed partial class StreamThread
             }
         }
 
-        foreach (var task in closing)
+        foreach (ActiveTask task in closing)
         {
             task.Close(ends is null ? null : task.CheckpointFrom(ends));
         }
@@ -944,15 +944,15 @@ internal sealed partial class StreamThread
     {
         var result = new Dictionary<TopicPartition, long>();
         var specs = new List<TopicPartitionOffsetSpec>();
-        foreach (var task in tasks)
+        foreach (ActiveTask task in tasks)
         {
-            for (var i = 0; i < task.Sources.Length; i++)
+            for (int i = 0; i < task.Sources.Length; i++)
             {
                 // A table's source topic is consistent up to what the task consumed, not up to its end.
                 result[task.Sources[i]] = task.NextOffsets[i];
             }
 
-            foreach (var topic in task.Task.RestoreTopics)
+            foreach (string topic in task.Task.RestoreTopics)
             {
                 var partition = new TopicPartition(topic, task.Id.Partition);
                 if (!result.ContainsKey(partition))
@@ -964,11 +964,11 @@ internal sealed partial class StreamThread
 
         if (specs.Count > 0)
         {
-            var ends = await _admin.ListOffsetsAsync(
+            IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> ends = await _admin.ListOffsetsAsync(
                 specs,
                 new ListOffsetsOptions { IsolationLevel = IsolationLevel.ReadCommitted },
                 cancellationToken).ConfigureAwait(false);
-            foreach (var end in ends)
+            foreach (KeyValuePair<TopicPartition, ListOffsetsResultInfo> end in ends)
             {
                 result[end.Key] = end.Value.Offset;
             }
@@ -1001,7 +1001,7 @@ internal sealed partial class StreamThread
         catch (Exception exception)
         {
             LogStopFailed(exception, ThreadName);
-            foreach (var task in _tasks.Values)
+            foreach (ActiveTask task in _tasks.Values)
             {
                 task.Close(checkpoint: null);
             }
@@ -1041,9 +1041,9 @@ internal sealed partial class StreamThread
     private List<StreamsGroupTaskSet> OwnedTaskSets()
     {
         var bySubtopology = new SortedDictionary<int, List<int>>();
-        foreach (var id in _tasks.Keys)
+        foreach (TaskId id in _tasks.Keys)
         {
-            if (!bySubtopology.TryGetValue(id.Subtopology, out var partitions))
+            if (!bySubtopology.TryGetValue(id.Subtopology, out List<int>? partitions))
             {
                 bySubtopology.Add(id.Subtopology, partitions = []);
             }
@@ -1052,7 +1052,7 @@ internal sealed partial class StreamThread
         }
 
         var sets = new List<StreamsGroupTaskSet>(bySubtopology.Count);
-        foreach (var entry in bySubtopology)
+        foreach (KeyValuePair<int, List<int>> entry in bySubtopology)
         {
             entry.Value.Sort();
             sets.Add(new StreamsGroupTaskSet
@@ -1068,9 +1068,9 @@ internal sealed partial class StreamThread
     private static string Describe(IReadOnlyList<StreamsGroupTaskSet> taskSets)
     {
         var ids = new List<string>();
-        foreach (var taskSet in taskSets)
+        foreach (StreamsGroupTaskSet taskSet in taskSets)
         {
-            foreach (var partition in taskSet.Partitions)
+            foreach (int partition in taskSet.Partitions)
             {
                 ids.Add($"{taskSet.SubtopologyId}_{partition}");
             }
@@ -1140,7 +1140,7 @@ internal sealed class ActiveTask
         var topics = new List<string>(task.SourceTopics);
         topics.Sort(StringComparer.Ordinal);
         Sources = new TopicPartition[topics.Count];
-        for (var i = 0; i < Sources.Length; i++)
+        for (int i = 0; i < Sources.Length; i++)
         {
             Sources[i] = new TopicPartition(topics[i], id.Partition);
         }
@@ -1189,7 +1189,7 @@ internal sealed class ActiveTask
 
     public int SourceIndex(string topic)
     {
-        for (var i = 0; i < Sources.Length; i++)
+        for (int i = 0; i < Sources.Length; i++)
         {
             if (Sources[i].Topic == topic)
             {
@@ -1204,9 +1204,9 @@ internal sealed class ActiveTask
     public Dictionary<string, long> CheckpointFrom(Dictionary<TopicPartition, long> ends)
     {
         var checkpoint = new Dictionary<string, long>();
-        foreach (var topic in Task.RestoreTopics)
+        foreach (string topic in Task.RestoreTopics)
         {
-            if (ends.TryGetValue(new TopicPartition(topic, Id.Partition), out var end))
+            if (ends.TryGetValue(new TopicPartition(topic, Id.Partition), out long end))
             {
                 checkpoint[topic] = end;
             }

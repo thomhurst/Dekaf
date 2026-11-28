@@ -19,7 +19,7 @@ public sealed class WriteTxnMarkersResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var markers = reader.ReadCompactArray(
+        WriteTxnMarkersResponseMarker[] markers = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => WriteTxnMarkersResponseMarker.Read(ref r, v),
             version,
             minElementSize: 10,
@@ -50,8 +50,8 @@ public sealed class WriteTxnMarkersResponseMarker
 
     public static WriteTxnMarkersResponseMarker Read(ref KafkaProtocolReader reader, short version)
     {
-        var producerId = reader.ReadInt64();
-        var topics = reader.ReadCompactArray(
+        long producerId = reader.ReadInt64();
+        WriteTxnMarkersResponseTopic[] topics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => WriteTxnMarkersResponseTopic.Read(ref r, v),
             version,
             minElementSize: 3,
@@ -83,8 +83,8 @@ public sealed class WriteTxnMarkersResponseTopic
 
     public static WriteTxnMarkersResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = reader.ReadCompactNonNullableString();
-        var partitions = reader.ReadCompactArray(
+        string name = reader.ReadCompactNonNullableString();
+        WriteTxnMarkersResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => WriteTxnMarkersResponsePartition.Read(ref r, v),
             version,
             minElementSize: 7,
@@ -116,7 +116,7 @@ public sealed class WriteTxnMarkersResponsePartition
 
     public static WriteTxnMarkersResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         reader.SkipTaggedFields();

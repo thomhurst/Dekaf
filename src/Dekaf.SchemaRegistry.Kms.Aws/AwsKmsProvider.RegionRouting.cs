@@ -10,12 +10,12 @@ public sealed partial class AwsKmsProvider
 
     private ClientLease GetClient(string keyId)
     {
-        if (_regionalClients is null || !Arn.TryParse(keyId, out var arn) || arn.Service != "kms")
+        if (_regionalClients is null || !Arn.TryParse(keyId, out Arn arn) || arn.Service != "kms")
         {
             return new ClientLease(_client);
         }
 
-        var region = arn.Region;
+        string region = arn.Region;
         if (string.IsNullOrEmpty(region) || region.Length > 64 ||
             region.AsSpan().ContainsAnyExcept(RegionCharacters))
         {
@@ -57,7 +57,7 @@ public sealed partial class AwsKmsProvider
                     return new ClientLease(defaultClient);
                 }
 
-                if (_clients.TryGetValue(region, out var existing))
+                if (_clients.TryGetValue(region, out IAmazonKeyManagementService? existing))
                 {
                     return new ClientLease(existing);
                 }
@@ -105,7 +105,7 @@ public sealed partial class AwsKmsProvider
                 _temporaryClients.Clear();
             }
 
-            foreach (var client in clients)
+            foreach (IAmazonKeyManagementService client in clients)
             {
                 client.Dispose();
             }

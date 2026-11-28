@@ -168,7 +168,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         ThrowIfNotInitialized();
         cancellationToken.ThrowIfCancellationRequested();
 
-        return _metadataManager.TryGetCachedTopicMetadata(topic, out var topicInfo)
+        return _metadataManager.TryGetCachedTopicMetadata(topic, out TopicInfo? topicInfo)
             ? new ValueTask<IReadOnlyList<ProducerPartitionMetadata>>(ProjectPartitionMetadata(topicInfo!))
             : GetPartitionsForSlowAsync(topic, cancellationToken);
     }
@@ -215,11 +215,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     private static IReadOnlyList<ProducerPartitionMetadata> ProjectPartitionMetadata(TopicInfo topicInfo)
     {
-        var source = topicInfo.Partitions;
+        IReadOnlyList<PartitionInfo> source = topicInfo.Partitions;
         var result = new ProducerPartitionMetadata[source.Count];
-        for (var i = 0; i < source.Count; i++)
+        for (int i = 0; i < source.Count; i++)
         {
-            var partition = source[i];
+            PartitionInfo partition = source[i];
             result[i] = new ProducerPartitionMetadata
             {
                 TopicPartition = new TopicPartition(topicInfo.Name, partition.PartitionIndex),
@@ -241,8 +241,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return Array.Empty<int>();
         }
 
-        var result = new int[source.Count];
-        for (var i = 0; i < source.Count; i++)
+        int[] result = new int[source.Count];
+        for (int i = 0; i < source.Count; i++)
         {
             result[i] = source[i];
         }
@@ -348,8 +348,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return headers;
         }
 
-        var depth = cache.SerializationHeaderWorkspaceDepth;
-        var workspaces = cache.SerializationHeaderWorkspaces;
+        int depth = cache.SerializationHeaderWorkspaceDepth;
+        Headers?[]? workspaces = cache.SerializationHeaderWorkspaces;
         if (workspaces is null)
         {
             workspaces = new Headers?[2];
@@ -361,7 +361,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             cache.SerializationHeaderWorkspaces = workspaces;
         }
 
-        var workspace = workspaces[depth] ??= new Headers(2);
+        Headers workspace = workspaces[depth] ??= new Headers(2);
         workspace.Clear();
         workspace.BeginRecordHeaderStaging(headers);
         cache.SerializationHeaderWorkspaceDepth = depth + 1;
@@ -384,7 +384,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return headers;
         }
 
-        var workspace = Interlocked.Exchange(ref cache.AsyncSerializationHeaders, null);
+        Headers? workspace = Interlocked.Exchange(ref cache.AsyncSerializationHeaders, null);
         if (workspace is null)
         {
             rentedWorkspace = true;
@@ -585,12 +585,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             ArgumentException.ThrowIfNullOrWhiteSpace(options.TransactionalId);
         }
 
-        var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
+        int reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             options.ReconnectBackoffMs,
             options.ReconnectBackoffMaxMs,
             options.IsReconnectBackoffMsConfigured,
             options.IsReconnectBackoffMaxMsConfigured);
-        var sharedPoolSizes = PoolSizing.ForSharedPools(
+        PoolSizing.SharedPoolSizes sharedPoolSizes = PoolSizing.ForSharedPools(
             brokerCount: options.BootstrapServers.Count,
             connectionsPerBroker: options.ConnectionsPerBroker,
             maxInFlightRequestsPerConnection: options.MaxInFlightRequestsPerConnection,
@@ -704,7 +704,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         if (options.Interceptors is { Count: > 0 })
         {
             var interceptors = new IProducerInterceptor<TKey, TValue>[options.Interceptors.Count];
-            for (var i = 0; i < options.Interceptors.Count; i++)
+            for (int i = 0; i < options.Interceptors.Count; i++)
             {
                 interceptors[i] = (IProducerInterceptor<TKey, TValue>)options.Interceptors[i];
             }
@@ -714,7 +714,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         _retryPolicy = options.RetryPolicy;
 
-        var producerPoolSizes = PoolSizing.ForProducer(
+        PoolSizing.ProducerPoolSizes producerPoolSizes = PoolSizing.ForProducer(
             options.BufferMemory,
             options.BatchSize,
             options.MaxInFlightRequestsPerConnection,
@@ -724,7 +724,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // This prevents pool contention when multiple brokers concurrently rent/return arrays.
         // Uses MaxConnectionsPerBroker (not ConnectionsPerBroker) so pools are pre-sized for
         // adaptive scaling peak concurrency, avoiding pool misses when connections ramp up.
-        var sharedPoolSizes = PoolSizing.ForSharedPools(
+        PoolSizing.SharedPoolSizes sharedPoolSizes = PoolSizing.ForSharedPools(
             brokerCount: options.BootstrapServers.Count,
             connectionsPerBroker: options.ConnectionsPerBroker,
             maxInFlightRequestsPerConnection: options.MaxInFlightRequestsPerConnection,
@@ -736,7 +736,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         ProduceResponse.RatchetPoolSize(sharedPoolSizes.ProduceResponsePoolSize);
         ProduceResponse.RatchetMaxEntryCaps(options.MaxRequestSize);
 
-        var poolSize = options.ValueTaskSourcePoolSize > 0
+        int poolSize = options.ValueTaskSourcePoolSize > 0
             ? options.ValueTaskSourcePoolSize
             : producerPoolSizes.ValueTaskSources;
         _valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>(poolSize);
@@ -796,14 +796,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Re-ratchet shared pool sizes after metadata refresh discovers the real broker count.
         // Bootstrap servers are seed nodes — the actual cluster may have more brokers.
         // The ratchet pattern ensures pools only grow, never shrink.
-        var connectionsPerBroker = options.ConnectionsPerBroker;
-        var maxInFlight = options.MaxInFlightRequestsPerConnection;
-        var batchSize = options.BatchSize;
-        var maxConns = options.MaxConnectionsPerBroker;
-        var connectionPool = _connectionPool;
+        int connectionsPerBroker = options.ConnectionsPerBroker;
+        int maxInFlight = options.MaxInFlightRequestsPerConnection;
+        int batchSize = options.BatchSize;
+        int maxConns = options.MaxConnectionsPerBroker;
+        ConnectionPool connectionPool = _connectionPool;
         _brokerCountDiscoveredRegistration = _metadataManager.AddBrokerCountDiscoveredCallback(brokerCount =>
         {
-            var sizes = PoolSizing.ForSharedPools(brokerCount, connectionsPerBroker, maxInFlight, batchSize, maxConns);
+            PoolSizing.SharedPoolSizes sizes = PoolSizing.ForSharedPools(brokerCount, connectionsPerBroker, maxInFlight, batchSize, maxConns);
             ProducerDataPool.RatchetBucketCapacity(sizes.ProducerDataArraysPerBucket);
             ProducerContainerPools.RatchetHeaderBucketCapacity(sizes.HeaderArraysPerBucket);
             DekafPools.RatchetSerializationBucketCapacity(sizes.SerializationArraysPerBucket);
@@ -887,7 +887,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         // Preserve optional and custom codecs from the global registry. Applying a
         // level creates a producer-local snapshot and never mutates global defaults.
-        var registry = CompressionCodecRegistry.Default;
+        CompressionCodecRegistry registry = CompressionCodecRegistry.Default;
         return options.CompressionLevel.HasValue
             ? registry.WithCompressionLevel(options.CompressionType, options.CompressionLevel.Value)
             : registry;
@@ -1039,7 +1039,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Apply OnSend interceptors before serialization
         message = ApplyOnSendInterceptors(message);
 
-        var activity = StartPublishActivity(message, out var headers);
+        Activity? activity = StartPublishActivity(message, out Headers? headers);
 
         // Async serializers (per-message I/O, issue #2309) cannot run on the synchronous fast
         // path — divert to the dedicated async-serialization path before any sync serialize.
@@ -1133,13 +1133,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // inline request is only safe for the bare and cancellation awaits, whose continuations are
         // bounded. Hoisted so the mode and the wrapper choice below can never disagree if a metrics
         // listener starts mid-call.
-        var metricsEnabled = OperationScopedMetricsEnabled();
+        bool metricsEnabled = OperationScopedMetricsEnabled();
         if (continuationMode == ProduceContinuationMode.InlineWhenDirect && (activity is not null || metricsEnabled))
         {
             continuationMode = ProduceContinuationMode.Async;
         }
 
-        var runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
+        bool runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
 
         // Fast path: Try synchronous produce if metadata is initialized and cached.
         // This bypasses channel overhead for 99%+ of calls after warmup.
@@ -1150,7 +1150,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 preparationLease,
                 transactionalGeneration,
                 cancellationToken,
-                out var completion))
+                out PooledValueTaskSource<RecordMetadata>? completion))
         {
             // POST-QUEUE: Message appended to a batch (committed to being sent, cancellation
             // only stops the wait) or handed to the slow-path append worker under
@@ -1300,8 +1300,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // Await both even when one faults first, so a later fault on the other side is always
             // observed rather than left as an unobserved task exception. This is the cold path
             // (first message per subject); the steady state returns synchronously above.
-            var keyTask = keyPrepare.AsTask();
-            var valueTask = valuePrepare.AsTask();
+            Task<SerializerPreparationAdmission> keyTask = keyPrepare.AsTask();
+            Task<SerializerPreparationAdmission> valueTask = valuePrepare.AsTask();
             await Task.WhenAll(keyTask, valueTask).ConfigureAwait(false);
             return new SerializerPreparationLease(keyTask.Result, valueTask.Result);
         }
@@ -1379,7 +1379,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // synchronous serialize so it never blocks. Steady state completes synchronously and falls through.
         if (_keyPreparer is not null || _valuePreparer is not null)
         {
-            var prepare = PrepareSerializersAsync(
+            ValueTask<SerializerPreparationLease> prepare = PrepareSerializersAsync(
                 topic,
                 key,
                 value,
@@ -1441,13 +1441,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         // See the message-based ProduceAfterPrepare: the metrics wrapper's continuation must not
         // run inline on the broker ack thread, and the hoisted check keeps mode and wrapper in sync.
-        var metricsEnabled = OperationScopedMetricsEnabled();
+        bool metricsEnabled = OperationScopedMetricsEnabled();
         if (continuationMode == ProduceContinuationMode.InlineWhenDirect && metricsEnabled)
         {
             continuationMode = ProduceContinuationMode.Async;
         }
 
-        var runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
+        bool runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
 
         if (TryProduceSyncForAsync(
             topic,
@@ -1460,7 +1460,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             preparationLease,
             transactionalGeneration,
             cancellationToken,
-            out var completion))
+            out PooledValueTaskSource<RecordMetadata>? completion))
         {
             // POST-QUEUE: Message appended to a batch (committed to being sent, cancellation
             // only stops the wait) or handed to the slow-path append worker under
@@ -1509,7 +1509,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int transactionalGeneration,
         CancellationToken cancellationToken)
     {
-        var preparationLease = await prepare.ConfigureAwait(false);
+        SerializerPreparationLease preparationLease = await prepare.ConfigureAwait(false);
         ThrowIfTransactionAbortedSince(transactionalGeneration);
 
         return await ProduceAfterPrepare(
@@ -1539,7 +1539,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // first attempt (or bound to the transaction handle), and is passed to every attempt: a
         // retry after an abort started would otherwise be admitted again in the next
         // transaction's state and read that transaction's generation.
-        var attempt = 0;
+        int attempt = 0;
         while (true)
         {
             try
@@ -1559,7 +1559,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             catch (KafkaException ex) when (ex.IsRetriable)
             {
                 attempt++;
-                var delay = _retryPolicy!.GetNextDelay(attempt, ex);
+                TimeSpan? delay = _retryPolicy!.GetNextDelay(attempt, ex);
                 if (delay is null)
                 {
                     throw;
@@ -1593,12 +1593,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         string topic,
         CancellationToken cancellationToken)
     {
-        var startTimestamp = Stopwatch.GetTimestamp();
+        long startTimestamp = Stopwatch.GetTimestamp();
         completion.RegisterCancellation(cancellationToken);
 
         try
         {
-            var metadata = await completion.Task.ConfigureAwait(false);
+            RecordMetadata metadata = await completion.Task.ConfigureAwait(false);
             EmitProduceSuccessMetrics(topic, startTimestamp);
             return metadata;
         }
@@ -1619,12 +1619,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         string topic,
         CancellationToken cancellationToken)
     {
-        var startTimestamp = Stopwatch.GetTimestamp();
+        long startTimestamp = Stopwatch.GetTimestamp();
         completion.RegisterCancellation(cancellationToken);
 
         try
         {
-            var metadata = await completion.Task.ConfigureAwait(false);
+            RecordMetadata metadata = await completion.Task.ConfigureAwait(false);
 
             // Success: record metrics and set activity tags. Span status stays unset —
             // OTel says instrumentation should not set Ok on successful spans.
@@ -1660,7 +1660,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         // Sent counters are per-batch (DekafMetrics.RecordBatchDelivered); only the
         // operation-scoped duration belongs here.
-        var tagList = GetMetricTags(topic);
+        TagList tagList = GetMetricTags(topic);
         Diagnostics.DekafMetrics.OperationDuration.Record(
             Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds, tagList);
     }
@@ -1671,7 +1671,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// </summary>
     private void EmitProduceErrorMetrics(string topic, long startTimestamp, Exception ex)
     {
-        var tagList = GetMetricTags(topic);
+        TagList tagList = GetMetricTags(topic);
         tagList.Add(Diagnostics.DekafDiagnostics.ErrorType, ex.GetType().FullName);
         Diagnostics.DekafMetrics.ProduceErrors.Add(1, tagList);
         Diagnostics.DekafMetrics.OperationDuration.Record(
@@ -1822,13 +1822,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // See ProduceAfterPrepare: instrumented awaits interpose a state machine that must not
         // run inline on the broker ack thread. Callers may have gated already, but the slow path
         // re-checks because a metrics listener can start between their check and this one.
-        var metricsEnabled = OperationScopedMetricsEnabled();
+        bool metricsEnabled = OperationScopedMetricsEnabled();
         if (continuationMode == ProduceContinuationMode.InlineWhenDirect && (activity is not null || metricsEnabled))
         {
             continuationMode = ProduceContinuationMode.Async;
         }
 
-        var runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
+        bool runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
 
         // Retry fast path - metadata should already be initialized via InitializeAsync()
         if (TryProduceSyncForAsync(
@@ -1838,14 +1838,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 preparationLease,
                 transactionalGeneration,
                 cancellationToken,
-                out var fastCompletion))
+                out PooledValueTaskSource<RecordMetadata>? fastCompletion))
         {
             return await AwaitProduceCompletionAsync(
                 fastCompletion!, activity, metricsEnabled, message.Topic, cancellationToken).ConfigureAwait(false);
         }
 
         // Topic cache miss — fetch topic metadata inline and produce
-        var completion = RentCompletion(runContinuationsAsynchronously);
+        PooledValueTaskSource<RecordMetadata> completion = RentCompletion(runContinuationsAsynchronously);
         try
         {
             await ProduceInternalAsync(
@@ -1874,7 +1874,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private PooledValueTaskSource<RecordMetadata> RentCompletion(bool runContinuationsAsynchronously)
     {
-        var completion = _valueTaskSourcePool.Rent();
+        PooledValueTaskSource<RecordMetadata> completion = _valueTaskSourcePool.Rent();
         if (!runContinuationsAsynchronously)
         {
             completion.SetRunContinuationsAsynchronously(false);
@@ -1895,7 +1895,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Read before the state check and serialization: the append commit point rejects the
         // record if a transaction abort or commit starts while serializers or interceptors run
         // (non-transactional: a constant).
-        var transactionalGeneration = CaptureTransactionalAppendGeneration();
+        int transactionalGeneration = CaptureTransactionalAppendGeneration();
         ThrowIfTransactionCannotProduce();
         return FireMessageAsync(message, transactionalGeneration);
     }
@@ -1909,7 +1909,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Apply OnSend interceptors before serialization
         message = ApplyOnSendInterceptors(message);
 
-        var activity = StartPublishActivity(message, out var headers);
+        Activity? activity = StartPublishActivity(message, out Headers? headers);
 
         var preparationLease = default(SerializerPreparationLease);
         if (_keyPreparer is not null || _valuePreparer is not null)
@@ -1963,7 +1963,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         // Fast path: try thread-local cached topic metadata first
-        var inThreadLocalCache = TryGetCachedTopicInfo(message.Topic, out var topicInfo);
+        bool inThreadLocalCache = TryGetCachedTopicInfo(message.Topic, out TopicInfo? topicInfo);
         if (inThreadLocalCache ||
             (_metadataManager.TryGetCachedTopicMetadata(message.Topic, out topicInfo) && topicInfo is not null && topicInfo.PartitionCount > 0))
         {
@@ -1974,7 +1974,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             try
             {
-                var appendResult = _keyPreparer is null && _valuePreparer is null
+                ValueTask<bool> appendResult = _keyPreparer is null && _valuePreparer is null
                     ? SerializeAndAppendFromSpansAsync(
                         message.Topic,
                         message.Key,
@@ -2080,7 +2080,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Read before the state check and serialization: the append commit point rejects the
         // record if a transaction abort or commit starts while serializers or interceptors run
         // (non-transactional: a constant).
-        var transactionalGeneration = CaptureTransactionalAppendGeneration();
+        int transactionalGeneration = CaptureTransactionalAppendGeneration();
         ThrowIfTransactionCannotProduce();
 
         // When interceptors are configured, fall back to ProducerMessage overload
@@ -2140,7 +2140,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         // Fast path: no ProducerMessage allocation, no interceptors, no activity tracing
-        var inThreadLocalCache = TryGetCachedTopicInfo(topic, out var topicInfo);
+        bool inThreadLocalCache = TryGetCachedTopicInfo(topic, out TopicInfo? topicInfo);
         if (inThreadLocalCache ||
             (_metadataManager.TryGetCachedTopicMetadata(topic, out topicInfo) && topicInfo is not null && topicInfo.PartitionCount > 0))
         {
@@ -2151,7 +2151,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             try
             {
-                var appendResult = _keyPreparer is null && _valuePreparer is null
+                ValueTask<bool> appendResult = _keyPreparer is null && _valuePreparer is null
                     ? SerializeAndAppendFromSpansAsync(
                         topic,
                         key,
@@ -2232,7 +2232,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // Check if cache is for this metadata manager, topic, and still valid
         // Use signed comparison to handle TickCount64 wraparound (every ~292 million years)
-        var currentTicks = Dekaf.MonotonicClock.GetMilliseconds();
+        long currentTicks = Dekaf.MonotonicClock.GetMilliseconds();
         if (cache.CachedMetadataManager == _metadataManager &&
             cache.CachedTopicName == topic &&
             cache.CachedTopicInfo is not null &&
@@ -2310,7 +2310,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return 0;
         }
 
-        var uniformStickyPartitioner = _uniformStickyPartitioner;
+        IUniformStickyPartitioner? uniformStickyPartitioner = _uniformStickyPartitioner;
         if (uniformStickyPartitioner is not null)
         {
             return uniformStickyPartitioner.UsesStickyPartition(key, keyIsNull) ? partitionCount : 0;
@@ -2335,9 +2335,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         if (_producesRecordHeaders && !recordHeadersPrepared)
         {
-            var headerCache = GetOrCreateCache();
-            var serializationHeaders = PrepareSerializationHeaders(
-                headers, headerCache, out var headerCheckpoint, out var usesHeaderWorkspace);
+            ProducerThreadCache headerCache = GetOrCreateCache();
+            Headers? serializationHeaders = PrepareSerializationHeaders(
+                headers, headerCache, out Headers.Checkpoint headerCheckpoint, out bool usesHeaderWorkspace);
             try
             {
                 TryProduceSyncCore(
@@ -2355,23 +2355,23 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         Header[]? pooledHeaderArray = null;
-        var headerCount = 0;
+        int headerCount = 0;
         byte[]? customPartitionerKeyBuffer = null;
-        var cache = GetOrCreateCache();
+        ProducerThreadCache cache = GetOrCreateCache();
 
         try
         {
-            var keyPreparationAdmission = preparationLease.Key;
-            var valuePreparationAdmission = preparationLease.Value;
-            var keyIsNull = key is null;
-            var keySpan = ReadOnlySpan<byte>.Empty;
+            SerializerPreparationAdmission keyPreparationAdmission = preparationLease.Key;
+            SerializerPreparationAdmission valuePreparationAdmission = preparationLease.Value;
+            bool keyIsNull = key is null;
+            ReadOnlySpan<byte> keySpan = ReadOnlySpan<byte>.Empty;
             if (!keyIsNull)
             {
                 if (partition is null && _usesCustomPartitioner)
                 {
                     SerializeCustomPartitionerKey(
                         topic, key!, headers, cache, in keyPreparationAdmission,
-                        out var keyBuffer, out customPartitionerKeyBuffer, out var keyLength);
+                        out byte[] keyBuffer, out customPartitionerKeyBuffer, out int keyLength);
                     keySpan = keyBuffer.AsSpan(0, keyLength);
                 }
                 else
@@ -2398,11 +2398,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 }
             }
 
-            var resolvedPartition = partition
+            int resolvedPartition = partition
                 ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
 
-            var valueIsNull = value is null;
-            var valueSpan = ReadOnlySpan<byte>.Empty;
+            bool valueIsNull = value is null;
+            ReadOnlySpan<byte> valueSpan = ReadOnlySpan<byte>.Empty;
             if (!valueIsNull)
             {
                 var valueWriter = new ReusableBufferWriter(ref cache.ValueSerializationBuffer, DefaultValueBufferSize);
@@ -2426,11 +2426,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
             }
 
-            var batchCompletionPartitionCount = GetUniformStickyPartitionCount(
+            int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
                 partition, keySpan, keyIsNull, topicInfo.PartitionCount);
 
             // Get timestamp - use fast cached timestamp when no override provided
-            var timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
+            long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
 
             // Convert headers
             if (headers is not null && headers.SerializationCount > 0)
@@ -2461,7 +2461,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 // The accumulator owns every handed-off resource from this call on, including
                 // when it throws synchronously; null the locals so the catch below cannot
                 // double-return them.
-                var headersOwned = pooledHeaderArray;
+                Header[]? headersOwned = pooledHeaderArray;
                 pooledHeaderArray = null;
 
                 _accumulator.EnqueueAppendFromSpans(
@@ -2515,7 +2515,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.NoInlining)]
     private ProducerMessage<TKey, TValue> ApplyOnSendInterceptorsSlow(ProducerMessage<TKey, TValue> message)
     {
-        foreach (var interceptor in _interceptors!)
+        foreach (IProducerInterceptor<TKey, TValue> interceptor in _interceptors!)
         {
             try
             {
@@ -2541,7 +2541,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return;
         }
 
-        foreach (var interceptor in _interceptors)
+        foreach (IProducerInterceptor<TKey, TValue> interceptor in _interceptors)
         {
             try
             {
@@ -2576,10 +2576,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // in place, every later send from the same caller would parent to the previous send
         // span, chaining one unbounded trace that keeps every span reachable.
         // Restore the caller's Current: the span still parents to the caller's span.
-        var callerActivity = Activity.Current;
-        var parentContext = Diagnostics.DekafDiagnostics.SendParentContext.Value;
-        var hasParentContext = parentContext != default;
-        var activity = !hasParentContext
+        Activity? callerActivity = Activity.Current;
+        ActivityContext parentContext = Diagnostics.DekafDiagnostics.SendParentContext.Value;
+        bool hasParentContext = parentContext != default;
+        Activity? activity = !hasParentContext
             ? Diagnostics.DekafDiagnostics.Source.StartActivity(
                 GetPublishActivityName(message.Topic), ActivityKind.Producer)
             : Diagnostics.DekafDiagnostics.Source.StartActivity(
@@ -2591,7 +2591,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             activity.SetTag(Diagnostics.DekafDiagnostics.MessagingDestinationName, message.Topic);
             activity.SetTag(Diagnostics.DekafDiagnostics.MessagingOperationName, Diagnostics.DekafDiagnostics.OperationNameSend);
             activity.SetTag(Diagnostics.DekafDiagnostics.MessagingOperationType, Diagnostics.DekafDiagnostics.OperationTypeSend);
-            var clusterId = _metadataManager.ClusterId;
+            string? clusterId = _metadataManager.ClusterId;
             if (clusterId is not null)
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaClusterId, clusterId);
@@ -2650,7 +2650,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return;
         }
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             var metadata = new RecordMetadata
             {
@@ -2666,7 +2666,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// <inheritdoc />
     public ValueTask FireAsync(ProducerMessage<TKey, TValue> message, Action<RecordMetadata, Exception?> deliveryHandler)
     {
-        if (!TryAdmitCallbackFire(deliveryHandler, out var transactionalGeneration))
+        if (!TryAdmitCallbackFire(deliveryHandler, out int transactionalGeneration))
         {
             return default;
         }
@@ -2694,14 +2694,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         DateTimeOffset? timestamp,
         Action<RecordMetadata, Exception?> deliveryHandler)
     {
-        if (!TryAdmitCallbackFire(deliveryHandler, out var transactionalGeneration))
+        if (!TryAdmitCallbackFire(deliveryHandler, out int transactionalGeneration))
         {
             return default;
         }
 
         if (_interceptors is not null)
         {
-            var message = ApplyOnSendInterceptors(new ProducerMessage<TKey, TValue>
+            ProducerMessage<TKey, TValue> message = ApplyOnSendInterceptors(new ProducerMessage<TKey, TValue>
             {
                 Topic = topic,
                 Key = key,
@@ -2748,10 +2748,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // A refused produce is reported through the handler, like the other synchronous failures.
         if (_options.TransactionalId is not null)
         {
-            var txnState = _transactionState;
+            TransactionState txnState = _transactionState;
             if (txnState != TransactionState.InTransaction)
             {
-                var refused = CreateTransactionCannotProduceException(txnState);
+                Exception refused = CreateTransactionCannotProduceException(txnState);
                 try
                 {
                     deliveryHandler(default, refused);
@@ -2836,7 +2836,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         // Fast path: try thread-local cached topic metadata first
-        var inThreadLocalCache = TryGetCachedTopicInfo(topic, out var topicInfo);
+        bool inThreadLocalCache = TryGetCachedTopicInfo(topic, out TopicInfo? topicInfo);
         if (inThreadLocalCache ||
             (_metadataManager.TryGetCachedTopicMetadata(topic, out topicInfo) && topicInfo is not null && topicInfo.PartitionCount > 0))
         {
@@ -2847,7 +2847,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             try
             {
-                var appendResult = _keyPreparer is null && _valuePreparer is null
+                ValueTask<bool> appendResult = _keyPreparer is null && _valuePreparer is null
                     ? SerializeAndAppendFromSpansAsync(
                         topic,
                         key,
@@ -2954,15 +2954,15 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // the thread-local sync path for the other component. Key then value sequentially — a
         // both-async configuration pays two serde round trips per message (accepted; the common
         // mixed configuration is unaffected).
-        var keyIsNull = message.Key is null;
-        var valueIsNull = message.Value is null;
-        var key = PooledMemory.Null;
-        var value = PooledMemory.Null;
+        bool keyIsNull = message.Key is null;
+        bool valueIsNull = message.Value is null;
+        PooledMemory key = PooledMemory.Null;
+        PooledMemory value = PooledMemory.Null;
         Header[]? pooledHeaderArray = null;
-        var headerCount = 0;
-        var cache = GetOrCreateCache();
-        var serializationHeaders = PrepareAsyncSerializationHeaders(
-            headers, cache, out var headerCheckpoint, out var rentedHeaderWorkspace);
+        int headerCount = 0;
+        ProducerThreadCache cache = GetOrCreateCache();
+        Headers? serializationHeaders = PrepareAsyncSerializationHeaders(
+            headers, cache, out Headers.Checkpoint headerCheckpoint, out bool rentedHeaderWorkspace);
         try
         {
             if (!keyIsNull)
@@ -2992,14 +2992,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
 
             // Determine partition
-            var partition = message.Partition
+            int partition = message.Partition
                 ?? _partitioner.Partition(message.Topic, key.Span, keyIsNull, topicInfo.PartitionCount);
-            var batchCompletionPartitionCount = GetUniformStickyPartitionCount(
+            int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
                 message.Partition, key.Span, keyIsNull, topicInfo.PartitionCount);
 
             // Get timestamp
-            var timestamp = message.Timestamp ?? DateTimeOffset.UtcNow;
-            var timestampMs = timestamp.ToUnixTimeMilliseconds();
+            DateTimeOffset timestamp = message.Timestamp ?? DateTimeOffset.UtcNow;
+            long timestampMs = timestamp.ToUnixTimeMilliseconds();
 
             // Convert headers with minimal allocations
             if (serializationHeaders is not null && serializationHeaders.SerializationCount > 0)
@@ -3072,10 +3072,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // Read once for the whole call, before any record's state check: every record of this call
         // carries it to the append commit point.
-        var transactionalGeneration = ReadAdmissionTransactionalGeneration();
+        int transactionalGeneration = ReadAdmissionTransactionalGeneration();
 
         // Convert to list to get count and allow multiple enumeration
-        var messageList = messages as IList<ProducerMessage<TKey, TValue>> ?? messages.ToList();
+        IList<ProducerMessage<TKey, TValue>> messageList = messages as IList<ProducerMessage<TKey, TValue>> ?? messages.ToList();
         if (messageList.Count == 0)
         {
             return [];
@@ -3086,8 +3086,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // app-limited immediate-seal gate must stay off while their appends land (#2510).
         // Held through the aggregate await, not just the loop: metadata-miss and
         // backpressure appends run after registration returns.
-        using var bulkScope = _accumulator.EnterBulkProduceScope();
-        for (var i = 0; i < messageList.Count; i++)
+        using RecordAccumulator.BulkProduceScope bulkScope = _accumulator.EnterBulkProduceScope();
+        for (int i = 0; i < messageList.Count; i++)
         {
             try
             {
@@ -3121,10 +3121,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // Read once for the whole call, before any record's state check: every record of this call
         // carries it to the append commit point.
-        var transactionalGeneration = ReadAdmissionTransactionalGeneration();
+        int transactionalGeneration = ReadAdmissionTransactionalGeneration();
 
         // Convert to list to get count and allow multiple enumeration
-        var messageList = messages as IList<(TKey? Key, TValue Value)> ?? messages.ToList();
+        IList<(TKey? Key, TValue Value)> messageList = messages as IList<(TKey? Key, TValue Value)> ?? messages.ToList();
         if (messageList.Count == 0)
         {
             return [];
@@ -3132,10 +3132,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         var completion = ProduceAllCompletion.Rent(messageList.Count);
         // Bulk scope held through the aggregate await: see the message-list overload (#2510).
-        using var bulkScope = _accumulator.EnterBulkProduceScope();
-        for (var i = 0; i < messageList.Count; i++)
+        using RecordAccumulator.BulkProduceScope bulkScope = _accumulator.EnterBulkProduceScope();
+        for (int i = 0; i < messageList.Count; i++)
         {
-            var (key, value) = messageList[i];
+            (TKey? key, TValue value) = messageList[i];
             try
             {
                 // InlineWhenDirect: safe because the sole direct continuation is the bounded
@@ -3167,23 +3167,23 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // Read once for the whole call, before any record's state check: every record of this call
         // carries it to the append commit point.
-        var transactionalGeneration = ReadAdmissionTransactionalGeneration();
+        int transactionalGeneration = ReadAdmissionTransactionalGeneration();
 
         if (messages is IList<TopicProducerMessage<TKey, TValue>> messageList)
         {
-            var messageCount = messageList.Count;
+            int messageCount = messageList.Count;
             if (messageCount == 0)
             {
                 return [];
             }
 
             var listCompletion = ProduceAllCompletion.Rent(messageCount);
-            using var listBulkScope = _accumulator.EnterBulkProduceScope();
-            for (var i = 0; i < messageCount; i++)
+            using RecordAccumulator.BulkProduceScope listBulkScope = _accumulator.EnterBulkProduceScope();
+            for (int i = 0; i < messageCount; i++)
             {
                 try
                 {
-                    var message = messageList[i];
+                    TopicProducerMessage<TKey, TValue> message = messageList[i];
                     listCompletion.Register(i, ProduceAsync(
                         topic,
                         message.Key,
@@ -3232,11 +3232,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             try
             {
-                for (var i = 0; i < messageBuffer.Count; i++)
+                for (int i = 0; i < messageBuffer.Count; i++)
                 {
                     try
                     {
-                        var message = messageBuffer[i];
+                        TopicProducerMessage<TKey, TValue> message = messageBuffer[i];
                         completion.Register(i, ProduceAsync(
                             topic,
                             message.Key,
@@ -3316,7 +3316,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return;
         }
 
-        var transactionState = _transactionState;
+        TransactionState transactionState = _transactionState;
         if (transactionState is TransactionState.InTransaction
             or TransactionState.PreparedTransaction
             or TransactionState.CommittingTransaction
@@ -3430,8 +3430,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         ThrowIfNotInitialized();
         ThrowIfFatalTransactionError("Cannot initialize transactions");
-        var retryBudget = CreateTransactionRetryBudget();
-        using (var timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken))
+        TransactionRetryBudget retryBudget = CreateTransactionRetryBudget();
+        using (CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken))
         {
             try
             {
@@ -3504,7 +3504,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             };
         }
 
-        var transactionToComplete = _preparedTransactionState;
+        PreparedTransactionState transactionToComplete = _preparedTransactionState;
         if (preparedState != transactionToComplete)
         {
             throw new TransactionException(ErrorCode.InvalidTxnState,
@@ -3514,7 +3514,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             };
         }
 
-        var retiredOwnerToken = EnterTransactionState(
+        int retiredOwnerToken = EnterTransactionState(
             committed ? TransactionState.CommittingTransaction : TransactionState.AbortingTransaction,
             "Cannot complete prepared transaction",
             refuseAbortable: false,
@@ -3522,8 +3522,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         try
         {
-            var retryBudget = CreateTransactionRetryBudget();
-            var applyResponseProducerState =
+            TransactionRetryBudget retryBudget = CreateTransactionRetryBudget();
+            bool applyResponseProducerState =
                 transactionToComplete.ProducerId == _producerId
                 && transactionToComplete.ProducerEpoch == _producerEpoch;
 
@@ -3713,8 +3713,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // either lands first and is preserved here, or lands after Ready is written.
         lock (_partitionsInTransactionLock)
         {
-            var state = _transactionState;
-            var preserveError = state == TransactionState.FatalError
+            TransactionState state = _transactionState;
+            bool preserveError = state == TransactionState.FatalError
                 || preserveAbortableError && state == TransactionState.AbortableError;
             if (!preserveError)
             {
@@ -3851,7 +3851,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TransportRetryRecovery recovery,
         CancellationToken retryCancellationToken)
     {
-        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
         {
             return false;
         }
@@ -3890,10 +3890,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
     {
-        using var connectionLease = await _connectionPool.LeaseConnectionAsync(
+        using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(
             brokerId,
             cancellationToken).ConfigureAwait(false);
-        var connection = connectionLease.Connection;
+        IKafkaConnection connection = connectionLease.Connection;
         if (captureTransactionFeatures)
         {
             CaptureTransactionFeatures(keepPreparedTransaction);
@@ -3903,7 +3903,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             EnsureTransactionFeatureMatch();
         }
 
-        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+        short apiVersion = _metadataManager.GetNegotiatedApiVersion(
             connection,
             KafkaMessageMetadata<TRequest, TResponse>.ApiKey,
             KafkaMessageMetadata<TRequest, TResponse>.LowestSupportedVersion,
@@ -3939,9 +3939,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     private void CaptureTransactionFeatures(bool keepPreparedTransaction)
     {
-        var status = _metadataManager.GetFinalizedFeatureStatus(
+        FinalizedFeatureStatus status = _metadataManager.GetFinalizedFeatureStatus(
             TransactionVersionFeature,
-            out var featureVersion);
+            out short featureVersion);
         if (status != FinalizedFeatureStatus.Present)
         {
             featureVersion = 0;
@@ -3954,9 +3954,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     private void RefreshTransactionFeaturesAtBoundary()
     {
-        var status = _metadataManager.GetFinalizedFeatureStatus(
+        FinalizedFeatureStatus status = _metadataManager.GetFinalizedFeatureStatus(
             TransactionVersionFeature,
-            out var featureVersion);
+            out short featureVersion);
         if (status == FinalizedFeatureStatus.Unavailable)
         {
             return;
@@ -3974,9 +3974,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     private void EnsureTransactionFeatureMatch()
     {
-        var status = _metadataManager.GetFinalizedFeatureStatus(
+        FinalizedFeatureStatus status = _metadataManager.GetFinalizedFeatureStatus(
             TransactionVersionFeature,
-            out var featureVersion);
+            out short featureVersion);
         if (status == FinalizedFeatureStatus.Unavailable)
         {
             return;
@@ -4008,8 +4008,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     private TransactionRetryBudget CreateTransactionRetryBudget()
     {
-        var startedAtMs = GetTransactionTimestampMilliseconds();
-        var deadlineMs = long.MaxValue - startedAtMs > _options.MaxBlockMs
+        long startedAtMs = GetTransactionTimestampMilliseconds();
+        long deadlineMs = long.MaxValue - startedAtMs > _options.MaxBlockMs
             ? startedAtMs + _options.MaxBlockMs
             : long.MaxValue;
         return new TransactionRetryBudget(startedAtMs, deadlineMs);
@@ -4020,7 +4020,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TransactionRetryBudget retryBudget,
         out int retryDelayMs)
     {
-        if (!TryGetTransactionRemainingMilliseconds(retryBudget, out var remainingMs))
+        if (!TryGetTransactionRemainingMilliseconds(retryBudget, out int remainingMs))
         {
             retryDelayMs = 0;
             return false;
@@ -4034,7 +4034,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TransactionRetryBudget retryBudget,
         out int remainingMs)
     {
-        var remaining = retryBudget.DeadlineMs - GetTransactionTimestampMilliseconds();
+        long remaining = retryBudget.DeadlineMs - GetTransactionTimestampMilliseconds();
         if (remaining <= 0)
         {
             remainingMs = 0;
@@ -4065,7 +4065,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownToken);
-        var remainingMs = Math.Max(0, retryBudget.DeadlineMs - GetTransactionTimestampMilliseconds());
+        long remainingMs = Math.Max(0, retryBudget.DeadlineMs - GetTransactionTimestampMilliseconds());
         timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(remainingMs));
         return timeoutCts;
     }
@@ -4082,9 +4082,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return new ObjectDisposedException(nameof(KafkaProducer<TKey, TValue>));
         }
 
-        var elapsedMs = Math.Max(0, GetTransactionTimestampMilliseconds() - retryBudget.StartedAtMs);
+        long elapsedMs = Math.Max(0, GetTransactionTimestampMilliseconds() - retryBudget.StartedAtMs);
         var configured = TimeSpan.FromMilliseconds(_options.MaxBlockMs);
-        var message =
+        string message =
             $"{operation} did not complete within max.block.ms ({_options.MaxBlockMs}ms) after {attempts} attempts.";
         return innerException is null
             ? new KafkaTimeoutException(
@@ -4124,18 +4124,18 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TransactionRetryBudget retryBudget,
         CancellationToken cancellationToken)
     {
-        var attempt = 0;
+        int attempt = 0;
         if (!TryGetTransactionRemainingMilliseconds(retryBudget, out _))
         {
             throw CreateTransactionTimeoutException("InitProducerId", retryBudget, attempt);
         }
 
-        using var timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
-        var retryCancellationToken = timeoutCts.Token;
-        var initProducerIdRequestInFlight = false;
+        using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+        CancellationToken retryCancellationToken = timeoutCts.Token;
+        bool initProducerIdRequestInFlight = false;
         // An earlier attempt was written and never answered. Sticky across later retriable
         // answers, which say nothing about whether that attempt bumped the epoch.
-        var initProducerIdOutcomeUnknown = false;
+        bool initProducerIdOutcomeUnknown = false;
         Exception? lastTransportException = null;
         try
         {
@@ -4198,11 +4198,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                 if (response.ErrorCode != ErrorCode.None)
                 {
-                    var classification = TransactionErrorClassifier.Classify(response.ErrorCode, _currentTransactionUsesTV2);
+                    TransactionErrorClassification classification = TransactionErrorClassifier.Classify(response.ErrorCode, _currentTransactionUsesTV2);
 
                     if (classification == TransactionErrorClassification.Retriable)
                     {
-                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
                         {
                             break;
                         }
@@ -4294,7 +4294,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TransactionRetryBudget retryBudget,
         CancellationToken cancellationToken)
     {
-        var attempt = 0;
+        int attempt = 0;
         if (!TryGetTransactionRemainingMilliseconds(retryBudget, out _))
         {
             throw CreateTransactionTimeoutException(
@@ -4303,8 +4303,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 attempt);
         }
 
-        using var timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
-        var retryCancellationToken = timeoutCts.Token;
+        using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+        CancellationToken retryCancellationToken = timeoutCts.Token;
         var request = new FindCoordinatorRequest
         {
             Key = _options.TransactionalId!,
@@ -4321,10 +4321,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     break;
                 }
 
-                var brokers = _metadataManager.Metadata.GetBrokers();
+                IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
                 if (brokers.Count == 0)
                 {
-                    if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+                    if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
                     {
                         break;
                     }
@@ -4339,7 +4339,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 // Rotate through the known brokers so one that resets or refuses connections
                 // does not receive every attempt while the rest of the cluster is healthy. The
                 // rotation continues where the previous lookup left off (see the cursor).
-                var brokerId = GetCoordinatorLookupBroker(brokers).NodeId;
+                int brokerId = GetCoordinatorLookupBroker(brokers).NodeId;
                 FindCoordinatorResponse response;
                 try
                 {
@@ -4354,7 +4354,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     AdvanceCoordinatorLookupCursor();
                     // The rotation already moves the next attempt to another broker; refresh
                     // metadata once per full rotation so a broker that left the cluster drops out.
-                    var recovery = (attempt + 1) % brokers.Count == 0
+                    TransportRetryRecovery recovery = (attempt + 1) % brokers.Count == 0
                         ? TransportRetryRecovery.RefreshMetadata
                         : TransportRetryRecovery.None;
                     if (!await TryPrepareTransportRetryAsync(
@@ -4374,7 +4374,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                 if (response.Coordinators.Count == 0)
                 {
-                    if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+                    if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
                     {
                         break;
                     }
@@ -4385,12 +4385,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     continue;
                 }
 
-                var coordinator = response.Coordinators[0];
-                var errorCode = coordinator.ErrorCode;
+                Coordinator coordinator = response.Coordinators[0];
+                ErrorCode errorCode = coordinator.ErrorCode;
 
                 if (errorCode is ErrorCode.CoordinatorNotAvailable or ErrorCode.NotCoordinator)
                 {
-                    if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+                    if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
                     {
                         break;
                     }
@@ -4441,9 +4441,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         // Group partitions by topic
         var topicPartitions = new Dictionary<string, List<int>>();
-        foreach (var tp in partitions)
+        foreach (TopicPartition tp in partitions)
         {
-            if (!topicPartitions.TryGetValue(tp.Topic, out var list))
+            if (!topicPartitions.TryGetValue(tp.Topic, out List<int>? list))
             {
                 list = [];
                 topicPartitions[tp.Topic] = list;
@@ -4453,7 +4453,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         var topics = new List<AddPartitionsToTxnTopic>(topicPartitions.Count);
-        foreach (var kvp in topicPartitions)
+        foreach (KeyValuePair<string, List<int>> kvp in topicPartitions)
         {
             topics.Add(new AddPartitionsToTxnTopic
             {
@@ -4470,10 +4470,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             Topics = topics
         };
 
-        var retryBudget = CreateTransactionRetryBudget();
-        var attempt = 0;
-        using var timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
-        var retryCancellationToken = timeoutCts.Token;
+        TransactionRetryBudget retryBudget = CreateTransactionRetryBudget();
+        int attempt = 0;
+        using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+        CancellationToken retryCancellationToken = timeoutCts.Token;
         Exception? lastTransportException = null;
 
         try
@@ -4518,24 +4518,24 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 // catches up with a new topic or partition) is retried, never taken as enrollment.
                 // OperationNotAttempted only reports that a sibling partition failed, so it names
                 // the cause only when no other partition carries one.
-                var tv2 = _currentTransactionUsesTV2;
-                var needsCoordinatorRediscovery = false;
+                bool tv2 = _currentTransactionUsesTV2;
+                bool needsCoordinatorRediscovery = false;
                 ErrorCode? partitionError = null;
-                var partitionClassification = TransactionErrorClassification.Retriable;
+                TransactionErrorClassification partitionClassification = TransactionErrorClassification.Retriable;
                 string? errorContext = null;
 
-                foreach (var topicResult in response.Results)
+                foreach (AddPartitionsToTxnTopicResult topicResult in response.Results)
                 {
-                    foreach (var partitionResult in topicResult.Partitions)
+                    foreach (AddPartitionsToTxnPartitionResult partitionResult in topicResult.Partitions)
                     {
-                        var errorCode = partitionResult.ErrorCode;
+                        ErrorCode errorCode = partitionResult.ErrorCode;
                         if (errorCode == ErrorCode.None)
                         {
                             continue;
                         }
 
                         needsCoordinatorRediscovery |= errorCode == ErrorCode.NotCoordinator;
-                        var classification = TransactionErrorClassifier.Classify(errorCode, tv2);
+                        TransactionErrorClassification classification = TransactionErrorClassifier.Classify(errorCode, tv2);
                         if (partitionError is { } current
                             && (errorCode == ErrorCode.OperationNotAttempted
                                 || (current != ErrorCode.OperationNotAttempted
@@ -4568,7 +4568,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 // Runs on the BrokerSender background path: transitioning to AbortableError/FatalError
                 // here is what makes subsequent ProduceAsync calls fail fast. Returns only for a
                 // retriable error.
-                var operation = $"AddPartitionsToTxn for {errorContext}";
+                string operation = $"AddPartitionsToTxn for {errorContext}";
                 ThrowIfNonRetriableTransactionError(
                     failedPartitionError,
                     partitionClassification,
@@ -4581,7 +4581,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         .ConfigureAwait(false);
                 }
 
-                if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+                if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
                 {
                     break;
                 }
@@ -4618,8 +4618,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Func<ValueTask>? afterRequestWrittenAsync,
         CancellationToken cancellationToken)
     {
-        var retryBudget = CreateTransactionRetryBudget();
-        using (var timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken))
+        TransactionRetryBudget retryBudget = CreateTransactionRetryBudget();
+        using (CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken))
         {
             try
             {
@@ -4665,7 +4665,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     internal async ValueTask AbortTransactionAsync(CancellationToken cancellationToken)
     {
-        var retryBudget = CreateTransactionRetryBudget();
+        TransactionRetryBudget retryBudget = CreateTransactionRetryBudget();
 
         // Until the abort ends, no record commits to the accumulator (produce also refuses in
         // AbortingTransaction), so nothing appended by a produce that raced the abort is sent
@@ -4754,7 +4754,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TransactionRetryBudget retryBudget,
         CancellationToken cancellationToken)
     {
-        var aborted = RecordAccumulator.CreateTransactionAbortedException(
+        ProduceException aborted = RecordAccumulator.CreateTransactionAbortedException(
             "The transaction was aborted before this record's batch was sent.");
         _accumulator.Purge(PurgeOptions.Queue, aborted, CompleteInflightEntry);
 
@@ -4764,12 +4764,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // outstanding; each sender fails them on its own loop once it sees the accumulator
             // closed. Wake them so a sender waiting out a retry backoff does so now. The wait
             // below then covers only requests genuinely in flight.
-            foreach (var (_, sender) in _brokerSenders)
+            foreach ((_, BrokerSender? sender) in _brokerSenders)
             {
                 sender.WakeForTransactionAbort();
             }
 
-            using var timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+            using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
             try
             {
                 await _accumulator.WaitForInFlightBatchesAsync(timeoutCts.Token).ConfigureAwait(false);
@@ -4828,7 +4828,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TransactionRetryBudget retryBudget,
         CancellationToken cancellationToken)
     {
-        var attempt = 0;
+        int attempt = 0;
         if (!TryGetTransactionRemainingMilliseconds(retryBudget, out _))
         {
             PreserveEndTransactionTimeoutState(requestInFlight: false);
@@ -4846,14 +4846,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             cancellationToken.ThrowIfCancellationRequested();
         }
 
-        using var timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
-        var retryCancellationToken = timeoutCts.Token;
-        var endTxnRequestInFlight = false;
+        using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+        CancellationToken retryCancellationToken = timeoutCts.Token;
+        bool endTxnRequestInFlight = false;
         // An earlier attempt was written and its connection dropped before the answer. Sticky:
         // a later retriable answer says nothing about that attempt, which the coordinator may
         // have applied. Only a final answer (success or a non-retriable error) settles it.
-        var endTxnOutcomeUnknown = false;
-        var afterRequestWrittenCallbackFaulted = false;
+        bool endTxnOutcomeUnknown = false;
+        bool afterRequestWrittenCallbackFaulted = false;
         Exception? lastTransportException = null;
         try
         {
@@ -4875,12 +4875,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 EndTxnResponse response;
                 try
                 {
-                    using var connectionLease = await _connectionPool.LeaseConnectionAsync(
+                    using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(
                         _transactionCoordinatorId,
                         retryCancellationToken).ConfigureAwait(false);
-                    var connection = connectionLease.Connection;
+                    IKafkaConnection connection = connectionLease.Connection;
                     EnsureTransactionFeatureMatch();
-                    var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                    short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                         connection,
                         ApiKey.EndTxn,
                         EndTxnRequest.LowestSupportedVersion,
@@ -4904,17 +4904,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     }
                     else
                     {
-                        var responseTask = await writeObserverConnection
+                        PipelinedResponse<EndTxnResponse> responseTask = await writeObserverConnection
                             .SendPipelinedWithClientTelemetryAsync<EndTxnRequest, EndTxnResponse>(
                                 request,
                                 apiVersion,
                                 () => endTxnRequestInFlight = true, _telemetryMetricCollector,
                                 retryCancellationToken)
                             .ConfigureAwait(false);
-                        var responseConsumptionStarted = false;
+                        bool responseConsumptionStarted = false;
                         try
                         {
-                            var requestWrittenCallback = afterRequestWrittenAsync;
+                            Func<ValueTask> requestWrittenCallback = afterRequestWrittenAsync;
                             afterRequestWrittenAsync = null;
                             try
                             {
@@ -4927,7 +4927,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                                 throw;
                             }
 
-                            var responseValueTask = responseTask.AsValueTask();
+                            ValueTask<EndTxnResponse> responseValueTask = responseTask.AsValueTask();
                             responseConsumptionStarted = true;
                             response = await responseValueTask.ConfigureAwait(false);
                             endTxnRequestInFlight = false;
@@ -4998,7 +4998,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 ThrowIfNonRetriableTransactionError(response.ErrorCode,
                     $"EndTxn ({(committed ? "commit" : "abort")})", _currentTransactionUsesTV2);
 
-                if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+                if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
                 {
                     break;
                 }
@@ -5113,21 +5113,21 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // TxnOffsetCommit v4. TV2 discovers the group coordinator first, then uses v5 or v6
         // to enroll offsets implicitly when that exact connection supports it. V6 uses
         // request-local topic IDs; a connection capped at v4 retains explicit enrollment.
-        var retryBudget = CreateTransactionRetryBudget();
-        var tv2 = _currentTransactionUsesTV2;
-        var attempt = 0;
+        TransactionRetryBudget retryBudget = CreateTransactionRetryBudget();
+        bool tv2 = _currentTransactionUsesTV2;
+        int attempt = 0;
         Exception? lastTransportException = null;
-        using var timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
-        var retryCancellationToken = timeoutCts.Token;
+        using CancellationTokenSource timeoutCts = CreateTransactionRetryCancellationSource(retryBudget, cancellationToken);
+        CancellationToken retryCancellationToken = timeoutCts.Token;
 
         try
         {
             // Materialize once so a lost response can retry safely even when the caller supplied
             // a single-use enumerable.
             var topicOffsets = new Dictionary<string, List<TxnOffsetCommitRequestPartition>>();
-            foreach (var offset in offsets)
+            foreach (TopicPartitionOffset offset in offsets)
             {
-                if (!topicOffsets.TryGetValue(offset.Topic, out var list))
+                if (!topicOffsets.TryGetValue(offset.Topic, out List<TxnOffsetCommitRequestPartition>? list))
                 {
                     list = [];
                     topicOffsets[offset.Topic] = list;
@@ -5149,13 +5149,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     break;
                 }
 
-                var lookupInProgress = false;
+                bool lookupInProgress = false;
                 try
                 {
                     // TV1 always performs explicit offset enrollment before coordinator discovery.
                     if (!tv2)
                     {
-                        var addOffsetsError = await SendAddOffsetsToTransactionAsync(
+                        ErrorCode addOffsetsError = await SendAddOffsetsToTransactionAsync(
                                 consumerGroupId,
                                 retryBudget,
                                 retryCancellationToken)
@@ -5180,10 +5180,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                     // Find the group coordinator. This remains uncached so NotCoordinator retries
                     // refresh only the affected group coordinator information.
-                    var brokers = _metadataManager.Metadata.GetBrokers();
+                    IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
                     if (brokers.Count == 0)
                     {
-                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
                         {
                             break;
                         }
@@ -5205,7 +5205,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     // pin every attempt to it; the cursor is shared with the transaction
                     // coordinator lookup and advanced by the attempt-level catch below.
                     lookupInProgress = true;
-                    var findCoordResponse = await SendWithConnectionLeaseAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
+                    FindCoordinatorResponse findCoordResponse = await SendWithConnectionLeaseAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                             GetCoordinatorLookupBroker(brokers).NodeId,
                             findCoordRequest,
                             retryCancellationToken)
@@ -5215,7 +5215,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     if (findCoordResponse.Coordinators.Count == 0)
                     {
                         // Treat an empty coordinator set as transiently unavailable and retry.
-                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
                         {
                             break;
                         }
@@ -5226,12 +5226,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         continue;
                     }
 
-                    var coord = findCoordResponse.Coordinators[0];
+                    Coordinator coord = findCoordResponse.Coordinators[0];
                     if (coord.ErrorCode != ErrorCode.None)
                     {
                         ThrowIfNonRetriableTransactionError(coord.ErrorCode,
                             $"FindCoordinator for consumer group '{consumerGroupId}'", tv2);
-                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
                         {
                             break;
                         }
@@ -5245,15 +5245,15 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     // After the error check: an error response names node -1 with an empty host.
                     _connectionPool.RegisterBroker(coord.NodeId, coord.Host, coord.Port);
 
-                    using var coordinatorLease = await _connectionPool.LeaseConnectionAsync(
+                    using KafkaConnectionLease coordinatorLease = await _connectionPool.LeaseConnectionAsync(
                         coord.NodeId,
                         retryCancellationToken).ConfigureAwait(false);
                     EnsureTransactionFeatureMatch();
-                    var coordinatorConnection = coordinatorLease.Connection;
-                    var highestAllowedVersion = tv2
+                    IKafkaConnection coordinatorConnection = coordinatorLease.Connection;
+                    short highestAllowedVersion = tv2
                         ? TxnOffsetCommitRequest.HighestSupportedVersion
                         : (short)4;
-                    var txnOffsetCommitVersion = _metadataManager.GetNegotiatedApiVersion(
+                    short txnOffsetCommitVersion = _metadataManager.GetNegotiatedApiVersion(
                         coordinatorConnection,
                         ApiKey.TxnOffsetCommit,
                         TxnOffsetCommitRequest.LowestSupportedVersion,
@@ -5261,7 +5261,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                     if (tv2 && txnOffsetCommitVersion < 5)
                     {
-                        var addOffsetsError = await SendAddOffsetsToTransactionAsync(
+                        ErrorCode addOffsetsError = await SendAddOffsetsToTransactionAsync(
                                 consumerGroupId,
                                 retryBudget,
                                 retryCancellationToken)
@@ -5315,7 +5315,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     };
 
                     // A transport failure here is handled by the attempt-level catch below.
-                    var txnOffsetCommitResponse = await coordinatorConnection
+                    TxnOffsetCommitResponse txnOffsetCommitResponse = await coordinatorConnection
                         .SendWithClientTelemetryAsync<TxnOffsetCommitRequest, TxnOffsetCommitResponse>(
                             txnOffsetCommitRequest,
                             txnOffsetCommitVersion, _telemetryMetricCollector,
@@ -5328,12 +5328,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     // A topic ID that no longer maps is retriable in the same way: it is recorded
                     // and retried only when no partition reports an abortable or fatal error.
                     ErrorCode? commitError = null;
-                    var commitClassification = TransactionErrorClassification.Retriable;
-                    var commitRequiresMetadataRefresh = false;
+                    TransactionErrorClassification commitClassification = TransactionErrorClassification.Retriable;
+                    bool commitRequiresMetadataRefresh = false;
                     string? commitContext = null;
                     Exception? topicMismatch = null;
-                    var responseSnapshot = topicIdMap?.CaptureResponseSnapshot();
-                    foreach (var topicResult in txnOffsetCommitResponse.Topics)
+                    ClusterMetadataSnapshot? responseSnapshot = topicIdMap?.CaptureResponseSnapshot();
+                    foreach (TxnOffsetCommitResponseTopic topicResult in txnOffsetCommitResponse.Topics)
                     {
                         string topicName;
                         if (topicIdMap is null)
@@ -5358,16 +5358,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                             }
                         }
 
-                        foreach (var partitionResult in topicResult.Partitions)
+                        foreach (TxnOffsetCommitResponsePartition partitionResult in topicResult.Partitions)
                         {
-                            var partitionError = partitionResult.ErrorCode;
+                            ErrorCode partitionError = partitionResult.ErrorCode;
                             if (partitionError == ErrorCode.None)
                             {
                                 continue;
                             }
 
                             commitRequiresMetadataRefresh |= partitionError.RequiresMetadataRefresh();
-                            var classification = TransactionErrorClassifier.ClassifyTxnOffsetCommit(partitionError, tv2);
+                            TransactionErrorClassification classification = TransactionErrorClassifier.ClassifyTxnOffsetCommit(partitionError, tv2);
                             if (commitError.HasValue && classification <= commitClassification)
                             {
                                 continue;
@@ -5383,7 +5383,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         && commitClassification == TransactionErrorClassification.Retriable)
                     {
                         lastTransportException = topicMismatch;
-                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
                         {
                             break;
                         }
@@ -5397,7 +5397,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                     if (commitError.HasValue)
                     {
-                        var errorCode = commitError.Value;
+                        ErrorCode errorCode = commitError.Value;
                         ThrowIfNonRetriableTransactionError(
                             errorCode,
                             commitClassification,
@@ -5407,7 +5407,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                                   "were sent with is no longer current, typically after a rebalance. Abort the " +
                                   "transaction and continue with the consumer's current group metadata."
                                 : $"{commitContext} failed: {errorCode}");
-                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+                        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
                         {
                             break;
                         }
@@ -5500,9 +5500,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             Dictionary<string, List<TxnOffsetCommitRequestPartition>> topicOffsets,
             CancellationToken cancellationToken)
     {
-        var requiresRefresh = topicOffsets.Keys.Any(topicName =>
+        bool requiresRefresh = topicOffsets.Keys.Any(topicName =>
         {
-            var topic = _metadataManager.Metadata.GetTopic(topicName);
+            TopicInfo? topic = _metadataManager.Metadata.GetTopic(topicName);
             return topic is null || topic.TopicId == Guid.Empty;
         });
 
@@ -5545,7 +5545,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         OffsetTopicIdRequestMap? topicIdMap)
     {
         var topics = new List<TxnOffsetCommitRequestTopic>(topicOffsets.Count);
-        foreach (var (topicName, partitions) in topicOffsets)
+        foreach ((string? topicName, List<TxnOffsetCommitRequestPartition>? partitions) in topicOffsets)
         {
             topics.Add(new TxnOffsetCommitRequestTopic
             {
@@ -5573,7 +5573,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         try
         {
-            var response = await SendWithConnectionLeaseAsync<AddOffsetsToTxnRequest, AddOffsetsToTxnResponse>(
+            AddOffsetsToTxnResponse response = await SendWithConnectionLeaseAsync<AddOffsetsToTxnRequest, AddOffsetsToTxnResponse>(
                     _transactionCoordinatorId,
                     request,
                     cancellationToken,
@@ -5605,7 +5605,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         CancellationToken cancellationToken)
     {
         ThrowIfNonRetriableTransactionError(errorCode, "AddOffsetsToTxn", tv2);
-        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out var retryDelayMs))
+        if (!TryGetTransactionRetryDelay(attempt, retryBudget, out int retryDelayMs))
         {
             return false;
         }
@@ -5635,7 +5635,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     ProducerDeliveryDiagnosticsSnapshot IProducerDiagnostics.GetDeliveryDiagnosticsSnapshot()
     {
-        var snapshot = _accumulator.GetDeliveryDiagnosticsSnapshot();
+        ProducerDeliveryDiagnosticsSnapshot snapshot = _accumulator.GetDeliveryDiagnosticsSnapshot();
         if (snapshot.DiagnosticsEnabled)
         {
             snapshot.ConnectionReapEvents.AddRange(
@@ -5684,7 +5684,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 if (Volatile.Read(ref _hasRerouteBarriers) != 0)
                 {
                     Volatile.Write(ref _hasRerouteBarriers, 0);
-                    while (_rerouteBarriers.TryDequeue(out var sender))
+                    while (_rerouteBarriers.TryDequeue(out BrokerSender? sender))
                     {
                         sender.PublishRerouteBarrier();
                     }
@@ -5692,7 +5692,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                 // 1. Check which brokers have sendable data
                 readyNodes.Clear();
-                var (nextCheckDelayMs, unknownLeadersExist) = _accumulator.Ready(
+                (int nextCheckDelayMs, bool unknownLeadersExist) = _accumulator.Ready(
                     _metadataManager, readyNodes);
 
                 if (readyNodes.Count > 0)
@@ -5712,7 +5712,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         // event channel in a tight loop without yielding. This ensures the
                         // BrokerSender's send loop sees all batches when it coalesces,
                         // reducing per-request overhead in multi-broker setups.
-                        foreach (var (brokerId, batchList) in drainResult)
+                        foreach ((int brokerId, List<ReadyBatch>? batchList) in drainResult)
                         {
                             if (batchList.Count == 0)
                             {
@@ -5720,7 +5720,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                             }
 
                             // Complete delivery task for each batch
-                            for (var i = 0; i < batchList.Count; i++)
+                            for (int i = 0; i < batchList.Count; i++)
                             {
                                 batchList[i].CompleteDelivery();
                                 if (_options.EnableDeliveryDiagnostics)
@@ -5731,7 +5731,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                             try
                             {
-                                var brokerSender = GetOrCreateBrokerSender(brokerId);
+                                BrokerSender brokerSender = GetOrCreateBrokerSender(brokerId);
                                 brokerSender.EnqueueBulk(batchList);
                             }
                             catch (Exception ex)
@@ -5740,7 +5740,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                                 // Note: if EnqueueBulk hit a completed channel, it already failed
                                 // remaining batches via FailEnqueuedBatch — but batch.Fail() is
                                 // idempotent (guarded by Interlocked.Exchange), so double-fail is safe.
-                                for (var i = 0; i < batchList.Count; i++)
+                                for (int i = 0; i < batchList.Count; i++)
                                 {
                                     FailAndCleanupBatch(batchList[i], ex);
                                 }
@@ -5750,7 +5750,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     finally
                     {
                         // Return batch lists to pool for reuse (including on cancellation paths)
-                        foreach (var (_, batchList) in drainResult)
+                        foreach ((_, List<ReadyBatch>? batchList) in drainResult)
                         {
                             batchList.Clear();
                             batchListPool.Push(batchList);
@@ -5849,7 +5849,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return;
         }
 
-        var sendCompletionClaimed = false;
+        bool sendCompletionClaimed = false;
         try
         {
             sendCompletionClaimed = batch.TryClaimSendCompletion(expectedGeneration);
@@ -5935,7 +5935,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// </summary>
     private BrokerSender GetOrCreateBrokerSender(int brokerId)
     {
-        var sender = GetExistingOrCreateBrokerSender(brokerId);
+        BrokerSender sender = GetExistingOrCreateBrokerSender(brokerId);
 
         if (sender.IsAlive)
         {
@@ -5945,7 +5945,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Send loop exited — replace with a fresh BrokerSender.
         // This handles transient connection errors that killed the send loop.
         LogBrokerSenderReplaced(brokerId);
-        var replacement = CreateBrokerSenderCore(brokerId);
+        BrokerSender replacement = CreateBrokerSenderCore(brokerId);
         if (_brokerSenders.TryUpdate(brokerId, replacement, sender))
         {
             // Dispose old sender asynchronously (its finally block already cleaned up).
@@ -5965,7 +5965,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private BrokerSender GetExistingOrCreateBrokerSender(int brokerId)
     {
-        if (_brokerSenders.TryGetValue(brokerId, out var sender))
+        if (_brokerSenders.TryGetValue(brokerId, out BrokerSender? sender))
         {
             return sender;
         }
@@ -5983,7 +5983,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // serializing factory calls. Later factories then return the published sender.
         lock (_brokerSenders)
         {
-            if (_brokerSenders.TryGetValue(brokerId, out var sender))
+            if (_brokerSenders.TryGetValue(brokerId, out BrokerSender? sender))
             {
                 return sender;
             }
@@ -6001,7 +6001,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Epoch bump recovery is only for non-transactional idempotent producers.
         // Transactional producers manage epochs via InitTransactionsAsync.
         // Non-idempotent producers don't have producer IDs or epochs at all.
-        var useEpochRecovery = _options.TransactionalId is null && _options.EnableIdempotence;
+        bool useEpochRecovery = _options.TransactionalId is null && _options.EnableIdempotence;
 
         return new BrokerSender(
             brokerId,
@@ -6093,7 +6093,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 return;
             }
 
-            var leader = _metadataManager.Metadata.GetPartitionLeader(
+            BrokerNode? leader = _metadataManager.Metadata.GetPartitionLeader(
                 topicPartition.Topic, topicPartition.Partition);
 
             if (leader is null)
@@ -6125,15 +6125,15 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         HashSet<TopicPartition> enrollmentPendingPartitions,
         HashSet<TopicPartition> enrollmentFailedPartitions)
     {
-        var startEnrollment = false;
+        bool startEnrollment = false;
         long enrollmentGeneration = 0;
 
         lock (_partitionsInTransactionLock)
         {
-            var usesImplicitEnrollment = _currentTransactionUsesTV2;
+            bool usesImplicitEnrollment = _currentTransactionUsesTV2;
             if (usesImplicitEnrollment)
             {
-                for (var i = 0; i < count; i++)
+                for (int i = 0; i < count; i++)
                 {
                     _partitionsInTransaction.Add(batches[i].TopicPartition);
                 }
@@ -6142,10 +6142,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
 
             Exception? enrollmentError = null;
-            for (var i = 0; i < count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var topicPartition = batches[i].TopicPartition;
-                if (!_partitionEnrollmentErrors.TryGetValue(topicPartition, out var partitionError))
+                TopicPartition topicPartition = batches[i].TopicPartition;
+                if (!_partitionEnrollmentErrors.TryGetValue(topicPartition, out Exception? partitionError))
                 {
                     continue;
                 }
@@ -6159,10 +6159,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 return TransactionPartitionEnrollmentResult.Failed(enrollmentError);
             }
 
-            var allEnrolled = true;
-            for (var i = 0; i < count; i++)
+            bool allEnrolled = true;
+            for (int i = 0; i < count; i++)
             {
-                var topicPartition = batches[i].TopicPartition;
+                TopicPartition topicPartition = batches[i].TopicPartition;
                 if (_partitionsInTransaction.Contains(topicPartition))
                 {
                     continue;
@@ -6218,7 +6218,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                 partitions = [.. _pendingTransactionPartitions];
                 _pendingTransactionPartitions.Clear();
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     _transactionPartitionsBeingEnrolled.Add(partition);
                 }
@@ -6241,7 +6241,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     }
 
                     transactionAbandoned = MarkTransactionAbortableAfterEnrollmentFailure(exception);
-                    foreach (var partition in partitions)
+                    foreach (TopicPartition partition in partitions)
                     {
                         _transactionPartitionsBeingEnrolled.Remove(partition);
                         _partitionEnrollmentErrors[partition] = exception;
@@ -6268,7 +6268,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     return;
                 }
 
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     _transactionPartitionsBeingEnrolled.Remove(partition);
                     _partitionsInTransaction.Add(partition);
@@ -6286,7 +6286,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Action<Exception?>[] waiters,
         Exception? error)
     {
-        foreach (var waiter in waiters)
+        foreach (Action<Exception?> waiter in waiters)
         {
             waiter(error);
         }
@@ -6309,9 +6309,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         CancellationToken cancellationToken)
     {
         const int maxRetries = 5;
-        var retryDeadline = Stopwatch.GetTimestamp() + _options.DeliveryTimeoutTicks;
+        long retryDeadline = Stopwatch.GetTimestamp() + _options.DeliveryTimeoutTicks;
 
-        for (var attempt = 0; attempt < maxRetries; attempt++)
+        for (int attempt = 0; attempt < maxRetries; attempt++)
         {
             try
             {
@@ -6322,10 +6322,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 && IsRetriablePartitionEnrollmentException(exception)
                 && Stopwatch.GetTimestamp() < retryDeadline)
             {
-                var retryDelayMs = CalculateRequestRetryBackoff(attempt);
+                int retryDelayMs = CalculateRequestRetryBackoff(attempt);
                 LogAddPartitionsToTxnTransportRetry(attempt + 1, retryDelayMs);
-                var remainingTicks = retryDeadline - Stopwatch.GetTimestamp();
-                var remainingMs = Math.Max(1, remainingTicks * 1000d / Stopwatch.Frequency);
+                long remainingTicks = retryDeadline - Stopwatch.GetTimestamp();
+                double remainingMs = Math.Max(1, remainingTicks * 1000d / Stopwatch.Frequency);
                 await Task.Delay((int)Math.Min(retryDelayMs, remainingMs), cancellationToken)
                     .ConfigureAwait(false);
             }
@@ -6344,7 +6344,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// </summary>
     private ProduceException CreateMetadataTimeoutProduceException(string topic, OperationCanceledException timeout)
     {
-        var message = MetadataTimeoutMessage(topic) + " Ensure the topic exists and the Kafka cluster is reachable.";
+        string message = MetadataTimeoutMessage(topic) + " Ensure the topic exists and the Kafka cluster is reachable.";
         return timeout.InnerException is { } cause
             ? new ProduceException(message, cause) { Topic = topic }
             : new ProduceException(message) { Topic = topic };
@@ -6353,7 +6353,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     private KafkaTimeoutException CreateMetadataTimeoutException(string topic, OperationCanceledException timeout)
     {
         var configured = TimeSpan.FromMilliseconds(_options.MaxBlockMs);
-        var message = MetadataTimeoutMessage(topic);
+        string message = MetadataTimeoutMessage(topic);
         return timeout.InnerException is { } cause
             ? new KafkaTimeoutException(TimeoutKind.Metadata, configured, configured, message, cause)
             : new KafkaTimeoutException(TimeoutKind.Metadata, configured, configured, message);
@@ -6406,7 +6406,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Exception? enrollmentError = null;
         lock (_partitionsInTransactionLock)
         {
-            foreach (var error in _partitionEnrollmentErrors.Values)
+            foreach (Exception error in _partitionEnrollmentErrors.Values)
             {
                 enrollmentError = error;
                 break;
@@ -6459,8 +6459,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         // Serialized with the enrollment-failure transition (and other senders' reports) so a
         // concurrent abortable report cannot overwrite a fatal one.
-        var fatal = TransactionErrorClassifier.ClassifyFailedBatch(errorCode) == TransactionErrorClassification.Fatal;
-        var epochScoped = TransactionErrorClassifier.IsScopedToProducerEpoch(errorCode);
+        bool fatal = TransactionErrorClassifier.ClassifyFailedBatch(errorCode) == TransactionErrorClassification.Fatal;
+        bool epochScoped = TransactionErrorClassifier.IsScopedToProducerEpoch(errorCode);
         lock (_partitionsInTransactionLock)
         {
             // An authorization or producer-ID-mapping failure is producer-wide: it makes the
@@ -6469,10 +6469,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // While an abort replaces the identity, the broker may already have bumped the epoch
             // the producer still holds, so an epoch-scoped rejection of a batch stamped with the
             // identity being replaced is stale too.
-            var stampIsBeingReplaced = _abortReplacedProducerId >= 0
+            bool stampIsBeingReplaced = _abortReplacedProducerId >= 0
                 && producerId == _abortReplacedProducerId
                 && producerEpoch == _abortReplacedProducerEpoch;
-            var earlierIdentity = producerId != Volatile.Read(ref _producerId)
+            bool earlierIdentity = producerId != Volatile.Read(ref _producerId)
                 || producerEpoch != _producerEpoch
                 || (stampIsBeingReplaced && epochScoped);
             if (earlierIdentity && (!fatal || epochScoped))
@@ -6482,7 +6482,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 return false;
             }
 
-            var state = _transactionState;
+            TransactionState state = _transactionState;
             if (state == TransactionState.FatalError)
             {
                 return true;
@@ -6600,7 +6600,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 ThrowIfNotTransactionOwner(token);
             }
 
-            var state = _transactionState;
+            TransactionState state = _transactionState;
             if (state == TransactionState.FatalError)
             {
                 ThrowFatalTransactionError(operation);
@@ -6612,7 +6612,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
 
             _transactionState = next;
-            var ownerTokenBefore = _transactionOwnerToken;
+            int ownerTokenBefore = _transactionOwnerToken;
             if (retireOwner)
             {
                 _transactionOwnerToken = unchecked(ownerTokenBefore + 1);
@@ -6678,8 +6678,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Orphan sweep interval: check for expired in-flight batches every ~5 seconds.
         // This catches batches whose references were lost from BrokerSender data structures
         // (root cause under investigation) — without this sweep, ProduceAsync hangs indefinitely.
-        var orphanSweepIntervalTicks = (long)(5.0 * Stopwatch.Frequency);
-        var lastOrphanSweepTicks = Stopwatch.GetTimestamp();
+        long orphanSweepIntervalTicks = (long)(5.0 * Stopwatch.Frequency);
+        long lastOrphanSweepTicks = Stopwatch.GetTimestamp();
 
         _accumulator.RegisterLingerWakeupShutdownToken(cancellationToken);
 
@@ -6687,9 +6687,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             try
             {
-                var now = Stopwatch.GetTimestamp();
-                var ticksUntilOrphanSweep = orphanSweepIntervalTicks - (now - lastOrphanSweepTicks);
-                var orphanWaitMs = ticksUntilOrphanSweep <= 0
+                long now = Stopwatch.GetTimestamp();
+                long ticksUntilOrphanSweep = orphanSweepIntervalTicks - (now - lastOrphanSweepTicks);
+                int orphanWaitMs = ticksUntilOrphanSweep <= 0
                     ? 0
                     : Math.Max(1, (int)Math.Ceiling(ticksUntilOrphanSweep * 1000.0 / Stopwatch.Frequency));
 
@@ -6699,7 +6699,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     // linger deadline instead of polling a fixed 1 ms tick (~1,000 threadpool
                     // wakes/s under any active workload). A batch with an earlier deadline or
                     // a first awaited produce signals the wakeup so the wait re-arms.
-                    var lingerWaitMs = _accumulator.GetMillisUntilEarliestLingerDeadline(orphanWaitMs);
+                    int lingerWaitMs = _accumulator.GetMillisUntilEarliestLingerDeadline(orphanWaitMs);
                     BeforeActiveLingerWaitForTest?.Invoke();
                     await _accumulator.WaitForLingerWakeupAsync(lingerWaitMs).ConfigureAwait(false);
                 }
@@ -6816,7 +6816,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return;
         }
 
-        var txnState = _transactionState;
+        TransactionState txnState = _transactionState;
         if (txnState != TransactionState.InTransaction)
         {
             ThrowTransactionCannotProduce(txnState);
@@ -6845,7 +6845,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return RecordAccumulator.NoTransactionalGeneration;
         }
 
-        var generation = _accumulator.TransactionalAppendGeneration;
+        int generation = _accumulator.TransactionalAppendGeneration;
         return _transactionState == TransactionState.AbortingTransaction ? generation - 1 : generation;
     }
 
@@ -6895,7 +6895,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return CreateFatalTransactionError("Cannot produce");
         }
 
-        var message = txnState switch
+        string message = txnState switch
         {
             TransactionState.Uninitialized =>
                 "Cannot produce: transactions are not initialized. Call InitTransactionsAsync(), then BeginTransaction(), before producing.",
@@ -6968,8 +6968,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// </summary>
     private AbortableTransactionException CreateAbortableTransactionError(string operation)
     {
-        var message = $"{operation}: the current transaction has an abortable error and must be aborted.";
-        var batchFailure = Volatile.Read(ref _transactionBatchFailure);
+        string message = $"{operation}: the current transaction has an abortable error and must be aborted.";
+        Exception? batchFailure = Volatile.Read(ref _transactionBatchFailure);
         return batchFailure is null
             ? new AbortableTransactionException(_lastTransactionError, message)
             {
@@ -7020,7 +7020,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             if (topicInfo is null || topicInfo.PartitionCount == 0)
             {
-                var ex = NoUsablePartitionsException(message.Topic, topicInfo);
+                Exception ex = NoUsablePartitionsException(message.Topic, topicInfo);
                 LogFireAndForgetMetadataFetchFailed(ex, message.Topic);
                 return;
             }
@@ -7028,7 +7028,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             UpdateCachedTopicInfo(message.Topic, topicInfo);
             ThrowIfTransactionAbortedSince(transactionalGeneration);
 
-            var appendResult = await (_keyPreparer is null && _valuePreparer is null
+            bool appendResult = await (_keyPreparer is null && _valuePreparer is null
                 ? SerializeAndAppendFromSpansAsync(
                     message.Topic,
                     message.Key,
@@ -7129,7 +7129,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             UpdateCachedTopicInfo(message.Topic, topicInfo);
             ThrowIfTransactionAbortedSince(transactionalGeneration);
 
-            var appendResult = await (_keyPreparer is null && _valuePreparer is null
+            bool appendResult = await (_keyPreparer is null && _valuePreparer is null
                 ? SerializeAndAppendFromSpansAsync(
                     message.Topic,
                     message.Key,
@@ -7187,8 +7187,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 topic, key, value, headers, partition, timestamp, topicInfo, callback, transactionalGeneration);
         }
 
-        var cache = GetOrCreateCache();
-        var keyIsNull = key is null;
+        ProducerThreadCache cache = GetOrCreateCache();
+        bool keyIsNull = key is null;
         int keyLength = 0;
 
         if (!keyIsNull)
@@ -7202,7 +7202,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             keyLength = keyWriter.WrittenCount;
         }
 
-        var valueIsNull = value is null;
+        bool valueIsNull = value is null;
         int valueLength = 0;
 
         if (!valueIsNull)
@@ -7216,16 +7216,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             valueLength = valueWriter.WrittenCount;
         }
 
-        var keySpan = keyIsNull ? ReadOnlySpan<byte>.Empty : cache.KeySerializationBuffer.AsSpan(0, keyLength);
-        var resolvedPartition = partition
+        ReadOnlySpan<byte> keySpan = keyIsNull ? ReadOnlySpan<byte>.Empty : cache.KeySerializationBuffer.AsSpan(0, keyLength);
+        int resolvedPartition = partition
             ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
-        var batchCompletionPartitionCount = GetUniformStickyPartitionCount(
+        int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
             partition, keySpan, keyIsNull, topicInfo.PartitionCount);
 
-        var timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
+        long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
 
         Header[]? pooledHeaderArray = null;
-        var headerCount = 0;
+        int headerCount = 0;
         if (headers is not null && headers.SerializationCount > 0)
         {
             RentAndFillHeaders(headers, out pooledHeaderArray, out headerCount);
@@ -7249,9 +7249,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Action<RecordMetadata, Exception?>? callback,
         int transactionalGeneration)
     {
-        var cache = GetOrCreateCache();
-        var serializationHeaders = PrepareSerializationHeaders(
-            headers, cache, out var headerCheckpoint, out var usesHeaderWorkspace);
+        ProducerThreadCache cache = GetOrCreateCache();
+        Headers? serializationHeaders = PrepareSerializationHeaders(
+            headers, cache, out Headers.Checkpoint headerCheckpoint, out bool usesHeaderWorkspace);
         try
         {
             if (partition is null && _usesCustomPartitioner)
@@ -7260,7 +7260,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     topic, key, value, serializationHeaders, timestamp, topicInfo, callback, transactionalGeneration);
             }
 
-            var keyIsNull = key is null;
+            bool keyIsNull = key is null;
             int keyLength = 0;
 
             if (!keyIsNull)
@@ -7274,7 +7274,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 keyLength = keyWriter.WrittenCount;
             }
 
-            var valueIsNull = value is null;
+            bool valueIsNull = value is null;
             int valueLength = 0;
 
             if (!valueIsNull)
@@ -7288,21 +7288,21 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 valueLength = valueWriter.WrittenCount;
             }
 
-            var keySpan = keyIsNull
+            ReadOnlySpan<byte> keySpan = keyIsNull
                 ? ReadOnlySpan<byte>.Empty
                 : cache.KeySerializationBuffer.AsSpan(0, keyLength);
-            var valueSpan = valueIsNull
+            ReadOnlySpan<byte> valueSpan = valueIsNull
                 ? ReadOnlySpan<byte>.Empty
                 : cache.ValueSerializationBuffer.AsSpan(0, valueLength);
-            var resolvedPartition = partition
+            int resolvedPartition = partition
                 ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
-            var batchCompletionPartitionCount = GetUniformStickyPartitionCount(
+            int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
                 partition, keySpan, keyIsNull, topicInfo.PartitionCount);
 
-            var timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
+            long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
 
             Header[]? pooledHeaderArray = null;
-            var headerCount = 0;
+            int headerCount = 0;
             if (serializationHeaders is not null && serializationHeaders.SerializationCount > 0)
             {
                 RentAndFillHeaders(serializationHeaders, out pooledHeaderArray, out headerCount);
@@ -7345,13 +7345,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int transactionalGeneration,
         in SerializerPreparationLease preparationLease)
     {
-        var cache = GetOrCreateCache();
-        var keyPreparationAdmission = preparationLease.Key;
-        var valuePreparationAdmission = preparationLease.Value;
-        var keyIsNull = key is null;
+        ProducerThreadCache cache = GetOrCreateCache();
+        SerializerPreparationAdmission keyPreparationAdmission = preparationLease.Key;
+        SerializerPreparationAdmission valuePreparationAdmission = preparationLease.Value;
+        bool keyIsNull = key is null;
         byte[]? retainedKeyBuffer = null;
         byte[]? keyBuffer = null;
-        var keyLength = 0;
+        int keyLength = 0;
         if (!keyIsNull)
         {
             SerializeCustomPartitionerKey(
@@ -7361,18 +7361,18 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         try
         {
-            var keySpan = keyIsNull
+            ReadOnlySpan<byte> keySpan = keyIsNull
                 ? ReadOnlySpan<byte>.Empty
                 : keyBuffer.AsSpan(0, keyLength);
-            var resolvedPartition = _partitioner.Partition(
+            int resolvedPartition = _partitioner.Partition(
                 topic, keySpan, keyIsNull, topicInfo.PartitionCount);
-            var batchCompletionPartitionCount = GetUniformStickyPartitionCount(
+            int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
                 explicitPartition: null, keySpan, keyIsNull, topicInfo.PartitionCount);
 
             // Serialize after the user partitioner returns: it may reenter produce and overwrite
             // this thread's reusable value buffer.
-            var valueIsNull = value is null;
-            var valueSpan = ReadOnlySpan<byte>.Empty;
+            bool valueIsNull = value is null;
+            ReadOnlySpan<byte> valueSpan = ReadOnlySpan<byte>.Empty;
             if (!valueIsNull)
             {
                 var valueWriter = new ReusableBufferWriter(ref cache.ValueSerializationBuffer, DefaultValueBufferSize);
@@ -7396,9 +7396,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
             }
 
-            var timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
+            long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
             Header[]? pooledHeaderArray = null;
-            var headerCount = 0;
+            int headerCount = 0;
             if (headers is not null && headers.SerializationCount > 0)
             {
                 RentAndFillHeaders(headers, out pooledHeaderArray, out headerCount);
@@ -7426,11 +7426,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         in SerializerPreparationLease preparationLease,
         bool recordHeadersPrepared = false)
     {
-        var cache = GetOrCreateCache();
+        ProducerThreadCache cache = GetOrCreateCache();
         if (_producesRecordHeaders && !recordHeadersPrepared)
         {
-            var serializationHeaders = PrepareSerializationHeaders(
-                headers, cache, out var headerCheckpoint, out var usesHeaderWorkspace);
+            Headers? serializationHeaders = PrepareSerializationHeaders(
+                headers, cache, out Headers.Checkpoint headerCheckpoint, out bool usesHeaderWorkspace);
             try
             {
                 return SerializePreparedAndAppendFromSpansAsync(
@@ -7467,9 +7467,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 in preparationLease);
         }
 
-        var keyPreparationAdmission = preparationLease.Key;
-        var valuePreparationAdmission = preparationLease.Value;
-        var keyIsNull = key is null;
+        SerializerPreparationAdmission keyPreparationAdmission = preparationLease.Key;
+        SerializerPreparationAdmission valuePreparationAdmission = preparationLease.Value;
+        bool keyIsNull = key is null;
         int keyLength = 0;
 
         if (!keyIsNull)
@@ -7495,7 +7495,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             keyLength = keyWriter.WrittenCount;
         }
 
-        var valueIsNull = value is null;
+        bool valueIsNull = value is null;
         int valueLength = 0;
 
         if (!valueIsNull)
@@ -7521,16 +7521,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             valueLength = valueWriter.WrittenCount;
         }
 
-        var keySpan = keyIsNull ? ReadOnlySpan<byte>.Empty : cache.KeySerializationBuffer.AsSpan(0, keyLength);
-        var resolvedPartition = partition
+        ReadOnlySpan<byte> keySpan = keyIsNull ? ReadOnlySpan<byte>.Empty : cache.KeySerializationBuffer.AsSpan(0, keyLength);
+        int resolvedPartition = partition
             ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
-        var batchCompletionPartitionCount = GetUniformStickyPartitionCount(
+        int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
             partition, keySpan, keyIsNull, topicInfo.PartitionCount);
 
-        var timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
+        long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
 
         Header[]? pooledHeaderArray = null;
-        var headerCount = 0;
+        int headerCount = 0;
         if (headers is not null && headers.SerializationCount > 0)
         {
             RentAndFillHeaders(headers, out pooledHeaderArray, out headerCount);
@@ -7558,7 +7558,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         try
         {
-            var result = await appendResult.ConfigureAwait(false);
+            bool result = await appendResult.ConfigureAwait(false);
             if (!result)
             {
                 throw new ObjectDisposedException(nameof(KafkaProducer<TKey, TValue>));
@@ -7597,7 +7597,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         try
         {
-            var result = await appendResult.ConfigureAwait(false);
+            bool result = await appendResult.ConfigureAwait(false);
             if (!result)
             {
                 throw new ObjectDisposedException(nameof(KafkaProducer<TKey, TValue>));
@@ -7650,7 +7650,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// </summary>
     private async ValueTask RequestIdempotentProducerIdAsync(CancellationToken cancellationToken)
     {
-        var startedAt = Stopwatch.GetTimestamp();
+        long startedAt = Stopwatch.GetTimestamp();
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (ArmIdempotentInitializationBudgetForTesting is { } armBudget)
         {
@@ -7661,10 +7661,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             timeoutCts.CancelAfter(_options.MaxBlockMs);
         }
 
-        var initializationToken = timeoutCts.Token;
+        CancellationToken initializationToken = timeoutCts.Token;
         Exception? lastFailure = null;
         KafkaException? noBrokers = null;
-        var consecutiveFailures = 0;
+        int consecutiveFailures = 0;
 
         try
         {
@@ -7674,7 +7674,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                 // Non-transactional IDs can come from any broker. Try every known broker
                 // before backing off, and pick up metadata changes on the next round.
-                var brokers = _metadataManager.Metadata.GetBrokers();
+                IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
                 if (brokers.Count == 0)
                 {
                     // Metadata can transiently name no broker (for example while every broker
@@ -7703,11 +7703,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     lastFailure = null;
                 }
 
-                var refreshMetadata = false;
-                for (var brokerIndex = 0; brokerIndex < brokers.Count; brokerIndex++)
+                bool refreshMetadata = false;
+                for (int brokerIndex = 0; brokerIndex < brokers.Count; brokerIndex++)
                 {
                     initializationToken.ThrowIfCancellationRequested();
-                    var brokerId = brokers[brokerIndex].NodeId;
+                    int brokerId = brokers[brokerIndex].NodeId;
                     try
                     {
                         var request = new InitProducerIdRequest
@@ -7718,7 +7718,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                             ProducerEpoch = -1
                         };
 
-                        var response = await SendWithConnectionLeaseAsync<InitProducerIdRequest, InitProducerIdResponse>(
+                        InitProducerIdResponse response = await SendWithConnectionLeaseAsync<InitProducerIdRequest, InitProducerIdResponse>(
                                 brokerId,
                                 request,
                                 initializationToken)
@@ -7760,7 +7760,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         .ConfigureAwait(false);
                 }
 
-                var retryDelayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                int retryDelayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     _options.RetryBackoffMs,
                     _options.RetryBackoffMaxMs,
                     ++consecutiveFailures);
@@ -7885,7 +7885,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 return _idempotentProducerState;
             }
 
-            var exhaustedProducerId = _producerId;
+            long exhaustedProducerId = _producerId;
             LogIdempotentProducerEpochExhausted(exhaustedProducerId);
             await RequestIdempotentProducerIdAsync(cancellationToken).ConfigureAwait(false);
             LogIdempotentProducerIdReset(exhaustedProducerId, _producerId, _producerEpoch);
@@ -7914,7 +7914,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Headers? headers,
         in SerializerPreparationAdmission preparationAdmission)
     {
-        var cache = GetOrCreateCache();
+        ProducerThreadCache cache = GetOrCreateCache();
 
         // Use thread-local buffer to avoid per-message allocation
         var writer = new ReusableBufferWriter(ref cache.KeySerializationBuffer, DefaultKeyBufferSize);
@@ -7960,7 +7960,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Headers? headers,
         in SerializerPreparationAdmission preparationAdmission)
     {
-        var cache = GetOrCreateCache();
+        ProducerThreadCache cache = GetOrCreateCache();
 
         // Use thread-local buffer to avoid per-message allocation
         var writer = new ReusableBufferWriter(ref cache.ValueSerializationBuffer, DefaultValueBufferSize);
@@ -8004,18 +8004,18 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         // See ProduceAfterPrepare: instrumented awaits interpose a state machine that must not
         // run inline on the broker ack thread.
-        var metricsEnabled = OperationScopedMetricsEnabled();
+        bool metricsEnabled = OperationScopedMetricsEnabled();
         if (continuationMode == ProduceContinuationMode.InlineWhenDirect && (activity is not null || metricsEnabled))
         {
             continuationMode = ProduceContinuationMode.Async;
         }
 
-        var runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
+        bool runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
 
-        var completion = RentCompletion(runContinuationsAsynchronously);
+        PooledValueTaskSource<RecordMetadata> completion = RentCompletion(runContinuationsAsynchronously);
         try
         {
-            var preparationLease = _keyPreparer is null && _valuePreparer is null
+            SerializerPreparationLease preparationLease = _keyPreparer is null && _valuePreparer is null
                 ? default
                 : await PrepareSerializersAsync(
                     message.Topic,
@@ -8127,17 +8127,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // transactionalGeneration was read at admission: an abort that starts while serializer
         // preparation, the metadata fetch or an async serializer is pending rejects this record
         // at the append commit point.
-        using var activityScope = activity;
-        var cache = GetOrCreateCache();
-        var serializationHeaders = PrepareAsyncSerializationHeaders(
-            headers, cache, out var headerCheckpoint, out var rentedHeaderWorkspace);
+        using Activity? activityScope = activity;
+        ProducerThreadCache cache = GetOrCreateCache();
+        Headers? serializationHeaders = PrepareAsyncSerializationHeaders(
+            headers, cache, out Headers.Checkpoint headerCheckpoint, out bool rentedHeaderWorkspace);
         try
         {
-            var preparationLease = preparation.IsCompletedSuccessfully
+            SerializerPreparationLease preparationLease = preparation.IsCompletedSuccessfully
                 ? preparation.Result
                 : await preparation.ConfigureAwait(false);
-            var keyPreparationAdmission = preparationLease.Key;
-            var valuePreparationAdmission = preparationLease.Value;
+            SerializerPreparationAdmission keyPreparationAdmission = preparationLease.Key;
+            SerializerPreparationAdmission valuePreparationAdmission = preparationLease.Value;
 
             // Metadata: thread-local cache, then manager cache, then bounded fetch
             // (mirrors FireAsyncSlow).
@@ -8159,7 +8159,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             if (topicInfo is null || topicInfo.PartitionCount == 0)
             {
-                var metadataException = NoUsablePartitionsException(message.Topic, topicInfo);
+                Exception metadataException = NoUsablePartitionsException(message.Topic, topicInfo);
                 if (deliveryHandler is null)
                 {
                     // Parity with FireAsyncSlow: log and drop rather than throw.
@@ -8172,10 +8172,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             UpdateCachedTopicInfo(message.Topic, topicInfo, cache);
 
-            var keyIsNull = message.Key is null;
-            var valueIsNull = message.Value is null;
-            var key = PooledMemory.Null;
-            var value = PooledMemory.Null;
+            bool keyIsNull = message.Key is null;
+            bool valueIsNull = message.Value is null;
+            PooledMemory key = PooledMemory.Null;
+            PooledMemory value = PooledMemory.Null;
             try
             {
                 if (!keyIsNull)
@@ -8205,7 +8205,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 }
 
                 ThrowIfTransactionAbortedSince(transactionalGeneration);
-                var appendResult = await AppendSerializedToAccumulatorAsync(
+                bool appendResult = await AppendSerializedToAccumulatorAsync(
                     message.Topic, key, keyIsNull, value, valueIsNull,
                     serializationHeaders, message.Partition, message.Timestamp,
                     topicInfo, deliveryHandler, transactionalGeneration, cache).ConfigureAwait(false);
@@ -8285,15 +8285,15 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int transactionalGeneration,
         ProducerThreadCache cache)
     {
-        var keySpan = key.Span;
-        var partition = explicitPartition
+        ReadOnlySpan<byte> keySpan = key.Span;
+        int partition = explicitPartition
             ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
-        var batchCompletionPartitionCount = GetUniformStickyPartitionCount(
+        int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
             explicitPartition, keySpan, keyIsNull, topicInfo.PartitionCount);
-        var timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs(cache);
+        long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs(cache);
 
         Header[]? pooledHeaderArray = null;
-        var headerCount = 0;
+        int headerCount = 0;
         if (headers is not null && headers.SerializationCount > 0)
         {
             RentAndFillHeaders(headers, out pooledHeaderArray, out headerCount);
@@ -8395,7 +8395,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Use a cheap monotonic counter to determine if we need to refresh.
         // TickCount64 increments every ~15.6ms on Windows, ~1ms on Linux, but checking
         // the difference is still much cheaper than calling DateTimeOffset.UtcNow.
-        var currentTicks = Dekaf.MonotonicClock.GetMilliseconds();
+        long currentTicks = Dekaf.MonotonicClock.GetMilliseconds();
 
         // Refresh if more than ~1ms has passed (or on first call when CachedTimestampTicks is 0)
         if (currentTicks - cache.CachedTimestampTicks > 1 || cache.CachedTimestampTicks == 0)
@@ -8418,12 +8418,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void RentAndFillHeaders(Headers headers, out Header[] pooledArray, out int headerCount)
     {
-        var count = headers.SerializationCount;
+        int count = headers.SerializationCount;
         headerCount = count;
 
         // Use dedicated pool to prevent TLS accumulation from cross-thread return
         // (rented on producer thread, returned on BrokerSender thread in ReadyBatch.Cleanup)
-        var result = ProducerContainerPools.Headers.Rent(count);
+        Header[] result = ProducerContainerPools.Headers.Rent(count);
         pooledArray = result;
 
         headers.CopySerializationHeadersTo(result);
@@ -8449,7 +8449,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             _memoryBudget.ReleaseExplicit(_options.BufferMemory);
         }
 
-        var disposeStart = Stopwatch.GetTimestamp();
+        long disposeStart = Stopwatch.GetTimestamp();
         LogProducerDisposing();
         _brokerCountDiscoveredRegistration.Dispose();
 
@@ -8461,11 +8461,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Previously the split was 50/50 and post-disposal cleanup had NO time budget,
         // so internal timeouts in the accumulator (10s) and connection pool (30s) could
         // cause DisposeAsync to far exceed CloseTimeoutMs.
-        var hasTimeout = _options.CloseTimeoutMs > 0;
-        var totalDeadline = hasTimeout
+        bool hasTimeout = _options.CloseTimeoutMs > 0;
+        DateTimeOffset totalDeadline = hasTimeout
             ? DateTimeOffset.UtcNow.AddMilliseconds(_options.CloseTimeoutMs)
             : DateTimeOffset.MaxValue;
-        var gracefulMs = hasTimeout ? (int)(_options.CloseTimeoutMs * 2L / 5) : 0;
+        int gracefulMs = hasTimeout ? (int)(_options.CloseTimeoutMs * 2L / 5) : 0;
 
         // Clamp before converting to int so large deadlines cannot overflow on older runtimes.
         // No deadline arithmetic is needed when the shutdown budgets are disabled.
@@ -8476,10 +8476,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 : 0;
         }
 
-        using var shutdownCts = hasTimeout
+        using CancellationTokenSource shutdownCts = hasTimeout
             ? new CancellationTokenSource(TimeSpan.FromMilliseconds(gracefulMs))
             : new CancellationTokenSource();
-        var gracefulShutdown = true;
+        bool gracefulShutdown = true;
 
         try
         {
@@ -8505,8 +8505,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             // Graceful shutdown timed out - fall back to forceful shutdown
             gracefulShutdown = false;
-            var gracefulElapsed = Stopwatch.GetElapsedTime(disposeStart);
-            var gracefulElapsedMs = gracefulElapsed.TotalMilliseconds;
+            TimeSpan gracefulElapsed = Stopwatch.GetElapsedTime(disposeStart);
+            double gracefulElapsedMs = gracefulElapsed.TotalMilliseconds;
             LogGracefulShutdownTimedOut(gracefulMs, gracefulElapsedMs);
         }
         catch
@@ -8527,7 +8527,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // performs the same cancellation internally. The do/while disposal loop
             // below will also discover senders added during earlier iterations,
             // since it re-checks _brokerSenders.Count after each round.
-            foreach (var (_, sender) in _brokerSenders)
+            foreach ((_, BrokerSender? sender) in _brokerSenders)
             {
                 sender.RequestCancellation();
             }
@@ -8551,7 +8551,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             // Derive sender wait timeout from remaining time budget rather than hardcoding,
             // so the total dispose time never exceeds CloseTimeoutMs.
-            var senderWaitMs = Math.Max(500, RemainingMs() / 3);
+            int senderWaitMs = Math.Max(500, RemainingMs() / 3);
 
             try
             {
@@ -8573,7 +8573,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // Wait for linger task to exit (it should be quick after cancellation).
         // Use a small slice of the remaining budget (capped at 1s).
         {
-            var lingerWaitMs = Math.Min(1000, Math.Max(250, RemainingMs() / 4));
+            int lingerWaitMs = Math.Min(1000, Math.Max(250, RemainingMs() / 4));
             try
             {
                 if (hasTimeout)
@@ -8603,16 +8603,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             previousCount = _brokerSenders.Count;
             var disposeTasks = new List<Task>(_brokerSenders.Count);
-            foreach (var (_, sender) in _brokerSenders)
+            foreach ((_, BrokerSender? sender) in _brokerSenders)
             {
                 disposeTasks.Add(DisposeOneSenderAsync(sender));
             }
 
             // Derive broker disposal timeout from remaining time budget, reserving 20%
             // (min 2s) for post-disposal resource cleanup (accumulator, connection pool).
-            var remaining = RemainingMs();
-            var reservedForCleanup = Math.Max(2000, remaining / 5);
-            var brokerDisposeMs = Math.Max(500, remaining - reservedForCleanup);
+            int remaining = RemainingMs();
+            int reservedForCleanup = Math.Max(2000, remaining / 5);
+            int brokerDisposeMs = Math.Max(500, remaining - reservedForCleanup);
 
             try
             {
@@ -8651,7 +8651,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // that entered the pipeline between the first sweep and BrokerSender disposal.
         _accumulator.ForceFailAllInFlightBatches();
 
-        var partitionEnrollmentTasks = _partitionEnrollmentTasks.Keys.ToArray();
+        Task[] partitionEnrollmentTasks = _partitionEnrollmentTasks.Keys.ToArray();
         if (partitionEnrollmentTasks.Length > 0)
         {
             try
@@ -8690,7 +8690,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         await DisposeWithBudgetAsync(
             _valueTaskSourcePool.DisposeAsync(), Math.Max(200, RemainingMs() / 10), "valueTaskSourcePool").ConfigureAwait(false);
 
-        var telemetryStopMs = Math.Max(200, Math.Min(5000, RemainingMs()));
+        int telemetryStopMs = Math.Max(200, Math.Min(5000, RemainingMs()));
         await DisposeWithBudgetAsync(
             _telemetryManager.StopAsync(hasTimeout
                 ? TimeSpan.FromMilliseconds(telemetryStopMs)
@@ -8714,7 +8714,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 "network").ConfigureAwait(false);
         }
 
-        var disposeElapsedMs = Stopwatch.GetElapsedTime(disposeStart).TotalMilliseconds;
+        double disposeElapsedMs = Stopwatch.GetElapsedTime(disposeStart).TotalMilliseconds;
         LogProducerDisposed(disposeElapsedMs, gracefulShutdown);
     }
 
@@ -9030,7 +9030,7 @@ internal sealed class Transaction<TKey, TValue> : ITransaction<TKey, TValue>
         OperationCanceledException exception,
         CancellationToken cancellationToken)
     {
-        var canceledToken = exception.CancellationToken.IsCancellationRequested
+        CancellationToken canceledToken = exception.CancellationToken.IsCancellationRequested
             ? exception.CancellationToken
             : cancellationToken.IsCancellationRequested
                 ? cancellationToken
@@ -9110,7 +9110,7 @@ internal sealed class Transaction<TKey, TValue> : ITransaction<TKey, TValue>
         await _producer.FlushAsync(cancellationToken).ConfigureAwait(false);
         _producer.ThrowIfTransactionFailedDuringFlush("Cannot prepare transaction");
         // Checks ownership again with the state write: the transaction may have ended during the flush.
-        var preparedState = _producer.PrepareCurrentTransaction(_ownerToken);
+        PreparedTransactionState preparedState = _producer.PrepareCurrentTransaction(_ownerToken);
         await _producer.FlushPreparedTransactionAsync(preparedState, _ownerToken, cancellationToken).ConfigureAwait(false);
         return preparedState;
     }
@@ -9278,7 +9278,7 @@ internal ref struct ReusableBufferWriter : IBufferWriter<byte>
 
         // Rent exact-size buffer from ProducerDataPool to prevent cross-thread
         // TLS accumulation in ArrayPool<byte>.Shared (see ProducerDataPool docs).
-        var pooledArray = ProducerDataPool.BytePool.Rent(_written);
+        byte[] pooledArray = ProducerDataPool.BytePool.Rent(_written);
         _buffer.AsSpan(0, _written).CopyTo(pooledArray);
         return new PooledMemory(pooledArray, _written);
     }
@@ -9291,7 +9291,7 @@ internal ref struct ReusableBufferWriter : IBufferWriter<byte>
             sizeHint = 1;
         }
 
-        var remaining = _buffer.Length - _written;
+        int remaining = _buffer.Length - _written;
         if (remaining < sizeHint)
         {
             Grow(sizeHint);
@@ -9304,12 +9304,12 @@ internal ref struct ReusableBufferWriter : IBufferWriter<byte>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Grow(int sizeHint)
     {
-        var requiredSize = _written + sizeHint;
+        int requiredSize = _written + sizeHint;
 
         // Cap growth at MaxBufferSize to prevent unbounded memory usage.
         // If a message exceeds 1MB, we still allocate enough for it but won't
         // persist that large buffer for reuse (it will be replaced on next message).
-        var newSize = Math.Min(MaxBufferSize, Math.Max(_buffer.Length * 2, requiredSize));
+        int newSize = Math.Min(MaxBufferSize, Math.Max(_buffer.Length * 2, requiredSize));
 
         // If required size exceeds our cap, allocate exactly what's needed
         if (requiredSize > newSize)
@@ -9317,7 +9317,7 @@ internal ref struct ReusableBufferWriter : IBufferWriter<byte>
             newSize = requiredSize;
         }
 
-        var newBuffer = new byte[newSize];
+        byte[] newBuffer = new byte[newSize];
         _buffer.AsSpan(0, _written).CopyTo(newBuffer);
         _buffer = newBuffer;
     }
@@ -9467,7 +9467,7 @@ internal ref struct PooledBufferWriter : IBufferWriter<byte>
             sizeHint = 1;
         }
 
-        var remaining = _buffer!.Length - _written;
+        int remaining = _buffer!.Length - _written;
         if (remaining < sizeHint)
         {
             Grow(sizeHint);
@@ -9479,12 +9479,12 @@ internal ref struct PooledBufferWriter : IBufferWriter<byte>
     {
         // Calculate new size: at least double, but ensure it fits the requested size
         // Use checked arithmetic to detect overflow and cap at Array.MaxLength
-        var currentLength = _buffer!.Length;
+        int currentLength = _buffer!.Length;
         int newSize;
         try
         {
-            var doubled = checked(currentLength * 2);
-            var required = checked(_written + sizeHint);
+            int doubled = checked(currentLength * 2);
+            int required = checked(_written + sizeHint);
             newSize = Math.Max(doubled, required);
         }
         catch (OverflowException)
@@ -9505,14 +9505,14 @@ internal ref struct PooledBufferWriter : IBufferWriter<byte>
             throw new InvalidOperationException("Cannot grow buffer: maximum size reached.");
         }
 
-        var newBuffer = ProducerDataPool.BytePool.Rent(newSize);
+        byte[] newBuffer = ProducerDataPool.BytePool.Rent(newSize);
 
         // Copy existing data
         _buffer.AsSpan(0, _written).CopyTo(newBuffer);
 
         // Return old buffer - use clearArray: false for performance (avoids zero-fill overhead).
         // No security requirement: the buffer holds serialized protocol bytes, not credentials.
-        var oldBuffer = _buffer;
+        byte[] oldBuffer = _buffer;
         _buffer = newBuffer;
         ProducerDataPool.BytePool.Return(oldBuffer, clearArray: false);
     }

@@ -142,7 +142,7 @@ internal sealed class DynamoDbOutboxSchema
 
     public static long ReadNumber(Dictionary<string, AttributeValue> item, string attribute)
     {
-        return TryReadNumber(item, attribute, out var value)
+        return TryReadNumber(item, attribute, out long value)
             ? value
             : throw new InvalidOperationException($"The outbox item has no numeric '{attribute}' attribute.");
     }
@@ -150,7 +150,7 @@ internal sealed class DynamoDbOutboxSchema
     public static bool TryReadNumber(Dictionary<string, AttributeValue> item, string attribute, out long value)
     {
         value = 0;
-        return item.TryGetValue(attribute, out var attributeValue)
+        return item.TryGetValue(attribute, out AttributeValue? attributeValue)
             && attributeValue.N is { } number
             && long.TryParse(number, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
     }
@@ -161,7 +161,7 @@ internal sealed class DynamoDbOutboxSchema
     /// </summary>
     public Dictionary<string, AttributeValue> ToItem(OutboxMessage message, long sequence, int bucketCount)
     {
-        var item = MessageKey(message.Bucket, sequence);
+        Dictionary<string, AttributeValue> item = MessageKey(message.Bucket, sequence);
         item[MessageId] = new AttributeValue { S = message.MessageId.ToString("D") };
         item[Topic] = new AttributeValue { S = message.Topic };
         item[CreatedAtUtc] = Number(message.CreatedAtUtc.UtcTicks);
@@ -191,15 +191,15 @@ internal sealed class DynamoDbOutboxSchema
 
     public OutboxMessage FromItem(int bucket, Dictionary<string, AttributeValue> item)
     {
-        var sortKey = item.TryGetValue(SortKeyName, out var sortKeyValue) ? sortKeyValue.S : null;
-        if (!long.TryParse(sortKey, NumberStyles.None, CultureInfo.InvariantCulture, out var sequence))
+        string? sortKey = item.TryGetValue(SortKeyName, out AttributeValue? sortKeyValue) ? sortKeyValue.S : null;
+        if (!long.TryParse(sortKey, NumberStyles.None, CultureInfo.InvariantCulture, out long sequence))
         {
             throw new InvalidOperationException(
                 $"Outbox bucket {bucket} holds an item whose sort key '{sortKey}' is not a sequence number.");
         }
 
-        if (!item.TryGetValue(MessageId, out var messageId) || !Guid.TryParse(messageId.S, out var parsedMessageId)
-            || !item.TryGetValue(Topic, out var topic) || string.IsNullOrEmpty(topic.S))
+        if (!item.TryGetValue(MessageId, out AttributeValue? messageId) || !Guid.TryParse(messageId.S, out Guid parsedMessageId)
+            || !item.TryGetValue(Topic, out AttributeValue? topic) || string.IsNullOrEmpty(topic.S))
         {
             throw new InvalidOperationException(
                 $"Outbox message {sequence} in bucket {bucket} lacks a valid '{MessageId}' or '{Topic}' attribute.");
@@ -214,7 +214,7 @@ internal sealed class DynamoDbOutboxSchema
             Key = ReadBinary(item, Key),
             Value = ReadBinary(item, Value),
             Headers = ReadBinary(item, Headers),
-            Partition = TryReadNumber(item, Partition, out var partition) ? checked((int)partition) : null,
+            Partition = TryReadNumber(item, Partition, out long partition) ? checked((int)partition) : null,
             CreatedAtUtc = new DateTimeOffset(ReadNumber(item, CreatedAtUtc), TimeSpan.Zero)
         };
     }
@@ -236,6 +236,6 @@ internal sealed class DynamoDbOutboxSchema
 
     private static byte[]? ReadBinary(Dictionary<string, AttributeValue> item, string attribute)
     {
-        return item.TryGetValue(attribute, out var value) && value.B is { } stream ? stream.ToArray() : null;
+        return item.TryGetValue(attribute, out AttributeValue? value) && value.B is { } stream ? stream.ToArray() : null;
     }
 }

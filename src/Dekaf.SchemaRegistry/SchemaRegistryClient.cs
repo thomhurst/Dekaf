@@ -120,7 +120,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         ArgumentNullException.ThrowIfNull(config);
         ValidateConfig(config);
 
-        var tlsConfig = ResolveTlsConfig(config);
+        SchemaRegistryTlsConfig? tlsConfig = ResolveTlsConfig(config);
         SchemaRegistryCertificateMaterial? certificateMaterial = null;
         SocketsHttpHandler? handler = null;
         try
@@ -293,7 +293,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
     private static void ConfigureDefaultHeaders(HttpRequestHeaders headers, SchemaRegistryConfig config)
     {
-        var userAgent = config.UserAgent ?? GetDefaultUserAgent();
+        string userAgent = config.UserAgent ?? GetDefaultUserAgent();
         try
         {
             headers.UserAgent.ParseAdd(userAgent);
@@ -310,7 +310,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             return;
         }
 
-        foreach (var (name, value) in config.DefaultHeaders)
+        foreach ((string name, string value) in config.DefaultHeaders)
         {
             if (string.Equals(name, "User-Agent", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(name, "Accept", StringComparison.OrdinalIgnoreCase) ||
@@ -337,17 +337,17 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
     private static string GetDefaultUserAgent()
     {
-        var version = typeof(SchemaRegistryClient).Assembly.GetName().Version;
+        Version? version = typeof(SchemaRegistryClient).Assembly.GetName().Version;
         return $"Dekaf.SchemaRegistry/{version?.ToString(3) ?? "unknown"}";
     }
 
     private static Uri[] ResolveBaseUris(SchemaRegistryConfig config)
     {
-        var urls = config.Urls is { Count: > 0 }
+        IReadOnlyList<string> urls = config.Urls is { Count: > 0 }
             ? config.Urls
             : config.Url.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-        var baseUris = urls
+        Uri[] baseUris = urls
             .Select(static url => new Uri(url.TrimEnd('/') + "/", UriKind.Absolute))
             .ToArray();
 
@@ -374,7 +374,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     private static string WithQuery(string path, params (string Name, string? Value)[] parameters)
     {
         StringBuilder? builder = null;
-        foreach (var (name, value) in parameters)
+        foreach ((string name, string? value) in parameters)
         {
             AppendQueryParameter(ref builder, path, name, value);
         }
@@ -396,7 +396,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         if (associationTypes is not null)
         {
-            for (var index = 0; index < associationTypes.Count; index++)
+            for (int index = 0; index < associationTypes.Count; index++)
             {
                 AppendQueryParameter(ref builder, path, "associationType", associationTypes[index]);
             }
@@ -477,15 +477,15 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         Func<Uri, Task<HttpResponseMessage>> sendAsync,
         CancellationToken cancellationToken)
     {
-        var startIndex = Volatile.Read(ref _activeBaseUriIndex);
+        int startIndex = Volatile.Read(ref _activeBaseUriIndex);
         Exception? lastException = null;
 
-        for (var attempt = 0; attempt < _baseUris.Length; attempt++)
+        for (int attempt = 0; attempt < _baseUris.Length; attempt++)
         {
-            var index = (startIndex + attempt) % _baseUris.Length;
+            int index = (startIndex + attempt) % _baseUris.Length;
             try
             {
-                var response = await sendAsync(_baseUris[index]).ConfigureAwait(false);
+                HttpResponseMessage response = await sendAsync(_baseUris[index]).ConfigureAwait(false);
                 if (!IsRetriableStatus(response.StatusCode))
                 {
                     Volatile.Write(ref _activeBaseUriIndex, index);
@@ -539,17 +539,17 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool normalize,
         CancellationToken cancellationToken = default)
     {
-        var effectiveNormalize = normalize || _config.NormalizeSchemas;
-        var cacheKey = (subject, schema, effectiveNormalize);
-        if (_idBySchemaCache.TryGetValue(cacheKey, out var cachedId))
+        bool effectiveNormalize = normalize || _config.NormalizeSchemas;
+        (string subject, Schema schema, bool effectiveNormalize) cacheKey = (subject, schema, effectiveNormalize);
+        if (_idBySchemaCache.TryGetValue(cacheKey, out int cachedId))
         {
             return cachedId;
         }
 
-        using var cacheRequest = BeginSubjectCacheRequest(subject);
-        var request = CreateRegisterSchemaRequest(schema);
+        using SubjectCacheRequest cacheRequest = BeginSubjectCacheRequest(subject);
+        RegisterSchemaRequest request = CreateRegisterSchemaRequest(schema);
 
-        using var response = await PostAsJsonWithFailoverAsync(
+        using HttpResponseMessage response = await PostAsJsonWithFailoverAsync(
             WithNormalizeQuery($"subjects/{Uri.EscapeDataString(subject)}/versions", effectiveNormalize),
             request,
             SchemaRegistryJsonContext.Default.RegisterSchemaRequest,
@@ -557,11 +557,11 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<RegisterSchemaResponse>(
+        RegisterSchemaResponse? result = await response.Content.ReadFromJsonAsync<RegisterSchemaResponse>(
             SchemaRegistryJsonContext.Default.RegisterSchemaResponse, cancellationToken).ConfigureAwait(false);
 
-        var id = result!.Id;
-        var schemaGuid = ParseSchemaGuid(result.Guid);
+        int id = result!.Id;
+        Guid? schemaGuid = ParseSchemaGuid(result.Guid);
 
         CacheSchema(
             id,
@@ -576,25 +576,25 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
     public async Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
     {
-        if (_schemaByIdCache.TryGetValue(id, out var cached))
+        if (_schemaByIdCache.TryGetValue(id, out Schema? cached))
         {
             return cached;
         }
 
-        using var response = await GetWithFailoverAsync(
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             $"schemas/ids/{id}",
             cancellationToken).ConfigureAwait(false);
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<GetSchemaResponse>(
+        GetSchemaResponse? result = await response.Content.ReadFromJsonAsync<GetSchemaResponse>(
             SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
-        var schema = CreateSchema(result);
+        Schema schema = CreateSchema(result);
 
         CacheSchema(id, subject: null, schema);
         return schema;
@@ -606,19 +606,19 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(guid);
-        if (!Guid.TryParse(guid, out var parsedGuid))
+        if (!Guid.TryParse(guid, out Guid parsedGuid))
         {
             throw new ArgumentException("The schema GUID is not valid.", nameof(guid));
         }
 
         format = NormalizeFormat(format);
-        var cacheKey = (parsedGuid, format);
-        if (_schemaByGuidCache.TryGetValue(cacheKey, out var cached))
+        (Guid parsedGuid, string? format) cacheKey = (parsedGuid, format);
+        if (_schemaByGuidCache.TryGetValue(cacheKey, out Schema? cached))
         {
             return cached;
         }
 
-        using var response = await GetWithFailoverAsync(
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             WithQuery(
                 $"schemas/guids/{parsedGuid:D}",
                 ("format", format)),
@@ -626,14 +626,14 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<GetSchemaResponse>(
+        GetSchemaResponse? result = await response.Content.ReadFromJsonAsync<GetSchemaResponse>(
             SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
-        var schema = CreateSchema(result);
+        Schema schema = CreateSchema(result);
         CacheGuidSchema(parsedGuid, format, schema);
         return schema;
     }
@@ -673,14 +673,14 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
         format = NormalizeFormat(format);
-        var key = (id, subject, format);
-        if (_schemaBySubjectAndIdCache.TryGetValue(key, out var cached))
+        (int id, string subject, string? format) key = (id, subject, format);
+        if (_schemaBySubjectAndIdCache.TryGetValue(key, out Schema? cached))
         {
             return cached;
         }
 
-        using var cacheRequest = BeginSubjectCacheRequest(subject);
-        using var response = await GetWithFailoverAsync(
+        using SubjectCacheRequest cacheRequest = BeginSubjectCacheRequest(subject);
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             WithQuery(
                 $"schemas/ids/{id.ToString(CultureInfo.InvariantCulture)}",
                 ("subject", subject),
@@ -689,14 +689,14 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<GetSchemaResponse>(
+        GetSchemaResponse? result = await response.Content.ReadFromJsonAsync<GetSchemaResponse>(
             SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
-        var schema = CreateSchema(result);
+        Schema schema = CreateSchema(result);
         CacheSubjectSchema(id, subject, format, schema, cacheRequest.Generation);
         return schema;
     }
@@ -746,10 +746,10 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         CancellationToken cancellationToken = default)
     {
         format = NormalizeFormat(format);
-        using var cacheRequest = format is not null && ignoreDeletedSchemas
+        using SubjectCacheRequest cacheRequest = format is not null && ignoreDeletedSchemas
             ? BeginSubjectCacheRequest(subject)
             : default;
-        using var response = await GetWithFailoverAsync(
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             WithQuery(
                 $"subjects/{Uri.EscapeDataString(subject)}/versions/{Uri.EscapeDataString(version)}",
                 ("deleted", ignoreDeletedSchemas ? null : "true"),
@@ -758,15 +758,15 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<GetSubjectVersionResponse>(
+        GetSubjectVersionResponse? result = await response.Content.ReadFromJsonAsync<GetSubjectVersionResponse>(
             SchemaRegistryJsonContext.Default.GetSubjectVersionResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
-        var schema = CreateSchema(result);
-        var schemaGuid = ParseSchemaGuid(result.Guid);
+        Schema schema = CreateSchema(result);
+        Guid? schemaGuid = ParseSchemaGuid(result.Guid);
 
         if (format is null)
         {
@@ -803,15 +803,15 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool normalize = false,
         CancellationToken cancellationToken = default)
     {
-        var effectiveNormalize = normalize || _config.NormalizeSchemas;
-        using var cacheRequest = ignoreDeletedSchemas ? BeginSubjectCacheRequest(subject) : default;
-        var request = CreateRegisterSchemaRequest(schema);
-        var path = WithQuery(
+        bool effectiveNormalize = normalize || _config.NormalizeSchemas;
+        using SubjectCacheRequest cacheRequest = ignoreDeletedSchemas ? BeginSubjectCacheRequest(subject) : default;
+        RegisterSchemaRequest request = CreateRegisterSchemaRequest(schema);
+        string path = WithQuery(
             $"subjects/{Uri.EscapeDataString(subject)}",
             ("normalize", effectiveNormalize ? "true" : "false"),
             ("deleted", ignoreDeletedSchemas ? "false" : "true"));
 
-        using var response = await PostAsJsonWithFailoverAsync(
+        using HttpResponseMessage response = await PostAsJsonWithFailoverAsync(
             path,
             request,
             SchemaRegistryJsonContext.Default.RegisterSchemaRequest,
@@ -819,7 +819,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<GetSubjectVersionResponse>(
+        GetSubjectVersionResponse? result = await response.Content.ReadFromJsonAsync<GetSubjectVersionResponse>(
             SchemaRegistryJsonContext.Default.GetSubjectVersionResponse,
             cancellationToken).ConfigureAwait(false);
         if (result is null)
@@ -827,8 +827,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
-        var registeredSchema = CreateSchema(result);
-        var schemaGuid = ParseSchemaGuid(result.Guid);
+        Schema registeredSchema = CreateSchema(result);
+        Guid? schemaGuid = ParseSchemaGuid(result.Guid);
         CacheSchema(
             result.Id,
             ignoreDeletedSchemas ? subject : null,
@@ -862,18 +862,18 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool normalize,
         CancellationToken cancellationToken = default)
     {
-        var effectiveNormalize = normalize || _config.NormalizeSchemas;
-        var cacheKey = (subject, schema, effectiveNormalize);
-        if (_idBySchemaCache.TryGetValue(cacheKey, out var cachedId))
+        bool effectiveNormalize = normalize || _config.NormalizeSchemas;
+        (string subject, Schema schema, bool effectiveNormalize) cacheKey = (subject, schema, effectiveNormalize);
+        if (_idBySchemaCache.TryGetValue(cacheKey, out int cachedId))
         {
             return cachedId;
         }
 
-        using var cacheRequest = BeginSubjectCacheRequest(subject);
+        using SubjectCacheRequest cacheRequest = BeginSubjectCacheRequest(subject);
         // Try to get existing schema first
-        var request = CreateRegisterSchemaRequest(schema);
+        RegisterSchemaRequest request = CreateRegisterSchemaRequest(schema);
 
-        using var response = await PostAsJsonWithFailoverAsync(
+        using HttpResponseMessage response = await PostAsJsonWithFailoverAsync(
             WithNormalizeQuery($"subjects/{Uri.EscapeDataString(subject)}", effectiveNormalize),
             request,
             SchemaRegistryJsonContext.Default.RegisterSchemaRequest,
@@ -891,15 +891,15 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<GetSubjectVersionResponse>(
+        GetSubjectVersionResponse? result = await response.Content.ReadFromJsonAsync<GetSubjectVersionResponse>(
             SchemaRegistryJsonContext.Default.GetSubjectVersionResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
             throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
-        var registeredSchema = CreateSchema(result);
-        var schemaGuid = ParseSchemaGuid(result.Guid);
+        Schema registeredSchema = CreateSchema(result);
+        Guid? schemaGuid = ParseSchemaGuid(result.Guid);
         CacheSchema(
             result.Id,
             subject,
@@ -978,7 +978,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             return;
         }
 
-        var cacheKey = (guid, NormalizeFormat(format));
+        (Guid guid, string?) cacheKey = (guid, NormalizeFormat(format));
         lock (_cacheLock)
         {
             if (_schemaByGuidCache.ContainsKey(cacheKey))
@@ -1020,7 +1020,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             return null;
         }
 
-        if (Guid.TryParse(guid, out var parsedGuid))
+        if (Guid.TryParse(guid, out Guid parsedGuid))
         {
             return parsedGuid;
         }
@@ -1030,7 +1030,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
     public async Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
     {
-        using var response = await GetWithFailoverAsync("subjects", cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await GetWithFailoverAsync("subjects", cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
         return await response.Content.ReadFromJsonAsync<List<string>>(
@@ -1039,7 +1039,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
     public async Task<IReadOnlyList<int>> GetVersionsAsync(string subject, CancellationToken cancellationToken = default)
     {
-        using var response = await GetWithFailoverAsync(
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             $"subjects/{Uri.EscapeDataString(subject)}/versions",
             cancellationToken).ConfigureAwait(false);
 
@@ -1065,9 +1065,9 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool normalize,
         CancellationToken cancellationToken = default)
     {
-        var request = CreateRegisterSchemaRequest(schema);
+        RegisterSchemaRequest request = CreateRegisterSchemaRequest(schema);
 
-        using var response = await PostAsJsonWithFailoverAsync(
+        using HttpResponseMessage response = await PostAsJsonWithFailoverAsync(
             WithNormalizeQuery(
                 $"compatibility/subjects/{Uri.EscapeDataString(subject)}/versions/{Uri.EscapeDataString(version)}",
                 normalize || _config.NormalizeSchemas),
@@ -1108,12 +1108,12 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         string? subject = null,
         CancellationToken cancellationToken = default)
     {
-        var path = GetCompatibilityPath(subject);
-        using var response = await GetWithFailoverAsync(path, cancellationToken).ConfigureAwait(false);
+        string path = GetCompatibilityPath(subject);
+        using HttpResponseMessage response = await GetWithFailoverAsync(path, cancellationToken).ConfigureAwait(false);
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<GetCompatibilityResponse>(
+        GetCompatibilityResponse? result = await response.Content.ReadFromJsonAsync<GetCompatibilityResponse>(
             SchemaRegistryJsonContext.Default.GetCompatibilityResponse,
             cancellationToken).ConfigureAwait(false);
         return ParseCompatibilityLevel(result?.CompatibilityLevel);
@@ -1124,12 +1124,12 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         string? subject = null,
         CancellationToken cancellationToken = default)
     {
-        var path = GetCompatibilityPath(subject);
+        string path = GetCompatibilityPath(subject);
         var request = new UpdateCompatibilityRequest
         {
             Compatibility = GetCompatibilityWireValue(level)
         };
-        using var response = await PutAsJsonWithFailoverAsync(
+        using HttpResponseMessage response = await PutAsJsonWithFailoverAsync(
             path,
             request,
             SchemaRegistryJsonContext.Default.UpdateCompatibilityRequest,
@@ -1137,7 +1137,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<UpdateCompatibilityResponse>(
+        UpdateCompatibilityResponse? result = await response.Content.ReadFromJsonAsync<UpdateCompatibilityResponse>(
             SchemaRegistryJsonContext.Default.UpdateCompatibilityResponse,
             cancellationToken).ConfigureAwait(false);
         return ParseCompatibilityLevel(result?.Compatibility);
@@ -1145,13 +1145,13 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
     public async Task<IReadOnlyList<int>> DeleteSubjectAsync(string subject, bool permanent = false, CancellationToken cancellationToken = default)
     {
-        var url = $"subjects/{Uri.EscapeDataString(subject)}";
+        string url = $"subjects/{Uri.EscapeDataString(subject)}";
         if (permanent)
         {
             url += "?permanent=true";
         }
 
-        using var response = await DeleteWithFailoverAsync(url, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await DeleteWithFailoverAsync(url, cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
         // HTTP success confirms deletion even if reading its response body subsequently fails.
@@ -1179,7 +1179,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             offset,
             limit);
 
-        var path = WithAssociationQuery(
+        string path = WithAssociationQuery(
             $"associations/resources/{Uri.EscapeDataString(resourceNamespace)}/{Uri.EscapeDataString(resourceName)}",
             resourceType,
             associationTypes,
@@ -1187,10 +1187,10 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             offset == 0 ? null : offset,
             limit == -1 ? null : limit,
             cascadeLifecycle: null);
-        using var response = await GetWithFailoverAsync(path, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await GetWithFailoverAsync(path, cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<List<AssociationDto>>(
+        List<AssociationDto>? result = await response.Content.ReadFromJsonAsync<List<AssociationDto>>(
             SchemaRegistryJsonContext.Default.ListAssociationDto,
             cancellationToken).ConfigureAwait(false);
         if (result is null or { Count: 0 })
@@ -1199,7 +1199,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         }
 
         var associations = new Association[result.Count];
-        for (var index = 0; index < result.Count; index++)
+        for (int index = 0; index < result.Count; index++)
         {
             associations[index] = ToAssociation(result[index]);
         }
@@ -1213,14 +1213,14 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     {
         AssociationValidation.ValidateCreate(request);
 
-        using var response = await PostAsJsonWithFailoverAsync(
+        using HttpResponseMessage response = await PostAsJsonWithFailoverAsync(
             "associations",
             ToAssociationRequestDto(request, _config.NormalizeSchemas),
             SchemaRegistryJsonContext.Default.AssociationCreateOrUpdateRequestDto,
             cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<AssociationResponseDto>(
+        AssociationResponseDto? result = await response.Content.ReadFromJsonAsync<AssociationResponseDto>(
             SchemaRegistryJsonContext.Default.AssociationResponseDto,
             cancellationToken).ConfigureAwait(false);
         if (result is null)
@@ -1242,7 +1242,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     {
         AssociationValidation.ValidateDelete(resourceId, resourceType, associationTypes);
 
-        var path = WithAssociationQuery(
+        string path = WithAssociationQuery(
             $"associations/resources/{Uri.EscapeDataString(resourceId)}",
             resourceType,
             associationTypes,
@@ -1250,7 +1250,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             offset: null,
             limit: null,
             cascadeLifecycle);
-        using var response = await DeleteWithFailoverAsync(path, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await DeleteWithFailoverAsync(path, cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
@@ -1307,7 +1307,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         int? limit = null,
         CancellationToken cancellationToken = default)
     {
-        using var response = await GetWithFailoverAsync(
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             WithQuery(
                 "dek-registry/v1/keks",
                 ("deleted", BoolQuery(deleted)),
@@ -1328,7 +1328,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        using var response = await PostAsJsonWithFailoverAsync(
+        using HttpResponseMessage response = await PostAsJsonWithFailoverAsync(
             WithQuery("dek-registry/v1/keks", ("testSharing", BoolQuery(testSharing))),
             ToRegisterKekRequestDto(request),
             SchemaRegistryJsonContext.Default.RegisterKekRequestDto,
@@ -1336,7 +1336,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<KekDto>(
+        KekDto? result = await response.Content.ReadFromJsonAsync<KekDto>(
             SchemaRegistryJsonContext.Default.KekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
@@ -1351,7 +1351,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool deleted = false,
         CancellationToken cancellationToken = default)
     {
-        using var response = await GetWithFailoverAsync(
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             WithQuery(
                 $"dek-registry/v1/keks/{Uri.EscapeDataString(name)}",
                 ("deleted", BoolQuery(deleted))),
@@ -1359,7 +1359,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<KekDto>(
+        KekDto? result = await response.Content.ReadFromJsonAsync<KekDto>(
             SchemaRegistryJsonContext.Default.KekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
@@ -1374,7 +1374,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool permanent = false,
         CancellationToken cancellationToken = default)
     {
-        using var response = await DeleteWithFailoverAsync(
+        using HttpResponseMessage response = await DeleteWithFailoverAsync(
             WithQuery(
                 $"dek-registry/v1/keks/{Uri.EscapeDataString(name)}",
                 ("permanent", BoolQuery(permanent))),
@@ -1390,7 +1390,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         int? limit = null,
         CancellationToken cancellationToken = default)
     {
-        using var response = await GetWithFailoverAsync(
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             WithQuery(
                 $"dek-registry/v1/keks/{Uri.EscapeDataString(kekName)}/deks",
                 ("deleted", BoolQuery(deleted)),
@@ -1411,7 +1411,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        using var response = await PostAsJsonWithFailoverAsync(
+        using HttpResponseMessage response = await PostAsJsonWithFailoverAsync(
             $"dek-registry/v1/keks/{Uri.EscapeDataString(kekName)}/deks",
             ToRegisterDekRequestDto(request),
             SchemaRegistryJsonContext.Default.RegisterDekRequestDto,
@@ -1419,7 +1419,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<DekDto>(
+        DekDto? result = await response.Content.ReadFromJsonAsync<DekDto>(
             SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
@@ -1436,7 +1436,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool deleted = false,
         CancellationToken cancellationToken = default)
     {
-        using var response = await GetWithFailoverAsync(
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             WithQuery(
                 $"dek-registry/v1/keks/{Uri.EscapeDataString(kekName)}/deks/{Uri.EscapeDataString(subject)}",
                 ("algorithm", FormatDekAlgorithm(algorithm)),
@@ -1445,7 +1445,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<DekDto>(
+        DekDto? result = await response.Content.ReadFromJsonAsync<DekDto>(
             SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
@@ -1462,7 +1462,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool deleted = false,
         CancellationToken cancellationToken = default)
     {
-        using var response = await GetWithFailoverAsync(
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             WithQuery(
                 $"dek-registry/v1/keks/{Uri.EscapeDataString(kekName)}/deks/{Uri.EscapeDataString(subject)}/versions/{version.ToString(CultureInfo.InvariantCulture)}",
                 ("deleted", BoolQuery(deleted))),
@@ -1470,7 +1470,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<DekDto>(
+        DekDto? result = await response.Content.ReadFromJsonAsync<DekDto>(
             SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
@@ -1488,7 +1488,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool deleted = false,
         CancellationToken cancellationToken = default)
     {
-        using var response = await GetWithFailoverAsync(
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             WithQuery(
                 $"dek-registry/v1/keks/{Uri.EscapeDataString(kekName)}/deks/{Uri.EscapeDataString(subject)}/versions/{version.ToString(CultureInfo.InvariantCulture)}",
                 ("algorithm", FormatDekAlgorithm(algorithm)),
@@ -1497,7 +1497,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var result = await response.Content.ReadFromJsonAsync<DekDto>(
+        DekDto? result = await response.Content.ReadFromJsonAsync<DekDto>(
             SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
@@ -1516,7 +1516,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         int? limit = null,
         CancellationToken cancellationToken = default)
     {
-        using var response = await GetWithFailoverAsync(
+        using HttpResponseMessage response = await GetWithFailoverAsync(
             WithQuery(
                 $"dek-registry/v1/keks/{Uri.EscapeDataString(kekName)}/deks/{Uri.EscapeDataString(subject)}/versions",
                 ("algorithm", FormatDekAlgorithm(algorithm)),
@@ -1538,7 +1538,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool permanent = false,
         CancellationToken cancellationToken = default)
     {
-        using var response = await DeleteWithFailoverAsync(
+        using HttpResponseMessage response = await DeleteWithFailoverAsync(
             WithQuery(
                 $"dek-registry/v1/keks/{Uri.EscapeDataString(kekName)}/deks/{Uri.EscapeDataString(subject)}",
                 ("algorithm", FormatDekAlgorithm(algorithm)),
@@ -1556,7 +1556,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool permanent = false,
         CancellationToken cancellationToken = default)
     {
-        using var response = await DeleteWithFailoverAsync(
+        using HttpResponseMessage response = await DeleteWithFailoverAsync(
             WithQuery(
                 $"dek-registry/v1/keks/{Uri.EscapeDataString(kekName)}/deks/{Uri.EscapeDataString(subject)}/versions/{version.ToString(CultureInfo.InvariantCulture)}",
                 ("algorithm", FormatDekAlgorithm(algorithm)),
@@ -1583,9 +1583,9 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         bool normalizeSchemas)
     {
         var associations = new List<AssociationCreateOrUpdateInfoDto>(request.Associations.Count);
-        for (var index = 0; index < request.Associations.Count; index++)
+        for (int index = 0; index < request.Associations.Count; index++)
         {
-            var association = request.Associations[index];
+            AssociationCreateOrUpdateInfo association = request.Associations[index];
             associations.Add(new AssociationCreateOrUpdateInfoDto
             {
                 Subject = association.Subject,
@@ -1628,9 +1628,9 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     private static AssociationResponse ToAssociationResponse(AssociationResponseDto response)
     {
         var associations = new AssociationInfo[response.Associations.Count];
-        for (var index = 0; index < response.Associations.Count; index++)
+        for (int index = 0; index < response.Associations.Count; index++)
         {
-            var association = response.Associations[index];
+            AssociationInfoDto association = response.Associations[index];
             associations[index] = new AssociationInfo
             {
                 Subject = association.Subject,
@@ -1959,14 +1959,14 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             return null;
         }
 
-        var element = value.Value;
-        if (element.ValueKind == JsonValueKind.Number && element.TryGetInt64(out var timestamp))
+        JsonElement element = value.Value;
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetInt64(out long timestamp))
         {
             return timestamp;
         }
 
         if (element.ValueKind == JsonValueKind.Object &&
-            element.TryGetProperty("timestamp", out var timestampElement) &&
+            element.TryGetProperty("timestamp", out JsonElement timestampElement) &&
             timestampElement.ValueKind == JsonValueKind.Number &&
             timestampElement.TryGetInt64(out timestamp))
         {
@@ -1988,7 +1988,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
 
         try
         {
-            var errorResponse = await response.Content.ReadFromJsonAsync<ErrorResponse>(
+            ErrorResponse? errorResponse = await response.Content.ReadFromJsonAsync<ErrorResponse>(
                 SchemaRegistryJsonContext.Default.ErrorResponse, cancellationToken).ConfigureAwait(false);
             errorMessage = errorResponse?.Message;
             errorCode = errorResponse?.ErrorCode;

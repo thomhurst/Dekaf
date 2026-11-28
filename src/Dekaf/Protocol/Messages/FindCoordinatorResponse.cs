@@ -28,8 +28,8 @@ public sealed class FindCoordinatorResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
-        var coordinators = reader.ReadCompactArray(
+        int throttleTimeMs = reader.ReadInt32();
+        Coordinator[] coordinators = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => Coordinator.Read(ref r, v),
             version,
             minElementSize: 14,
@@ -77,12 +77,12 @@ public sealed class Coordinator
 
     public static Coordinator Read(ref KafkaProtocolReader reader, short version)
     {
-        var key = reader.ReadCompactNonNullableString();
-        var nodeId = reader.ReadInt32();
-        var host = reader.ReadCompactNonNullableString();
-        var port = reader.ReadInt32();
+        string key = reader.ReadCompactNonNullableString();
+        int nodeId = reader.ReadInt32();
+        string host = reader.ReadCompactNonNullableString();
+        int port = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 
