@@ -575,7 +575,7 @@ public sealed partial class AdminClient :
                         return;
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException && RetryHelper.IsRetriableBrokerFailure(ex))
+                catch (Exception ex) when (IsRetriableTopicWaitFailure(ex))
                 {
                     lastFailure = ex;
                 }
@@ -602,6 +602,16 @@ public sealed partial class AdminClient :
         }
     }
 
+    // A refresh that failed against every broker wraps its last transport failure; it keeps the
+    // wait polling unless that cause is a non-retriable Kafka error such as an authentication failure.
+    private static bool IsRetriableTopicWaitFailure(Exception exception) => exception switch
+    {
+        OperationCanceledException => false,
+        MetadataRefreshFailedException refreshFailed =>
+            refreshFailed.InnerException is not KafkaException { IsRetriable: false },
+        _ => RetryHelper.IsRetriableBrokerFailure(exception),
+    };
+
     private static List<string> SnapshotTopicNamesToWaitFor(IEnumerable<string> topicNames)
     {
         var names = new List<string>();
@@ -618,47 +628,56 @@ public sealed partial class AdminClient :
         return names;
     }
 
-    // Null when cached metadata shows every topic with a leader for every partition. A topic that
-    // is missing, still electing leaders or reporting a retriable error is returned as the reason
-    // to keep waiting; a non-retriable topic error is thrown.
+    // Null when cached metadata shows every topic with a leader for every partition. The first
+    // topic that is missing, still electing leaders or reporting a retriable error is returned as
+    // the reason to keep waiting. Every topic is checked first, so a non-retriable topic error
+    // (for example TOPIC_AUTHORIZATION_FAILED) is thrown even when an earlier topic is not ready.
     private KafkaException? FindUnreadyTopic(List<string> topicNames)
     {
         var metadata = _metadataManager.Metadata;
+        KafkaException? firstUnready = null;
         foreach (var topicName in topicNames)
         {
             var topic = metadata.GetTopic(topicName);
-            if (topic is null)
+            if (topic is not null && topic.ErrorCode != Protocol.ErrorCode.None && !topic.ErrorCode.IsRetriable())
             {
-                return new KafkaException(Protocol.ErrorCode.UnknownTopicOrPartition,
-                    $"Topic '{topicName}' is not in cluster metadata yet.");
-            }
-
-            if (topic.ErrorCode != Protocol.ErrorCode.None)
-            {
-                var failure = new KafkaException(topic.ErrorCode,
+                throw new KafkaException(topic.ErrorCode,
                     $"Metadata for topic '{topicName}' reported {topic.ErrorCode}.");
-                if (!topic.ErrorCode.IsRetriable())
-                {
-                    throw failure;
-                }
-
-                return failure;
             }
 
-            if (topic.PartitionCount == 0)
+            firstUnready ??= DescribeUnreadyTopic(topicName, topic);
+        }
+
+        return firstUnready;
+    }
+
+    private static KafkaException? DescribeUnreadyTopic(string topicName, TopicInfo? topic)
+    {
+        if (topic is null)
+        {
+            return new KafkaException(Protocol.ErrorCode.UnknownTopicOrPartition,
+                $"Topic '{topicName}' is not in cluster metadata yet.");
+        }
+
+        if (topic.ErrorCode != Protocol.ErrorCode.None)
+        {
+            return new KafkaException(topic.ErrorCode,
+                $"Metadata for topic '{topicName}' reported {topic.ErrorCode}.");
+        }
+
+        if (topic.PartitionCount == 0)
+        {
+            return new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
+                $"Topic '{topicName}' has no partitions in cluster metadata yet.");
+        }
+
+        foreach (var partition in topic.Partitions)
+        {
+            if (partition.LeaderId < 0 ||
+                partition.ErrorCode is Protocol.ErrorCode.LeaderNotAvailable)
             {
                 return new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
-                    $"Topic '{topicName}' has no partitions in cluster metadata yet.");
-            }
-
-            foreach (var partition in topic.Partitions)
-            {
-                if (partition.LeaderId < 0 ||
-                    partition.ErrorCode is Protocol.ErrorCode.LeaderNotAvailable)
-                {
-                    return new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
-                        $"Partition {partition.PartitionIndex} of topic '{topicName}' has no leader yet.");
-                }
+                    $"Partition {partition.PartitionIndex} of topic '{topicName}' has no leader yet.");
             }
         }
 

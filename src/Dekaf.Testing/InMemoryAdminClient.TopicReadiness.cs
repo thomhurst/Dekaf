@@ -35,28 +35,41 @@ public sealed partial class InMemoryAdminClient : ITopicReadinessAdminClient
                 $"{nameof(WaitForTopicsAsync)} timed out after 0 ms.");
         }
 
-        await ExecuteWithTimeoutAsync(async token =>
+        string? missingTopic = null;
+        try
         {
-            await ApplyAdminFaultAsync(token).ConfigureAwait(false);
-            while (!AllTopicsExist(names))
+            await ExecuteWithTimeoutAsync(async token =>
             {
-                await Task.Delay(TopicReadinessPollInterval, token).ConfigureAwait(false);
-            }
+                await ApplyAdminFaultAsync(token).ConfigureAwait(false);
+                while ((missingTopic = FindMissingTopic(names)) is not null)
+                {
+                    await Task.Delay(TopicReadinessPollInterval, token).ConfigureAwait(false);
+                }
 
-            return true;
-        }, timeoutMs, nameof(WaitForTopicsAsync), cancellationToken).ConfigureAwait(false);
+                return true;
+            }, timeoutMs, nameof(WaitForTopicsAsync), cancellationToken).ConfigureAwait(false);
+        }
+        catch (KafkaTimeoutException timeout) when (missingTopic is not null)
+        {
+            // Name the topic that was not ready, as AdminClient does.
+            var reason = new KafkaException(Protocol.ErrorCode.UnknownTopicOrPartition,
+                $"Topic '{missingTopic}' is not in cluster metadata yet.");
+            throw new KafkaTimeoutException(timeout.TimeoutKind, timeout.Elapsed, timeout.Configured,
+                $"{nameof(WaitForTopicsAsync)} did not complete within {timeoutMs}ms: {reason.Message}",
+                reason);
+        }
     }
 
-    private bool AllTopicsExist(string[] names)
+    private string? FindMissingTopic(string[] names)
     {
         foreach (var name in names)
         {
             if (!_cluster.TryGetTopicPartitionCount(name, out _))
             {
-                return false;
+                return name;
             }
         }
 
-        return true;
+        return null;
     }
 }

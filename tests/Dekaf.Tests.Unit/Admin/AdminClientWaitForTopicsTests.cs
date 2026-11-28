@@ -63,6 +63,43 @@ public sealed class AdminClientWaitForTopicsTests
     }
 
     [Test]
+    public async Task WaitForTopicsAsync_LaterTopicNonRetriable_ThrowsEvenWhileEarlierTopicIsMissing()
+    {
+        const string unauthorizedTopic = "unauthorized-topic";
+        var (admin, _) = CreateAdmin(() => new MetadataResponse
+        {
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Topics =
+            [
+                CreateTopic(ErrorCode.UnknownTopicOrPartition, partitions: []),
+                CreateTopic(ErrorCode.TopicAuthorizationFailed, partitions: [], unauthorizedTopic)
+            ]
+        });
+
+        var error = await Assert.ThrowsAsync<KafkaException>(() => admin.WaitForTopicsAsync(
+            [TopicName, unauthorizedTopic],
+            new WaitForTopicsOptions { TimeoutMs = 60_000 }).AsTask());
+
+        await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
+        await Assert.That(error.Message).Contains(unauthorizedTopic);
+    }
+
+    [Test]
+    public async Task WaitForTopicsAsync_EveryBrokerBrieflyUnreachable_KeepsWaiting()
+    {
+        var failuresLeft = 3;
+        var (admin, requests) = CreateAdmin(() => failuresLeft-- > 0
+            ? throw new IOException("Connection reset by peer")
+            : CreateMetadataResponse(TopicState.Ready));
+
+        await admin.WaitForTopicsAsync([TopicName], new WaitForTopicsOptions { TimeoutMs = 60_000 });
+
+        await Assert.That(requests.Count).IsGreaterThanOrEqualTo(4);
+    }
+
+    [Test]
     public async Task WaitForTopicsAsync_CallerCancellation_ReportsCallerToken()
     {
         var (admin, _) = CreateAdmin(() => CreateMetadataResponse(TopicState.Unknown));
@@ -191,9 +228,9 @@ public sealed class AdminClientWaitForTopicsTests
         }
     };
 
-    private static TopicMetadata CreateTopic(ErrorCode errorCode, IReadOnlyList<PartitionMetadata> partitions) => new()
+    private static TopicMetadata CreateTopic(ErrorCode errorCode, IReadOnlyList<PartitionMetadata> partitions, string name = TopicName) => new()
     {
-        Name = TopicName,
+        Name = name,
         ErrorCode = errorCode,
         Partitions = partitions
     };

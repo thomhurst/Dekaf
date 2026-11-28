@@ -38,10 +38,13 @@ public sealed class InMemoryTopicReadinessTests
         await using var admin = new InMemoryAdminClient(cluster);
         IAdminClient client = admin;
 
-        await Assert.ThrowsAsync<KafkaTimeoutException>(() => client.WaitForTopicsAsync(
+        var error = await Assert.ThrowsAsync<KafkaTimeoutException>(() => client.WaitForTopicsAsync(
             ["orders"],
             new WaitForTopicsOptions { TimeoutMs = 50 }).AsTask());
 
+        await Assert.That(error!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
+        await Assert.That(error.InnerException).IsTypeOf<KafkaException>();
+        await Assert.That(error.InnerException!.Message).Contains("orders");
         await Assert.That(cluster.ListTopics()).DoesNotContain("orders");
     }
 
