@@ -453,7 +453,10 @@ public partial class AwsKmsProviderTests
 
     private static EncryptResponse CreateEncryptResponse()
     {
-        return new() { CiphertextBlob = new MemoryStream([4, 5, 6]) };
+        return new()
+        {
+            CiphertextBlob = new MemoryStream([4, 5, 6])
+        };
     }
 
     private static async Task<EncryptResponse> WaitForCancellationAsync(CancellationToken cancellationToken)

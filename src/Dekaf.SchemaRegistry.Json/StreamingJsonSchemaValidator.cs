@@ -2207,7 +2207,10 @@ internal sealed class SchemaCompiler : IDisposable
             _dynamicAnchorCounts[name] = _dynamicAnchorCounts.GetValueOrDefault(name) + 1;
         }
 
-        _anchorsByUri[key] = existing with { IsDynamic = existing.IsDynamic || isDynamic };
+        _anchorsByUri[key] = existing with
+        {
+            IsDynamic = existing.IsDynamic || isDynamic
+        };
     }
 
     private void IndexSchemaMap(

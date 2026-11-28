@@ -302,7 +302,10 @@ public interface IProducerMetadata
 public sealed class ProducerPartitionMetadata
 {
     /// <summary>The topic and partition.</summary>
-    public required TopicPartition TopicPartition { get; init; }
+    public required TopicPartition TopicPartition
+    {
+        get; init;
+    }
 
     /// <summary>Current leader broker ID, or <c>-1</c> when no leader is available.</summary>
     public int LeaderId { get; init; } = -1;
@@ -311,13 +314,22 @@ public sealed class ProducerPartitionMetadata
     public int LeaderEpoch { get; init; } = -1;
 
     /// <summary>Replica broker IDs.</summary>
-    public required IReadOnlyList<int> ReplicaIds { get; init; }
+    public required IReadOnlyList<int> ReplicaIds
+    {
+        get; init;
+    }
 
     /// <summary>In-sync replica broker IDs.</summary>
-    public required IReadOnlyList<int> InSyncReplicaIds { get; init; }
+    public required IReadOnlyList<int> InSyncReplicaIds
+    {
+        get; init;
+    }
 
     /// <summary>Offline replica broker IDs.</summary>
-    public required IReadOnlyList<int> OfflineReplicaIds { get; init; }
+    public required IReadOnlyList<int> OfflineReplicaIds
+    {
+        get; init;
+    }
 }
 #endif
 
@@ -757,32 +769,50 @@ public sealed record ProducerMessage<TKey, TValue>
     /// <summary>
     /// The topic to produce to.
     /// </summary>
-    public required string Topic { get; init; }
+    public required string Topic
+    {
+        get; init;
+    }
 
     /// <summary>
     /// The message key.
     /// </summary>
-    public TKey? Key { get; init; }
+    public TKey? Key
+    {
+        get; init;
+    }
 
     /// <summary>
     /// The message value.
     /// </summary>
-    public required TValue Value { get; init; }
+    public required TValue Value
+    {
+        get; init;
+    }
 
     /// <summary>
     /// Optional headers.
     /// </summary>
-    public Headers? Headers { get; init; }
+    public Headers? Headers
+    {
+        get; init;
+    }
 
     /// <summary>
     /// Optional partition. If not set, partitioner will choose.
     /// </summary>
-    public int? Partition { get; init; }
+    public int? Partition
+    {
+        get; init;
+    }
 
     /// <summary>
     /// Optional timestamp. If not set, current time will be used.
     /// </summary>
-    public DateTimeOffset? Timestamp { get; init; }
+    public DateTimeOffset? Timestamp
+    {
+        get; init;
+    }
 }
 
 /// <summary>
@@ -794,35 +824,53 @@ public readonly record struct RecordMetadata
     /// <summary>
     /// The topic the record was produced to.
     /// </summary>
-    public required string Topic { get; init; }
+    public required string Topic
+    {
+        get; init;
+    }
 
     /// <summary>
     /// The partition the record was produced to.
     /// </summary>
-    public required int Partition { get; init; }
+    public required int Partition
+    {
+        get; init;
+    }
 
     /// <summary>
     /// The offset of the record.
     /// </summary>
-    public required long Offset { get; init; }
+    public required long Offset
+    {
+        get; init;
+    }
 
     /// <summary>
     /// The timestamp of the record.
     /// </summary>
-    public required DateTimeOffset Timestamp { get; init; }
+    public required DateTimeOffset Timestamp
+    {
+        get; init;
+    }
 
     /// <summary>
     /// Size of the serialized key in bytes. Not populated by this client — always 0
     /// (the in-memory testing cluster does populate it). Retained for compatibility;
     /// for byte accounting use the <c>dekaf.producer.sent.bytes</c> metric.
     /// </summary>
-    public int KeySize { get; init; }
+    public int KeySize
+    {
+        get; init;
+    }
 
     /// <summary>
     /// Size of the serialized value in bytes. Not populated by this client — see
     /// <see cref="KeySize"/>.
     /// </summary>
-    public int ValueSize { get; init; }
+    public int ValueSize
+    {
+        get; init;
+    }
 }
 
 /// <summary>

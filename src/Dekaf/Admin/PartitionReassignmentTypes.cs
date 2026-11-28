@@ -75,7 +75,10 @@ public sealed class NewPartitionReassignment
     /// </summary>
     public static NewPartitionReassignment ToReplicas(params int[] replicas)
     {
-        return new() { TargetReplicas = replicas.ToList() };
+        return new()
+        {
+            TargetReplicas = replicas.ToList()
+        };
     }
 }
 

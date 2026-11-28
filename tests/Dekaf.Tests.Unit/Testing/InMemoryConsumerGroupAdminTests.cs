@@ -126,7 +126,12 @@ public sealed class InMemoryConsumerGroupAdminTests
         ((TopicPartition[])member.Assignment!)[0] = new("changed", 0);
         Dekaf.Admin.GroupDescription next = (await admin.DescribeConsumerGroupsAsync(["group"]))["group"];
         await Assert.That(next.Members[0].Assignment!).IsEquivalentTo(new TopicPartition[] { new("topic", 2) });
-        cluster.SetClassicGroupDescription(new() { GroupId = "group", State = "Empty", Members = [] });
+        cluster.SetClassicGroupDescription(new()
+        {
+            GroupId = "group",
+            State = "Empty",
+            Members = []
+        });
         Dekaf.Admin.GroupDescription empty = (await admin.DescribeConsumerGroupsAsync(["group"]))["group"];
         await Assert.That(empty.State).IsEqualTo("Empty");
         await Assert.That(empty.Members).IsEmpty();

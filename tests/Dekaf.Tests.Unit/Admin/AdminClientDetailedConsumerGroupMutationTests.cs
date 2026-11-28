@@ -702,7 +702,10 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         await using AdminClient client = admin;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns<ValueTask<FindCoordinatorResponse>>(_ => throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused));
-        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteConsumerGroupsDetailedAsync(["group-a"], new() { TimeoutMs = 300 }).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteConsumerGroupsDetailedAsync(["group-a"], new()
+        {
+            TimeoutMs = 300
+        }).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         AdminMutationResult result = results["group-a"];
         await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(result.Exception).IsTypeOf<KafkaTimeoutException>();
@@ -730,7 +733,12 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         }
 
         configure?.Invoke(manager);
-        (AdminClient Admin, IKafkaConnection Connection) result = (Admin: new AdminClient(new() { BootstrapServers = ["localhost:9092"], RetryBackoffMs = 1, RetryBackoffMaxMs = 1 }, pool, manager), Connection: connection);
+        (AdminClient Admin, IKafkaConnection Connection) result = (Admin: new AdminClient(new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            RetryBackoffMs = 1,
+            RetryBackoffMaxMs = 1
+        }, pool, manager), Connection: connection);
         connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(metadata));
         result.Connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(Arg.Any<ApiVersionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -807,12 +815,21 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     {
         if (operation == "groups")
         {
-            return await admin.DeleteConsumerGroupsDetailedAsync(["good", "bad"], new() { TimeoutMs = timeoutMs }, cancellationToken);
+            return await admin.DeleteConsumerGroupsDetailedAsync(["good", "bad"], new()
+            {
+                TimeoutMs = timeoutMs
+            }, cancellationToken);
         }
 
         IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = operation == "alter"
-            ? await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("good", 0, 12), new("bad", 0, 24)], new() { TimeoutMs = timeoutMs }, cancellationToken)
-            : await admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [new("good", 0), new("bad", 0)], new() { TimeoutMs = timeoutMs }, cancellationToken);
+            ? await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("good", 0, 12), new("bad", 0, 24)], new()
+            {
+                TimeoutMs = timeoutMs
+            }, cancellationToken)
+            : await admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [new("good", 0), new("bad", 0)], new()
+            {
+                TimeoutMs = timeoutMs
+            }, cancellationToken);
         return results.ToDictionary(static pair => pair.Key.Topic, static pair => pair.Value);
     }
 

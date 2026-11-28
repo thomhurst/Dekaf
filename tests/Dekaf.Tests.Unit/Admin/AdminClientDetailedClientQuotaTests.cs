@@ -45,7 +45,10 @@ public sealed class AdminClientDetailedClientQuotaTests
         {
             if (++calls == 1)
             {
-                return new() { Entries = [Entry(request.Entries[0]), Entry(request.Entries[1], rejection)] };
+                return new()
+                {
+                    Entries = [Entry(request.Entries[0]), Entry(request.Entries[1], rejection)]
+                };
             }
 
             if (request.Entries.Count != 1 || request.Entries[0].Entity[1].EntityName != "")
@@ -53,7 +56,10 @@ public sealed class AdminClientDetailedClientQuotaTests
                 throw new InvalidOperationException("Confirmed success was replayed.");
             }
 
-            return new() { Entries = [Entry(request.Entries[0])] };
+            return new()
+            {
+                Entries = [Entry(request.Entries[0])]
+            };
         });
         IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations());
         await Assert.That(calls).IsEqualTo(2);
@@ -75,12 +81,18 @@ public sealed class AdminClientDetailedClientQuotaTests
         {
             if (++calls == 1)
             {
-                return new() { Entries = [Entry(request.Entries[0]), Entry(request.Entries[1], ErrorCode.NotController)] };
+                return new()
+                {
+                    Entries = [Entry(request.Entries[0]), Entry(request.Entries[1], ErrorCode.NotController)]
+                };
             }
 
             if (failure == "timeout")
             {
-                return new() { Entries = [Entry(request.Entries[0], ErrorCode.RequestTimedOut, "uncertain")] };
+                return new()
+                {
+                    Entries = [Entry(request.Entries[0], ErrorCode.RequestTimedOut, "uncertain")]
+                };
             }
 
             if (failure == "malformed")
@@ -135,10 +147,16 @@ public sealed class AdminClientDetailedClientQuotaTests
 
             components[0] = ClientQuotaEntityComponent.User("changed");
             operations[0] = ClientQuotaOperation.RemoveValue("consumer_byte_rate");
-            return new() { Entries = [Entry(request.Entries[0], ++calls == 1 ? ErrorCode.NotController : ErrorCode.None)] };
+            return new()
+            {
+                Entries = [Entry(request.Entries[0], ++calls == 1 ? ErrorCode.NotController : ErrorCode.None)]
+            };
         });
         IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> result = await admin.AlterClientQuotasDetailedAsync(
-            [new() { Entity = new() { Components = components }, Operations = operations }], new() { ValidateOnly = true });
+            [new() { Entity = new() { Components = components }, Operations = operations }], new()
+            {
+                ValidateOnly = true
+            });
         await Assert.That(result[ClientQuotaEntity.ForUser(null)].IsSuccess).IsTrue();
         await Assert.That(calls).IsEqualTo(2);
         await Assert.That(result.Keys.Single().Components is IList<ClientQuotaEntityComponent> { IsReadOnly: true }).IsTrue();
@@ -149,7 +167,10 @@ public sealed class AdminClientDetailedClientQuotaTests
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient client = admin;
-        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new() { TimeoutMs = 0 });
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new()
+        {
+            TimeoutMs = 0
+        });
         await Assert.That(results.Values.All(static result => result.Outcome == AdminMutationOutcome.NotAttempted
             && result.Exception is KafkaTimeoutException)).IsTrue();
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
@@ -164,7 +185,10 @@ public sealed class AdminClientDetailedClientQuotaTests
         Setup(connection, request =>
         {
             cancellation.Cancel();
-            return new() { Entries = [Entry(request.Entries[0]), Entry(request.Entries[1], ErrorCode.NotController, "moved")] };
+            return new()
+            {
+                Entries = [Entry(request.Entries[0]), Entry(request.Entries[1], ErrorCode.NotController, "moved")]
+            };
         });
         IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), cancellationToken: cancellation.Token);
         await Assert.That(results[Default].IsSuccess).IsTrue();
@@ -211,7 +235,10 @@ public sealed class AdminClientDetailedClientQuotaTests
         for (int timeoutMs = 1000; ; timeoutMs *= 2)
         {
             int sendsBefore = Volatile.Read(ref sends);
-            IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new() { TimeoutMs = timeoutMs });
+            IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new()
+            {
+                TimeoutMs = timeoutMs
+            });
             bool sent = Volatile.Read(ref sends) != sendsBefore;
             foreach (AdminMutationResult result in results.Values)
             {
@@ -250,7 +277,10 @@ public sealed class AdminClientDetailedClientQuotaTests
         for (int timeoutMs = 300; ; timeoutMs *= 2)
         {
             int attemptsBefore = Volatile.Read(ref connectionAttempts);
-            IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new() { TimeoutMs = timeoutMs });
+            IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new()
+            {
+                TimeoutMs = timeoutMs
+            });
             bool attempted = Volatile.Read(ref connectionAttempts) != attemptsBefore;
             foreach (AdminMutationResult result in results.Values)
             {
@@ -342,7 +372,12 @@ public sealed class AdminClientDetailedClientQuotaTests
 
     private static AlterClientQuotasResponseEntry Entry(AlterClientQuotasRequestEntry entry, ErrorCode code = ErrorCode.None, string? message = null)
     {
-        return new() { Entity = entry.Entity, ErrorCode = code, ErrorMessage = message };
+        return new()
+        {
+            Entity = entry.Entity,
+            ErrorCode = code,
+            ErrorMessage = message
+        };
     }
 
     private static void Setup(IKafkaConnection connection, Func<AlterClientQuotasRequest, AlterClientQuotasResponse> response)

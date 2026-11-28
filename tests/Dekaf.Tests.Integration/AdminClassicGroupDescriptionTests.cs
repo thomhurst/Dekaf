@@ -70,7 +70,10 @@ public sealed class AdminClassicGroupDescriptionTests(KafkaTestContainer kafka) 
         ConfluentKafka.ConsumeResult<string, string> consumed = consumer.Consume(timeout.Token);
         consumer.Commit(consumed);
         IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync([group, group + "-missing"],
-            new() { IncludeAuthorizedOperations = true }, timeout.Token);
+            new()
+            {
+                IncludeAuthorizedOperations = true
+            }, timeout.Token);
         await Assert.That(results[group].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results[group + "-missing"].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
         await Assert.That(results[group + "-missing"].Description).IsNull();

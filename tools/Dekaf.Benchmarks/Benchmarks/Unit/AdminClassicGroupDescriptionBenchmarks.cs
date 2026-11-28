@@ -46,7 +46,10 @@ public class AdminClassicGroupDescriptionBenchmarks
         {
             string id = $"group-{i}";
             _groups[i] = id;
-            coordinators.Add(id, new() { Coordinators = [new Coordinator { Key = id, NodeId = 1, Host = "localhost", Port = 9092 }] });
+            coordinators.Add(id, new()
+            {
+                Coordinators = [new Coordinator { Key = id, NodeId = 1, Host = "localhost", Port = 9092 }]
+            });
             groups[i] = new()
             {
                 GroupId = id,
@@ -66,7 +69,10 @@ public class AdminClassicGroupDescriptionBenchmarks
             };
         }
 
-        var pool = new Pool(new Connection(coordinators, new() { Groups = groups }));
+        var pool = new Pool(new Connection(coordinators, new()
+        {
+            Groups = groups
+        }));
         _metadata = new MetadataManager(pool, ["localhost:9092"]);
         _metadata.Metadata.Update(new MetadataResponse
         {

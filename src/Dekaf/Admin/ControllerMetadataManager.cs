@@ -417,11 +417,17 @@ internal sealed class ControllerMetadataManager : IDisposable
         {
             if (HasSameAddress(endpoint, controller))
             {
-                return endpoint with { NodeId = controller.NodeId };
+                return endpoint with
+                {
+                    NodeId = controller.NodeId
+                };
             }
         }
 
-        return endpoint with { NodeId = -1 };
+        return endpoint with
+        {
+            NodeId = -1
+        };
     }
 
     private static bool HasSameAddress(ControllerEndpoint left, ControllerEndpoint right)

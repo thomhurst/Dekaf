@@ -59,7 +59,11 @@ public sealed record TopicProducerMessage<TKey, TValue>
     public static TopicProducerMessage<TKey, TValue> Create(TKey? key, TValue value)
 #pragma warning restore CA1000
     {
-        return new() { Key = key, Value = value };
+        return new()
+        {
+            Key = key,
+            Value = value
+        };
     }
 
     /// <summary>
@@ -73,7 +77,12 @@ public sealed record TopicProducerMessage<TKey, TValue>
     public static TopicProducerMessage<TKey, TValue> Create(TKey? key, TValue value, Headers headers)
 #pragma warning restore CA1000
     {
-        return new() { Key = key, Value = value, Headers = headers };
+        return new()
+        {
+            Key = key,
+            Value = value,
+            Headers = headers
+        };
     }
 
     /// <summary>
@@ -87,6 +96,11 @@ public sealed record TopicProducerMessage<TKey, TValue>
     public static TopicProducerMessage<TKey, TValue> Create(int partition, TKey? key, TValue value)
 #pragma warning restore CA1000
     {
-        return new() { Partition = partition, Key = key, Value = value };
+        return new()
+        {
+            Partition = partition,
+            Key = key,
+            Value = value
+        };
     }
 }

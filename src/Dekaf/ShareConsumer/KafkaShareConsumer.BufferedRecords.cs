@@ -108,7 +108,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             ShareConsumeResult<TKey, TValue> record = partition.Records[firstRecord];
             if (assignment.Contains(new TopicPartition(record.Topic, record.Partition)))
             {
-                _bufferedPartitions[retainedCount++] = partition with { FirstRecord = firstRecord };
+                _bufferedPartitions[retainedCount++] = partition with
+                {
+                    FirstRecord = firstRecord
+                };
             }
             else
             {

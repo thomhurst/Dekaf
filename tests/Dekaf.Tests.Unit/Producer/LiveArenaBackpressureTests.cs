@@ -596,7 +596,9 @@ public sealed class LiveArenaBackpressureTests
                 appended.TrySetException(ex);
             }
         })
-        { IsBackground = true };
+        {
+            IsBackground = true
+        };
         thread.Start();
 
         await Assert.That(await appended.Task.WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();

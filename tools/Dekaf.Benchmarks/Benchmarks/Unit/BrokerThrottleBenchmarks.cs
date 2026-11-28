@@ -10,7 +10,10 @@ public class BrokerThrottleBenchmarks
 {
     private readonly BrokerThrottleState _unthrottled = new();
     private readonly ConcurrentDictionary<int, BrokerThrottleState> _states =
-        new() { [1] = new BrokerThrottleState() };
+        new()
+        {
+            [1] = new BrokerThrottleState()
+        };
 
     private const int PolicyLookups = 8;
 

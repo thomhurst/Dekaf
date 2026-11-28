@@ -343,7 +343,11 @@ public sealed class InMemoryStreamsGroupAssignorTests
 
     private static StreamsGroupMemberOptions Options(string groupId, string? instanceId = null)
     {
-        return new() { GroupId = groupId, InstanceId = instanceId };
+        return new()
+        {
+            GroupId = groupId,
+            InstanceId = instanceId
+        };
     }
 
     private static string[] Tasks(InMemoryStreamsGroupMember member)

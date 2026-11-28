@@ -27,10 +27,16 @@ public class AdminDetailedConfigTests(KafkaTestContainer kafka) : KafkaIntegrati
         async ValueTask<IReadOnlyDictionary<ConfigResource, AdminMutationResult>> Apply(bool validateOnly)
         {
             return incremental
-                ? await admin.IncrementalAlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly })
+                ? await admin.IncrementalAlterConfigsDetailedAsync(changes, new()
+                {
+                    ValidateOnly = validateOnly
+                })
                 : await admin.AlterConfigsDetailedAsync(changes.ToDictionary(static pair => pair.Key,
                     static pair => (IReadOnlyList<ConfigEntry>)pair.Value.Select(static entry => new ConfigEntry { Name = entry.Name, Value = entry.Value }).ToArray()),
-                    new() { ValidateOnly = validateOnly });
+                    new()
+                    {
+                        ValidateOnly = validateOnly
+                    });
         }
 
         IReadOnlyDictionary<ConfigResource, AdminMutationResult> validated = await Apply(true);

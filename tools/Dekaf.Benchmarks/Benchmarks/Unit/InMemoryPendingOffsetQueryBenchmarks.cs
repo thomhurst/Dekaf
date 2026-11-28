@@ -48,7 +48,13 @@ public class InMemoryPendingOffsetQueryBenchmarks
             _transactions[i].SendOffsetsToTransactionAsync(offsets, "group").GetAwaiter().GetResult();
         }
 
-        _query = new() { ["group"] = new() { TopicPartitions = selected } };
+        _query = new()
+        {
+            ["group"] = new()
+            {
+                TopicPartitions = selected
+            }
+        };
         // A matching partition must remain blocked while the measured selection is ready.
         if (cluster.TryGetStableGroupOffsetDetails("group", [new("orders", 0)], out _, out _))
         {

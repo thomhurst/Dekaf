@@ -439,7 +439,12 @@ public class ProducerAsyncPreparerTests
 
     private static ProducerMessage<string, string> NewMessage()
     {
-        return new() { Topic = Topic, Key = "k", Value = "v" };
+        return new()
+        {
+            Topic = Topic,
+            Key = "k",
+            Value = "v"
+        };
     }
 
     private static (ConcurrentQueue<Activity> Started, ConcurrentQueue<Activity> Stopped, ActivityListener Listener)

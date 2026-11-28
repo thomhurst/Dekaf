@@ -148,7 +148,9 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                                 retryErrors[group.GroupId] = ClassicGroupError(group.GroupId, group.ErrorCode, group.ErrorMessage);
                                 retryFailure ??= new GroupException(group.ErrorCode,
                                     group.ErrorMessage ?? $"DescribeClassicGroups failed: {group.ErrorCode}")
-                                { GroupId = group.GroupId };
+                                {
+                                    GroupId = group.GroupId
+                                };
                             }
                             else
                             {
@@ -234,7 +236,11 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
         short version = _metadataManager.GetNegotiatedApiVersion(connection, ApiKey.DescribeGroups,
             DescribeGroupsRequest.LowestSupportedVersion, DescribeGroupsRequest.HighestSupportedVersion);
         return await connection.SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(
-            new() { Groups = groups, IncludeAuthorizedOperations = includeAuthorizedOperations },
+            new()
+            {
+                Groups = groups,
+                IncludeAuthorizedOperations = includeAuthorizedOperations
+            },
             version, cancellationToken).ConfigureAwait(false);
     }
 
@@ -277,6 +283,11 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
 
     internal static ClassicGroupDescriptionResult ClassicGroupError(string groupId, ErrorCode code, string? message = null)
     {
-        return new() { GroupId = groupId, ErrorCode = code, ErrorMessage = message };
+        return new()
+        {
+            GroupId = groupId,
+            ErrorCode = code,
+            ErrorMessage = message
+        };
     }
 }

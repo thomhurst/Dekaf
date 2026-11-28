@@ -124,7 +124,10 @@ public sealed class InMemoryShareOffsetResetTests
         await using var admin = new InMemoryAdminClient(cluster);
         IReadOnlyDictionary<string, DeleteShareGroupResult> deleted = await admin.DeleteShareGroupsAsync(["workers"]);
         await Assert.That(deleted["workers"].ErrorCode).IsEqualTo(ErrorCode.None);
-        await using var recreated = new InMemoryShareConsumer<string, string>(cluster, new() { GroupId = "workers" });
+        await using var recreated = new InMemoryShareConsumer<string, string>(cluster, new()
+        {
+            GroupId = "workers"
+        });
         recreated.Subscribe("jobs");
         await Assert.That(await recreated.PollAsync().ToListAsync()).IsEmpty();
         IReadOnlyDictionary<string, ShareGroupOffsetsResult> offsets = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["workers"] = new() });
@@ -148,7 +151,10 @@ public sealed class InMemoryShareOffsetResetTests
         await using var admin = new InMemoryAdminClient(cluster);
         IReadOnlyDictionary<string, DeleteShareGroupResult> deleted = await admin.DeleteShareGroupsAsync(["workers"]);
         await Assert.That(deleted["workers"].ErrorCode).IsEqualTo(ErrorCode.NonEmptyGroup);
-        await using var member = new InMemoryShareConsumer<string, string>(cluster, new() { GroupId = "workers" });
+        await using var member = new InMemoryShareConsumer<string, string>(cluster, new()
+        {
+            GroupId = "workers"
+        });
         member.Subscribe("jobs");
         await Assert.That((await member.PollAsync().FirstAsync()).Value).IsEqualTo("before");
     }
@@ -371,7 +377,10 @@ public sealed class InMemoryShareOffsetResetTests
         if (records.Count > 0)
         {
             await consumer.CommitAsync();
-            await using var peer = new InMemoryShareConsumer<string, string>(cluster, new() { GroupId = "workers" });
+            await using var peer = new InMemoryShareConsumer<string, string>(cluster, new()
+            {
+                GroupId = "workers"
+            });
             peer.Subscribe("jobs");
             await Assert.That(await peer.PollAsync().ToListAsync()).IsEmpty();
             consumer.Acknowledge(records[0], AcknowledgeType.Renew);

@@ -26,7 +26,10 @@ public sealed partial class AdminClient
         var topics = new Dictionary<string, NewPartitions>(newPartitionCounts.Count, StringComparer.Ordinal);
         foreach (KeyValuePair<string, int> pair in newPartitionCounts)
         {
-            topics.Add(pair.Key, new() { TotalCount = pair.Value });
+            topics.Add(pair.Key, new()
+            {
+                TotalCount = pair.Value
+            });
         }
 
         return topics;

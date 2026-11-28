@@ -11,7 +11,10 @@ namespace Dekaf.Tests.Unit.Testing;
 public sealed class InMemoryShareDeadLetterQueueTests
 {
     private static readonly Dictionary<string, string> EnabledDeadLetterTopic =
-        new() { ["errors.deadletterqueue.group.enable"] = "true" };
+        new()
+        {
+            ["errors.deadletterqueue.group.enable"] = "true"
+        };
 
     [Test]
     [Arguments(false)]

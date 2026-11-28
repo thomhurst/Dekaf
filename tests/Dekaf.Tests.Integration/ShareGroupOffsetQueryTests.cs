@@ -48,7 +48,10 @@ public class ShareGroupOffsetQueryTests(KafkaTestContainer kafka) : KafkaIntegra
 
         await using IAdminClient admin = KafkaContainer.CreateAdminClient();
         await Assert.That(await admin.ListShareGroupOffsetsAsync(
-            new Dictionary<string, ListShareGroupOffsetsSpec>(), new() { TimeoutMs = 0 }, deadline.Token)).IsEmpty();
+            new Dictionary<string, ListShareGroupOffsetsSpec>(), new()
+            {
+                TimeoutMs = 0
+            }, deadline.Token)).IsEmpty();
         var partition = new TopicPartition(topic, 0);
         IReadOnlyDictionary<string, ShareGroupOffsetsResult> result = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec>
         {

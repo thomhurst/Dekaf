@@ -73,7 +73,11 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
                         });
                     }
 
-                    results.Add(groupId, new() { GroupId = groupId, Offsets = offsets });
+                    results.Add(groupId, new()
+                    {
+                        GroupId = groupId,
+                        Offsets = offsets
+                    });
                 }
                 catch (KafkaException exception)
                 {

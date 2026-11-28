@@ -137,7 +137,10 @@ internal sealed class DynamoDbOutboxSchema
 
     public static AttributeValue Number(long value)
     {
-        return new() { N = value.ToString(CultureInfo.InvariantCulture) };
+        return new()
+        {
+            N = value.ToString(CultureInfo.InvariantCulture)
+        };
     }
 
     public static long ReadNumber(Dictionary<string, AttributeValue> item, string attribute)
@@ -231,7 +234,10 @@ internal sealed class DynamoDbOutboxSchema
 
     private static AttributeValue Binary(byte[] bytes)
     {
-        return new() { B = new MemoryStream(bytes, writable: false) };
+        return new()
+        {
+            B = new MemoryStream(bytes, writable: false)
+        };
     }
 
     private static byte[]? ReadBinary(Dictionary<string, AttributeValue> item, string attribute)

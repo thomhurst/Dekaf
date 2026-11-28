@@ -96,7 +96,10 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
         // Confirmed-rejection retries reuse the exact salt and salted password.
         var prepared = items.Select(item => new PreparedScramUser(item.User,
             item.Alterations.OfType<UserScramCredentialDeletion>().Select(static deletion => new ScramCredentialDeletion
-            { Name = deletion.User, Mechanism = (byte)deletion.Mechanism }).ToArray(),
+            {
+                Name = deletion.User,
+                Mechanism = (byte)deletion.Mechanism
+            }).ToArray(),
             item.Alterations.OfType<UserScramCredentialUpsertion>().Select(static upsertion =>
             {
                 byte[] salt = upsertion.Salt ?? RandomNumberGenerator.GetBytes(32);

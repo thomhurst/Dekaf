@@ -221,7 +221,10 @@ public sealed class AdminClientDetailedMutationTests
 
         IEnumerable<NewTopic> InvalidInputSource()
         {
-            yield return new() { Name = "good" };
+            yield return new()
+            {
+                Name = "good"
+            };
             throw failure;
         }
 
@@ -403,7 +406,10 @@ public sealed class AdminClientDetailedMutationTests
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(Arg.Any<CreateTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => WaitForCancellation(entered, call.Arg<CancellationToken>()));
         Task<IReadOnlyDictionary<string, AdminMutationResult>> pending = admin.CreateTopicsDetailedAsync([new() { Name = "good" }],
-            new() { TimeoutMs = timeout ? 500 : 30000 }, cancellation.Token).AsTask();
+            new()
+            {
+                TimeoutMs = timeout ? 500 : 30000
+            }, cancellation.Token).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         if (!timeout)
         {
@@ -464,7 +470,11 @@ public sealed class AdminClientDetailedMutationTests
         IReadOnlyDictionary<string, AdminMutationResult> result = await admin.CreatePartitionsDetailedAsync(new Dictionary<string, NewPartitions>
         {
             ["orders"] = new() { TotalCount = 2, ReplicaAssignments = [replicas] }
-        }, new() { ValidateOnly = true, TimeoutMs = 12345 });
+        }, new()
+        {
+            ValidateOnly = true,
+            TimeoutMs = 12345
+        });
         await Assert.That(result["orders"].IsSuccess).IsTrue();
         await Assert.That(request!.ValidateOnly).IsTrue();
         await Assert.That(request.TimeoutMs).IsEqualTo(12345);
@@ -528,7 +538,10 @@ public sealed class AdminClientDetailedMutationTests
     {
         (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         await using AdminClient client = admin;
-        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync([new() { Name = "good" }], new() { TimeoutMs = 0 });
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync([new() { Name = "good" }], new()
+        {
+            TimeoutMs = 0
+        });
         await Assert.That(results["good"].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(results["good"].Exception).IsTypeOf<KafkaTimeoutException>();
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
@@ -585,7 +598,11 @@ public sealed class AdminClientDetailedMutationTests
         {
             [good] = NewPartitionReassignment.ToReplicas(1),
             [bad] = Optional.None<NewPartitionReassignment>()
-        }, new() { AllowReplicationFactorChange = false, TimeoutMs = 10000 });
+        }, new()
+        {
+            AllowReplicationFactorChange = false,
+            TimeoutMs = 10000
+        });
         await Assert.That(results[good].IsSuccess).IsTrue();
         await Assert.That(results[bad].ErrorCode).IsEqualTo(ErrorCode.NoReassignmentInProgress);
         await Assert.That(captured!.AllowReplicationFactorChange).IsFalse();
@@ -616,7 +633,10 @@ public sealed class AdminClientDetailedMutationTests
         await Assert.ThrowsAsync<ArgumentException>(() => admin.DeleteTopicsDetailedAsync(["same", "same"]).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => admin.DeleteTopicsDetailedAsync([Guid.Empty]).AsTask());
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => admin.CreatePartitionsDetailedAsync(
-            new Dictionary<string, NewPartitions> { ["topic"] = new() { TotalCount = 2 } }, new() { TimeoutMs = -1 }).AsTask());
+            new Dictionary<string, NewPartitions> { ["topic"] = new() { TotalCount = 2 } }, new()
+            {
+                TimeoutMs = -1
+            }).AsTask());
         await Assert.ThrowsAsync<OperationCanceledException>(() => admin.CreateTopicsDetailedAsync([new() { Name = "topic" }],
             cancellationToken: new CancellationToken(true)).AsTask());
         await Assert.That(connection.ReceivedCalls()).IsEmpty();

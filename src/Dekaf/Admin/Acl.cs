@@ -223,7 +223,12 @@ public sealed class ResourcePattern
     /// </summary>
     public static ResourcePattern Topic(string name, PatternType patternType = PatternType.Literal)
     {
-        return new() { Type = ResourceType.Topic, Name = name, PatternType = patternType };
+        return new()
+        {
+            Type = ResourceType.Topic,
+            Name = name,
+            PatternType = patternType
+        };
     }
 
     /// <summary>
@@ -231,7 +236,12 @@ public sealed class ResourcePattern
     /// </summary>
     public static ResourcePattern Group(string name, PatternType patternType = PatternType.Literal)
     {
-        return new() { Type = ResourceType.Group, Name = name, PatternType = patternType };
+        return new()
+        {
+            Type = ResourceType.Group,
+            Name = name,
+            PatternType = patternType
+        };
     }
 
     /// <summary>
@@ -239,7 +249,12 @@ public sealed class ResourcePattern
     /// </summary>
     public static ResourcePattern Cluster()
     {
-        return new() { Type = ResourceType.Cluster, Name = "kafka-cluster", PatternType = PatternType.Literal };
+        return new()
+        {
+            Type = ResourceType.Cluster,
+            Name = "kafka-cluster",
+            PatternType = PatternType.Literal
+        };
     }
 
     /// <summary>
@@ -247,7 +262,12 @@ public sealed class ResourcePattern
     /// </summary>
     public static ResourcePattern TransactionalId(string name, PatternType patternType = PatternType.Literal)
     {
-        return new() { Type = ResourceType.TransactionalId, Name = name, PatternType = patternType };
+        return new()
+        {
+            Type = ResourceType.TransactionalId,
+            Name = name,
+            PatternType = patternType
+        };
     }
 
     /// <summary>
@@ -255,7 +275,12 @@ public sealed class ResourcePattern
     /// </summary>
     public static ResourcePattern User(string name, PatternType patternType = PatternType.Literal)
     {
-        return new() { Type = ResourceType.User, Name = name, PatternType = patternType };
+        return new()
+        {
+            Type = ResourceType.User,
+            Name = name,
+            PatternType = patternType
+        };
     }
 }
 
@@ -443,7 +468,10 @@ public sealed class AclBindingFilter
     /// </summary>
     public static AclBindingFilter ForPrincipal(string principal)
     {
-        return new() { Principal = principal };
+        return new()
+        {
+            Principal = principal
+        };
     }
 }
 

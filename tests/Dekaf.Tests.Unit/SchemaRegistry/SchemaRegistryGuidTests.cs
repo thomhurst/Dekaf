@@ -483,7 +483,10 @@ public sealed class SchemaRegistryGuidTests
 
     private static Schema NewSchema(string identity)
     {
-        return new() { SchemaString = identity };
+        return new()
+        {
+            SchemaString = identity
+        };
     }
 
     private static Guid GuidFromInt(int value)

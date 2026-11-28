@@ -39,7 +39,10 @@ public sealed class InMemoryDetailedMutationTests
             Name = "orders",
             ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>> { [0] = [0] }
         }];
-        await Assert.That((await admin.CreateTopicsDetailedAsync(topics, new() { ValidateOnly = true }))["orders"].IsSuccess).IsTrue();
+        await Assert.That((await admin.CreateTopicsDetailedAsync(topics, new()
+        {
+            ValidateOnly = true
+        }))["orders"].IsSuccess).IsTrue();
         await Assert.That(cluster.ListTopics()).IsEmpty();
         await Assert.That((await admin.CreateTopicsDetailedAsync(topics))["orders"].IsSuccess).IsTrue();
         var expand = new Dictionary<string, NewPartitions>
@@ -47,7 +50,10 @@ public sealed class InMemoryDetailedMutationTests
             ["orders"] = new() { TotalCount = 2, ReplicaAssignments = [[0]] },
             ["missing"] = new() { TotalCount = 2 }
         };
-        IReadOnlyDictionary<string, AdminMutationResult> validated = await admin.CreatePartitionsDetailedAsync(expand, new() { ValidateOnly = true });
+        IReadOnlyDictionary<string, AdminMutationResult> validated = await admin.CreatePartitionsDetailedAsync(expand, new()
+        {
+            ValidateOnly = true
+        });
         await Assert.That(validated["orders"].IsSuccess).IsTrue();
         await Assert.That(validated["missing"].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(cluster.GetTopicPartitions("orders").Count).IsEqualTo(1);

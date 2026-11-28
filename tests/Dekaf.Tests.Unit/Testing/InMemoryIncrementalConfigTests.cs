@@ -67,7 +67,12 @@ public sealed class InMemoryIncrementalConfigTests
         await using var admin = new InMemoryAdminClient(cluster);
         await AssertRejectedAsync(admin, detailed, Changes(Orders,
             ConfigAlter.Set("retention.ms", "2000"),
-            new() { Name = "cleanup.policy", Value = "compact", Operation = operation }), validateOnly, ErrorCode.InvalidConfig);
+            new()
+            {
+                Name = "cleanup.policy",
+                Value = "compact",
+                Operation = operation
+            }), validateOnly, ErrorCode.InvalidConfig);
         await AssertOriginalConfigsAsync(cluster);
     }
 
@@ -206,7 +211,10 @@ public sealed class InMemoryIncrementalConfigTests
 
     private static Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> Changes(ConfigResource resource, params ConfigAlter[] changes)
     {
-        return new() { [resource] = changes };
+        return new()
+        {
+            [resource] = changes
+        };
     }
 
     private static async Task MutateAsync(InMemoryAdminClient admin, bool detailed,
@@ -214,7 +222,10 @@ public sealed class InMemoryIncrementalConfigTests
     {
         if (detailed)
         {
-            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.IncrementalAlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.IncrementalAlterConfigsDetailedAsync(changes, new()
+            {
+                ValidateOnly = validateOnly
+            });
             foreach (AdminMutationResult result in results.Values)
             {
                 await Assert.That(result.IsSuccess).IsTrue();
@@ -222,7 +233,10 @@ public sealed class InMemoryIncrementalConfigTests
         }
         else
         {
-            await admin.IncrementalAlterConfigsAsync(changes, new() { ValidateOnly = validateOnly });
+            await admin.IncrementalAlterConfigsAsync(changes, new()
+            {
+                ValidateOnly = validateOnly
+            });
         }
     }
 
@@ -231,13 +245,19 @@ public sealed class InMemoryIncrementalConfigTests
     {
         if (detailed)
         {
-            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.IncrementalAlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.IncrementalAlterConfigsDetailedAsync(changes, new()
+            {
+                ValidateOnly = validateOnly
+            });
             await Assert.That(results[Orders].ErrorCode).IsEqualTo(expected);
         }
         else
         {
             KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() =>
-                admin.IncrementalAlterConfigsAsync(changes, new() { ValidateOnly = validateOnly }).AsTask());
+                admin.IncrementalAlterConfigsAsync(changes, new()
+                {
+                    ValidateOnly = validateOnly
+                }).AsTask());
             await Assert.That(error!.ErrorCode).IsEqualTo(expected);
         }
     }

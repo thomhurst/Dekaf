@@ -31,12 +31,21 @@ public class InMemoryConsumerGroupOffsetQueryBenchmarks
         _offsets = new TopicPartitionOffset[Partitions];
         for (int i = 0; i < _offsets.Length; i++)
         {
-            _offsets[i] = new("orders", i, 42, 3) { Metadata = "checkpoint" };
+            _offsets[i] = new("orders", i, 42, 3)
+            {
+                Metadata = "checkpoint"
+            };
         }
 
         _admin.AlterConsumerGroupOffsetsAsync("group", _offsets).GetAwaiter().GetResult();
-        _streams = new() { ["group"] = new() };
-        _rich = new() { ["group"] = new() };
+        _streams = new()
+        {
+            ["group"] = new()
+        };
+        _rich = new()
+        {
+            ["group"] = new()
+        };
     }
 
     [Benchmark]

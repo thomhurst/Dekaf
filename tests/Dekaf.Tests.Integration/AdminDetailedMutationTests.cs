@@ -83,7 +83,10 @@ public class AdminDetailedMutationTests(KafkaTestContainer kafka) : KafkaIntegra
             [topic] = new() { TotalCount = 2, ReplicaAssignments = [[broker]] },
             [missing] = new() { TotalCount = 2 }
         };
-        IReadOnlyDictionary<string, AdminMutationResult> validated = await admin.CreatePartitionsDetailedAsync(expansion, new() { ValidateOnly = true });
+        IReadOnlyDictionary<string, AdminMutationResult> validated = await admin.CreatePartitionsDetailedAsync(expansion, new()
+        {
+            ValidateOnly = true
+        });
         await Assert.That(validated[topic].IsSuccess).IsTrue();
         await Assert.That(validated[missing].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That((await admin.DescribeTopicsAsync([topic]))[topic].Partitions.Count).IsEqualTo(1);

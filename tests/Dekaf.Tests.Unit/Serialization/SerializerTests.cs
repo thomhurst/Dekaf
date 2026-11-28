@@ -9,7 +9,11 @@ public class SerializerTests
 {
     private static SerializationContext CreateContext(string topic = "test")
     {
-        return new() { Topic = topic, Component = SerializationComponent.Value };
+        return new()
+        {
+            Topic = topic,
+            Component = SerializationComponent.Value
+        };
     }
 
     [Test]

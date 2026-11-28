@@ -64,7 +64,11 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
         short findVersion = ((IKafkaCapabilityProvider)bootstrap).Capabilities.NegotiateVersion(ApiKey.FindCoordinator,
             FindCoordinatorRequest.LowestSupportedVersion, FindCoordinatorRequest.HighestSupportedVersion);
         FindCoordinatorResponse found = await bootstrap.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
-            new() { Key = prefix + "connect", KeyType = CoordinatorType.Group }, findVersion, timeout.Token);
+            new()
+            {
+                Key = prefix + "connect",
+                KeyType = CoordinatorType.Group
+            }, findVersion, timeout.Token);
         Coordinator coordinator = found.Coordinators.Single();
         await Assert.That(coordinator.ErrorCode).IsEqualTo(ErrorCode.None);
         pool.RegisterBroker(coordinator.NodeId, coordinator.Host, coordinator.Port);

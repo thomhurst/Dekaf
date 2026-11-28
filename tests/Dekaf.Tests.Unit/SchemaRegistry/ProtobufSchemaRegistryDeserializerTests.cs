@@ -11,7 +11,11 @@ public class ProtobufSchemaRegistryDeserializerTests
 {
     private static SerializationContext CreateContext(string topic = "test-topic", bool isKey = false)
     {
-        return new() { Topic = topic, Component = isKey ? SerializationComponent.Key : SerializationComponent.Value };
+        return new()
+        {
+            Topic = topic,
+            Component = isKey ? SerializationComponent.Key : SerializationComponent.Value
+        };
     }
 
     private sealed class CapturingRuleExecutor(byte[]? deserializedPayload = null) : ISchemaRegistryRuleExecutor

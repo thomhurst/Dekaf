@@ -323,7 +323,9 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             {
                 throw new GroupException(ErrorCode.CoordinatorNotAvailable,
                     "FindCoordinator returned an empty Coordinators array")
-                { GroupId = _options.GroupId };
+                {
+                    GroupId = _options.GroupId
+                };
             }
 
             Coordinator coordinator = response.Coordinators[0];
@@ -702,15 +704,21 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         {
             ErrorCode.UnknownMemberId => new GroupException(response.ErrorCode,
                 $"ShareGroupHeartbeat: unknown member ID (fenced): {response.ErrorMessage}")
-            { GroupId = _options.GroupId },
+            {
+                GroupId = _options.GroupId
+            },
 
             ErrorCode.FencedMemberEpoch => new GroupException(response.ErrorCode,
                 $"ShareGroupHeartbeat: fenced member epoch: {response.ErrorMessage}")
-            { GroupId = _options.GroupId },
+            {
+                GroupId = _options.GroupId
+            },
 
             _ => new GroupException(response.ErrorCode,
                 $"ShareGroupHeartbeat failed: {response.ErrorCode} - {response.ErrorMessage}")
-            { GroupId = _options.GroupId }
+            {
+                GroupId = _options.GroupId
+            }
         };
     }
 

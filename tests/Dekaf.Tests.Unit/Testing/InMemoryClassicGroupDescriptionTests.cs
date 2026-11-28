@@ -14,7 +14,12 @@ public sealed class InMemoryClassicGroupDescriptionTests
     public async Task CancellationDuringFinalSnapshotCopy_PreservesCancellationOrTimeout(bool timeout)
     {
         var cluster = new InMemoryKafkaCluster();
-        cluster.SetClassicGroupDescription(new() { GroupId = "group", State = "Empty", Members = [] });
+        cluster.SetClassicGroupDescription(new()
+        {
+            GroupId = "group",
+            State = "Empty",
+            Members = []
+        });
         await using var admin = new InMemoryAdminClient(cluster);
         using var cancellation = new CancellationTokenSource();
         CancellationTokenSource? timeoutSource = null;
@@ -130,11 +135,17 @@ public sealed class InMemoryClassicGroupDescriptionTests
             Members = members
         });
         bytes[0] = 99;
-        members[0] = new() { MemberId = "changed" };
+        members[0] = new()
+        {
+            MemberId = "changed"
+        };
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: "denied"),
             new GroupException(ErrorCode.GroupAuthorizationFailed, "denied"));
         IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(["fixture", "denied", "missing"],
-            new() { IncludeAuthorizedOperations = true });
+            new()
+            {
+                IncludeAuthorizedOperations = true
+            });
         ClassicGroupDescription description = results["fixture"].Description!;
         await Assert.That(description.CoordinatorId).IsEqualTo(12);
         await Assert.That(description.AuthorizedOperations).IsEqualTo(123);
@@ -154,7 +165,13 @@ public sealed class InMemoryClassicGroupDescriptionTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
-        cluster.SetClassicGroupDescription(new() { GroupId = "seeded", State = "Empty", ProtocolType = "consumer", Members = [] });
+        cluster.SetClassicGroupDescription(new()
+        {
+            GroupId = "seeded",
+            State = "Empty",
+            ProtocolType = "consumer",
+            Members = []
+        });
         await admin.DeleteConsumerGroupsAsync(["seeded"]);
         await Assert.That((await admin.DescribeClassicGroupsAsync(["seeded"]))["seeded"].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
         await Assert.That(await admin.ListGroupsAsync()).IsEmpty();
@@ -199,7 +216,10 @@ public sealed class InMemoryClassicGroupDescriptionTests
         await using var admin = new InMemoryAdminClient(cluster);
         KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: "group"));
         using var cancellation = new CancellationTokenSource();
-        Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["group"], new() { TimeoutMs = timeout ? 100 : 30000 }, cancellation.Token).AsTask();
+        Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["group"], new()
+        {
+            TimeoutMs = timeout ? 100 : 30000
+        }, cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         if (timeout)
         {
@@ -234,7 +254,12 @@ public sealed class InMemoryClassicGroupDescriptionTests
     public async Task ScopedFaultAfterCancellation_PreservesCancellationOrTimeout(bool timeout, ErrorCode code)
     {
         var cluster = new InMemoryKafkaCluster();
-        cluster.SetClassicGroupDescription(new() { GroupId = "first", State = "Empty", Members = [] });
+        cluster.SetClassicGroupDescription(new()
+        {
+            GroupId = "first",
+            State = "Empty",
+            Members = []
+        });
         await using var admin = new InMemoryAdminClient(cluster);
         using var cancellation = new CancellationTokenSource();
         CancellationTokenSource? timeoutSource = null;

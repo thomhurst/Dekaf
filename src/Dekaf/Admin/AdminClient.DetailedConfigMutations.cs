@@ -46,7 +46,11 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
         IncrementalAlterConfigsOptions opts = options ?? new IncrementalAlterConfigsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         List<ConfigMutation> items = SnapshotDetailedConfigs(configs, static change => new ConfigAlter
-        { Name = change.Name, Value = change.Value, Operation = change.Operation });
+        {
+            Name = change.Name,
+            Value = change.Value,
+            Operation = change.Operation
+        });
         return ExecuteConfigMutationsAsync<IncrementalAlterConfigsRequest, IncrementalAlterConfigsResponse>(items,
             new(ApiKey.IncrementalAlterConfigs, IncrementalAlterConfigsRequest.LowestSupportedVersion,
                 IncrementalAlterConfigsRequest.HighestSupportedVersion, nameof(IncrementalAlterConfigsAsync)),
@@ -59,7 +63,11 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
                     ResourceType = (sbyte)item.Resource.Type,
                     ResourceName = item.Resource.Name,
                     Configs = item.Changes.Select(static change => new IncrementalAlterableConfig
-                    { Name = change.Name, Value = change.Value, ConfigOperation = (sbyte)change.Operation }).ToArray()
+                    {
+                        Name = change.Name,
+                        Value = change.Value,
+                        ConfigOperation = (sbyte)change.Operation
+                    }).ToArray()
                 }).ToArray()
             },
             static (_, response) => MapMutationResults(response.Responses,
@@ -189,7 +197,11 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
                 changes[i] = change;
             }
 
-            items.Add(new(new() { Type = resource.Type, Name = resource.Name }, System.Array.AsReadOnly(changes)));
+            items.Add(new(new()
+            {
+                Type = resource.Type,
+                Name = resource.Name
+            }, System.Array.AsReadOnly(changes)));
         }
 
         return items;

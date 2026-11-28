@@ -19,7 +19,10 @@ internal sealed class StuckFetchPositionTracker
             partition,
             static (_, position) => new Observation(position, Count: 1),
             static (_, current, position) => current.Position == position
-                ? current with { Count = current.Count + 1 }
+                ? current with
+                {
+                    Count = current.Count + 1
+                }
                 : new Observation(position, Count: 1),
             position);
 

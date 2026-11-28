@@ -104,7 +104,11 @@ public class HealthCheckTests
     public async Task ConsumerHealthCheck_NotJoinedWithAssignment_ReturnsUnhealthy()
     {
         IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
-            LiveGroupLiveness() with { IsJoined = false, TimeSinceLastHeartbeat = null },
+            LiveGroupLiveness() with
+            {
+                IsJoined = false,
+                TimeSinceLastHeartbeat = null
+            },
             out IConsumerPartitions partitions,
             out _,
             out _);
@@ -124,7 +128,10 @@ public class HealthCheckTests
     public async Task ConsumerHealthCheck_StaleHeartbeat_ReturnsUnhealthy()
     {
         IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
-            LiveGroupLiveness() with { TimeSinceLastHeartbeat = TimeSpan.FromSeconds(11) },
+            LiveGroupLiveness() with
+            {
+                TimeSinceLastHeartbeat = TimeSpan.FromSeconds(11)
+            },
             out IConsumerPartitions partitions,
             out _,
             out _);
@@ -146,7 +153,10 @@ public class HealthCheckTests
     public async Task ConsumerHealthCheck_CoordinatorFailure_ReturnsUnhealthy()
     {
         IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
-            LiveGroupLiveness() with { LastHeartbeatFailure = "Coordinator unavailable" },
+            LiveGroupLiveness() with
+            {
+                LastHeartbeatFailure = "Coordinator unavailable"
+            },
             out IConsumerPartitions partitions,
             out _,
             out _);
@@ -166,7 +176,10 @@ public class HealthCheckTests
     public async Task ConsumerHealthCheck_StoppedConsumer_ReturnsUnhealthy()
     {
         IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
-            LiveGroupLiveness() with { IsStopped = true },
+            LiveGroupLiveness() with
+            {
+                IsStopped = true
+            },
             out IConsumerPartitions partitions,
             out _,
             out _);
@@ -936,7 +949,10 @@ public class HealthCheckTests
     public async Task ConsumerHealthCheck_StoppedConsumer_ReportsConfiguredFailureStatus()
     {
         IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
-            LiveGroupLiveness() with { IsStopped = true },
+            LiveGroupLiveness() with
+            {
+                IsStopped = true
+            },
             out IConsumerPartitions partitions,
             out _,
             out _);

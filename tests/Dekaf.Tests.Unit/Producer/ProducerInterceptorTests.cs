@@ -291,7 +291,10 @@ public sealed class ProducerInterceptorTests
         {
             Headers headers = message.Headers ?? new Headers();
             headers.Add(_headerKey, _headerValue);
-            return message with { Headers = headers };
+            return message with
+            {
+                Headers = headers
+            };
         }
 
         public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)
@@ -303,7 +306,10 @@ public sealed class ProducerInterceptorTests
     {
         public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
         {
-            return message with { Value = message.Value.ToUpperInvariant() };
+            return message with
+            {
+                Value = message.Value.ToUpperInvariant()
+            };
         }
 
         public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)

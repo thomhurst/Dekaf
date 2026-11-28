@@ -385,7 +385,10 @@ public sealed class InMemorySerdePreparationTests
 
     private static InMemoryConsumerOptions ConsumerOptions()
     {
-        return new() { AutoOffsetReset = AutoOffsetReset.Earliest };
+        return new()
+        {
+            AutoOffsetReset = AutoOffsetReset.Earliest
+        };
     }
 
     private sealed class PreparingSerializer : ISerializer<string>, IAsyncSerializerPreparer<string>

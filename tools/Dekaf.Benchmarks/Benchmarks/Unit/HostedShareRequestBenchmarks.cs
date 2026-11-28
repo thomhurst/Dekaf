@@ -93,15 +93,29 @@ public class HostedShareRequestBenchmarks
             Topics = [new() { ErrorCode = ErrorCode.None, Name = "topic", TopicId = topicId, Partitions = metadataPartitions }]
         };
         Connection connection = _connection = new Connection(
-            new() { ErrorCode = ErrorCode.None, Responses = [new() { TopicId = topicId, Partitions = fetchPartitions }], NodeEndpoints = [] },
-            new() { Responses = [new() { TopicId = topicId, Partitions = acknowledgePartitions }], NodeEndpoints = [] });
+            new()
+            {
+                ErrorCode = ErrorCode.None,
+                Responses = [new() { TopicId = topicId, Partitions = fetchPartitions }],
+                NodeEndpoints = []
+            },
+            new()
+            {
+                Responses = [new() { TopicId = topicId, Partitions = acknowledgePartitions }],
+                NodeEndpoints = []
+            });
         var pool = new Pool(connection);
         _metadata = new MetadataManager(pool, ["localhost:9092"]);
         _metadata.Metadata.Update(metadata);
         _metadata.SetApiVersion(ApiKey.ShareFetch, 2, 2);
         _metadata.SetApiVersion(ApiKey.ShareAcknowledge, 2, 2);
         _consumer = new KafkaShareConsumer<string, string>(
-            new() { BootstrapServers = ["localhost:9092"], GroupId = "benchmark", AcknowledgementMode = ShareAcknowledgementMode.Explicit },
+            new()
+            {
+                BootstrapServers = ["localhost:9092"],
+                GroupId = "benchmark",
+                AcknowledgementMode = ShareAcknowledgementMode.Explicit
+            },
             Serializers.String, Serializers.String, pool, _metadata);
         if (Hosted)
         {

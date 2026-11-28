@@ -16,7 +16,10 @@ public sealed class DekafSchemaRegistrySettings
     public SchemaRegistryConfig Config
     {
         get; set;
-    } = new() { Url = string.Empty };
+    } = new()
+    {
+        Url = string.Empty
+    };
 
     /// <summary>Gets or sets whether the registry health check is disabled. The default is <see langword="false"/>.</summary>
     public bool DisableHealthChecks

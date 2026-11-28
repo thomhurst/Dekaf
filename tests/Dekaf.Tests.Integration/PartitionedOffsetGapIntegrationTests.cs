@@ -24,23 +24,43 @@ public sealed class PartitionedOffsetGapIntegrationTests(KafkaTestContainer kafk
         await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
-            { Topic = topic, Partition = 0, Key = "visible", Value = "first" }, timeout.Token);
+            {
+                Topic = topic,
+                Partition = 0,
+                Key = "visible",
+                Value = "first"
+            }, timeout.Token);
             await transaction.CommitAsync(timeout.Token);
         }
 
         await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
-            { Topic = topic, Partition = 0, Key = "hidden", Value = "aborted" }, timeout.Token);
+            {
+                Topic = topic,
+                Partition = 0,
+                Key = "hidden",
+                Value = "aborted"
+            }, timeout.Token);
             await transaction.AbortAsync(timeout.Token);
         }
 
         await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
-            { Topic = topic, Partition = 0, Key = "visible", Value = "second" }, timeout.Token);
+            {
+                Topic = topic,
+                Partition = 0,
+                Key = "visible",
+                Value = "second"
+            }, timeout.Token);
             await transaction.ProduceAsync(new ProducerMessage<string, string>
-            { Topic = topic, Partition = 0, Key = "visible", Value = "third" }, timeout.Token);
+            {
+                Topic = topic,
+                Partition = 0,
+                Key = "visible",
+                Value = "third"
+            }, timeout.Token);
             await transaction.CommitAsync(timeout.Token);
         }
 
@@ -105,7 +125,12 @@ public sealed class PartitionedOffsetGapIntegrationTests(KafkaTestContainer kafk
         await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
-            { Topic = topic, Partition = 0, Key = "visible", Value = "after-restart" }, timeout.Token);
+            {
+                Topic = topic,
+                Partition = 0,
+                Key = "visible",
+                Value = "after-restart"
+            }, timeout.Token);
             await transaction.CommitAsync(timeout.Token);
         }
 

@@ -43,7 +43,13 @@ public class AdminShareGroupOffsetQueryBenchmarks
         {
             string groupId = $"group-{index}";
             _specs.Add(groupId, new());
-            coordinators[index] = new() { Key = groupId, NodeId = 1, Host = "localhost", Port = 9092 };
+            coordinators[index] = new()
+            {
+                Key = groupId,
+                NodeId = 1,
+                Host = "localhost",
+                Port = 9092
+            };
             groups[index] = new()
             {
                 GroupId = groupId,
@@ -54,17 +60,29 @@ public class AdminShareGroupOffsetQueryBenchmarks
                 [new() { PartitionIndex = 0, StartOffset = 42, LeaderEpoch = 7, Lag = Version == 0 ? -1 : 9 }]
                 }]
             };
-            individual.Add(groupId, new() { Groups = [groups[index]] });
+            individual.Add(groupId, new()
+            {
+                Groups = [groups[index]]
+            });
         }
 
-        var connection = new Connection(metadata, new() { Groups = groups }, individual, new() { Coordinators = coordinators });
+        var connection = new Connection(metadata, new()
+        {
+            Groups = groups
+        }, individual, new()
+        {
+            Coordinators = coordinators
+        });
         var pool = new Pool(connection);
         _metadata = new MetadataManager(pool, ["localhost:9092"]);
         _metadata.Metadata.Update(metadata);
         _metadata.SetApiVersion(ApiKey.Metadata, 9, 13);
         _metadata.SetApiVersion(ApiKey.FindCoordinator, 4, 6);
         _metadata.SetApiVersion(ApiKey.DescribeShareGroupOffsets, 0, Version);
-        _admin = new(new() { BootstrapServers = ["localhost:9092"] }, pool, _metadata);
+        _admin = new(new()
+        {
+            BootstrapServers = ["localhost:9092"]
+        }, pool, _metadata);
         IReadOnlyDictionary<string, ShareGroupOffsetsResult> results = _admin.ListShareGroupOffsetsAsync(_specs).GetAwaiter().GetResult();
         foreach ((string groupId, ShareGroupOffsetsResult result) in results)
         {

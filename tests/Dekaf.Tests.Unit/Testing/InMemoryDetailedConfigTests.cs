@@ -59,7 +59,10 @@ public sealed class InMemoryDetailedConfigTests
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, topic: resource.Name), new KafkaException(ErrorCode.NotController, "moved"));
         await Assert.That((await Invoke(admin, incremental)).Count).IsEqualTo(0);
         await Assert.That((await Invoke(admin, incremental, resource))[resource].IsSuccess).IsTrue();
-        IReadOnlyDictionary<ConfigResource, AdminMutationResult> timedOut = await admin.IncrementalAlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> { [resource] = [] }, new() { TimeoutMs = 0 });
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> timedOut = await admin.IncrementalAlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> { [resource] = [] }, new()
+        {
+            TimeoutMs = 0
+        });
         await Assert.That(timedOut[resource].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(timedOut[resource].Exception).IsTypeOf<KafkaTimeoutException>();
     }

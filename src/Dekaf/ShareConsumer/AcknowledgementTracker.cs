@@ -536,12 +536,18 @@ internal sealed class AcknowledgementTracker
                 _ranges.RemoveAt(index);
                 if (current.FirstOffset < removed.FirstOffset)
                 {
-                    _ranges.Insert(index++, current with { LastOffset = removed.FirstOffset - 1 });
+                    _ranges.Insert(index++, current with
+                    {
+                        LastOffset = removed.FirstOffset - 1
+                    });
                 }
 
                 if (current.LastOffset > removed.LastOffset)
                 {
-                    _ranges.Insert(index++, current with { FirstOffset = removed.LastOffset + 1 });
+                    _ranges.Insert(index++, current with
+                    {
+                        FirstOffset = removed.LastOffset + 1
+                    });
                 }
             }
         }
@@ -567,7 +573,10 @@ internal sealed class AcknowledgementTracker
                     {
                         _ranges.Insert(
                             index,
-                            current with { LastOffset = incoming.FirstOffset - 1 });
+                            current with
+                            {
+                                LastOffset = incoming.FirstOffset - 1
+                            });
                         index++;
                     }
 
@@ -575,7 +584,10 @@ internal sealed class AcknowledgementTracker
                     {
                         _ranges.Insert(
                             index,
-                            current with { FirstOffset = incoming.LastOffset + 1 });
+                            current with
+                            {
+                                FirstOffset = incoming.LastOffset + 1
+                            });
                         index++;
                     }
 

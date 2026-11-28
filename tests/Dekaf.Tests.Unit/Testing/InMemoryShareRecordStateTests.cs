@@ -408,7 +408,12 @@ public sealed class InMemoryShareRecordStateTests
             for (int offset = 0; offset < 3; offset++)
             {
                 await producer.ProduceAsync(new Dekaf.Producer.ProducerMessage<string, string>
-                { Topic = "shared", Partition = partition, Key = "key", Value = "value" });
+                {
+                    Topic = "shared",
+                    Partition = partition,
+                    Key = "key",
+                    Value = "value"
+                });
                 cluster.TryAcquireShareRecord("workers", "member", registration, topicPartition, offset, out InMemoryRecord record, out _);
                 completions.Add(new(record, AcknowledgeType.Accept));
             }

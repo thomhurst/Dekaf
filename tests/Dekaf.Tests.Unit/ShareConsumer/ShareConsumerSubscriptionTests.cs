@@ -366,7 +366,11 @@ public sealed class ShareConsumerSubscriptionTests
         }
         public static ShareGroupHeartbeatResponse Success()
         {
-            return new() { ErrorCode = ErrorCode.None, MemberEpoch = 1 };
+            return new()
+            {
+                ErrorCode = ErrorCode.None,
+                MemberEpoch = 1
+            };
         }
         public async ValueTask DisposeAsync()
         {

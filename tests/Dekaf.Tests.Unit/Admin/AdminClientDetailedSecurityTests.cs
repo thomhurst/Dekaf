@@ -236,7 +236,11 @@ public sealed class AdminClientDetailedSecurityTests
     }
     internal static UserScramCredentialDeletion Delete(string user)
     {
-        return new() { User = user, Mechanism = ScramMechanism.ScramSha256 };
+        return new()
+        {
+            User = user,
+            Mechanism = ScramMechanism.ScramSha256
+        };
     }
     private static (AdminClient, IKafkaConnection) CreateAdmin()
     {
@@ -246,8 +250,14 @@ public sealed class AdminClientDetailedSecurityTests
     private static async Task<AdminMutationResult[]> Invoke(AdminClient admin, bool scram, int timeout = 30000, CancellationToken token = default)
     {
         return scram
-            ? (await admin.AlterUserScramCredentialsDetailedAsync([Delete("a")], new() { TimeoutMs = timeout }, token)).Values.ToArray()
-            : (await admin.CreateAclsDetailedAsync([Binding("a")], new() { TimeoutMs = timeout }, token)).Select(item => item.Result).ToArray();
+            ? (await admin.AlterUserScramCredentialsDetailedAsync([Delete("a")], new()
+            {
+                TimeoutMs = timeout
+            }, token)).Values.ToArray()
+            : (await admin.CreateAclsDetailedAsync([Binding("a")], new()
+            {
+                TimeoutMs = timeout
+            }, token)).Select(item => item.Result).ToArray();
     }
 
     private static void Configure(IKafkaConnection connection, bool scram, Action onSend)

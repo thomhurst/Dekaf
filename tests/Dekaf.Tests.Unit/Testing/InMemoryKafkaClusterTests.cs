@@ -1712,7 +1712,11 @@ public sealed class InMemoryKafkaClusterTests
             "deleted-share",
             [new ShareGroupOffsetAlteration { TopicPartition = partition, StartOffset = 0 }]);
         const string memberId = "closed-member";
-        cluster.ConfigureShareOffsetReset(new() { GroupId = "deleted-share", AutoOffsetReset = AutoOffsetReset.Earliest });
+        cluster.ConfigureShareOffsetReset(new()
+        {
+            GroupId = "deleted-share",
+            AutoOffsetReset = AutoOffsetReset.Earliest
+        });
         ShareGroupMemberRegistration registration = cluster.RegisterShareGroupMember("deleted-share", memberId);
 
         cluster.UnregisterShareGroupMember("deleted-share", memberId, registration);
@@ -1746,7 +1750,11 @@ public sealed class InMemoryKafkaClusterTests
         var producer = new InMemoryProducer<string, string>(cluster);
         var partition = new TopicPartition("shared", 0);
         await producer.ProduceAsync(partition.Topic, "k", "v");
-        cluster.ConfigureShareOffsetReset(new() { GroupId = "shared-group", AutoOffsetReset = AutoOffsetReset.Earliest });
+        cluster.ConfigureShareOffsetReset(new()
+        {
+            GroupId = "shared-group",
+            AutoOffsetReset = AutoOffsetReset.Earliest
+        });
         ShareGroupMemberRegistration closedRegistration = cluster.RegisterShareGroupMember("shared-group", "shared-member");
         ShareGroupMemberRegistration activeRegistration = cluster.RegisterShareGroupMember("shared-group", "shared-member");
 
@@ -1781,7 +1789,11 @@ public sealed class InMemoryKafkaClusterTests
         await producer.ProduceAsync(partition.Topic, "k", "v");
         const string groupId = "shared-group";
         const string memberId = "shared-member";
-        cluster.ConfigureShareOffsetReset(new() { GroupId = groupId, AutoOffsetReset = AutoOffsetReset.Earliest });
+        cluster.ConfigureShareOffsetReset(new()
+        {
+            GroupId = groupId,
+            AutoOffsetReset = AutoOffsetReset.Earliest
+        });
         ShareGroupMemberRegistration staleRegistration = cluster.RegisterShareGroupMember(groupId, memberId);
         bool staleAcquired = cluster.TryAcquireShareRecord(
             groupId,

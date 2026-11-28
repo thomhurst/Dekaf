@@ -3917,7 +3917,11 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
 
         bool isEof = result.IsPartitionEof;
         int index = isEof || completionBatch is null ? 0 : completionBatch.PrepareRecord(_lastEnqueuedOffset, _enqueuedRecords + 1);
-        ConsumeResult<TKey, TValue> queued = result with { ProcessingIndex = index, ProcessingBatch = completionBatch };
+        ConsumeResult<TKey, TValue> queued = result with
+        {
+            ProcessingIndex = index,
+            ProcessingBatch = completionBatch
+        };
         if (!_channel.Writer.TryWrite(queued))
         {
             result.ReleaseStorage();

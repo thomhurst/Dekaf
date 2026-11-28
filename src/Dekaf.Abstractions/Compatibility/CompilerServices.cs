@@ -12,7 +12,10 @@ namespace System.Runtime.CompilerServices
 
         public string FeatureName { get; } = featureName;
 
-        public bool IsOptional { get; init; }
+        public bool IsOptional
+        {
+            get; init;
+        }
     }
 
     [AttributeUsage(

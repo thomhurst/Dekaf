@@ -98,7 +98,12 @@ public sealed class AdminClientClusterDiscoveryTests
         connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
             Arg.Any<DescribeClusterRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new DescribeClusterResponse
-            { ClusterId = "cluster", Nodes = [], ErrorCode = error, ErrorMessage = "denied" }));
+            {
+                ClusterId = "cluster",
+                Nodes = [],
+                ErrorCode = error,
+                ErrorMessage = "denied"
+            }));
         KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await client.DescribeClusterAsync(new DescribeClusterOptions()));
         await Assert.That(exception!.ErrorCode).IsEqualTo(error);
@@ -112,7 +117,11 @@ public sealed class AdminClientClusterDiscoveryTests
         connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
             Arg.Any<DescribeClusterRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new DescribeClusterResponse
-            { ClusterId = "cluster", Nodes = [], EndpointType = DescribeClusterEndpointType.Controller }));
+            {
+                ClusterId = "cluster",
+                Nodes = [],
+                EndpointType = DescribeClusterEndpointType.Controller
+            }));
         KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await client.DescribeClusterAsync(new DescribeClusterOptions()));
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MismatchedEndpointType);
@@ -167,7 +176,12 @@ public sealed class AdminClientClusterDiscoveryTests
         connection.SendAsync<MetadataRequest, MetadataResponse>(
             Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new MetadataResponse
-            { ClusterId = "cluster", ControllerId = 1, Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }], Topics = [] }));
+            {
+                ClusterId = "cluster",
+                ControllerId = 1,
+                Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }],
+                Topics = []
+            }));
         connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
             Arg.Any<DescribeClusterRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult(new DescribeClusterResponse

@@ -9,17 +9,26 @@ public interface IKafkaMessage
     /// <summary>
     /// The API key for this message type.
     /// </summary>
-    static abstract ApiKey ApiKey { get; }
+    static abstract ApiKey ApiKey
+    {
+        get;
+    }
 
     /// <summary>
     /// The lowest supported API version.
     /// </summary>
-    static abstract short LowestSupportedVersion { get; }
+    static abstract short LowestSupportedVersion
+    {
+        get;
+    }
 
     /// <summary>
     /// The highest supported API version.
     /// </summary>
-    static abstract short HighestSupportedVersion { get; }
+    static abstract short HighestSupportedVersion
+    {
+        get;
+    }
 #endif
 }
 

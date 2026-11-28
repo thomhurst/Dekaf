@@ -371,14 +371,20 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
                     return;
                 }
 
-                selection = selection with { Position = unproven.CommittedOffset };
+                selection = selection with
+                {
+                    Position = unproven.CommittedOffset
+                };
             }
 
             // Only the checkpoint is kept, not the batch's records.
             if (hasCheckpoint && nextOffset > selection.Position)
             {
                 _unprovenBatch = new UnprovenBatch(
-                    selection with { Records = [] },
+                    selection with
+                    {
+                        Records = []
+                    },
                     Batch: null,
                     nextOffset,
                     CommittedOffset: -1);
@@ -406,7 +412,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
                 TryGetBatchCheckpoint(active, out long nextOffset))
             {
                 StoreOffsetUnderLock(unproven.Selection.Partition, nextOffset);
-                _unprovenBatch = unproven with { CommittedOffset = nextOffset };
+                _unprovenBatch = unproven with
+                {
+                    CommittedOffset = nextOffset
+                };
             }
 
             return;

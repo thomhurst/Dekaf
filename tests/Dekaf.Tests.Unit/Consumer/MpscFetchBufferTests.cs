@@ -210,7 +210,9 @@ public class MpscFetchBufferTests
             Thread.Sleep(50);
             buffer.TryWrite(item);
         })
-        { IsBackground = true };
+        {
+            IsBackground = true
+        };
         writerThread.Start();
 
         try

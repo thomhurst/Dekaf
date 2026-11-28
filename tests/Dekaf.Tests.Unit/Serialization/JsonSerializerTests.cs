@@ -14,7 +14,11 @@ public class JsonSerializerTests
         string topic = "test",
         SerializationComponent component = SerializationComponent.Value)
     {
-        return new() { Topic = topic, Component = component };
+        return new()
+        {
+            Topic = topic,
+            Component = component
+        };
     }
 
     #region Basic Roundtrip Tests
@@ -442,7 +446,10 @@ public class JsonSerializerTests
     public async Task Deserialize_Tombstone_ReturnsNull()
     {
         var serializer = new JsonSerializer<TestPerson>();
-        SerializationContext context = CreateContext() with { IsNull = true };
+        SerializationContext context = CreateContext() with
+        {
+            IsNull = true
+        };
 
         TestPerson result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
 
@@ -454,7 +461,10 @@ public class JsonSerializerTests
     {
         var serializer = new JsonSerializer<SourceGeneratedPerson>(
             JsonSerializerTestsJsonContext.Default.SourceGeneratedPerson);
-        SerializationContext context = CreateContext() with { IsNull = true };
+        SerializationContext context = CreateContext() with
+        {
+            IsNull = true
+        };
 
         SourceGeneratedPerson result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
 
@@ -465,7 +475,10 @@ public class JsonSerializerTests
     public async Task Deserialize_Tombstone_ValueType_ReturnsDefault()
     {
         var serializer = new JsonSerializer<int>();
-        SerializationContext context = CreateContext() with { IsNull = true };
+        SerializationContext context = CreateContext() with
+        {
+            IsNull = true
+        };
 
         int result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
 

@@ -683,7 +683,9 @@ public sealed class TransactionTests
                 Volatile.Write(ref secondDone, i);
             }
         })
-        { IsBackground = true };
+        {
+            IsBackground = true
+        };
         secondThread.Start();
 
         for (int i = 1; i <= rounds && !cancellationToken.IsCancellationRequested; i++)

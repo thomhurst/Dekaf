@@ -682,8 +682,14 @@ public sealed class DynamoDbOutboxStoreTests
     {
         return new()
         {
-            ["PK"] = new() { S = "OUTBOX#COORDINATION" },
-            ["SK"] = new() { S = DynamoDbOutboxSchema.RelaySortKey(relayId) },
+            ["PK"] = new()
+            {
+                S = "OUTBOX#COORDINATION"
+            },
+            ["SK"] = new()
+            {
+                S = DynamoDbOutboxSchema.RelaySortKey(relayId)
+            },
             ["LastSeenUtc"] = DynamoDbOutboxSchema.Number(Now.AddSeconds(-10).UtcTicks)
         };
     }
@@ -692,10 +698,22 @@ public sealed class DynamoDbOutboxStoreTests
     {
         return new()
         {
-            ["PK"] = new() { S = "OUTBOX#MESSAGES#4" },
-            ["SK"] = new() { S = DynamoDbOutboxSchema.MessageSortKey(sequence) },
-            ["MessageId"] = new() { S = Guid.NewGuid().ToString() },
-            ["Topic"] = new() { S = "orders" },
+            ["PK"] = new()
+            {
+                S = "OUTBOX#MESSAGES#4"
+            },
+            ["SK"] = new()
+            {
+                S = DynamoDbOutboxSchema.MessageSortKey(sequence)
+            },
+            ["MessageId"] = new()
+            {
+                S = Guid.NewGuid().ToString()
+            },
+            ["Topic"] = new()
+            {
+                S = "orders"
+            },
             ["CreatedAtUtc"] = DynamoDbOutboxSchema.Number(Now.UtcTicks),
             ["BucketCount"] = DynamoDbOutboxSchema.Number(8)
         };

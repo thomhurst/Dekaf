@@ -66,7 +66,10 @@ internal sealed class KeyValueStore<TKey, TValue> : IKeyValueStore<TKey, TValue>
     {
         if (_bytes.TryGet(SerializeKey(key), out ReadOnlyMemory<byte> bytes))
         {
-            value = _valueSerde.Deserialize(bytes, _valueContext with { KeyData = _keyBuffer.WrittenMemory });
+            value = _valueSerde.Deserialize(bytes, _valueContext with
+            {
+                KeyData = _keyBuffer.WrittenMemory
+            });
             return true;
         }
 
@@ -193,7 +196,10 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
     {
         if (_bytes.TryGet(_keyBuffer.WrittenSpan, windowStart, out ReadOnlyMemory<byte> bytes))
         {
-            value = _valueSerde.Deserialize(bytes, _valueContext with { KeyData = _keyBuffer.WrittenMemory });
+            value = _valueSerde.Deserialize(bytes, _valueContext with
+            {
+                KeyData = _keyBuffer.WrittenMemory
+            });
             return true;
         }
 
@@ -284,7 +290,10 @@ internal sealed class WindowStore<TKey, TValue> : IRestorableStore, IWindowEntry
         _closedHandler?.OnClosed(
             _keySerde.Deserialize(key, _keyContext),
             windowStart,
-            _valueSerde.Deserialize(value, _valueContext with { KeyData = key }));
+            _valueSerde.Deserialize(value, _valueContext with
+            {
+                KeyData = key
+            }));
     }
 
     public void Restore(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, bool valueIsNull)

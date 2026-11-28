@@ -143,7 +143,14 @@ public class HostedShareConsumerProcessingBenchmarks
         IRawShareRecordAccessor, IHostedShareConsumer
     {
         private readonly ShareConsumeResult<string, string> _record = new()
-        { Topic = "orders", Partition = 0, Offset = 42, Key = "key", Value = "value", DeliveryCount = 1 };
+        {
+            Topic = "orders",
+            Partition = 0,
+            Offset = 42,
+            Key = "key",
+            Value = "value",
+            DeliveryCount = 1
+        };
         internal readonly AsyncAutoResetSignal Available = new(inlineContinuations: true);
         internal readonly AsyncAutoResetSignal Completed = new(inlineContinuations: true);
         internal readonly TaskCompletionSource Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
