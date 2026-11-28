@@ -239,10 +239,10 @@ public class ConfigTypesTests
     public async Task ConfigResourceType_HasCorrectValues()
     {
         // Cast to sbyte and store in variables to avoid constant value assertions
-        var unknown = (sbyte)ConfigResourceType.Unknown;
-        var topic = (sbyte)ConfigResourceType.Topic;
-        var broker = (sbyte)ConfigResourceType.Broker;
-        var brokerLogger = (sbyte)ConfigResourceType.BrokerLogger;
+        sbyte unknown = (sbyte)ConfigResourceType.Unknown;
+        sbyte topic = (sbyte)ConfigResourceType.Topic;
+        sbyte broker = (sbyte)ConfigResourceType.Broker;
+        sbyte brokerLogger = (sbyte)ConfigResourceType.BrokerLogger;
 
         await Assert.That(unknown).IsEqualTo((sbyte)0);
         await Assert.That(topic).IsEqualTo((sbyte)2);
@@ -253,13 +253,13 @@ public class ConfigTypesTests
     [Test]
     public async Task ConfigSource_HasCorrectValues()
     {
-        var unknown = (sbyte)ConfigSource.Unknown;
-        var dynamicTopicConfig = (sbyte)ConfigSource.DynamicTopicConfig;
-        var dynamicBrokerConfig = (sbyte)ConfigSource.DynamicBrokerConfig;
-        var dynamicDefaultBrokerConfig = (sbyte)ConfigSource.DynamicDefaultBrokerConfig;
-        var staticBrokerConfig = (sbyte)ConfigSource.StaticBrokerConfig;
-        var defaultConfig = (sbyte)ConfigSource.DefaultConfig;
-        var dynamicBrokerLoggerConfig = (sbyte)ConfigSource.DynamicBrokerLoggerConfig;
+        sbyte unknown = (sbyte)ConfigSource.Unknown;
+        sbyte dynamicTopicConfig = (sbyte)ConfigSource.DynamicTopicConfig;
+        sbyte dynamicBrokerConfig = (sbyte)ConfigSource.DynamicBrokerConfig;
+        sbyte dynamicDefaultBrokerConfig = (sbyte)ConfigSource.DynamicDefaultBrokerConfig;
+        sbyte staticBrokerConfig = (sbyte)ConfigSource.StaticBrokerConfig;
+        sbyte defaultConfig = (sbyte)ConfigSource.DefaultConfig;
+        sbyte dynamicBrokerLoggerConfig = (sbyte)ConfigSource.DynamicBrokerLoggerConfig;
 
         await Assert.That(unknown).IsEqualTo((sbyte)0);
         await Assert.That(dynamicTopicConfig).IsEqualTo((sbyte)1);
@@ -273,10 +273,10 @@ public class ConfigTypesTests
     [Test]
     public async Task ConfigAlterOperation_HasCorrectValues()
     {
-        var set = (sbyte)ConfigAlterOperation.Set;
-        var delete = (sbyte)ConfigAlterOperation.Delete;
-        var append = (sbyte)ConfigAlterOperation.Append;
-        var subtract = (sbyte)ConfigAlterOperation.Subtract;
+        sbyte set = (sbyte)ConfigAlterOperation.Set;
+        sbyte delete = (sbyte)ConfigAlterOperation.Delete;
+        sbyte append = (sbyte)ConfigAlterOperation.Append;
+        sbyte subtract = (sbyte)ConfigAlterOperation.Subtract;
 
         await Assert.That(set).IsEqualTo((sbyte)0);
         await Assert.That(delete).IsEqualTo((sbyte)1);

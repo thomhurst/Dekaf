@@ -12,8 +12,8 @@ public class InMemoryShareTelemetryTests
     {
         var services = new ServiceCollection();
         services.AddDekafInMemory();
-        await using var provider = services.BuildServiceProvider();
-        var consumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaShareConsumer<string, string> consumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
         var metric = new ApplicationTelemetryMetric("app.queue.depth", ApplicationTelemetryMetricKind.Gauge,
             static () => throw new InvalidOperationException("The in-memory consumer must not observe metrics."));
 
@@ -27,7 +27,7 @@ public class InMemoryShareTelemetryTests
     {
         await using IKafkaShareConsumer<string, string> consumer =
             new InMemoryShareConsumer<string, string>(new InMemoryKafkaCluster());
-        var observations = 0;
+        int observations = 0;
         var metric = new ApplicationTelemetryMetric("app.queue.depth", ApplicationTelemetryMetricKind.Gauge,
             () => ++observations);
 

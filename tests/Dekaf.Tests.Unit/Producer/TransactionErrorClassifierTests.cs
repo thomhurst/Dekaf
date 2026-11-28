@@ -12,8 +12,8 @@ public sealed class TransactionErrorClassifierTests
     [Arguments(ErrorCode.InvalidProducerEpoch)]
     public async Task AlwaysFatal_ReturnsFatal_RegardlessOfTv2(ErrorCode errorCode)
     {
-        var v1 = TransactionErrorClassifier.Classify(errorCode, tv2: false);
-        var v2 = TransactionErrorClassifier.Classify(errorCode, tv2: true);
+        TransactionErrorClassification v1 = TransactionErrorClassifier.Classify(errorCode, tv2: false);
+        TransactionErrorClassification v2 = TransactionErrorClassifier.Classify(errorCode, tv2: true);
 
         await Assert.That(v1).IsEqualTo(TransactionErrorClassification.Fatal);
         await Assert.That(v2).IsEqualTo(TransactionErrorClassification.Fatal);
@@ -24,8 +24,8 @@ public sealed class TransactionErrorClassifierTests
     [Arguments(ErrorCode.InvalidTxnState)]
     public async Task AlwaysAbortable_ReturnsAbortable_RegardlessOfTv2(ErrorCode errorCode)
     {
-        var v1 = TransactionErrorClassifier.Classify(errorCode, tv2: false);
-        var v2 = TransactionErrorClassifier.Classify(errorCode, tv2: true);
+        TransactionErrorClassification v1 = TransactionErrorClassifier.Classify(errorCode, tv2: false);
+        TransactionErrorClassification v2 = TransactionErrorClassifier.Classify(errorCode, tv2: true);
 
         await Assert.That(v1).IsEqualTo(TransactionErrorClassification.Abortable);
         await Assert.That(v2).IsEqualTo(TransactionErrorClassification.Abortable);
@@ -40,8 +40,8 @@ public sealed class TransactionErrorClassifierTests
     [Arguments(ErrorCode.UnknownTopicOrPartition)]
     public async Task Retriable_ReturnsRetriable_RegardlessOfTv2(ErrorCode errorCode)
     {
-        var v1 = TransactionErrorClassifier.Classify(errorCode, tv2: false);
-        var v2 = TransactionErrorClassifier.Classify(errorCode, tv2: true);
+        TransactionErrorClassification v1 = TransactionErrorClassifier.Classify(errorCode, tv2: false);
+        TransactionErrorClassification v2 = TransactionErrorClassifier.Classify(errorCode, tv2: true);
 
         await Assert.That(v1).IsEqualTo(TransactionErrorClassification.Retriable);
         await Assert.That(v2).IsEqualTo(TransactionErrorClassification.Retriable);
@@ -50,7 +50,7 @@ public sealed class TransactionErrorClassifierTests
     [Test]
     public async Task InvalidProducerIdMapping_Abortable_InV1()
     {
-        var result = TransactionErrorClassifier.Classify(ErrorCode.InvalidProducerIdMapping, tv2: false);
+        TransactionErrorClassification result = TransactionErrorClassifier.Classify(ErrorCode.InvalidProducerIdMapping, tv2: false);
         await Assert.That(result).IsEqualTo(TransactionErrorClassification.Abortable);
     }
 
@@ -81,9 +81,9 @@ public sealed class TransactionErrorClassifierTests
         ErrorCode errorCode,
         string expected)
     {
-        var classification = Enum.Parse<TransactionErrorClassification>(expected);
-        var v1 = TransactionErrorClassifier.ClassifyTxnOffsetCommit(errorCode, tv2: false);
-        var v2 = TransactionErrorClassifier.ClassifyTxnOffsetCommit(errorCode, tv2: true);
+        TransactionErrorClassification classification = Enum.Parse<TransactionErrorClassification>(expected);
+        TransactionErrorClassification v1 = TransactionErrorClassifier.ClassifyTxnOffsetCommit(errorCode, tv2: false);
+        TransactionErrorClassification v2 = TransactionErrorClassifier.ClassifyTxnOffsetCommit(errorCode, tv2: true);
 
         await Assert.That(v1).IsEqualTo(classification);
         await Assert.That(v2).IsEqualTo(classification);
@@ -104,14 +104,14 @@ public sealed class TransactionErrorClassifierTests
     [Test]
     public async Task InvalidProducerIdMapping_Fatal_InV2()
     {
-        var result = TransactionErrorClassifier.Classify(ErrorCode.InvalidProducerIdMapping, tv2: true);
+        TransactionErrorClassification result = TransactionErrorClassifier.Classify(ErrorCode.InvalidProducerIdMapping, tv2: true);
         await Assert.That(result).IsEqualTo(TransactionErrorClassification.Fatal);
     }
 
     [Test]
     public async Task UnknownError_DefaultsToAbortable()
     {
-        var result = TransactionErrorClassifier.Classify(ErrorCode.UnknownServerError, tv2: false);
+        TransactionErrorClassification result = TransactionErrorClassifier.Classify(ErrorCode.UnknownServerError, tv2: false);
         await Assert.That(result).IsEqualTo(TransactionErrorClassification.Abortable);
     }
 
@@ -130,7 +130,7 @@ public sealed class TransactionErrorClassifierTests
         ErrorCode errorCode,
         bool fatal)
     {
-        var result = TransactionErrorClassifier.ClassifyFailedBatch(errorCode);
+        TransactionErrorClassification result = TransactionErrorClassifier.ClassifyFailedBatch(errorCode);
 
         await Assert.That(result).IsEqualTo(fatal
             ? TransactionErrorClassification.Fatal

@@ -44,9 +44,9 @@ public class ScramValidationTests
             "r={nonce}server,s=c2FsdA==,i=1 ",
             "r={nonce}server,s=c2FsdA==,i=2147483648"
         ];
-        foreach (var mechanism in new[] { SaslMechanism.ScramSha256, SaslMechanism.ScramSha512 })
+        foreach (SaslMechanism mechanism in new[] { SaslMechanism.ScramSha256, SaslMechanism.ScramSha512 })
         {
-            foreach (var challenge in challenges)
+            foreach (string challenge in challenges)
             {
                 yield return (mechanism, challenge);
             }
@@ -58,9 +58,9 @@ public class ScramValidationTests
     public async Task ServerFirst_RejectsMalformedMessage(SaslMechanism mechanism, string challenge)
     {
         var authenticator = new ScramAuthenticator(mechanism, "test-user", "test-password");
-        var first = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
-        var nonce = first[(first.IndexOf(",r=", StringComparison.Ordinal) + 3)..];
-        var bytes = Encoding.UTF8.GetBytes(challenge.Replace("{nonce}", nonce));
+        string first = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
+        string nonce = first[(first.IndexOf(",r=", StringComparison.Ordinal) + 3)..];
+        byte[] bytes = Encoding.UTF8.GetBytes(challenge.Replace("{nonce}", nonce));
 
         await Assert.That(() => authenticator.EvaluateChallenge(bytes)).Throws<AuthenticationException>();
         await Assert.That(authenticator.IsComplete).IsFalse();
@@ -78,7 +78,7 @@ public class ScramValidationTests
         var exchange = new Exchange(mechanism, tokenAuth, firstExtensions: ",x=δ漢🙂=other,X=other");
         await Assert.That(exchange.ClientProof).IsEquivalentTo(exchange.ExpectedClientProof);
         await Assert.That(exchange.ClientFirst.Contains(",tokenauth=true", StringComparison.Ordinal)).IsEqualTo(tokenAuth);
-        var result = exchange.Authenticator.EvaluateChallenge(Encoding.UTF8.GetBytes($"v={exchange.Signature},y=δ漢🙂=ignored"));
+        byte[]? result = exchange.Authenticator.EvaluateChallenge(Encoding.UTF8.GetBytes($"v={exchange.Signature},y=δ漢🙂=ignored"));
         await Assert.That(result).IsNull();
         await Assert.That(exchange.Authenticator.IsComplete).IsTrue();
     }
@@ -102,9 +102,9 @@ public class ScramValidationTests
             "e=",
             ""
         ];
-        foreach (var mechanism in new[] { SaslMechanism.ScramSha256, SaslMechanism.ScramSha512 })
+        foreach (SaslMechanism mechanism in new[] { SaslMechanism.ScramSha256, SaslMechanism.ScramSha512 })
         {
-            foreach (var challenge in challenges)
+            foreach (string challenge in challenges)
             {
                 yield return (mechanism, challenge);
             }
@@ -116,7 +116,7 @@ public class ScramValidationTests
     public async Task ServerFinal_RejectsMalformedMessage(SaslMechanism mechanism, string challenge)
     {
         var exchange = new Exchange(mechanism);
-        var bytes = Encoding.UTF8.GetBytes(challenge.Replace("{signature}", exchange.Signature));
+        byte[] bytes = Encoding.UTF8.GetBytes(challenge.Replace("{signature}", exchange.Signature));
         await Assert.That(() => exchange.Authenticator.EvaluateChallenge(bytes)).Throws<AuthenticationException>();
         await Assert.That(exchange.Authenticator.IsComplete).IsFalse();
     }
@@ -128,15 +128,15 @@ public class ScramValidationTests
     {
         const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         var exchange = new Exchange(mechanism);
-        var signature = exchange.Signature.ToCharArray();
-        var lastPayload = signature.Length - 1;
+        char[] signature = exchange.Signature.ToCharArray();
+        int lastPayload = signature.Length - 1;
         while (signature[lastPayload] == '=')
         {
             lastPayload--;
         }
 
         signature[lastPayload] = alphabet[alphabet.IndexOf(signature[lastPayload]) + 1];
-        var nonCanonical = new string(signature);
+        string nonCanonical = new string(signature);
 #if NET11_0_OR_GREATER
         // .NET 11 rejects nonzero unused bits in Convert itself; SCRAM must still report an authentication failure.
         await Assert.That(() => Convert.FromBase64String(nonCanonical)).Throws<FormatException>();
@@ -147,10 +147,10 @@ public class ScramValidationTests
         await Assert.That(() => exchange.Authenticator.EvaluateChallenge(Encoding.UTF8.GetBytes($"v={nonCanonical}")))
             .Throws<AuthenticationException>();
 
-        foreach (var corruptFirstByte in new[] { true, false })
+        foreach (bool corruptFirstByte in new[] { true, false })
         {
             exchange = new Exchange(mechanism);
-            var incorrect = Convert.FromBase64String(exchange.Signature);
+            byte[] incorrect = Convert.FromBase64String(exchange.Signature);
             incorrect[corruptFirstByte ? 0 : incorrect.Length - 1] ^= 1;
             await Assert.That(() => exchange.Authenticator.EvaluateChallenge(Encoding.UTF8.GetBytes($"v={Convert.ToBase64String(incorrect)}")))
                 .Throws<AuthenticationException>().WithMessageContaining("verification failed");
@@ -164,7 +164,7 @@ public class ScramValidationTests
     [Arguments(SaslMechanism.ScramSha512, true)]
     public async Task Challenge_RejectsInvalidUtf8(SaslMechanism mechanism, bool serverFinal)
     {
-        var authenticator = serverFinal ? new Exchange(mechanism).Authenticator
+        ScramAuthenticator authenticator = serverFinal ? new Exchange(mechanism).Authenticator
             : new ScramAuthenticator(mechanism, "test-user", "test-password");
         if (!serverFinal)
         {
@@ -209,12 +209,12 @@ public class ScramValidationTests
     public async Task ConfiguredMaximum_RejectsBeforeDerivingPassword(SaslMechanism mechanism, int maximum)
     {
         var authenticator = new ScramAuthenticator(mechanism, "test-user", "test-password", tokenAuth: false, maxIterations: maximum);
-        var first = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
-        var nonce = first[(first.IndexOf(",r=", StringComparison.Ordinal) + 3)..];
-        var bytes = Encoding.UTF8.GetBytes($"r={nonce}server,s=c2FsdA==,i={maximum + 1}");
+        string first = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
+        string nonce = first[(first.IndexOf(",r=", StringComparison.Ordinal) + 3)..];
+        byte[] bytes = Encoding.UTF8.GetBytes($"r={nonce}server,s=c2FsdA==,i={maximum + 1}");
         await Assert.That(() => authenticator.EvaluateChallenge(bytes)).Throws<AuthenticationException>()
             .WithMessageContaining("SaslScramMaxIterations");
-        var passwordField = typeof(ScramAuthenticator).GetField("_saltedPassword", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        System.Reflection.FieldInfo passwordField = typeof(ScramAuthenticator).GetField("_saltedPassword", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         await Assert.That(passwordField.GetValue(authenticator)).IsNull();
     }
 
@@ -304,16 +304,16 @@ public class ScramValidationTests
         {
             Authenticator = new ScramAuthenticator(mechanism, "test-user", "test-password", tokenAuth, maxIterations);
             ClientFirst = Encoding.UTF8.GetString(Authenticator.GetInitialResponse());
-            var nonce = ClientFirst.Split(',').Single(static part => part.StartsWith("r=", StringComparison.Ordinal))[2..];
-            var salt = emptySalt ? Array.Empty<byte>() : "salt"u8.ToArray();
-            var serverFirst = $"r={nonce}server,s={Convert.ToBase64String(salt)},i={iterations}{firstExtensions}";
-            var final = Encoding.UTF8.GetString(Authenticator.EvaluateChallenge(Encoding.UTF8.GetBytes(serverFirst))!);
-            var proofStart = final.LastIndexOf(",p=", StringComparison.Ordinal);
+            string nonce = ClientFirst.Split(',').Single(static part => part.StartsWith("r=", StringComparison.Ordinal))[2..];
+            byte[] salt = emptySalt ? Array.Empty<byte>() : "salt"u8.ToArray();
+            string serverFirst = $"r={nonce}server,s={Convert.ToBase64String(salt)},i={iterations}{firstExtensions}";
+            string final = Encoding.UTF8.GetString(Authenticator.EvaluateChallenge(Encoding.UTF8.GetBytes(serverFirst))!);
+            int proofStart = final.LastIndexOf(",p=", StringComparison.Ordinal);
             ClientProof = Convert.FromBase64String(final[(proofStart + 3)..]);
-            var transcript = Encoding.UTF8.GetBytes($"{ClientFirst[3..]},{serverFirst},{final[..proofStart]}");
-            var algorithm = mechanism == SaslMechanism.ScramSha256 ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA512;
-            var size = mechanism == SaslMechanism.ScramSha256 ? 32 : 64;
-            var salted = Rfc2898DeriveBytes.Pbkdf2("test-password"u8.ToArray(), salt, iterations, algorithm, size);
+            byte[] transcript = Encoding.UTF8.GetBytes($"{ClientFirst[3..]},{serverFirst},{final[..proofStart]}");
+            HashAlgorithmName algorithm = mechanism == SaslMechanism.ScramSha256 ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA512;
+            int size = mechanism == SaslMechanism.ScramSha256 ? 32 : 64;
+            byte[] salted = Rfc2898DeriveBytes.Pbkdf2("test-password"u8.ToArray(), salt, iterations, algorithm, size);
 
             byte[] Hmac(byte[] key, byte[] data)
             {
@@ -321,11 +321,11 @@ public class ScramValidationTests
                     ? HMACSHA256.HashData(key, data) : HMACSHA512.HashData(key, data);
             }
 
-            var clientKey = Hmac(salted, "Client Key"u8.ToArray());
-            var storedKey = mechanism == SaslMechanism.ScramSha256 ? SHA256.HashData(clientKey) : SHA512.HashData(clientKey);
-            var clientSignature = Hmac(storedKey, transcript);
+            byte[] clientKey = Hmac(salted, "Client Key"u8.ToArray());
+            byte[] storedKey = mechanism == SaslMechanism.ScramSha256 ? SHA256.HashData(clientKey) : SHA512.HashData(clientKey);
+            byte[] clientSignature = Hmac(storedKey, transcript);
             ExpectedClientProof = new byte[size];
-            for (var index = 0; index < size; index++)
+            for (int index = 0; index < size; index++)
             {
                 ExpectedClientProof[index] = (byte)(clientKey[index] ^ clientSignature[index]);
             }

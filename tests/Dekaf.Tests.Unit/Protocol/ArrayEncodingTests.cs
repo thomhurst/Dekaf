@@ -46,7 +46,7 @@ public class ArrayEncodingTests
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteArray([1, 2, 3], (ref KafkaProtocolWriter w, int v) => w.WriteInt32(v));
 
-        var expected = new byte[]
+        byte[] expected = new byte[]
         {
             0x00, 0x00, 0x00, 0x03, // length = 3
             0x00, 0x00, 0x00, 0x01, // element 1
@@ -61,13 +61,13 @@ public class ArrayEncodingTests
     {
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        var input = new[] { "foo", "bar", "baz" };
+        string[] input = new[] { "foo", "bar", "baz" };
         writer.WriteArray(
             input.AsSpan(),
             (ref KafkaProtocolWriter w, string v) => w.WriteString(v));
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var result = reader.ReadArray((ref KafkaProtocolReader r) => r.ReadString()!);
+        string[] result = reader.ReadArray((ref KafkaProtocolReader r) => r.ReadString()!);
 
         await Assert.That(result).IsEquivalentTo(input);
     }
@@ -86,9 +86,9 @@ public class ArrayEncodingTests
     [Test]
     public async Task NullableArray_Null_RoundTrip()
     {
-        var data = new byte[] { 0xFF, 0xFF, 0xFF, 0xFF };
+        byte[] data = new byte[] { 0xFF, 0xFF, 0xFF, 0xFF };
         var reader = new KafkaProtocolReader(data);
-        var result = reader.ReadNullableArray(static (ref KafkaProtocolReader r) => r.ReadInt32());
+        int[]? result = reader.ReadNullableArray(static (ref KafkaProtocolReader r) => r.ReadInt32());
 
         await Assert.That(result).IsNull();
     }
@@ -101,7 +101,7 @@ public class ArrayEncodingTests
         writer.WriteNullableArray<int>([1, 2, 3], static (ref KafkaProtocolWriter w, int v) => w.WriteInt32(v));
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var result = reader.ReadNullableArray(static (ref KafkaProtocolReader r) => r.ReadInt32());
+        int[]? result = reader.ReadNullableArray(static (ref KafkaProtocolReader r) => r.ReadInt32());
 
         await Assert.That(result).IsEquivalentTo([1, 2, 3]);
     }
@@ -140,7 +140,7 @@ public class ArrayEncodingTests
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteCompactArray([1, 2, 3], (ref KafkaProtocolWriter w, int v) => w.WriteInt32(v));
 
-        var expected = new byte[]
+        byte[] expected = new byte[]
         {
             0x04,                   // length + 1 = 4
             0x00, 0x00, 0x00, 0x01, // element 1
@@ -155,13 +155,13 @@ public class ArrayEncodingTests
     {
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        var input = new[] { "foo", "bar", "baz" };
+        string[] input = new[] { "foo", "bar", "baz" };
         writer.WriteCompactArray(
             input.AsSpan(),
             (ref KafkaProtocolWriter w, string v) => w.WriteCompactString(v));
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var result = reader.ReadCompactArray((ref KafkaProtocolReader r) => r.ReadCompactString()!);
+        string[] result = reader.ReadCompactArray((ref KafkaProtocolReader r) => r.ReadCompactString()!);
 
         await Assert.That(result).IsEquivalentTo(input);
     }
@@ -180,9 +180,9 @@ public class ArrayEncodingTests
     [Test]
     public async Task CompactNullableArray_Null_RoundTrip()
     {
-        var data = new byte[] { 0x00 };
+        byte[] data = new byte[] { 0x00 };
         var reader = new KafkaProtocolReader(data);
-        var result = reader.ReadCompactNullableArray((ref KafkaProtocolReader r) => r.ReadInt32());
+        int[]? result = reader.ReadCompactNullableArray((ref KafkaProtocolReader r) => r.ReadInt32());
 
         await Assert.That(result).IsNull();
     }
@@ -195,7 +195,7 @@ public class ArrayEncodingTests
         writer.WriteCompactNullableArray<int>([1, 2, 3], static (ref KafkaProtocolWriter w, int v) => w.WriteInt32(v));
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var result = reader.ReadCompactNullableArray(static (ref KafkaProtocolReader r) => r.ReadInt32());
+        int[]? result = reader.ReadCompactNullableArray(static (ref KafkaProtocolReader r) => r.ReadInt32());
 
         await Assert.That(result).IsEquivalentTo([1, 2, 3]);
     }
@@ -208,7 +208,7 @@ public class ArrayEncodingTests
         bool expectNull)
     {
         var reader = new KafkaProtocolReader([encodedLength]);
-        var result = reader.ReadCompactNullableArray(
+        int[]? result = reader.ReadCompactNullableArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: 10);
@@ -231,7 +231,7 @@ public class ArrayEncodingTests
         writer.WriteCompactNullableArray<int>([1, 2, 3], static (ref KafkaProtocolWriter w, int value) => w.WriteInt32(value));
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var result = reader.ReadCompactNullableArray(
+        int[]? result = reader.ReadCompactNullableArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: 10);
@@ -244,12 +244,12 @@ public class ArrayEncodingTests
     [Arguments(false)]
     public async Task BoundedNullableArray_WithState_Null_PreservesNull(bool compact)
     {
-        var data = compact
+        byte[] data = compact
             ? new byte[] { 0 }
             : new byte[] { 0xff, 0xff, 0xff, 0xff };
         var reader = new KafkaProtocolReader(data);
 
-        var result = compact
+        int[]? result = compact
             ? reader.ReadCompactNullableArray(
                 static (ref KafkaProtocolReader r, int state) => r.ReadInt32() + state,
                 1,
@@ -269,12 +269,12 @@ public class ArrayEncodingTests
     [Arguments(false)]
     public async Task BoundedNullableArray_WithState_Empty_PreservesEmpty(bool compact)
     {
-        var data = compact
+        byte[] data = compact
             ? new byte[] { 1 }
             : new byte[] { 0, 0, 0, 0 };
         var reader = new KafkaProtocolReader(data);
 
-        var result = compact
+        int[]? result = compact
             ? reader.ReadCompactNullableArray(
                 static (ref KafkaProtocolReader r, int state) => r.ReadInt32() + state,
                 1,
@@ -310,7 +310,7 @@ public class ArrayEncodingTests
         }
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var result = compact
+        int[]? result = compact
             ? reader.ReadCompactNullableArray(
                 static (ref KafkaProtocolReader r, int state) => r.ReadInt32() + state,
                 1,
@@ -336,18 +336,18 @@ public class ArrayEncodingTests
         var writer = new KafkaProtocolWriter(buffer);
 
         // Write array of arrays
-        var data = new[] { new[] { 1, 2 }, new[] { 3, 4, 5 } };
+        int[][] data = new[] { new[] { 1, 2 }, new[] { 3, 4, 5 } };
         writer.WriteArray(
             data.AsSpan(),
             (ref KafkaProtocolWriter w, int[] arr) =>
                 w.WriteArray(arr.AsSpan(), (ref KafkaProtocolWriter w2, int v) => w2.WriteInt32(v)));
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var result = reader.ReadArray((ref KafkaProtocolReader r) =>
+        int[][] result = reader.ReadArray((ref KafkaProtocolReader r) =>
             r.ReadArray((ref KafkaProtocolReader r2) => r2.ReadInt32()));
 
-        var expected0 = new[] { 1, 2 };
-        var expected1 = new[] { 3, 4, 5 };
+        int[] expected0 = new[] { 1, 2 };
+        int[] expected1 = new[] { 3, 4, 5 };
         await Assert.That(result.Length).IsEqualTo(2);
         await Assert.That(result[0]).IsEquivalentTo(expected0);
         await Assert.That(result[1]).IsEquivalentTo(expected1);
@@ -361,7 +361,7 @@ public class ArrayEncodingTests
     public async Task CompactArray_LargeArray_MultiByteLength()
     {
         // Array with more than 126 elements requires multi-byte length
-        var items = Enumerable.Range(0, 200).ToArray();
+        int[] items = Enumerable.Range(0, 200).ToArray();
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteCompactArray(
@@ -369,7 +369,7 @@ public class ArrayEncodingTests
             (ref KafkaProtocolWriter w, int v) => w.WriteInt32(v));
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var result = reader.ReadCompactArray((ref KafkaProtocolReader r) => r.ReadInt32());
+        int[] result = reader.ReadCompactArray((ref KafkaProtocolReader r) => r.ReadInt32());
 
         await Assert.That(result).IsEquivalentTo(items);
     }

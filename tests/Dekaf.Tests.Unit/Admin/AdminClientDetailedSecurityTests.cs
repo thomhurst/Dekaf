@@ -15,8 +15,8 @@ public sealed class AdminClientDetailedSecurityTests
     [Arguments(AclOperation.TwoPhaseCommit)]
     public async Task Acls_Kafka4ValuesReachBroker(AclOperation operation)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         var binding = AclBinding.Allow(ResourcePattern.User("alice"), "User:svc-gateway", operation);
         CreateAclsRequest? sent = null;
         connection.SendAsync<CreateAclsRequest, CreateAclsResponse>(Arg.Any<CreateAclsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -26,7 +26,7 @@ public sealed class AdminClientDetailedSecurityTests
                 return ValueTask.FromResult(new CreateAclsResponse { Results = [new()] });
             });
 
-        var results = await admin.CreateAclsDetailedAsync([binding]);
+        IReadOnlyList<AclCreationOutcome> results = await admin.CreateAclsDetailedAsync([binding]);
 
         await Assert.That(results.Single().Result.IsSuccess).IsTrue();
         await Assert.That(results.Single().Binding).IsSameReferenceAs(binding);
@@ -41,8 +41,8 @@ public sealed class AdminClientDetailedSecurityTests
     [Arguments(7, 1)]
     public async Task Acls_InvalidTypesStillRejected(int resourceType, int operation)
     {
-        var (admin, _) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection _) = CreateAdmin();
+        await using AdminClient client = admin;
         var binding = AclBinding.Allow(new ResourcePattern { Type = (ResourceType)resourceType, Name = "alice" },
             "User:svc-gateway", (AclOperation)operation);
 
@@ -52,14 +52,14 @@ public sealed class AdminClientDetailedSecurityTests
     [Test]
     public async Task Acls_PreserveDuplicateOccurrencesAndRetryPositions()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
-        var binding = Binding("same");
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
+        AclBinding binding = Binding("same");
+        int calls = 0;
         connection.SendAsync<CreateAclsRequest, CreateAclsResponse>(Arg.Any<CreateAclsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<CreateAclsRequest>();
+                CreateAclsRequest request = call.Arg<CreateAclsRequest>();
                 if (++calls == 1)
                 {
                     return ValueTask.FromResult(new CreateAclsResponse { Results = [new(), new() { ErrorCode = ErrorCode.NotController }, new() { ErrorCode = ErrorCode.ClusterAuthorizationFailed, ErrorMessage = "denied" }] });
@@ -72,7 +72,7 @@ public sealed class AdminClientDetailedSecurityTests
 
                 return ValueTask.FromResult(new CreateAclsResponse { Results = [new()] });
             });
-        var results = await admin.CreateAclsDetailedAsync([binding, binding, Binding("bad")]);
+        IReadOnlyList<AclCreationOutcome> results = await admin.CreateAclsDetailedAsync([binding, binding, Binding("bad")]);
         await Assert.That(results.Count).IsEqualTo(3);
         await Assert.That(results[0].Binding).IsSameReferenceAs(binding);
         await Assert.That(results[1].Binding).IsSameReferenceAs(binding);
@@ -88,28 +88,28 @@ public sealed class AdminClientDetailedSecurityTests
     [Arguments(3)]
     public async Task Acls_WrongResponseCountCannotConfirmIdentity(int responseCount)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         connection.SendAsync<CreateAclsRequest, CreateAclsResponse>(Arg.Any<CreateAclsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new CreateAclsResponse { Results = Enumerable.Range(0, responseCount).Select(_ => new AclCreationResult()).ToArray() }));
-        var results = await admin.CreateAclsDetailedAsync([Binding("a"), Binding("b")]);
+        IReadOnlyList<AclCreationOutcome> results = await admin.CreateAclsDetailedAsync([Binding("a"), Binding("b")]);
         await Assert.That(results.All(item => item.Result.Outcome == AdminMutationOutcome.Unknown)).IsTrue();
     }
 
     [Test]
     public async Task Scram_RetryKeepsEveryMechanismForOneUserAndReusesDerivedCredential()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
-        var salt = new byte[32];
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
+        byte[] salt = new byte[32];
         byte[]? sentSalt = null;
         byte[]? sentPassword = null;
-        var calls = 0;
+        int calls = 0;
         connection.SendAsync<AlterUserScramCredentialsRequest, AlterUserScramCredentialsResponse>(Arg.Any<AlterUserScramCredentialsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<AlterUserScramCredentialsRequest>();
-                var upsert = request.Upsertions!.Single();
+                AlterUserScramCredentialsRequest request = call.Arg<AlterUserScramCredentialsRequest>();
+                ScramCredentialUpsertion upsert = request.Upsertions!.Single();
                 if (++calls == 1)
                 {
                     sentSalt = upsert.Salt;
@@ -126,7 +126,7 @@ public sealed class AdminClientDetailedSecurityTests
 
                 return ValueTask.FromResult(new AlterUserScramCredentialsResponse { Results = [new() { User = "retry" }] });
             });
-        var results = await admin.AlterUserScramCredentialsDetailedAsync([
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.AlterUserScramCredentialsDetailedAsync([
             Delete("done"), Delete("retry"), new UserScramCredentialUpsertion
             { User = "retry", Mechanism = ScramMechanism.ScramSha512, Iterations = 4096, Password = "fixture-password", Salt = salt }]);
         await Assert.That(results.Count).IsEqualTo(2);
@@ -137,8 +137,8 @@ public sealed class AdminClientDetailedSecurityTests
     [Test]
     public async Task Scram_MapsByUserAndMarksMissingOrDuplicateUnknown()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         connection.SendAsync<AlterUserScramCredentialsRequest, AlterUserScramCredentialsResponse>(Arg.Any<AlterUserScramCredentialsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new AlterUserScramCredentialsResponse
             {
@@ -146,7 +146,7 @@ public sealed class AdminClientDetailedSecurityTests
                 new() { User = "bad", ErrorCode = ErrorCode.ClusterAuthorizationFailed, ErrorMessage = "original" },
                 new() { User = "duplicate" }, new() { User = "duplicate" }, new() { User = "done" }, new() { User = "extra" }]
             }));
-        var results = await admin.AlterUserScramCredentialsDetailedAsync([Delete("done"), Delete("bad"), Delete("duplicate"), Delete("missing")]);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.AlterUserScramCredentialsDetailedAsync([Delete("done"), Delete("bad"), Delete("duplicate"), Delete("missing")]);
         await Assert.That(results.Count).IsEqualTo(4);
         await Assert.That(results["done"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].ErrorMessage).IsEqualTo("original");
@@ -160,16 +160,16 @@ public sealed class AdminClientDetailedSecurityTests
     [Arguments(true)]
     public async Task AmbiguousSend_DoesNotReplay(bool scram)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         var failure = new IOException("response lost");
-        var calls = 0;
+        int calls = 0;
         Configure(connection, scram, () =>
         {
             calls++;
             throw failure;
         });
-        var results = await Invoke(admin, scram);
+        AdminMutationResult[] results = await Invoke(admin, scram);
         await Assert.That(calls).IsEqualTo(1);
         await Assert.That(results.Single().Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         await Assert.That(results.Single().Exception).IsSameReferenceAs(failure);
@@ -180,15 +180,15 @@ public sealed class AdminClientDetailedSecurityTests
     [Arguments(true)]
     public async Task CancellationDuringSend_IsUnknown(bool scram)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         using var cancellation = new CancellationTokenSource();
         Configure(connection, scram, () =>
         {
             cancellation.Cancel();
             throw new OperationCanceledException(cancellation.Token);
         });
-        var results = await Invoke(admin, scram, token: cancellation.Token);
+        AdminMutationResult[] results = await Invoke(admin, scram, token: cancellation.Token);
         await Assert.That(results.Single().Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
     }
 
@@ -197,9 +197,9 @@ public sealed class AdminClientDetailedSecurityTests
     [Arguments(true)]
     public async Task ZeroDeadline_IsNotAttempted(bool scram)
     {
-        var (admin, _) = CreateAdmin();
-        await using var client = admin;
-        var results = await Invoke(admin, scram, timeout: 0);
+        (AdminClient admin, IKafkaConnection _) = CreateAdmin();
+        await using AdminClient client = admin;
+        AdminMutationResult[] results = await Invoke(admin, scram, timeout: 0);
         await Assert.That(results.Single().Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(results.Single().Exception).IsTypeOf<KafkaTimeoutException>();
     }
@@ -207,8 +207,8 @@ public sealed class AdminClientDetailedSecurityTests
     [Test]
     public async Task EmptyInvalidAndPreCancelledInput_NeverDispatches()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         await Assert.That(await admin.CreateAclsDetailedAsync([])).IsEmpty();
         await Assert.That(await admin.AlterUserScramCredentialsDetailedAsync([])).IsEmpty();
         await Assert.ThrowsAsync<ArgumentNullException>(() => admin.CreateAclsDetailedAsync(null!).AsTask());

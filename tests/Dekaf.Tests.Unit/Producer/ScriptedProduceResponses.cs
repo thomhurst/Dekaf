@@ -145,8 +145,8 @@ public abstract class ScriptedProduceResponseFixture
     /// </summary>
     protected CancellationToken GuardUnscriptedSends(CancellationToken testToken)
     {
-        var guarded = testToken;
-        foreach (var scripted in _scriptedResponses)
+        CancellationToken guarded = testToken;
+        foreach (ScriptedProduceResponses scripted in _scriptedResponses)
         {
             guarded = scripted.Guard(guarded);
         }
@@ -158,7 +158,7 @@ public abstract class ScriptedProduceResponseFixture
     public void FailTestOnUnscriptedSend()
     {
         InvalidOperationException? failure = null;
-        foreach (var scripted in _scriptedResponses)
+        foreach (ScriptedProduceResponses scripted in _scriptedResponses)
         {
             scripted.Dispose();
             failure ??= scripted.UnscriptedSendFailure;
@@ -185,7 +185,7 @@ public abstract class ScriptedProduceResponseFixture
         var knownPartitions = (HashSet<TopicPartition>)typeof(BrokerSender).GetField(
             "_knownPartitions",
             BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sender)!;
-        foreach (var topicPartition in topicPartitions)
+        foreach (TopicPartition topicPartition in topicPartitions)
         {
             knownPartitions.Add(topicPartition);
         }
@@ -205,9 +205,9 @@ public abstract class ScriptedProduceResponseFixture
         RecordAccumulator? failureObserver = null)
     {
         // A batch rented from an accumulator's pool reports its failures to that accumulator.
-        var batch = failureObserver is null ? new ReadyBatch() : new ReadyBatch(failureObserver);
-        var sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(messageCount);
-        for (var i = 0; i < messageCount; i++)
+        ReadyBatch batch = failureObserver is null ? new ReadyBatch() : new ReadyBatch(failureObserver);
+        PooledValueTaskSource<RecordMetadata>[] sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(messageCount);
+        for (int i = 0; i < messageCount; i++)
         {
             sources[i] = pool.Rent();
         }

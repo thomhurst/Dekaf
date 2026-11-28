@@ -18,7 +18,7 @@ public sealed class PooledCompletionSourceMetricsTests
     {
         long inlineExceptions = 0;
         long sourceFaults = 0;
-        using var listener = CreateCompletionExceptionListener((instrument, measurement) =>
+        using MeterListener listener = CreateCompletionExceptionListener((instrument, measurement) =>
         {
             if (instrument == "dekaf.producer.inline_continuation.exceptions")
             {
@@ -31,10 +31,10 @@ public sealed class PooledCompletionSourceMetricsTests
         });
 
         await using var pool = new ValueTaskSourcePool<RecordMetadata>(maxPoolSize: 1);
-        var source = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> source = pool.Rent();
         CompleteCoreWithoutUpdatingSourceState(source);
 
-        var completed = Complete(source, completionKind);
+        bool completed = Complete(source, completionKind);
         listener.Dispose();
 
         await Assert.That(completed).IsFalse();
@@ -46,7 +46,7 @@ public sealed class PooledCompletionSourceMetricsTests
     public async Task ThrowingInlineContinuation_RecordsReleaseMetric()
     {
         long recordedExceptions = 0;
-        using var listener = CreateCompletionExceptionListener((instrument, measurement) =>
+        using MeterListener listener = CreateCompletionExceptionListener((instrument, measurement) =>
         {
             if (instrument == "dekaf.producer.inline_continuation.exceptions")
             {
@@ -55,12 +55,12 @@ public sealed class PooledCompletionSourceMetricsTests
         });
 
         await using var pool = new ValueTaskSourcePool<RecordMetadata>(maxPoolSize: 1);
-        var source = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> source = pool.Rent();
         source.SetRunContinuationsAsynchronously(false);
-        var awaiter = source.Task.GetAwaiter();
+        System.Runtime.CompilerServices.ValueTaskAwaiter<RecordMetadata> awaiter = source.Task.GetAwaiter();
         awaiter.UnsafeOnCompleted(static () => throw new InvalidOperationException("expected"));
 
-        var completed = PooledCompletionSource.TrySetResult(source, new RecordMetadata
+        bool completed = PooledCompletionSource.TrySetResult(source, new RecordMetadata
         {
             Topic = "test-topic",
             Partition = 0,
@@ -80,7 +80,7 @@ public sealed class PooledCompletionSourceMetricsTests
     {
         long inlineExceptions = 0;
         long sourceFaults = 0;
-        using var listener = CreateCompletionExceptionListener((instrument, measurement) =>
+        using MeterListener listener = CreateCompletionExceptionListener((instrument, measurement) =>
         {
             if (instrument == "dekaf.producer.inline_continuation.exceptions")
             {
@@ -101,7 +101,7 @@ public sealed class PooledCompletionSourceMetricsTests
         })
         { IsBackground = true };
         otherThread.Start();
-        var joined = otherThread.Join(TimeSpan.FromSeconds(10));
+        bool joined = otherThread.Join(TimeSpan.FromSeconds(10));
 
         DekafMetrics.InlineContinuationExceptions.Add(1);
         DekafMetrics.CompletionSourceFaults.Add(1);
@@ -116,7 +116,7 @@ public sealed class PooledCompletionSourceMetricsTests
     {
         // These counters are emitted synchronously by the completion call. Scope
         // observations to this thread; other producer tests also emit them.
-        var measurementThreadId = Environment.CurrentManagedThreadId;
+        int measurementThreadId = Environment.CurrentManagedThreadId;
         var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, meterListener) =>
         {
@@ -140,7 +140,7 @@ public sealed class PooledCompletionSourceMetricsTests
 
     private static void CompleteCoreWithoutUpdatingSourceState(PooledValueTaskSource<RecordMetadata> source)
     {
-        var coreField = typeof(PooledValueTaskSource<RecordMetadata>).GetField(
+        FieldInfo coreField = typeof(PooledValueTaskSource<RecordMetadata>).GetField(
             "_core",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         var core = (ManualResetValueTaskSourceCore<RecordMetadata>)coreField.GetValue(source)!;

@@ -11,7 +11,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     [Test]
     public async Task ConsumerProtocol_Join_EmptyBrokerMetadata_RefreshesBootstrapAndJoins()
     {
-        var refreshes = 0;
+        int refreshes = 0;
         SetupEmptyBrokerMetadata(_ => ValueTask.FromResult(++refreshes == 1
             ? new MetadataResponse { Brokers = [], Topics = [] }
             : RecoveredBrokerMetadata()));
@@ -39,7 +39,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             CreateConsumerProtocolOptions(), _connectionPool, _metadataManager);
         using var cancellation = new CancellationTokenSource();
 
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellation.Token).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellation.Token).AsTask();
         try
         {
             // Also observe an unexpected early fault instead of waiting for a test timeout.
@@ -62,7 +62,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     [Test]
     public async Task ConsumerProtocol_Join_EmptyBrokerMetadata_UsesExistingRebalanceDeadline()
     {
-        var refreshes = 0;
+        int refreshes = 0;
         SetupEmptyBrokerMetadata(_ =>
         {
             Interlocked.Increment(ref refreshes);
@@ -72,7 +72,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             CreateConsumerProtocolOptions(rebalanceTimeoutMs: 100, retryBackoffMs: 1, retryBackoffMaxMs: 5),
             _connectionPool, _metadataManager);
 
-        var failure = await Assert.That(async () =>
+        KafkaTimeoutException? failure = await Assert.That(async () =>
                 await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None)
                     .AsTask().WaitAsync(TimeSpan.FromSeconds(10)))
             .Throws<KafkaTimeoutException>();
@@ -94,7 +94,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         // Poll position initialization holds the assignment lock. Recovery is queued by
         // its existing single-attempt path; an empty cache must not add a network wait.
-        var failure = await Assert.That(async () =>
+        GroupException? failure = await Assert.That(async () =>
                 await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 0)],
                         rejoinOnMembershipLoss: false, unstablePartitions: null,
                         retryOnFailure: false, CancellationToken.None)
@@ -112,7 +112,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(), _connectionPool, _metadataManager);
 
-        var failure = await Assert.That(async () =>
+        KafkaException? failure = await Assert.That(async () =>
                 await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None))
             .Throws<KafkaException>();
 

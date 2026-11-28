@@ -5,7 +5,7 @@ public class BootstrapServerListTests
     [Test]
     public async Task FromCommaSeparated_TrimsEntries()
     {
-        var servers = BootstrapServerList.FromCommaSeparated(" broker1:9092, broker2:9092 ");
+        string[] servers = BootstrapServerList.FromCommaSeparated(" broker1:9092, broker2:9092 ");
 
         await Assert.That(servers).IsEquivalentTo(["broker1:9092", "broker2:9092"]);
     }
@@ -13,7 +13,7 @@ public class BootstrapServerListTests
     [Test]
     public async Task FromValues_TrimsEntries()
     {
-        var servers = BootstrapServerList.FromValues(" broker1:9092 ", "broker2:9092");
+        string[] servers = BootstrapServerList.FromValues(" broker1:9092 ", "broker2:9092");
 
         await Assert.That(servers).IsEquivalentTo(["broker1:9092", "broker2:9092"]);
     }
@@ -21,7 +21,7 @@ public class BootstrapServerListTests
     [Test]
     public async Task FromValues_NormalizesSchemesTrailingSlashesAndIpv6()
     {
-        var servers = BootstrapServerList.FromValues(
+        string[] servers = BootstrapServerList.FromValues(
             "broker1:9092",
             "PLAINTEXT://broker2:9093/",
             "sasl_ssl://broker3:9094///",

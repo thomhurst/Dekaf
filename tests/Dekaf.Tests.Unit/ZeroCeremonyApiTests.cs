@@ -9,7 +9,7 @@ public class ZeroCeremonyApiTests
     public async Task CreateProducer_CreatesBuilder()
     {
         // Arrange & Act - Kafka class available via 'using Dekaf;'
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
         // Assert
         await Assert.That(builder).IsNotNull();
@@ -19,7 +19,7 @@ public class ZeroCeremonyApiTests
     public async Task CreateConsumer_CreatesBuilder()
     {
         // Arrange & Act - Kafka class available via 'using Dekaf;'
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
         // Assert
         await Assert.That(builder).IsNotNull();
@@ -29,7 +29,7 @@ public class ZeroCeremonyApiTests
     public async Task ProducerBuilder_Build_ThrowsWithoutConfiguration()
     {
         // Arrange
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
         // Act & Assert - Should throw because BootstrapServers is required
         await Assert.That(() => builder.Build()).Throws<InvalidOperationException>();
@@ -39,7 +39,7 @@ public class ZeroCeremonyApiTests
     public async Task ConsumerBuilder_Build_ThrowsWithoutConfiguration()
     {
         // Arrange
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
         // Act & Assert - Should throw because BootstrapServers is required
         await Assert.That(() => builder.Build()).Throws<InvalidOperationException>();

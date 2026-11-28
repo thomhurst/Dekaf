@@ -14,10 +14,10 @@ public sealed class HeaderRoutingDeserializerTests
     [Test]
     public async Task Deserialize_KnownHeaderValueUsesMatchingChild()
     {
-        var router = CreateRouter();
-        var headers = new[] { new Header("event-type", "created"u8.ToArray()) };
+        HeaderRoutingDeserializer<string> router = CreateRouter();
+        Header[] headers = new[] { new Header("event-type", "created"u8.ToArray()) };
 
-        var result = router.DeserializeWithHeaders("payload"u8.ToArray(), CreateContext(), headers);
+        string result = router.DeserializeWithHeaders("payload"u8.ToArray(), CreateContext(), headers);
 
         await Assert.That(result).IsEqualTo("created:payload");
     }
@@ -25,11 +25,11 @@ public sealed class HeaderRoutingDeserializerTests
     [Test]
     public async Task Deserialize_SerializationContextHeadersUsesMatchingChild()
     {
-        var router = CreateRouter();
-        var context = CreateContext();
+        HeaderRoutingDeserializer<string> router = CreateRouter();
+        SerializationContext context = CreateContext();
         context.Headers = Headers.Create("event-type", "created");
 
-        var result = router.Deserialize("payload"u8.ToArray(), context);
+        string result = router.Deserialize("payload"u8.ToArray(), context);
 
         await Assert.That(result).IsEqualTo("created:payload");
     }
@@ -44,10 +44,10 @@ public sealed class HeaderRoutingDeserializerTests
             "event-type",
             leaf,
             new HeaderDeserializerRoute<string>("created"u8.ToArray(), leaf));
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         context.Headers = Headers.Create("event-type", routeValue);
 
-        var result = router.Deserialize("payload"u8.ToArray(), context);
+        string result = router.Deserialize("payload"u8.ToArray(), context);
 
         await Assert.That(result).IsEqualTo("no-headers");
         await Assert.That(context.Headers!.Count).IsEqualTo(1);
@@ -64,10 +64,10 @@ public sealed class HeaderRoutingDeserializerTests
             "event-type",
             new PrefixDeserializer("outer-fallback"),
             new HeaderDeserializerRoute<string>("created"u8.ToArray(), inner));
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         context.Headers = Headers.Create("event-type", "created").Add("schema", "v2");
 
-        var result = outer.Deserialize("payload"u8.ToArray(), context);
+        string result = outer.Deserialize("payload"u8.ToArray(), context);
 
         await Assert.That(result).IsEqualTo("no-headers");
         await Assert.That(context.Headers!.Count).IsEqualTo(2);
@@ -89,11 +89,11 @@ public sealed class HeaderRoutingDeserializerTests
             "event-type",
             new PrefixDeserializer("outer-fallback"),
             new HeaderDeserializerRoute<string>("created"u8.ToArray(), wrapper));
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         context.Headers = Headers.Create("event-type", "created").Add("schema", "v2");
-        var data = schemaIdRouter ? Frame(42, "payload"u8.ToArray()) : "payload"u8.ToArray();
+        byte[] data = schemaIdRouter ? Frame(42, "payload"u8.ToArray()) : "payload"u8.ToArray();
 
-        var result = outer.Deserialize(data, context);
+        string result = outer.Deserialize(data, context);
 
         await Assert.That(result).IsEqualTo("no-headers");
         await Assert.That(context.Headers).Count().IsEqualTo(2);
@@ -120,7 +120,7 @@ public sealed class HeaderRoutingDeserializerTests
                 .Register("events", new HeaderPresenceDeserializer())
                 .Register("header-events", headerRouter)
                 .Freeze();
-        var data = schemaIdRouter ? Frame(42, "payload"u8.ToArray()) : "payload"u8.ToArray();
+        byte[] data = schemaIdRouter ? Frame(42, "payload"u8.ToArray()) : "payload"u8.ToArray();
         Header[]? headers = includeHeaders ? [new Header("event-type", "created"u8.ToArray())] : null;
 
         var result = new ConsumeResult<string, string>(
@@ -147,12 +147,12 @@ public sealed class HeaderRoutingDeserializerTests
     [Arguments(true)]
     public async Task Deserialize_MissingOrNullHeaderUsesFallback(bool includeNullHeader)
     {
-        var router = CreateRouter();
-        var headers = includeNullHeader
+        HeaderRoutingDeserializer<string> router = CreateRouter();
+        Header[] headers = includeNullHeader
             ? new[] { new Header("event-type", (byte[]?)null) }
             : [];
 
-        var result = router.DeserializeWithHeaders("payload"u8.ToArray(), CreateContext(), headers);
+        string result = router.DeserializeWithHeaders("payload"u8.ToArray(), CreateContext(), headers);
 
         await Assert.That(result).IsEqualTo("fallback:payload");
     }
@@ -160,14 +160,14 @@ public sealed class HeaderRoutingDeserializerTests
     [Test]
     public async Task Deserialize_DuplicateHeadersUsesLastValue()
     {
-        var router = CreateRouter();
-        var headers = new[]
+        HeaderRoutingDeserializer<string> router = CreateRouter();
+        Header[] headers = new[]
         {
             new Header("event-type", "created"u8.ToArray()),
             new Header("event-type", "deleted"u8.ToArray())
         };
 
-        var result = router.DeserializeWithHeaders("payload"u8.ToArray(), CreateContext(), headers);
+        string result = router.DeserializeWithHeaders("payload"u8.ToArray(), CreateContext(), headers);
 
         await Assert.That(result).IsEqualTo("deleted:payload");
     }
@@ -175,14 +175,14 @@ public sealed class HeaderRoutingDeserializerTests
     [Test]
     public async Task Deserialize_UnknownNewestDuplicateUsesFallback()
     {
-        var router = CreateRouter();
-        var headers = new[]
+        HeaderRoutingDeserializer<string> router = CreateRouter();
+        Header[] headers = new[]
         {
             new Header("event-type", "created"u8.ToArray()),
             new Header("event-type", "unknown"u8.ToArray())
         };
 
-        var result = router.DeserializeWithHeaders("payload"u8.ToArray(), CreateContext(), headers);
+        string result = router.DeserializeWithHeaders("payload"u8.ToArray(), CreateContext(), headers);
 
         await Assert.That(result).IsEqualTo("fallback:payload");
     }
@@ -191,11 +191,11 @@ public sealed class HeaderRoutingDeserializerTests
     public async Task Deserialize_ParsedNestedRoutingUsesPooledHeaderIndex()
     {
         var leaf = new HeaderPresenceDeserializer();
-        var route4 = CreateNestedRouter("route-4", "hit"u8.ToArray(), leaf);
-        var route3 = CreateNestedRouter("route-3", "next"u8.ToArray(), route4);
-        var route2 = CreateNestedRouter("route-2", "next"u8.ToArray(), route3);
-        var root = CreateNestedRouter("route-1", "next"u8.ToArray(), route2);
-        var plan = RecordHeaderRoutingPlan.Create(Serializers.String, root)!;
+        HeaderRoutingDeserializer<string> route4 = CreateNestedRouter("route-4", "hit"u8.ToArray(), leaf);
+        HeaderRoutingDeserializer<string> route3 = CreateNestedRouter("route-3", "next"u8.ToArray(), route4);
+        HeaderRoutingDeserializer<string> route2 = CreateNestedRouter("route-2", "next"u8.ToArray(), route3);
+        HeaderRoutingDeserializer<string> root = CreateNestedRouter("route-1", "next"u8.ToArray(), route2);
+        RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create(Serializers.String, root)!;
         var record = new Record
         {
             Value = "payload"u8.ToArray(),
@@ -213,13 +213,13 @@ public sealed class HeaderRoutingDeserializerTests
         record.Write(ref writer);
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var parsed = Record.Read(ref reader, plan);
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         context.Headers = Headers.Create("caller", "owned");
 
         string result;
         try
         {
-            var lookup = parsed.CreateHeaderRoutingLookup(plan);
+            RecordHeaderRoutingLookup lookup = parsed.CreateHeaderRoutingLookup(plan);
             result = RecordHeaderDeserializer.Deserialize(
                 root,
                 parsed.Value,
@@ -239,7 +239,7 @@ public sealed class HeaderRoutingDeserializerTests
     public async Task LazyRecordList_AttachingPlanAfterParsingBuildsCompletePooledHeaderIndex()
     {
         const int routeCount = 18;
-        var (plan, headers) = CreateNestedHeaderRoutingPlan(routeCount);
+        (RecordHeaderRoutingPlan plan, Header[] headers) = CreateNestedHeaderRoutingPlan(routeCount);
         var record = new Record
         {
             Value = "payload"u8.ToArray(),
@@ -253,11 +253,11 @@ public sealed class HeaderRoutingDeserializerTests
         records.EnsureAllParsed();
 
         records.ConfigureHeaderRouting(plan);
-        var parsed = records[0];
+        Record parsed = records[0];
         parsed.Headers![routeCount - 1] = default;
-        var lookup = parsed.CreateHeaderRoutingLookup(plan);
+        RecordHeaderRoutingLookup lookup = parsed.CreateHeaderRoutingLookup(plan);
 
-        var found = lookup.TryGetLast($"route-{routeCount - 1}", out var indexedHeader);
+        bool found = lookup.TryGetLast($"route-{routeCount - 1}", out Header indexedHeader);
 
         await Assert.That(found).IsTrue();
         await Assert.That(indexedHeader.Key).IsEqualTo($"route-{routeCount - 1}");
@@ -267,7 +267,7 @@ public sealed class HeaderRoutingDeserializerTests
     public async Task RecordBatch_AttachingPlanAfterPartialParsingBuildsCompletePooledHeaderIndex()
     {
         const int routeCount = 18;
-        var (plan, headers) = CreateNestedHeaderRoutingPlan(routeCount);
+        (RecordHeaderRoutingPlan plan, Header[] headers) = CreateNestedHeaderRoutingPlan(routeCount);
         var record = new Record
         {
             Value = "payload"u8.ToArray(),
@@ -279,7 +279,7 @@ public sealed class HeaderRoutingDeserializerTests
         source.Write(buffer);
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var batch = RecordBatch.Read(ref reader);
-        var slab = ArrayPool<Record>.Shared.Rent(3);
+        Record[] slab = ArrayPool<Record>.Shared.Rent(3);
         slab.AsSpan().Clear();
         try
         {
@@ -289,19 +289,19 @@ public sealed class HeaderRoutingDeserializerTests
                 _ = batch.Records[0];
 
                 batch.ConfigureHeaderRouting(plan);
-                var parsedBeforeAttach = batch.Records[0];
-                var parsedAfterAttach = batch.Records[1];
+                Record parsedBeforeAttach = batch.Records[0];
+                Record parsedAfterAttach = batch.Records[1];
                 parsedBeforeAttach.Headers![routeCount - 1] = default;
                 parsedAfterAttach.Headers![routeCount - 1] = default;
-                var lookupBeforeAttach = parsedBeforeAttach.CreateHeaderRoutingLookup(plan);
-                var lookupAfterAttach = parsedAfterAttach.CreateHeaderRoutingLookup(plan);
+                RecordHeaderRoutingLookup lookupBeforeAttach = parsedBeforeAttach.CreateHeaderRoutingLookup(plan);
+                RecordHeaderRoutingLookup lookupAfterAttach = parsedAfterAttach.CreateHeaderRoutingLookup(plan);
 
-                var foundBeforeAttach = lookupBeforeAttach.TryGetLast(
+                bool foundBeforeAttach = lookupBeforeAttach.TryGetLast(
                     $"route-{routeCount - 1}",
-                    out var indexedBeforeAttach);
-                var foundAfterAttach = lookupAfterAttach.TryGetLast(
+                    out Header indexedBeforeAttach);
+                bool foundAfterAttach = lookupAfterAttach.TryGetLast(
                     $"route-{routeCount - 1}",
-                    out var indexedAfterAttach);
+                    out Header indexedAfterAttach);
 
                 await Assert.That(foundBeforeAttach).IsTrue();
                 await Assert.That(indexedBeforeAttach.Key).IsEqualTo($"route-{routeCount - 1}");
@@ -342,8 +342,8 @@ public sealed class HeaderRoutingDeserializerTests
                 .Register("events", selected)
                 .Register("header-events", headerRouter)
                 .Freeze();
-        var plan = RecordHeaderRoutingPlan.Create(Serializers.String, root)!;
-        var value = schemaIdRouter ? Frame(42, "payload"u8.ToArray()) : "payload"u8.ToArray();
+        RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create(Serializers.String, root)!;
+        byte[] value = schemaIdRouter ? Frame(42, "payload"u8.ToArray()) : "payload"u8.ToArray();
         var record = new Record
         {
             Value = value,
@@ -355,13 +355,13 @@ public sealed class HeaderRoutingDeserializerTests
         record.Write(ref writer);
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var parsed = Record.Read(ref reader, plan);
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         context.Headers = Headers.Create("caller", "owned");
 
         string result;
         try
         {
-            var lookup = parsed.CreateHeaderRoutingLookup(plan);
+            RecordHeaderRoutingLookup lookup = parsed.CreateHeaderRoutingLookup(plan);
             result = RecordHeaderDeserializer.Deserialize(root, parsed.Value, context, in lookup);
         }
         finally
@@ -376,7 +376,7 @@ public sealed class HeaderRoutingDeserializerTests
     [Test]
     public async Task HeaderRoutingPlan_OuterRouterWithoutHeaderChildrenReturnsNull()
     {
-        var router = new TopicRoutingDeserializer<string>()
+        TopicRoutingDeserializer<string> router = new TopicRoutingDeserializer<string>()
             .Register("events", Serializers.String)
             .Freeze();
 
@@ -389,11 +389,11 @@ public sealed class HeaderRoutingDeserializerTests
     public async Task HeaderRoutingPlan_NestedPublicDecoratorMaterializesHeaders()
     {
         var decorated = new PublicHeaderDeserializerDecorator(new HeaderPresenceDeserializer());
-        var router = new TopicRoutingDeserializer<string>()
+        TopicRoutingDeserializer<string> router = new TopicRoutingDeserializer<string>()
             .Register("events", decorated)
             .Freeze();
-        var plan = RecordHeaderRoutingPlan.Create(Serializers.String, router)!;
-        var headers = new[] { new Header("event-type", "created"u8.ToArray()) };
+        RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create(Serializers.String, router)!;
+        Header[] headers = new[] { new Header("event-type", "created"u8.ToArray()) };
         var lookup = new RecordHeaderRoutingLookup(
             plan,
             headers,
@@ -402,7 +402,7 @@ public sealed class HeaderRoutingDeserializerTests
             secondIndex: 0,
             routedHeaderTailOffset: RecordHeaderRoutingPlan.FullyIndexedWithoutTail);
 
-        var result = RecordHeaderDeserializer.Deserialize(
+        string result = RecordHeaderDeserializer.Deserialize(
             router,
             "payload"u8.ToArray(),
             CreateContext(),
@@ -457,9 +457,9 @@ public sealed class HeaderRoutingDeserializerTests
     {
         IDeserializer<string> root = new HeaderPresenceDeserializer();
         var headers = new Header[routeCount];
-        for (var index = routeCount - 1; index >= 0; index--)
+        for (int index = routeCount - 1; index >= 0; index--)
         {
-            var headerName = $"route-{index}";
+            string headerName = $"route-{index}";
             root = CreateNestedRouter(headerName, "next"u8.ToArray(), root);
             headers[index] = new Header(headerName, "next"u8.ToArray());
         }
@@ -469,7 +469,7 @@ public sealed class HeaderRoutingDeserializerTests
 
     private static byte[] Frame(int schemaId, ReadOnlySpan<byte> payload)
     {
-        var frame = new byte[sizeof(byte) + sizeof(int) + payload.Length];
+        byte[] frame = new byte[sizeof(byte) + sizeof(int) + payload.Length];
         BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(1), schemaId);
         payload.CopyTo(frame.AsSpan(5));
         return frame;

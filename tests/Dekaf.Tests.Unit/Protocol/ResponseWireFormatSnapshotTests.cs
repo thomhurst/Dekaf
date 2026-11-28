@@ -30,18 +30,18 @@ public class ResponseWireFormatSnapshotTests
     [MethodDataSource(nameof(ResponseVersions))]
     public async Task DecodedResponse_MatchesGoldenSnapshot(string responseType, short version)
     {
-        var fixtureName = $"{responseType}.v{version}";
-        var bytes = ResponseFixtures[fixtureName];
-        var requestType = RequestTypesByResponse[responseType];
-        var type = GetRequestInterface(requestType)!.GetGenericArguments()[0];
-        var decoded = KafkaResponseDeserializer.Deserialize(requestType, bytes, version);
+        string fixtureName = $"{responseType}.v{version}";
+        byte[] bytes = ResponseFixtures[fixtureName];
+        Type requestType = RequestTypesByResponse[responseType];
+        Type type = GetRequestInterface(requestType)!.GetGenericArguments()[0];
+        DecodedResponse decoded = KafkaResponseDeserializer.Deserialize(requestType, bytes, version);
 
         try
         {
             await Assert.That(decoded.Consumed).IsEqualTo(bytes.Length);
 
-            var apiKey = GetStaticProperty<ApiKey>(type, "ApiKey");
-            var snapshot = $$"""
+            ApiKey apiKey = GetStaticProperty<ApiKey>(type, "ApiKey");
+            string snapshot = $$"""
                 Response: {{type.FullName}}
                 API key: {{apiKey}} ({{(short)apiKey}})
                 Version: {{version}}
@@ -71,12 +71,12 @@ public class ResponseWireFormatSnapshotTests
     [Test]
     public async Task Fixtures_CoverEveryConcreteResponseVersion()
     {
-        var responseTypes = typeof(IKafkaMessage).Assembly
+        Type[] responseTypes = typeof(IKafkaMessage).Assembly
             .GetTypes()
             .Where(static type => !type.IsAbstract && typeof(IKafkaResponse).IsAssignableFrom(type))
             .OrderBy(static type => type.FullName, StringComparer.Ordinal)
             .ToArray();
-        var expectedFixtures = responseTypes
+        string[] expectedFixtures = responseTypes
             .SelectMany(static type => SupportedVersions(type).Select(version => $"{type.Name}.v{version}"))
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -89,10 +89,10 @@ public class ResponseWireFormatSnapshotTests
     [Test]
     public async Task PopulatedFixtures_MatchDeterministicEncoder()
     {
-        var populatedFixtures = DeterministicResponseFixtureFactory.CreateAll();
-        foreach (var (fixtureName, expectedBytes) in populatedFixtures)
+        IReadOnlyDictionary<string, byte[]> populatedFixtures = DeterministicResponseFixtureFactory.CreateAll();
+        foreach ((string fixtureName, byte[] expectedBytes) in populatedFixtures)
         {
-            var actualBytes = ResponseFixtures[fixtureName];
+            byte[] actualBytes = ResponseFixtures[fixtureName];
             await Assert.That(actualBytes.AsSpan().SequenceEqual(expectedBytes))
                 .IsTrue()
                 .Because($"fixture {fixtureName} must match its deterministic encoder");
@@ -101,11 +101,11 @@ public class ResponseWireFormatSnapshotTests
 
     public static IEnumerable<(string ResponseType, short Version)> ResponseVersions()
     {
-        foreach (var responseType in RequestTypesByResponse.Keys.Order(StringComparer.Ordinal))
+        foreach (string responseType in RequestTypesByResponse.Keys.Order(StringComparer.Ordinal))
         {
-            var requestType = RequestTypesByResponse[responseType];
-            var type = GetRequestInterface(requestType)!.GetGenericArguments()[0];
-            foreach (var version in SupportedVersions(type))
+            Type requestType = RequestTypesByResponse[responseType];
+            Type type = GetRequestInterface(requestType)!.GetGenericArguments()[0];
+            foreach (short version in SupportedVersions(type))
             {
                 yield return (responseType, version);
             }
@@ -114,10 +114,10 @@ public class ResponseWireFormatSnapshotTests
 
     private static IEnumerable<short> SupportedVersions(Type responseType)
     {
-        var lowest = GetStaticProperty<short>(responseType, "LowestSupportedVersion");
-        var highest = GetStaticProperty<short>(responseType, "HighestSupportedVersion");
+        short lowest = GetStaticProperty<short>(responseType, "LowestSupportedVersion");
+        short highest = GetStaticProperty<short>(responseType, "HighestSupportedVersion");
 
-        for (var version = lowest; version <= highest; version++)
+        for (short version = lowest; version <= highest; version++)
         {
             yield return version;
         }
@@ -125,8 +125,8 @@ public class ResponseWireFormatSnapshotTests
 
     private static IReadOnlyDictionary<string, byte[]> LoadResponseFixtures()
     {
-        var assembly = typeof(ResponseWireFormatSnapshotTests).Assembly;
-        var resourcePrefix = $"{assembly.GetName().Name}{FixtureResourceSegment}";
+        Assembly assembly = typeof(ResponseWireFormatSnapshotTests).Assembly;
+        string resourcePrefix = $"{assembly.GetName().Name}{FixtureResourceSegment}";
 
         // These files are fixed inputs, never generated from the reader under test.
         return assembly.GetManifestResourceNames()
@@ -141,7 +141,7 @@ public class ResponseWireFormatSnapshotTests
 
     private static byte[] ReadResource(Assembly assembly, string resourceName)
     {
-        using var stream = assembly.GetManifestResourceStream(resourceName)
+        using Stream stream = assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException($"Could not open embedded response fixture {resourceName}.");
         using var memory = new MemoryStream();
         stream.CopyTo(memory);
@@ -164,16 +164,16 @@ public class ResponseWireFormatSnapshotTests
 
     private static void ReturnFetchRecords(FetchResponse response)
     {
-        foreach (var topic in response.Responses)
+        foreach (FetchResponseTopic topic in response.Responses)
         {
-            foreach (var partition in topic.Partitions)
+            foreach (FetchResponsePartition partition in topic.Partitions)
             {
                 if (partition.Records is not { } batches)
                 {
                     continue;
                 }
 
-                foreach (var batch in batches)
+                foreach (RecordBatch batch in batches)
                 {
                     batch.Dispose();
                 }
@@ -194,9 +194,9 @@ public class ResponseWireFormatSnapshotTests
 
         public static DecodedResponse Deserialize(Type requestType, byte[] bytes, short version)
         {
-            var requestInterface = GetRequestInterface(requestType)
+            Type requestInterface = GetRequestInterface(requestType)
                 ?? throw new InvalidOperationException($"{requestType.FullName} is not a Kafka request.");
-            var responseType = requestInterface.GetGenericArguments()[0];
+            Type responseType = requestInterface.GetGenericArguments()[0];
 
             try
             {
@@ -216,7 +216,7 @@ public class ResponseWireFormatSnapshotTests
             where TResponse : IKafkaResponse
         {
             var reader = new KafkaProtocolReader(bytes);
-            var response = KafkaMessageMetadata<TRequest, TResponse>.ReadResponse(ref reader, version);
+            TResponse response = KafkaMessageMetadata<TRequest, TResponse>.ReadResponse(ref reader, version);
             return new DecodedResponse(
                 response,
                 checked((int)reader.Consumed),
@@ -261,7 +261,7 @@ public class ResponseWireFormatSnapshotTests
                 return Convert.ToHexString(memory.Span);
             }
 
-            var type = value.GetType();
+            Type type = value.GetType();
             if (type.IsPrimitive || type.IsEnum || value is string or decimal or Guid or DateTime or DateTimeOffset or TimeSpan)
             {
                 return value;
@@ -369,7 +369,7 @@ public class ResponseWireFormatSnapshotTests
                 return normalized;
             }
 
-            var trackReference = !type.IsValueType;
+            bool trackReference = !type.IsValueType;
             if (trackReference && !ancestors.Add(value))
             {
                 return "<cycle>";
@@ -385,14 +385,14 @@ public class ResponseWireFormatSnapshotTests
                 }
 
                 var normalized = new SortedDictionary<string, object?>(StringComparer.Ordinal);
-                foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+                foreach (PropertyInfo property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
                              .Where(static property => property.CanRead && property.GetIndexParameters().Length == 0)
                              .OrderBy(static property => property.Name, StringComparer.Ordinal))
                 {
                     normalized[property.Name] = NormalizeValue(property.GetValue(value), ancestors);
                 }
 
-                foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public)
+                foreach (FieldInfo field in type.GetFields(BindingFlags.Instance | BindingFlags.Public)
                              .OrderBy(static field => field.Name, StringComparer.Ordinal))
                 {
                     normalized[field.Name] = NormalizeValue(field.GetValue(value), ancestors);

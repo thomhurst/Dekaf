@@ -28,8 +28,8 @@ public sealed partial class KafkaConnectionTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var server = CutTlsHandshakeAsync(listener, fault, cancellationToken);
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task server = CutTlsHandshakeAsync(listener, fault, cancellationToken);
         await using var connection = new KafkaConnection(
             IPAddress.Loopback.ToString(),
             port,
@@ -39,7 +39,7 @@ public sealed partial class KafkaConnectionTests
                 ConnectionTimeout = TimeSpan.FromSeconds(10)
             });
 
-        var exception = await Assert.ThrowsAsync<Exception>(
+        Exception? exception = await Assert.ThrowsAsync<Exception>(
             async () => await connection.ConnectAsync(cancellationToken));
         await server;
 
@@ -61,8 +61,8 @@ public sealed partial class KafkaConnectionTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var server = AnswerClientHelloWithPlaintextAsync(listener, cancellationToken);
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task server = AnswerClientHelloWithPlaintextAsync(listener, cancellationToken);
         await using var connection = new KafkaConnection(
             IPAddress.Loopback.ToString(),
             port,
@@ -72,7 +72,7 @@ public sealed partial class KafkaConnectionTests
                 ConnectionTimeout = TimeSpan.FromSeconds(10)
             });
 
-        var exception = await Assert.ThrowsAsync<Exception>(
+        Exception? exception = await Assert.ThrowsAsync<Exception>(
             async () => await connection.ConnectAsync(cancellationToken));
         await server;
 
@@ -91,17 +91,17 @@ public sealed partial class KafkaConnectionTests
         TcpListener listener,
         CancellationToken cancellationToken)
     {
-        using var client = await listener.AcceptTcpClientAsync(cancellationToken);
-        var stream = client.GetStream();
+        using TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken);
+        NetworkStream stream = client.GetStream();
 
-        var header = new byte[5];
+        byte[] header = new byte[5];
         await stream.ReadExactlyAsync(header, cancellationToken);
         if (header[0] != 0x16)
         {
             throw new InvalidOperationException($"Expected a TLS handshake record, got content type {header[0]}.");
         }
 
-        var body = new byte[System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(3))];
+        byte[] body = new byte[System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(3))];
         await stream.ReadExactlyAsync(body, cancellationToken);
 
         await stream.WriteAsync(
@@ -115,11 +115,11 @@ public sealed partial class KafkaConnectionTests
         TlsHandshakeFault fault,
         CancellationToken cancellationToken)
     {
-        using var client = await listener.AcceptTcpClientAsync(cancellationToken);
+        using TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken);
         if (fault != TlsHandshakeFault.CloseBeforeClientHello)
         {
             // Wait for the ClientHello so the cut lands inside the handshake.
-            var buffer = new byte[5];
+            byte[] buffer = new byte[5];
             _ = await client.GetStream().ReadAsync(buffer, cancellationToken);
         }
 

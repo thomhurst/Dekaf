@@ -18,8 +18,8 @@ public sealed partial class ConsumerRackAwarenessTests
     [Test]
     public async Task FetchRequest_WithClientRack_SendsRackId()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         string? capturedRackId = null;
 
         connection.SendAsync<FetchRequest, FetchResponse>(
@@ -35,8 +35,8 @@ public sealed partial class ConsumerRackAwarenessTests
         pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
 
         await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
 
@@ -46,8 +46,8 @@ public sealed partial class ConsumerRackAwarenessTests
     [Test]
     public async Task PreferredReadReplica_RoutesNextFetchToPreferredBroker()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
 
         connection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(),
@@ -58,28 +58,28 @@ public sealed partial class ConsumerRackAwarenessTests
         pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
         consumer.Assign(Partition);
 
-        var initialGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> initialGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(initialGroups).ContainsKey(1);
 
         await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
 
-        var preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(preferredGroups).ContainsKey(2);
         await Assert.That(preferredGroups).DoesNotContainKey(1);
 
-        var cachedPreferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> cachedPreferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(cachedPreferredGroups).IsSameReferenceAs(preferredGroups);
     }
 
     [Test]
     public async Task PreferredReadReplica_ExpiredCachedGroupingFallsBackToLeader()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
 
         connection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(),
@@ -90,17 +90,17 @@ public sealed partial class ConsumerRackAwarenessTests
         pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
         consumer.Assign(Partition);
 
         await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
-        var preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(preferredGroups).ContainsKey(2);
 
         ExpirePreferredReadReplicaAndCache(consumer, metadataManager);
 
-        var fallbackGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> fallbackGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(fallbackGroups).ContainsKey(1);
         await Assert.That(fallbackGroups).DoesNotContainKey(2);
         await Assert.That(fallbackGroups).IsNotSameReferenceAs(preferredGroups);
@@ -109,9 +109,9 @@ public sealed partial class ConsumerRackAwarenessTests
     [Test]
     public async Task PreferredReadReplica_FetchErrorFallsBackToLeader()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var leaderConnection = Substitute.For<IKafkaConnection>();
-        var preferredConnection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection leaderConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection preferredConnection = Substitute.For<IKafkaConnection>();
 
         leaderConnection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(),
@@ -132,17 +132,17 @@ public sealed partial class ConsumerRackAwarenessTests
         pool.GetConnectionByIndexAsync(2, 0, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(preferredConnection));
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
         consumer.Assign(Partition);
 
         await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
-        var preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(preferredGroups).ContainsKey(2);
 
         await InvokeFetchFromBrokerAsync(consumer, brokerId: 2, [Partition]);
 
-        var fallbackGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> fallbackGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(fallbackGroups).ContainsKey(1);
         await Assert.That(fallbackGroups).DoesNotContainKey(2);
     }
@@ -150,9 +150,9 @@ public sealed partial class ConsumerRackAwarenessTests
     [Test]
     public async Task PreferredReadReplica_BrokerFailureFallsBackToLeader()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var leaderConnection = Substitute.For<IKafkaConnection>();
-        var preferredConnection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection leaderConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection preferredConnection = Substitute.For<IKafkaConnection>();
 
         leaderConnection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(),
@@ -171,17 +171,17 @@ public sealed partial class ConsumerRackAwarenessTests
         pool.GetConnectionByIndexAsync(2, 0, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(preferredConnection));
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
         consumer.Assign(Partition);
 
         await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
-        var preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(preferredGroups).ContainsKey(2);
 
         await InvokeFetchFromBrokerWithErrorHandlingAsync(consumer, brokerId: 2, [Partition]);
 
-        var fallbackGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> fallbackGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(fallbackGroups).ContainsKey(1);
         await Assert.That(fallbackGroups).DoesNotContainKey(2);
     }
@@ -189,9 +189,9 @@ public sealed partial class ConsumerRackAwarenessTests
     [Test]
     public async Task PreferredReadReplica_TopLevelFetchErrorFallsBackToLeader()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var leaderConnection = Substitute.For<IKafkaConnection>();
-        var preferredConnection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection leaderConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection preferredConnection = Substitute.For<IKafkaConnection>();
 
         leaderConnection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(),
@@ -212,17 +212,17 @@ public sealed partial class ConsumerRackAwarenessTests
         pool.GetConnectionByIndexAsync(2, 0, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(preferredConnection));
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: "rack-a");
         consumer.Assign(Partition);
 
         await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
-        var preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> preferredGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(preferredGroups).ContainsKey(2);
 
         await InvokeFetchFromBrokerAsync(consumer, brokerId: 2, [Partition]);
 
-        var fallbackGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> fallbackGroups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(fallbackGroups).ContainsKey(1);
         await Assert.That(fallbackGroups).DoesNotContainKey(2);
     }
@@ -230,8 +230,8 @@ public sealed partial class ConsumerRackAwarenessTests
     [Test]
     public async Task PreferredReadReplica_WithoutClientRack_UsesLeader()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
 
         connection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(),
@@ -242,13 +242,13 @@ public sealed partial class ConsumerRackAwarenessTests
         pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, clientRack: null);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, clientRack: null);
         consumer.Assign(Partition);
 
         await InvokeFetchFromBrokerAsync(consumer, brokerId: 1, [Partition]);
 
-        var groups = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> groups = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(groups).ContainsKey(1);
         await Assert.That(groups).DoesNotContainKey(2);
     }
@@ -345,11 +345,11 @@ public sealed partial class ConsumerRackAwarenessTests
         int brokerId,
         List<TopicPartition> partitions)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("FetchFromBrokerAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("FetchFromBrokerAsync method not found");
 
-        var result = method.Invoke(
+        object? result = method.Invoke(
             consumer,
             [
                 brokerId,
@@ -362,7 +362,7 @@ public sealed partial class ConsumerRackAwarenessTests
             throw new InvalidOperationException("FetchFromBrokerAsync returned unexpected type");
         }
 
-        var pendingItems = await valueTask.ConfigureAwait(false);
+        List<PendingFetchData>? pendingItems = await valueTask.ConfigureAwait(false);
         DisposeAndReturn(pendingItems);
     }
 
@@ -371,11 +371,11 @@ public sealed partial class ConsumerRackAwarenessTests
         int brokerId,
         List<TopicPartition> partitions)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("FetchFromBrokerWithErrorHandlingAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("FetchFromBrokerWithErrorHandlingAsync method not found");
 
-        var result = method.Invoke(
+        object? result = method.Invoke(
             consumer,
             [
                 brokerId,
@@ -389,7 +389,7 @@ public sealed partial class ConsumerRackAwarenessTests
             throw new InvalidOperationException("FetchFromBrokerWithErrorHandlingAsync returned unexpected type");
         }
 
-        var pendingItems = await task.ConfigureAwait(false);
+        List<PendingFetchData>? pendingItems = await task.ConfigureAwait(false);
         DisposeAndReturn(pendingItems);
     }
 
@@ -402,7 +402,7 @@ public sealed partial class ConsumerRackAwarenessTests
 
         try
         {
-            foreach (var pending in pendingItems)
+            foreach (PendingFetchData pending in pendingItems)
             {
                 pending.Dispose();
             }
@@ -416,11 +416,11 @@ public sealed partial class ConsumerRackAwarenessTests
     private static async ValueTask<Dictionary<int, List<TopicPartition>>> InvokeGroupPartitionsByBrokerAsync(
         KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("GroupPartitionsByBrokerAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("GroupPartitionsByBrokerAsync method not found");
 
-        var result = method.Invoke(consumer, [CancellationToken.None]);
+        object? result = method.Invoke(consumer, [CancellationToken.None]);
         if (result is not ValueTask<Dictionary<int, List<TopicPartition>>> valueTask)
         {
             throw new InvalidOperationException("GroupPartitionsByBrokerAsync returned unexpected type");
@@ -433,8 +433,8 @@ public sealed partial class ConsumerRackAwarenessTests
         KafkaConsumer<string, string> consumer,
         MetadataManager metadataManager)
     {
-        var expiresAtTimestamp = Stopwatch.GetTimestamp() - 1;
-        var consumerType = typeof(KafkaConsumer<string, string>);
+        long expiresAtTimestamp = Stopwatch.GetTimestamp() - 1;
+        Type consumerType = typeof(KafkaConsumer<string, string>);
         ExpirePreferredReadReplica(consumer, metadataManager, consumerType, expiresAtTimestamp);
         ExpirePartitionBrokerCache(consumer, metadataManager, consumerType, expiresAtTimestamp);
     }
@@ -445,20 +445,20 @@ public sealed partial class ConsumerRackAwarenessTests
         Type consumerType,
         long expiresAtTimestamp)
     {
-        var preferredReadReplicasField = consumerType.GetField(
+        FieldInfo preferredReadReplicasField = consumerType.GetField(
                 "_preferredReadReplicas",
                 BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_preferredReadReplicas field not found");
 
-        var preferredReadReplicas = preferredReadReplicasField.GetValue(consumer)
+        object preferredReadReplicas = preferredReadReplicasField.GetValue(consumer)
             ?? throw new InvalidOperationException("_preferredReadReplicas field was null");
-        var stateType = preferredReadReplicas.GetType().GetGenericArguments()[1];
-        var expiredState = Activator.CreateInstance(
+        Type stateType = preferredReadReplicas.GetType().GetGenericArguments()[1];
+        object expiredState = Activator.CreateInstance(
                 stateType,
                 [2, metadataManager.Metadata.LastRefreshed, expiresAtTimestamp])
             ?? throw new InvalidOperationException("PreferredReadReplicaState could not be created");
 
-        var indexer = preferredReadReplicas.GetType().GetProperty("Item")
+        PropertyInfo indexer = preferredReadReplicas.GetType().GetProperty("Item")
             ?? throw new InvalidOperationException("_preferredReadReplicas indexer not found");
         indexer.SetValue(preferredReadReplicas, expiredState, [Partition]);
     }
@@ -469,17 +469,17 @@ public sealed partial class ConsumerRackAwarenessTests
         Type consumerType,
         long expiresAtTimestamp)
     {
-        var cacheField = consumerType.GetField(
+        FieldInfo cacheField = consumerType.GetField(
                 "_cachedPartitionsByBroker",
                 BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_cachedPartitionsByBroker field not found");
 
-        var cache = cacheField.GetValue(consumer)
+        object cache = cacheField.GetValue(consumer)
             ?? throw new InvalidOperationException("_cachedPartitionsByBroker field was null");
-        var cacheType = cache.GetType();
-        var partitionsByBroker = cacheType.GetProperty("PartitionsByBroker")?.GetValue(cache)
+        Type cacheType = cache.GetType();
+        object partitionsByBroker = cacheType.GetProperty("PartitionsByBroker")?.GetValue(cache)
             ?? throw new InvalidOperationException("PartitionsByBroker property not found");
-        var expiredCache = Activator.CreateInstance(
+        object expiredCache = Activator.CreateInstance(
                 cacheType,
                 [partitionsByBroker, expiresAtTimestamp, metadataManager.Metadata.LastRefreshed])
             ?? throw new InvalidOperationException("PartitionBrokerCacheEntry could not be created");
@@ -489,7 +489,7 @@ public sealed partial class ConsumerRackAwarenessTests
 
     private static int GetFetchBufferEpoch(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_fetchBufferEpoch",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchBufferEpoch field not found.");

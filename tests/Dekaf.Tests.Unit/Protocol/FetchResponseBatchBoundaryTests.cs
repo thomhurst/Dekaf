@@ -10,9 +10,9 @@ public sealed class FetchResponseBatchBoundaryTests
     [Test]
     public async Task RecordBatch_Read_HeaderStubs_DoNotCrossAvailableBoundary()
     {
-        for (var stubLength = 1; stubLength < RecordBatch.TotalBatchHeaderSize; stubLength++)
+        for (int stubLength = 1; stubLength < RecordBatch.TotalBatchHeaderSize; stubLength++)
         {
-            var (threw, consumed) = ReadHeaderStub(stubLength);
+            (bool threw, long consumed) = ReadHeaderStub(stubLength);
             await Assert.That(threw).IsTrue();
             await Assert.That(consumed).IsEqualTo(stubLength);
         }
@@ -21,9 +21,9 @@ public sealed class FetchResponseBatchBoundaryTests
     [Test]
     public async Task FetchResponse_Read_HeaderStub_PreservesNextPartitionAlignment()
     {
-        var firstBatch = CreateBatchBytes(baseOffset: 10, "first");
-        var secondBatch = CreateBatchBytes(baseOffset: 20, "second");
-        var firstPartitionRecords = new byte[firstBatch.Length + 60];
+        byte[] firstBatch = CreateBatchBytes(baseOffset: 10, "first");
+        byte[] secondBatch = CreateBatchBytes(baseOffset: 20, "second");
+        byte[] firstPartitionRecords = new byte[firstBatch.Length + 60];
         firstBatch.CopyTo(firstPartitionRecords, 0);
         firstBatch.AsSpan(0, 60).CopyTo(firstPartitionRecords.AsSpan(firstBatch.Length));
 
@@ -47,7 +47,7 @@ public sealed class FetchResponseBatchBoundaryTests
         int firstBatchCount;
         int secondBatchCount;
         long secondBaseOffset;
-        var consumed = reader.Consumed;
+        long consumed = reader.Consumed;
         try
         {
             partitionCount = response.Responses[0].Partitions.Count;
@@ -93,8 +93,8 @@ public sealed class FetchResponseBatchBoundaryTests
 
     private static (bool Threw, long Consumed) ReadHeaderStub(int stubLength)
     {
-        var batchBytes = CreateBatchBytes(baseOffset: 0, "first");
-        var combined = new byte[batchBytes.Length + RecordBatch.TotalBatchHeaderSize];
+        byte[] batchBytes = CreateBatchBytes(baseOffset: 0, "first");
+        byte[] combined = new byte[batchBytes.Length + RecordBatch.TotalBatchHeaderSize];
         batchBytes.AsSpan(0, stubLength).CopyTo(combined);
         combined.AsSpan(stubLength).Fill(0xFF);
         var reader = new KafkaProtocolReader(combined);
@@ -126,16 +126,16 @@ public sealed class FetchResponseBatchBoundaryTests
 
     private static void ReturnRecords(FetchResponse response)
     {
-        foreach (var topic in response.Responses)
+        foreach (FetchResponseTopic topic in response.Responses)
         {
-            foreach (var partition in topic.Partitions)
+            foreach (FetchResponsePartition partition in topic.Partitions)
             {
                 if (partition.Records is not List<RecordBatch> batches)
                 {
                     continue;
                 }
 
-                foreach (var batch in batches)
+                foreach (RecordBatch batch in batches)
                 {
                     batch.Dispose();
                 }

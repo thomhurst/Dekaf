@@ -40,11 +40,11 @@ public sealed class ClientQuotaMessageTests
         request.Write(ref writer, version: 0);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var componentCount = reader.ReadInt32();
-        var entityType = reader.ReadString();
-        var matchType = reader.ReadInt8();
-        var match = reader.ReadString();
-        var strict = reader.ReadBoolean();
+        int componentCount = reader.ReadInt32();
+        string? entityType = reader.ReadString();
+        sbyte matchType = reader.ReadInt8();
+        string? match = reader.ReadString();
+        bool strict = reader.ReadBoolean();
 
         await Assert.That(componentCount).IsEqualTo(1);
         await Assert.That(entityType).IsEqualTo("user");
@@ -75,12 +75,12 @@ public sealed class ClientQuotaMessageTests
         request.Write(ref writer, version: 1);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var componentCount = reader.ReadUnsignedVarInt() - 1;
-        var entityType = reader.ReadCompactString();
-        var matchType = reader.ReadInt8();
-        var match = reader.ReadCompactString();
+        int componentCount = reader.ReadUnsignedVarInt() - 1;
+        string? entityType = reader.ReadCompactString();
+        sbyte matchType = reader.ReadInt8();
+        string? match = reader.ReadCompactString();
         reader.SkipTaggedFields();
-        var strict = reader.ReadBoolean();
+        bool strict = reader.ReadBoolean();
         reader.SkipTaggedFields();
 
         await Assert.That(componentCount).IsEqualTo(1);
@@ -93,7 +93,7 @@ public sealed class ClientQuotaMessageTests
     [Test]
     public async Task DescribeClientQuotasResponse_V0_Legacy_CanBeParsed()
     {
-        var data = BuildDescribeResponse(version: 0);
+        byte[] data = BuildDescribeResponse(version: 0);
         var reader = new KafkaProtocolReader(data);
 
         var response = (DescribeClientQuotasResponse)DescribeClientQuotasResponse.Read(ref reader, version: 0);
@@ -114,7 +114,7 @@ public sealed class ClientQuotaMessageTests
     [Test]
     public async Task DescribeClientQuotasResponse_V1_Flexible_CanBeParsed()
     {
-        var data = BuildDescribeResponse(version: 1);
+        byte[] data = BuildDescribeResponse(version: 1);
         var reader = new KafkaProtocolReader(data);
 
         var response = (DescribeClientQuotasResponse)DescribeClientQuotasResponse.Read(ref reader, version: 1);
@@ -128,7 +128,7 @@ public sealed class ClientQuotaMessageTests
     [Test]
     public async Task DescribeClientQuotasResponse_NullEntries_CanBeParsed()
     {
-        var data = BuildDescribeResponse(version: 0, entriesNull: true);
+        byte[] data = BuildDescribeResponse(version: 0, entriesNull: true);
         var reader = new KafkaProtocolReader(data);
 
         var response = (DescribeClientQuotasResponse)DescribeClientQuotasResponse.Read(ref reader, version: 0);
@@ -153,20 +153,20 @@ public sealed class ClientQuotaMessageTests
     {
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        var request = CreateAlterRequest(validateOnly: true);
+        AlterClientQuotasRequest request = CreateAlterRequest(validateOnly: true);
 
         request.Write(ref writer, version: 0);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var entryCount = reader.ReadInt32();
-        var entityCount = reader.ReadInt32();
-        var entityType = reader.ReadString();
-        var entityName = reader.ReadString();
-        var opCount = reader.ReadInt32();
-        var key = reader.ReadString();
-        var value = reader.ReadFloat64();
-        var remove = reader.ReadBoolean();
-        var validateOnly = reader.ReadBoolean();
+        int entryCount = reader.ReadInt32();
+        int entityCount = reader.ReadInt32();
+        string? entityType = reader.ReadString();
+        string? entityName = reader.ReadString();
+        int opCount = reader.ReadInt32();
+        string? key = reader.ReadString();
+        double value = reader.ReadFloat64();
+        bool remove = reader.ReadBoolean();
+        bool validateOnly = reader.ReadBoolean();
 
         await Assert.That(entryCount).IsEqualTo(1);
         await Assert.That(entityCount).IsEqualTo(1);
@@ -184,23 +184,23 @@ public sealed class ClientQuotaMessageTests
     {
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        var request = CreateAlterRequest(validateOnly: false);
+        AlterClientQuotasRequest request = CreateAlterRequest(validateOnly: false);
 
         request.Write(ref writer, version: 1);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var entryCount = reader.ReadUnsignedVarInt() - 1;
-        var entityCount = reader.ReadUnsignedVarInt() - 1;
-        var entityType = reader.ReadCompactString();
-        var entityName = reader.ReadCompactString();
+        int entryCount = reader.ReadUnsignedVarInt() - 1;
+        int entityCount = reader.ReadUnsignedVarInt() - 1;
+        string? entityType = reader.ReadCompactString();
+        string? entityName = reader.ReadCompactString();
         reader.SkipTaggedFields();
-        var opCount = reader.ReadUnsignedVarInt() - 1;
-        var key = reader.ReadCompactString();
-        var value = reader.ReadFloat64();
-        var remove = reader.ReadBoolean();
+        int opCount = reader.ReadUnsignedVarInt() - 1;
+        string? key = reader.ReadCompactString();
+        double value = reader.ReadFloat64();
+        bool remove = reader.ReadBoolean();
         reader.SkipTaggedFields();
         reader.SkipTaggedFields();
-        var validateOnly = reader.ReadBoolean();
+        bool validateOnly = reader.ReadBoolean();
         reader.SkipTaggedFields();
 
         await Assert.That(entryCount).IsEqualTo(1);
@@ -217,7 +217,7 @@ public sealed class ClientQuotaMessageTests
     [Test]
     public async Task AlterClientQuotasResponse_V0_Legacy_CanBeParsed()
     {
-        var data = BuildAlterResponse(version: 0);
+        byte[] data = BuildAlterResponse(version: 0);
         var reader = new KafkaProtocolReader(data);
 
         var response = (AlterClientQuotasResponse)AlterClientQuotasResponse.Read(ref reader, version: 0);
@@ -233,7 +233,7 @@ public sealed class ClientQuotaMessageTests
     [Test]
     public async Task AlterClientQuotasResponse_V1_Flexible_CanBeParsed()
     {
-        var data = BuildAlterResponse(version: 1);
+        byte[] data = BuildAlterResponse(version: 1);
         var reader = new KafkaProtocolReader(data);
 
         var response = (AlterClientQuotasResponse)AlterClientQuotasResponse.Read(ref reader, version: 1);
@@ -275,7 +275,7 @@ public sealed class ClientQuotaMessageTests
 
     private static byte[] BuildDescribeResponse(short version, bool entriesNull = false)
     {
-        var flexible = version >= 1;
+        bool flexible = version >= 1;
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
 
@@ -310,7 +310,7 @@ public sealed class ClientQuotaMessageTests
 
     private static byte[] BuildAlterResponse(short version)
     {
-        var flexible = version >= 1;
+        bool flexible = version >= 1;
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
 

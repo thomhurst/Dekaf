@@ -14,7 +14,7 @@ public class KafkaConsumerBudgetTests
     [Test]
     public async Task KafkaConsumer_ImplementsIBudgetedInstance()
     {
-        var type = typeof(KafkaConsumer<,>).MakeGenericType(typeof(string), typeof(string));
+        Type type = typeof(KafkaConsumer<,>).MakeGenericType(typeof(string), typeof(string));
         await Assert.That(typeof(IBudgetedInstance).IsAssignableFrom(type)).IsTrue();
     }
 
@@ -28,12 +28,12 @@ public class KafkaConsumerBudgetTests
         DekafMemoryBudget.ResetForTesting();
         DekafMemoryBudget.SetBudget(TestBudget);
 
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test")
             .Build();
 
-        var limit = ((KafkaConsumer<string, string>)consumer).CurrentQueuedMaxBytes;
+        ulong limit = ((KafkaConsumer<string, string>)consumer).CurrentQueuedMaxBytes;
         await Assert.That(limit).IsEqualTo(TestBudget);
 
         DekafMemoryBudget.ResetForTesting();
@@ -47,13 +47,13 @@ public class KafkaConsumerBudgetTests
         // Consumer share = 96 MiB (no divisor).
         DekafMemoryBudget.SetBudget(384UL * 1024 * 1024);
 
-        await using var p = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> p = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092").Build();
-        await using var c = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> c = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("test").Build();
 
-        var pLimit = ((KafkaProducer<string, string>)p).RecordAccumulator.MaxBufferMemory;
-        var cLimit = ((KafkaConsumer<string, string>)c).CurrentQueuedMaxBytes;
+        ulong pLimit = ((KafkaProducer<string, string>)p).RecordAccumulator.MaxBufferMemory;
+        ulong cLimit = ((KafkaConsumer<string, string>)c).CurrentQueuedMaxBytes;
 
         await Assert.That(pLimit).IsEqualTo(48UL * 1024 * 1024);
         await Assert.That(cLimit).IsEqualTo(96UL * 1024 * 1024);
@@ -67,17 +67,17 @@ public class KafkaConsumerBudgetTests
         DekafMemoryBudget.ResetForTesting();
         DekafMemoryBudget.SetBudget(TestBudget);
 
-        await using var c1 = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> c1 = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("t1").Build();
-        var c2 = Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> c2 = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("t2").Build();
 
-        var splitLimit = ((KafkaConsumer<string, string>)c1).CurrentQueuedMaxBytes;
+        ulong splitLimit = ((KafkaConsumer<string, string>)c1).CurrentQueuedMaxBytes;
         await Assert.That(splitLimit).IsEqualTo(TestBudget / 2);
 
         await c2.DisposeAsync();
 
-        var grownLimit = ((KafkaConsumer<string, string>)c1).CurrentQueuedMaxBytes;
+        ulong grownLimit = ((KafkaConsumer<string, string>)c1).CurrentQueuedMaxBytes;
         await Assert.That(grownLimit).IsEqualTo(TestBudget);
 
         DekafMemoryBudget.ResetForTesting();
@@ -91,7 +91,7 @@ public class KafkaConsumerBudgetTests
 
         try
         {
-            var act = () => Kafka.CreateConsumer<string, string>()
+            Func<IKafkaConsumer<string, string>> act = () => Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers("localhost:9092")
                 .SubscribeToPattern("orders-.*")
                 .Build();
@@ -100,12 +100,12 @@ public class KafkaConsumerBudgetTests
                 .Throws<InvalidOperationException>()
                 .WithMessageContaining("WithGroupId");
 
-            await using var consumer = Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers("localhost:9092")
                 .WithGroupId("test")
                 .Build();
 
-            var limit = ((KafkaConsumer<string, string>)consumer).CurrentQueuedMaxBytes;
+            ulong limit = ((KafkaConsumer<string, string>)consumer).CurrentQueuedMaxBytes;
             await Assert.That(limit).IsEqualTo(TestBudget);
         }
         finally

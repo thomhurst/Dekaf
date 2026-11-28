@@ -57,7 +57,7 @@ internal sealed class ManualTimeProvider : TimeProvider
     {
         lock (_gate)
         {
-            for (var index = 0; index < _timers.Count; index++)
+            for (int index = 0; index < _timers.Count; index++)
             {
                 if (_timers[index].Due != long.MaxValue && _timers[index].Due - _ticks == dueIn.Ticks)
                 {
@@ -75,9 +75,9 @@ internal sealed class ManualTimeProvider : TimeProvider
         lock (_gate)
         {
             Interlocked.Add(ref _ticks, elapsed.Ticks);
-            for (var index = 0; index < _timers.Count; index++)
+            for (int index = 0; index < _timers.Count; index++)
             {
-                var timer = _timers[index];
+                ManualTimer timer = _timers[index];
                 if (timer.Due > _ticks)
                 {
                     continue;
@@ -88,7 +88,7 @@ internal sealed class ManualTimeProvider : TimeProvider
             }
         }
 
-        foreach (var timer in due)
+        foreach (ManualTimer timer in due)
         {
             timer.Invoke();
         }

@@ -9,10 +9,10 @@ public class AvroSchemaLogicalComparerTests
     [Test]
     public async Task SharedAndDuplicatedNamedSchemas_HaveEqualHashes()
     {
-        var sharedChild = CreateChildSchema();
-        var shared = CreateRootSchema(sharedChild, sharedChild);
-        var duplicated = CreateRootSchema(CreateChildSchema(), CreateChildSchema());
-        var comparer = AvroSchemaLogicalComparer.Instance;
+        RecordSchema sharedChild = CreateChildSchema();
+        RecordSchema shared = CreateRootSchema(sharedChild, sharedChild);
+        RecordSchema duplicated = CreateRootSchema(CreateChildSchema(), CreateChildSchema());
+        AvroSchemaLogicalComparer comparer = AvroSchemaLogicalComparer.Instance;
 
         await Assert.That(comparer.Equals(shared, duplicated)).IsTrue();
         await Assert.That(comparer.GetHashCode(shared)).IsEqualTo(comparer.GetHashCode(duplicated));
@@ -32,7 +32,7 @@ public class AvroSchemaLogicalComparerTests
             "{\"type\":\"bytes\",\"logicalType\":\"decimal\",\"precision\":8,\"scale\":2}");
         var scaleThree = AvroSchema.Parse(
             "{\"type\":\"bytes\",\"logicalType\":\"decimal\",\"precision\":8,\"scale\":3}");
-        var comparer = AvroSchemaLogicalComparer.Instance;
+        AvroSchemaLogicalComparer comparer = AvroSchemaLogicalComparer.Instance;
 
         await Assert.That(comparer.Equals(scaleTwo, scaleThree)).IsFalse();
 
@@ -51,7 +51,7 @@ public class AvroSchemaLogicalComparerTests
             """{"type":"record","name":"Ordered","fields":[{"name":"value","type":"int","order":"ascending"}]}""");
         var descending = AvroSchema.Parse(
             """{"type":"record","name":"Ordered","fields":[{"name":"value","type":"int","order":"descending"}]}""");
-        var comparer = AvroSchemaLogicalComparer.Instance;
+        AvroSchemaLogicalComparer comparer = AvroSchemaLogicalComparer.Instance;
 
         await Assert.That(comparer.Equals(ascending, descending)).IsFalse();
         await Assert.That(comparer.GetHashCode(ascending)).IsNotEqualTo(comparer.GetHashCode(descending));

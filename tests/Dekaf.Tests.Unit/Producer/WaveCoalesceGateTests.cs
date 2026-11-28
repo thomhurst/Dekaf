@@ -17,7 +17,7 @@ public class WaveCoalesceGateTests
     {
         var gate = new WaveCoalesceGate();
 
-        for (var i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold - 1; i++)
+        for (int i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold - 1; i++)
         {
             gate.OnSpinCompleted(coalescedAdditionalBatch: false, nowTicks: 0);
         }
@@ -30,7 +30,7 @@ public class WaveCoalesceGateTests
     {
         var gate = new WaveCoalesceGate();
 
-        for (var i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold; i++)
+        for (int i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold; i++)
         {
             gate.OnSpinCompleted(coalescedAdditionalBatch: false, nowTicks: 0);
         }
@@ -42,7 +42,7 @@ public class WaveCoalesceGateTests
     public async Task SuccessfulSpin_ResetsFruitlessCount()
     {
         var gate = new WaveCoalesceGate();
-        for (var i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold - 1; i++)
+        for (int i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold - 1; i++)
         {
             gate.OnSpinCompleted(coalescedAdditionalBatch: false, nowTicks: 0);
         }
@@ -57,7 +57,7 @@ public class WaveCoalesceGateTests
     public async Task SuppressedGate_ReopensForProbe_AfterReprobeTimeInterval()
     {
         var gate = new WaveCoalesceGate();
-        for (var i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold; i++)
+        for (int i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold; i++)
         {
             gate.OnSpinCompleted(coalescedAdditionalBatch: false, nowTicks: 0);
         }
@@ -71,12 +71,12 @@ public class WaveCoalesceGateTests
     public async Task FruitlessProbe_ResuppressesUntilAnotherTimeIntervalPasses()
     {
         var gate = new WaveCoalesceGate();
-        for (var i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold; i++)
+        for (int i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold; i++)
         {
             gate.OnSpinCompleted(coalescedAdditionalBatch: false, nowTicks: 0);
         }
 
-        var firstProbeAt = WaveCoalesceGate.SuppressedReprobeIntervalTicks;
+        long firstProbeAt = WaveCoalesceGate.SuppressedReprobeIntervalTicks;
 
         gate.OnSpinCompleted(coalescedAdditionalBatch: false, nowTicks: firstProbeAt);
 
@@ -91,7 +91,7 @@ public class WaveCoalesceGateTests
     public async Task SuccessfulProbe_ReopensGateFully()
     {
         var gate = new WaveCoalesceGate();
-        for (var i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold; i++)
+        for (int i = 0; i < WaveCoalesceGate.FruitlessSpinSuppressThreshold; i++)
         {
             gate.OnSpinCompleted(coalescedAdditionalBatch: false, nowTicks: 0);
         }

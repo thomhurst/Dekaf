@@ -378,11 +378,11 @@ public sealed class ShareGroupDescribeMessageTests
         var response = (ShareGroupDescribeResponse)ShareGroupDescribeResponse.Read(ref reader, version: 1);
 
         await Assert.That(response.Groups.Count).IsEqualTo(1);
-        var group = response.Groups[0];
+        ShareGroupDescribeGroup group = response.Groups[0];
         await Assert.That(group.AssignorName).IsEqualTo("server-side");
         await Assert.That(group.Members.Count).IsEqualTo(1);
 
-        var member = group.Members[0];
+        ShareGroupDescribeMember member = group.Members[0];
         await Assert.That(member.MemberId).IsEqualTo("member-1");
         await Assert.That(member.RackId).IsNull();
         await Assert.That(member.MemberEpoch).IsEqualTo(1);
@@ -433,7 +433,7 @@ public sealed class ShareGroupDescribeMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ShareGroupDescribeResponse)ShareGroupDescribeResponse.Read(ref reader, version: 1);
 
-        var member = response.Groups[0].Members[0];
+        ShareGroupDescribeMember member = response.Groups[0].Members[0];
         await Assert.That(member.Assignment.TopicPartitions.Count).IsEqualTo(0);
         await Assert.That(member.SubscribedTopicNames.Count).IsEqualTo(0);
     }

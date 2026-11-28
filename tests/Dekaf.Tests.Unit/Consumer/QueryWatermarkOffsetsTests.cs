@@ -21,7 +21,7 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryWatermarkOffsetsAsync_UsesCoordinationConnectionAndStartsRequestsConcurrently()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
@@ -48,8 +48,8 @@ public sealed class QueryWatermarkOffsetsTests
 
         connection.SendHandler = request =>
         {
-            var timestamp = request.Topics[0].Partitions[0].Timestamp;
-            var currentLeaderEpoch = request.Topics[0].Partitions[0].CurrentLeaderEpoch;
+            long timestamp = request.Topics[0].Partitions[0].Timestamp;
+            int currentLeaderEpoch = request.Topics[0].Partitions[0].CurrentLeaderEpoch;
 
             if (currentLeaderEpoch != 3)
             {
@@ -72,7 +72,7 @@ public sealed class QueryWatermarkOffsetsTests
             return new ValueTask<ListOffsetsResponse>(CreateListOffsetsResponseAsync(timestamp, releaseResponses.Task));
         };
 
-        var queryTask = consumer.QueryWatermarkOffsetsAsync(new TopicPartition(Topic, Partition), CancellationToken.None).AsTask();
+        Task<WatermarkOffsets> queryTask = consumer.QueryWatermarkOffsetsAsync(new TopicPartition(Topic, Partition), CancellationToken.None).AsTask();
 
         await earliestStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
         await Assert.That(connection.LeaseAcquisitionCount).IsEqualTo(1);
@@ -89,7 +89,7 @@ public sealed class QueryWatermarkOffsetsTests
         }
 
         releaseResponses.SetResult();
-        var watermarks = await queryTask.WaitAsync(TimeSpan.FromSeconds(1));
+        WatermarkOffsets watermarks = await queryTask.WaitAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(watermarks.Low).IsEqualTo(10);
         await Assert.That(watermarks.High).IsEqualTo(42);
@@ -103,13 +103,13 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryCurrentLagAsync_RefreshesEndOffsetAndUsesLatestPosition()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var latestOffset = 42L;
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        long latestOffset = 42L;
         var connection = new LeaseTrackingConnection();
         connection.SendHandler = request =>
         {
-            var timestamp = request.Topics[0].Partitions[0].Timestamp;
-            var offset = timestamp == LatestOffsetTimestamp
+            long timestamp = request.Topics[0].Partitions[0].Timestamp;
+            long? offset = timestamp == LatestOffsetTimestamp
                 ? Volatile.Read(ref latestOffset)
                 : (long?)null;
             return ValueTask.FromResult(CreateListOffsetsResponse(request, offset));
@@ -137,7 +137,7 @@ public sealed class QueryWatermarkOffsetsTests
         SetInitialized(consumer);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, Partition, 32)]);
 
-        var lag = await consumer.QueryCurrentLagAsync(new TopicPartition(Topic, Partition));
+        long? lag = await consumer.QueryCurrentLagAsync(new TopicPartition(Topic, Partition));
 
         await Assert.That(lag).IsEqualTo(10);
         await Assert.That(consumer.GetCurrentLag(new TopicPartition(Topic, Partition))).IsEqualTo(10);
@@ -145,7 +145,7 @@ public sealed class QueryWatermarkOffsetsTests
         await Assert.That(connection.LeaseAcquisitionCount).IsEqualTo(1);
         await Assert.That(connection.SendCount).IsEqualTo(1);
 
-        var watermarks = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(Topic, Partition));
+        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(Topic, Partition));
         await Assert.That(watermarks).IsEqualTo(new WatermarkOffsets(10, 42));
         await Assert.That(connection.SendCount).IsEqualTo(3);
 
@@ -160,7 +160,7 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryCurrentLagAsync_RetryPublishesNewerOffset()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
@@ -186,12 +186,12 @@ public sealed class QueryWatermarkOffsetsTests
         var partition = new TopicPartition(Topic, Partition);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, Partition, 32)]);
 
-        var requestCount = 0;
+        int requestCount = 0;
         connection.SendHandler = request =>
         {
             if (Interlocked.Increment(ref requestCount) == 1)
             {
-                var interveningSequence = AdvanceWatermarkUpdateSequence(consumer);
+                long interveningSequence = AdvanceWatermarkUpdateSequence(consumer);
                 UpdateCachedLagEndOffset(consumer, partition, 100, interveningSequence);
                 return ValueTask.FromResult(CreateListOffsetsResponse(
                     request,
@@ -213,20 +213,20 @@ public sealed class QueryWatermarkOffsetsTests
         var firstLeaseRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirstLease = new TaskCompletionSource<IKafkaConnection>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var connectionPool = CreateDelayedFirstLeasePool(
+        IConnectionPool connectionPool = CreateDelayedFirstLeasePool(
             connection,
             firstLeaseRequested,
             releaseFirstLease);
-        await using var consumer = CreateConsumer(connectionPool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(connectionPool);
         var partition = new TopicPartition(Topic, Partition);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, Partition, 32)]);
 
-        var requestCount = 0;
+        int requestCount = 0;
         connection.SendHandler = request => ValueTask.FromResult(CreateListOffsetsResponse(
             request,
             offset: Interlocked.Increment(ref requestCount) == 1 ? 100 : 110));
 
-        var delayedQuery = consumer.QueryCurrentLagAsync(partition).AsTask();
+        Task<long?> delayedQuery = consumer.QueryCurrentLagAsync(partition).AsTask();
         await firstLeaseRequested.Task.WaitAsync(TimeSpan.FromSeconds(1));
         try
         {
@@ -248,25 +248,25 @@ public sealed class QueryWatermarkOffsetsTests
         var firstLeaseRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirstLease = new TaskCompletionSource<IKafkaConnection>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var connectionPool = CreateDelayedFirstLeasePool(
+        IConnectionPool connectionPool = CreateDelayedFirstLeasePool(
             connection,
             firstLeaseRequested,
             releaseFirstLease);
-        await using var consumer = CreateConsumer(connectionPool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(connectionPool);
         var partition = new TopicPartition(Topic, Partition);
 
-        var requestCount = 0;
+        int requestCount = 0;
         connection.SendHandler = request =>
         {
-            var requestNumber = Interlocked.Increment(ref requestCount);
-            var timestamp = request.Topics[0].Partitions[0].Timestamp;
-            var offset = requestNumber <= 2
+            int requestNumber = Interlocked.Increment(ref requestCount);
+            long timestamp = request.Topics[0].Partitions[0].Timestamp;
+            int offset = requestNumber <= 2
                 ? timestamp == EarliestOffsetTimestamp ? 10 : 100
                 : timestamp == EarliestOffsetTimestamp ? 20 : 110;
             return ValueTask.FromResult(CreateListOffsetsResponse(request, offset));
         };
 
-        var delayedQuery = consumer.QueryWatermarkOffsetsAsync(partition).AsTask();
+        Task<WatermarkOffsets> delayedQuery = consumer.QueryWatermarkOffsetsAsync(partition).AsTask();
         await firstLeaseRequested.Task.WaitAsync(TimeSpan.FromSeconds(1));
         try
         {
@@ -287,7 +287,7 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryWatermarkOffsetsAsync_RecreatedUnassignedTopicReplacesRetainedOffsets()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
@@ -309,11 +309,11 @@ public sealed class QueryWatermarkOffsetsTests
             metadataManager);
         SetInitialized(consumer);
         var partition = new TopicPartition(Topic, Partition);
-        var recreated = false;
+        bool recreated = false;
         connection.SendHandler = request =>
         {
-            var timestamp = request.Topics[0].Partitions[0].Timestamp;
-            var offset = recreated
+            long timestamp = request.Topics[0].Partitions[0].Timestamp;
+            int offset = recreated
                 ? timestamp == EarliestOffsetTimestamp ? 0 : 5
                 : timestamp == EarliestOffsetTimestamp ? 10 : 100;
             return ValueTask.FromResult(CreateListOffsetsResponse(request, offset));
@@ -332,7 +332,7 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryWatermarkOffsetsAsync_OldTopicResponseCannotReplaceRecreatedTopic()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
@@ -356,11 +356,11 @@ public sealed class QueryWatermarkOffsetsTests
         var partition = new TopicPartition(Topic, Partition);
         var oldRequestsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOldResponses = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var requestCount = 0;
+        int requestCount = 0;
         connection.SendHandler = async request =>
         {
-            var requestNumber = Interlocked.Increment(ref requestCount);
-            var timestamp = request.Topics[0].Partitions[0].Timestamp;
+            int requestNumber = Interlocked.Increment(ref requestCount);
+            long timestamp = request.Topics[0].Partitions[0].Timestamp;
             if (requestNumber <= 2)
             {
                 if (requestNumber == 2)
@@ -379,7 +379,7 @@ public sealed class QueryWatermarkOffsetsTests
                 timestamp == EarliestOffsetTimestamp ? 0 : 5);
         };
 
-        var oldQuery = consumer.QueryWatermarkOffsetsAsync(partition).AsTask();
+        Task<WatermarkOffsets> oldQuery = consumer.QueryWatermarkOffsetsAsync(partition).AsTask();
         await oldRequestsStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
         try
         {
@@ -401,25 +401,25 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryWatermarkOffsetsAsync_ConcurrentPublishDuringFirstDispatchPublishesQueryResult()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
-        await using var consumer = CreateConsumer(connectionPool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(connectionPool);
         var partition = new TopicPartition(Topic, Partition);
-        var publishedDuringDispatch = false;
+        bool publishedDuringDispatch = false;
 
         connection.SendHandler = request =>
         {
-            var timestamp = request.Topics[0].Partitions[0].Timestamp;
+            long timestamp = request.Topics[0].Partitions[0].Timestamp;
             if (timestamp == EarliestOffsetTimestamp && !publishedDuringDispatch)
             {
                 publishedDuringDispatch = true;
-                var competingSequence = AdvanceWatermarkUpdateSequence(consumer);
+                long competingSequence = AdvanceWatermarkUpdateSequence(consumer);
                 UpdateQueriedCachedWatermarks(consumer, partition, 1, 50, competingSequence);
             }
 
-            var offset = timestamp == EarliestOffsetTimestamp ? 10 : 100;
+            int offset = timestamp == EarliestOffsetTimestamp ? 10 : 100;
             return ValueTask.FromResult(CreateListOffsetsResponse(request, offset));
         };
 
@@ -432,11 +432,11 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryWatermarkOffsetsAsync_LaterWritePublishesNewerSnapshot()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
-        await using var consumer = CreateConsumer(connectionPool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(connectionPool);
         var partition = new TopicPartition(Topic, Partition);
         var firstLatestReachedWrite = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -461,7 +461,7 @@ public sealed class QueryWatermarkOffsetsTests
                 ? 10
                 : ReferenceEquals(request, delayedLatestRequest) ? 110 : 100));
 
-        var firstQuery = consumer.QueryWatermarkOffsetsAsync(partition).AsTask();
+        Task<WatermarkOffsets> firstQuery = consumer.QueryWatermarkOffsetsAsync(partition).AsTask();
         await firstLatestReachedWrite.Task.WaitAsync(TimeSpan.FromSeconds(1));
         try
         {
@@ -482,11 +482,11 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryCurrentLagAsync_LaterWritePublishesNewerLag()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
-        await using var consumer = CreateConsumer(connectionPool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(connectionPool);
         var partition = new TopicPartition(Topic, Partition);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, Partition, 32)]);
         var firstWriteReached = new TaskCompletionSource(
@@ -509,7 +509,7 @@ public sealed class QueryWatermarkOffsetsTests
             request,
             offset: ReferenceEquals(request, delayedRequest) ? 110 : 100));
 
-        var firstQuery = consumer.QueryCurrentLagAsync(partition).AsTask();
+        Task<long?> firstQuery = consumer.QueryCurrentLagAsync(partition).AsTask();
         await firstWriteReached.Task.WaitAsync(TimeSpan.FromSeconds(1));
         try
         {
@@ -527,7 +527,7 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryCurrentLagAsync_AssignmentChangeDuringRefreshReturnsNull()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
@@ -550,7 +550,7 @@ public sealed class QueryWatermarkOffsetsTests
         SetInitialized(consumer);
         var partition = new TopicPartition(Topic, Partition);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, Partition, 32)]);
-        var requestCount = 0;
+        int requestCount = 0;
         var requestsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseResponses = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendHandler = async request =>
@@ -564,7 +564,7 @@ public sealed class QueryWatermarkOffsetsTests
             return CreateListOffsetsResponse(request);
         };
 
-        var pending = consumer.QueryCurrentLagAsync(partition).AsTask();
+        Task<long?> pending = consumer.QueryCurrentLagAsync(partition).AsTask();
         try
         {
             await requestsStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
@@ -583,7 +583,7 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryCurrentLagAsync_TopicIdentityChangeDuringRefreshReturnsNull()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
@@ -608,12 +608,12 @@ public sealed class QueryWatermarkOffsetsTests
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, Partition, 32)]);
         await InvokeHandleTopicIdentityChangesAsync(consumer);
 
-        var requestCount = 0;
+        int requestCount = 0;
         var requestsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOldTopicResponses = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendHandler = async request =>
         {
-            var requestNumber = Interlocked.Increment(ref requestCount);
+            int requestNumber = Interlocked.Increment(ref requestCount);
             if (requestNumber == 1)
             {
                 requestsStarted.TrySetResult();
@@ -623,7 +623,7 @@ public sealed class QueryWatermarkOffsetsTests
             return CreateListOffsetsResponse(request);
         };
 
-        var pending = consumer.QueryCurrentLagAsync(partition).AsTask();
+        Task<long?> pending = consumer.QueryCurrentLagAsync(partition).AsTask();
         try
         {
             await requestsStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
@@ -642,7 +642,7 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryCurrentLagAsync_TopicIdentityResetInProgressReturnsNull()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
@@ -673,7 +673,7 @@ public sealed class QueryWatermarkOffsetsTests
         var releaseReset = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendHandler = async request =>
         {
-            var timestamp = request.Topics[0].Partitions[0].Timestamp;
+            long timestamp = request.Topics[0].Partitions[0].Timestamp;
             if (timestamp is EarliestOffsetTimestamp or LatestOffsetTimestamp)
             {
                 return CreateListOffsetsResponse(request);
@@ -685,12 +685,12 @@ public sealed class QueryWatermarkOffsetsTests
         };
 
         metadataManager.Metadata.Update(CreateMetadataResponse(Guid.NewGuid()));
-        var resetTask = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
+        Task resetTask = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
         try
         {
             await resetStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
 
-            var lagDuringReset = consumer.QueryCurrentLagAsync(partition);
+            ValueTask<long?> lagDuringReset = consumer.QueryCurrentLagAsync(partition);
             await Assert.That(lagDuringReset.IsCompletedSuccessfully).IsTrue();
             await Assert.That(lagDuringReset.Result).IsNull();
             await Assert.That(consumer.GetCurrentLag(partition)).IsNull();
@@ -710,7 +710,7 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryWatermarkOffsetsAsync_AssignmentChangeDoesNotPublishLagCache()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
@@ -733,7 +733,7 @@ public sealed class QueryWatermarkOffsetsTests
         SetInitialized(consumer);
         var partition = new TopicPartition(Topic, Partition);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, Partition, 32)]);
-        var requestCount = 0;
+        int requestCount = 0;
         var requestsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseResponses = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendHandler = async request =>
@@ -747,7 +747,7 @@ public sealed class QueryWatermarkOffsetsTests
             return CreateListOffsetsResponse(request);
         };
 
-        var pending = consumer.QueryWatermarkOffsetsAsync(partition).AsTask();
+        Task<WatermarkOffsets> pending = consumer.QueryWatermarkOffsetsAsync(partition).AsTask();
         try
         {
             await requestsStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
@@ -759,7 +759,7 @@ public sealed class QueryWatermarkOffsetsTests
             releaseResponses.TrySetResult();
         }
 
-        var watermarks = await pending.WaitAsync(TimeSpan.FromSeconds(1));
+        WatermarkOffsets watermarks = await pending.WaitAsync(TimeSpan.FromSeconds(1));
         await Assert.That(watermarks.High).IsEqualTo(42);
         await Assert.That(consumer.GetWatermarkOffsets(partition)).IsNull();
         await Assert.That(consumer.GetCurrentLag(partition)).IsNull();
@@ -768,7 +768,7 @@ public sealed class QueryWatermarkOffsetsTests
     [Test]
     public async Task QueryWatermarkOffsetsAsync_UnrelatedAssignmentChangeCachesResult()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
@@ -791,7 +791,7 @@ public sealed class QueryWatermarkOffsetsTests
         SetInitialized(consumer);
         var partition = new TopicPartition(Topic, Partition);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, Partition, 32)]);
-        var requestCount = 0;
+        int requestCount = 0;
         var requestsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseResponses = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendHandler = async request =>
@@ -805,7 +805,7 @@ public sealed class QueryWatermarkOffsetsTests
             return CreateListOffsetsResponse(request);
         };
 
-        var pending = consumer.QueryWatermarkOffsetsAsync(partition).AsTask();
+        Task<WatermarkOffsets> pending = consumer.QueryWatermarkOffsetsAsync(partition).AsTask();
         try
         {
             await requestsStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
@@ -816,7 +816,7 @@ public sealed class QueryWatermarkOffsetsTests
             releaseResponses.TrySetResult();
         }
 
-        var watermarks = await pending.WaitAsync(TimeSpan.FromSeconds(1));
+        WatermarkOffsets watermarks = await pending.WaitAsync(TimeSpan.FromSeconds(1));
         await Assert.That(watermarks).IsEqualTo(new WatermarkOffsets(10, 42));
         await Assert.That(consumer.GetWatermarkOffsets(partition)).IsEqualTo(watermarks);
         await Assert.That(consumer.GetCurrentLag(partition)).IsEqualTo(10);
@@ -825,7 +825,7 @@ public sealed class QueryWatermarkOffsetsTests
     private static async Task<ListOffsetsResponse> CreateListOffsetsResponseAsync(long timestamp, Task release)
     {
         await release.ConfigureAwait(false);
-        var offset = timestamp == EarliestOffsetTimestamp ? 10 : 42;
+        int offset = timestamp == EarliestOffsetTimestamp ? 10 : 42;
 
         return new ListOffsetsResponse
         {
@@ -853,8 +853,8 @@ public sealed class QueryWatermarkOffsetsTests
         long? offset = null,
         ErrorCode errorCode = ErrorCode.None)
     {
-        var timestamp = request.Topics[0].Partitions[0].Timestamp;
-        var responseOffset = offset ?? (timestamp == EarliestOffsetTimestamp ? 10 : 42);
+        long timestamp = request.Topics[0].Partitions[0].Timestamp;
+        long responseOffset = offset ?? (timestamp == EarliestOffsetTimestamp ? 10 : 42);
         return new ListOffsetsResponse
         {
             Topics =
@@ -915,7 +915,7 @@ public sealed class QueryWatermarkOffsetsTests
 
     private static void SetInitialized(KafkaConsumer<string, string> consumer)
     {
-        var initializedField = typeof(KafkaConsumer<string, string>)
+        FieldInfo initializedField = typeof(KafkaConsumer<string, string>)
             .GetField("_initialized", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_initialized field not found - was it renamed?");
 
@@ -927,8 +927,8 @@ public sealed class QueryWatermarkOffsetsTests
         TaskCompletionSource firstLeaseRequested,
         TaskCompletionSource<IKafkaConnection> releaseFirstLease)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var leaseRequestCount = 0;
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        int leaseRequestCount = 0;
         connectionPool.GetConnectionByIndexAsync(0, 1, Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -967,10 +967,10 @@ public sealed class QueryWatermarkOffsetsTests
 
     private static long AdvanceWatermarkUpdateSequence(KafkaConsumer<string, string> consumer)
     {
-        var sequenceField = typeof(KafkaConsumer<string, string>)
+        FieldInfo sequenceField = typeof(KafkaConsumer<string, string>)
             .GetField("_watermarkUpdateSequence", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_watermarkUpdateSequence field not found.");
-        var sequence = (long)sequenceField.GetValue(consumer)! + 1;
+        long sequence = (long)sequenceField.GetValue(consumer)! + 1;
         sequenceField.SetValue(consumer, sequence);
         return sequence;
     }
@@ -981,7 +981,7 @@ public sealed class QueryWatermarkOffsetsTests
         long lagEndOffset,
         long watermarkUpdateSequence)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "UpdateCachedLagEndOffset",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("UpdateCachedLagEndOffset method not found.");
@@ -995,7 +995,7 @@ public sealed class QueryWatermarkOffsetsTests
         long high,
         long watermarkUpdateSequence)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "UpdateQueriedCachedWatermarks",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("UpdateQueriedCachedWatermarks method not found.");
@@ -1005,11 +1005,11 @@ public sealed class QueryWatermarkOffsetsTests
     private static async ValueTask InvokeHandleTopicIdentityChangesAsync(
         KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "HandleTopicIdentityChangesAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("HandleTopicIdentityChangesAsync method not found.");
-        var result = method.Invoke(consumer, [CancellationToken.None, null, Guid.Empty]);
+        object? result = method.Invoke(consumer, [CancellationToken.None, null, Guid.Empty]);
         if (result is not ValueTask valueTask)
         {
             throw new InvalidOperationException("HandleTopicIdentityChangesAsync returned unexpected type.");
@@ -1120,7 +1120,7 @@ public sealed class QueryWatermarkOffsetsTests
             where TResponse : IKafkaResponse
         {
             Interlocked.Increment(ref _sendCount);
-            var response = await SendHandler!(request);
+            ListOffsetsResponse response = await SendHandler!(request);
             return (TResponse)(object)response;
         }
 

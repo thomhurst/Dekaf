@@ -27,37 +27,37 @@ public class AppendWorkerAffinityTests
     /// </summary>
     private static object GetPartitionDeques(RecordAccumulator accumulator)
     {
-        var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+        System.Reflection.FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         return dequesField!.GetValue(accumulator)!;
     }
 
     private static bool HasBatchForPartition(object deques, TopicPartition tp)
     {
-        var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-        var parameters = new object[] { tp, null! };
-        var found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
+        System.Reflection.MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+        object[] parameters = new object[] { tp, null! };
+        bool found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
         if (!found)
         {
             return false;
         }
 
-        var pd = parameters[1]!;
-        var currentBatch = pd.GetType().GetField("CurrentBatch")!.GetValue(pd);
+        object pd = parameters[1]!;
+        object? currentBatch = pd.GetType().GetField("CurrentBatch")!.GetValue(pd);
         if (currentBatch is not null)
         {
             return true;
         }
 
-        var readyCount = (int)pd.GetType().GetProperty("Count")!.GetValue(pd)!;
+        int readyCount = (int)pd.GetType().GetProperty("Count")!.GetValue(pd)!;
         return readyCount > 0;
     }
 
     private static int GetSlowPathAppendCount(object deques, TopicPartition tp)
     {
-        var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-        var parameters = new object[] { tp, null! };
-        var found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
+        System.Reflection.MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+        object[] parameters = new object[] { tp, null! };
+        bool found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
         if (!found)
         {
             return 0;
@@ -87,7 +87,7 @@ public class AppendWorkerAffinityTests
             .Build();
         await producer.StopSenderLoopsForTestingAsync();
 
-        var accumulator = producer.RecordAccumulator;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var workerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var releaseWorker = new ManualResetEventSlim();
@@ -112,7 +112,7 @@ public class AppendWorkerAffinityTests
                 cancellationToken: CancellationToken.None);
             await workerEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
 
-            var second = accumulator.AppendFromSpansAsync(
+            ValueTask<bool> second = accumulator.AppendFromSpansAsync(
                 tp.Topic,
                 tp.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -137,7 +137,7 @@ public class AppendWorkerAffinityTests
             accumulator.BeforeAppendWorkerAppendForTest = null;
         }
 
-        var records = GetCurrentBatch(accumulator, tp).Complete()!.RecordBatch.Records;
+        IReadOnlyList<Dekaf.Protocol.Records.Record> records = GetCurrentBatch(accumulator, tp).Complete()!.RecordBatch.Records;
         await Assert.That(records.Count).IsEqualTo(2);
         await Assert.That(records[0].Value.Span[0]).IsEqualTo((byte)1);
         await Assert.That(records[1].Value.Span[0]).IsEqualTo((byte)2);
@@ -148,10 +148,10 @@ public class AppendWorkerAffinityTests
 
     private static PartitionBatch GetCurrentBatch(RecordAccumulator accumulator, TopicPartition tp)
     {
-        var deques = GetPartitionDeques(accumulator);
-        var parameters = new object[] { tp, null! };
+        object deques = GetPartitionDeques(accumulator);
+        object[] parameters = new object[] { tp, null! };
         deques.GetType().GetMethod("TryGetValue")!.Invoke(deques, parameters);
-        var pd = parameters[1]!;
+        object pd = parameters[1]!;
         return (PartitionBatch)pd.GetType().GetField("CurrentBatch")!.GetValue(pd)!;
     }
 
@@ -172,8 +172,8 @@ public class AppendWorkerAffinityTests
 
         await producer.StopSenderLoopsForTestingAsync();
 
-        var accumulator = producer.RecordAccumulator;
-        var completion = pool.Rent();
+        RecordAccumulator accumulator = producer.RecordAccumulator;
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
         accumulator.EnqueueAppend(
             "test-topic",
             partition: 0,
@@ -185,7 +185,7 @@ public class AppendWorkerAffinityTests
             completion: completion,
             cancellationToken: CancellationToken.None);
 
-        var deques = GetPartitionDeques(accumulator);
+        object deques = GetPartitionDeques(accumulator);
         await TestWait.UntilAsync(
             () => HasBatchForPartition(deques, new TopicPartition("test-topic", 0)),
             cancellationToken,
@@ -216,13 +216,13 @@ public class AppendWorkerAffinityTests
             .Build();
         await producer.StopSenderLoopsForTestingAsync();
 
-        var accumulator = producer.RecordAccumulator;
-        var admittedBeforeAbort = accumulator.TransactionalAppendGeneration;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
+        int admittedBeforeAbort = accumulator.TransactionalAppendGeneration;
         accumulator.CloseTransactionalAppends();
         accumulator.ReopenTransactionalAppends();
 
-        var staleCompletion = pool.Rent();
-        var staleTask = staleCompletion.Task.AsTask();
+        PooledValueTaskSource<RecordMetadata> staleCompletion = pool.Rent();
+        Task<RecordMetadata> staleTask = staleCompletion.Task.AsTask();
         accumulator.EnqueueAppend(
             "test-topic",
             partition: 0,
@@ -235,16 +235,16 @@ public class AppendWorkerAffinityTests
             cancellationToken: CancellationToken.None,
             transactionalGeneration: admittedBeforeAbort);
 
-        var exception = await Assert.That(async () => await staleTask.WaitAsync(cancellationToken))
+        Dekaf.Errors.ProduceException? exception = await Assert.That(async () => await staleTask.WaitAsync(cancellationToken))
             .Throws<Dekaf.Errors.ProduceException>();
         await Assert.That(exception!.Kind).IsEqualTo(Dekaf.Errors.ProduceErrorKind.TransactionAborted);
-        var deques = GetPartitionDeques(accumulator);
+        object deques = GetPartitionDeques(accumulator);
         var tp = new TopicPartition("test-topic", 0);
         await Assert.That(HasBatchForPartition(deques, tp)).IsFalse();
         await TestWait.UntilAsync(() => GetSlowPathAppendCount(deques, tp) == 0, cancellationToken,
             TimeSpan.FromMilliseconds(1));
 
-        var currentCompletion = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> currentCompletion = pool.Rent();
         accumulator.EnqueueAppend(
             "test-topic",
             partition: 0,
@@ -284,8 +284,8 @@ public class AppendWorkerAffinityTests
             .Build();
         await producer.StopSenderLoopsForTestingAsync();
 
-        var accumulator = producer.RecordAccumulator;
-        var abortRan = 0;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
+        int abortRan = 0;
         accumulator.BeforeAppendWorkerAppendForTest = () =>
         {
             // A whole abort cycle between the worker's check and its append.
@@ -296,8 +296,8 @@ public class AppendWorkerAffinityTests
             }
         };
 
-        var completion = pool.Rent();
-        var task = completion.Task.AsTask();
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+        Task<RecordMetadata> task = completion.Task.AsTask();
         accumulator.EnqueueAppend(
             "test-topic",
             partition: 0,
@@ -311,10 +311,10 @@ public class AppendWorkerAffinityTests
             transactionalGeneration: accumulator.TransactionalAppendGeneration);
 
         // Before the commit-point check the record was appended and its delivery never completed.
-        var exception = await Assert.That(async () => await task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
+        Dekaf.Errors.ProduceException? exception = await Assert.That(async () => await task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
             .Throws<Dekaf.Errors.ProduceException>();
         await Assert.That(exception!.Kind).IsEqualTo(Dekaf.Errors.ProduceErrorKind.TransactionAborted);
-        var deques = GetPartitionDeques(accumulator);
+        object deques = GetPartitionDeques(accumulator);
         var tp = new TopicPartition("test-topic", 0);
         await Assert.That(HasBatchForPartition(deques, tp)).IsFalse();
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
@@ -345,14 +345,14 @@ public class AppendWorkerAffinityTests
             .Build();
         await producer.StopSenderLoopsForTestingAsync();
 
-        var accumulator = producer.RecordAccumulator;
-        var deques = GetPartitionDeques(accumulator);
+        RecordAccumulator accumulator = producer.RecordAccumulator;
+        object deques = GetPartitionDeques(accumulator);
         var tp = new TopicPartition("test-topic", 0);
 
         Task<RecordMetadata> Enqueue(int seed)
         {
-            var completion = pool.Rent();
-            var task = completion.Task.AsTask();
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            Task<RecordMetadata> task = completion.Task.AsTask();
             accumulator.EnqueueAppend(
                 tp.Topic,
                 tp.Partition,
@@ -368,20 +368,20 @@ public class AppendWorkerAffinityTests
 
         // The first record fills BufferMemory, the second waits for memory inside the worker and
         // the third waits in the worker's channel behind it.
-        var buffered = Enqueue(seed: 1);
+        Task<RecordMetadata> buffered = Enqueue(seed: 1);
         await TestWait.UntilAsync(
             () => HasBatchForPartition(deques, tp),
             cancellationToken,
             TimeSpan.FromMilliseconds(1));
-        var blocked = Enqueue(seed: 2);
+        Task<RecordMetadata> blocked = Enqueue(seed: 2);
         await TestWait.UntilAsync(
             () => accumulator.PendingAppendCountForTest > 0,
             cancellationToken,
             TimeSpan.FromMilliseconds(1));
-        var queued = Enqueue(seed: 3);
+        Task<RecordMetadata> queued = Enqueue(seed: 3);
         // A span append behind the worker's items waits in the same channel (#3784), where the
         // purge's scan of the pending queue cannot reach it either.
-        var deferred = accumulator.AppendFromSpansAsync(
+        Task<bool> deferred = accumulator.AppendFromSpansAsync(
             tp.Topic,
             tp.Partition,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -398,14 +398,14 @@ public class AppendWorkerAffinityTests
             PurgeOptions.Queue,
             new Dekaf.Errors.ProduceException(Dekaf.Errors.ProduceErrorKind.Purged, "purged"));
 
-        foreach (var task in new[] { buffered, blocked, queued })
+        foreach (Task<RecordMetadata> task in new[] { buffered, blocked, queued })
         {
-            var exception = await Assert.That(async () => await task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
+            Dekaf.Errors.ProduceException? exception = await Assert.That(async () => await task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
                 .Throws<Dekaf.Errors.ProduceException>();
             await Assert.That(exception!.Kind).IsEqualTo(Dekaf.Errors.ProduceErrorKind.Purged);
         }
 
-        var deferredException = await Assert.That(async () => await deferred.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
+        Dekaf.Errors.ProduceException? deferredException = await Assert.That(async () => await deferred.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
             .Throws<Dekaf.Errors.ProduceException>();
         await Assert.That(deferredException!.Kind).IsEqualTo(Dekaf.Errors.ProduceErrorKind.Purged);
 
@@ -430,11 +430,11 @@ public class AppendWorkerAffinityTests
             .WithCloseTimeout(TimeSpan.FromMilliseconds(100))
             .Build();
 
-        var accumulator = producer.RecordAccumulator;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
         // Fill a valid buffer so records queue without exceeding the total limit.
         await Assert.That(accumulator.TryReserveMemoryForTest(4_096)).IsTrue();
-        var firstCompletion = pool.Rent();
-        var firstTask = firstCompletion.Task.AsTask();
+        PooledValueTaskSource<RecordMetadata> firstCompletion = pool.Rent();
+        Task<RecordMetadata> firstTask = firstCompletion.Task.AsTask();
         accumulator.EnqueueAppend(
             "test-topic",
             partition: 0,
@@ -451,8 +451,8 @@ public class AppendWorkerAffinityTests
             cancellationToken,
             TimeSpan.FromMilliseconds(1));
 
-        var secondCompletion = pool.Rent();
-        var secondTask = secondCompletion.Task.AsTask();
+        PooledValueTaskSource<RecordMetadata> secondCompletion = pool.Rent();
+        Task<RecordMetadata> secondTask = secondCompletion.Task.AsTask();
         accumulator.EnqueueAppend(
             "test-topic",
             partition: 0,
@@ -481,7 +481,7 @@ public class AppendWorkerAffinityTests
     public async Task EnqueueAppend_SamePartition_ProcessedSequentially(CancellationToken cancellationToken)
     {
         // Messages enqueued for the same partition should be appended in FIFO order.
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
         using var cts = new CancellationTokenSource();
@@ -491,7 +491,7 @@ public class AppendWorkerAffinityTests
         const int messageCount = 50;
         var completions = new PooledValueTaskSource<RecordMetadata>[messageCount];
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             completions[i] = pool.Rent();
             accumulator.EnqueueAppend(
@@ -506,7 +506,7 @@ public class AppendWorkerAffinityTests
                 cancellationToken: CancellationToken.None);
         }
 
-        var deques = GetPartitionDeques(accumulator);
+        object deques = GetPartitionDeques(accumulator);
         var tp = new TopicPartition("test-topic", 0);
 
         // Wait deterministically for the worker to create or seal a batch, bounded by the test's
@@ -528,7 +528,7 @@ public class AppendWorkerAffinityTests
     {
         // Messages for different partitions should be routed to potentially different
         // worker channels, enabling parallel processing.
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
         using var cts = new CancellationTokenSource();
@@ -538,11 +538,11 @@ public class AppendWorkerAffinityTests
         const int partitionCount = 8;
         const int messagesPerPartition = 10;
 
-        for (var p = 0; p < partitionCount; p++)
+        for (int p = 0; p < partitionCount; p++)
         {
-            for (var i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < messagesPerPartition; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.EnqueueAppend(
                     "test-topic",
                     partition: p,
@@ -556,14 +556,14 @@ public class AppendWorkerAffinityTests
             }
         }
 
-        var deques = GetPartitionDeques(accumulator);
+        object deques = GetPartitionDeques(accumulator);
 
         // Wait deterministically until workers have created or sealed batches for ALL partitions,
         // bounded by the test's [Timeout] cancellation rather than an arbitrary fixed deadline
         // that flakes when the append workers are thread-pool-starved on loaded runners.
         await TestWait.UntilAsync(() =>
             {
-                for (var p = 0; p < partitionCount; p++)
+                for (int p = 0; p < partitionCount; p++)
                 {
                     if (!HasBatchForPartition(deques, new TopicPartition("test-topic", p)))
                     {
@@ -585,13 +585,13 @@ public class AppendWorkerAffinityTests
     {
         // When the accumulator is disposed, TryWrite fails and the completion source
         // should be set with an ObjectDisposedException.
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
 
         await accumulator.DisposeAsync();
 
-        var completion = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
 
         accumulator.EnqueueAppend(
             "test-topic",
@@ -613,14 +613,14 @@ public class AppendWorkerAffinityTests
     {
         // When the per-message cancellation token is already cancelled, the worker
         // should set the completion as cancelled.
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
         using var workerCts = new CancellationTokenSource();
 
         accumulator.StartAppendWorkers(workerCts.Token);
 
-        var completion = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
         using var messageCts = new CancellationTokenSource();
         messageCts.Cancel();
 
@@ -646,21 +646,21 @@ public class AppendWorkerAffinityTests
     [Test]
     public async Task WorkerPartitionAffinity_PartitionModulo_IsConsistent()
     {
-        var workerCount = Math.Clamp(Environment.ProcessorCount, 1, 8);
+        int workerCount = Math.Clamp(Environment.ProcessorCount, 1, 8);
 
         // Same partition always maps to same worker
-        for (var partition = 0; partition < 100; partition++)
+        for (int partition = 0; partition < 100; partition++)
         {
-            var worker1 = (int)((uint)partition % (uint)workerCount);
-            var worker2 = (int)((uint)partition % (uint)workerCount);
+            int worker1 = (int)((uint)partition % (uint)workerCount);
+            int worker2 = (int)((uint)partition % (uint)workerCount);
             await Assert.That(worker1).IsEqualTo(worker2);
         }
 
         // Partitions that differ by workerCount map to the same worker
-        for (var partition = 0; partition < 50; partition++)
+        for (int partition = 0; partition < 50; partition++)
         {
-            var worker1 = (int)((uint)partition % (uint)workerCount);
-            var worker2 = (int)((uint)(partition + workerCount) % (uint)workerCount);
+            int worker1 = (int)((uint)partition % (uint)workerCount);
+            int worker2 = (int)((uint)(partition + workerCount) % (uint)workerCount);
             await Assert.That(worker1).IsEqualTo(worker2);
         }
     }

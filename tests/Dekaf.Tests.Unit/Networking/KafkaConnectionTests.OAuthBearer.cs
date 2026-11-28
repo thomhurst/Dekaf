@@ -15,10 +15,10 @@ public sealed partial class KafkaConnectionTests
             SaslMechanism = SaslMechanism.OAuthBearer,
             OAuthBearerConfig = CreateConnectionOAuthConfig()
         });
-        var authenticator = CreateConnectionOAuthAuthenticator(connection);
-        var provider = GetConnectionOwnedOAuthProvider(connection)!;
-        var providerType = typeof(OAuthBearerTokenProvider);
-        var httpClientField = providerType.GetField("_httpClient", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        OAuthBearerAuthenticator authenticator = CreateConnectionOAuthAuthenticator(connection);
+        OAuthBearerTokenProvider provider = GetConnectionOwnedOAuthProvider(connection)!;
+        Type providerType = typeof(OAuthBearerTokenProvider);
+        FieldInfo httpClientField = providerType.GetField("_httpClient", BindingFlags.Instance | BindingFlags.NonPublic)!;
         // Keep the factory's ownership flag, but replace its transport to count requests/disposal.
         ((HttpClient)httpClientField.GetValue(provider)!).Dispose();
         var handler = new ConnectionOAuthTokenHandler();
@@ -27,14 +27,14 @@ public sealed partial class KafkaConnectionTests
         var refreshLock = (SemaphoreSlim)providerType
             .GetField("_refreshLock", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(provider)!;
 
-        var token = await authenticator.GetTokenAsync();
-        for (var i = 0; i < 3; i++)
+        OAuthBearerToken token = await authenticator.GetTokenAsync();
+        for (int i = 0; i < 3; i++)
         {
             authenticator.GetInitialResponse();
             authenticator.EvaluateChallenge([]);
             await Assert.That(authenticator.IsComplete).IsTrue();
 
-            var next = CreateConnectionOAuthAuthenticator(connection);
+            OAuthBearerAuthenticator next = CreateConnectionOAuthAuthenticator(connection);
             await Assert.That(next).IsNotSameReferenceAs(authenticator);
             await Assert.That(next.IsComplete).IsFalse();
             await Assert.That(GetConnectionOwnedOAuthProvider(connection)).IsSameReferenceAs(provider);
@@ -58,7 +58,7 @@ public sealed partial class KafkaConnectionTests
     [Arguments(true)]
     public async Task OAuthBearerAuthenticators_PreserveCallerOwnershipAndPrecedence(bool useStaticToken)
     {
-        var config = CreateConnectionOAuthConfig(refreshBufferSeconds: 7200);
+        OAuthBearerConfig config = CreateConnectionOAuthConfig(refreshBufferSeconds: 7200);
         var handler = new ConnectionOAuthTokenHandler();
         using var httpClient = new HttpClient(handler);
         using var callerProvider = new OAuthBearerTokenProvider(config, httpClient);
@@ -76,9 +76,9 @@ public sealed partial class KafkaConnectionTests
             OAuthBearerToken = useStaticToken ? staticToken : null
         });
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
-            var token = await CreateConnectionOAuthAuthenticator(connection).GetTokenAsync();
+            OAuthBearerToken token = await CreateConnectionOAuthAuthenticator(connection).GetTokenAsync();
             await Assert.That(token.TokenValue).IsEqualTo(useStaticToken ? "static-token" : "endpoint-token");
             await Assert.That(GetConnectionOwnedOAuthProvider(connection)).IsNull();
         }

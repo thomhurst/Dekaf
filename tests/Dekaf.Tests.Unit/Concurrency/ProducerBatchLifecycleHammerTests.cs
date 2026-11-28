@@ -41,9 +41,9 @@ public sealed class ProducerBatchLifecycleHammerTests
         var workerErrors = new ConcurrentQueue<Exception>();
 
         ReadyBatch? currentBatch = null;
-        var currentIteration = 0;
+        int currentIteration = 0;
 
-        var workers = Enumerable.Range(0, WorkerCount)
+        Task[] workers = Enumerable.Range(0, WorkerCount)
             .Select(workerId => Task.Factory.StartNew(
                 () => RunWorker(workerId),
                 CancellationToken.None,
@@ -55,17 +55,17 @@ public sealed class ProducerBatchLifecycleHammerTests
 
         try
         {
-            for (var iteration = 0; iteration < IterationCount; iteration++)
+            for (int iteration = 0; iteration < IterationCount; iteration++)
             {
                 var topicPartition = new TopicPartition("hammer-topic", iteration & 3);
-                var completion = completionPool.Rent();
-                var completionTask = completion.Task.AsTask();
-                var callbackInvocations = 0;
+                PooledValueTaskSource<RecordMetadata> completion = completionPool.Rent();
+                Task<RecordMetadata> completionTask = completion.Task.AsTask();
+                int callbackInvocations = 0;
                 Exception? callbackException = null;
-                var awaitedValue = RentPayload(iteration);
-                var callbackValue = RentPayload(~iteration);
+                PooledMemory awaitedValue = RentPayload(iteration);
+                PooledMemory callbackValue = RentPayload(~iteration);
 
-                var callbackAccepted = await accumulator.AppendAsync(
+                bool callbackAccepted = await accumulator.AppendAsync(
                     topicPartition.Topic,
                     topicPartition.Partition,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -80,7 +80,7 @@ public sealed class ProducerBatchLifecycleHammerTests
                         Interlocked.Increment(ref callbackInvocations);
                     },
                     cancellationToken);
-                var awaitedAccepted = await accumulator.AppendAsync(
+                bool awaitedAccepted = await accumulator.AppendAsync(
                     topicPartition.Topic,
                     topicPartition.Partition,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -97,11 +97,11 @@ public sealed class ProducerBatchLifecycleHammerTests
 
                 // FlushAsync deterministically seals both records, then remains pending on the
                 // in-flight counter while the three cleanup owners race below.
-                var flushTask = accumulator.FlushAsync(cancellationToken).AsTask();
-                await Assert.That(accumulator.TryDrainBatch(out var batch)).IsTrue();
+                Task flushTask = accumulator.FlushAsync(cancellationToken).AsTask();
+                await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? batch)).IsTrue();
 
-                var generation = batch!.Generation;
-                var doneTask = batch.DoneTask.AsTask();
+                int generation = batch!.Generation;
+                Task<bool> doneTask = batch.DoneTask.AsTask();
                 await Assert.That(batch.RecordBatch.Records.Count).IsEqualTo(2);
                 await Assert.That(batch.RecordBatch.Records[0].Value.Length).IsEqualTo(64);
                 await Assert.That(batch.RecordBatch.Records[1].Value.Length).IsEqualTo(64);
@@ -117,7 +117,7 @@ public sealed class ProducerBatchLifecycleHammerTests
                     throw new AggregateException(workerErrors);
                 }
 
-                var completed = false;
+                bool completed = false;
                 try
                 {
                     _ = await completionTask.WaitAsync(cancellationToken);
@@ -128,7 +128,7 @@ public sealed class ProducerBatchLifecycleHammerTests
                     // Expected failure winner; awaiting proves completion source terminated.
                 }
 
-                var delivered = await doneTask.WaitAsync(cancellationToken);
+                bool delivered = await doneTask.WaitAsync(cancellationToken);
 
                 await Assert.That(delivered).IsEqualTo(completed);
                 await Assert.That(Volatile.Read(ref callbackInvocations)).IsEqualTo(1);
@@ -181,14 +181,14 @@ public sealed class ProducerBatchLifecycleHammerTests
         {
             try
             {
-                for (var iteration = 0; iteration < IterationCount; iteration++)
+                for (int iteration = 0; iteration < IterationCount; iteration++)
                 {
                     phaseBarrier.SignalAndWait(workerCts.Token);
 
                     try
                     {
                         PerturbSchedule(currentIteration, workerId);
-                        var batch = currentBatch!;
+                        ReadyBatch batch = currentBatch!;
                         switch ((currentIteration + workerId) % WorkerCount)
                         {
                             case 0:
@@ -252,7 +252,7 @@ public sealed class ProducerBatchLifecycleHammerTests
 
     private static PooledMemory RentPayload(int seed)
     {
-        var buffer = ProducerDataPool.BytePool.Rent(64);
+        byte[] buffer = ProducerDataPool.BytePool.Rent(64);
         buffer.AsSpan(0, 64).Fill((byte)seed);
         return new PooledMemory(buffer, 64);
     }
@@ -263,7 +263,7 @@ public sealed class ProducerBatchLifecycleHammerTests
     {
         var pool = (ReadyBatchPool)ReadyBatchPoolField.GetValue(accumulator)!;
         using var barrier = new Barrier(3);
-        var rents = Enumerable.Range(0, 2)
+        Task<ReadyBatch>[] rents = Enumerable.Range(0, 2)
             .Select(_ => Task.Factory.StartNew(
                 () =>
                 {
@@ -276,7 +276,7 @@ public sealed class ProducerBatchLifecycleHammerTests
             .ToArray();
 
         barrier.SignalAndWait(cancellationToken);
-        var batches = await Task.WhenAll(rents).WaitAsync(cancellationToken);
+        ReadyBatch[] batches = await Task.WhenAll(rents).WaitAsync(cancellationToken);
 
         try
         {

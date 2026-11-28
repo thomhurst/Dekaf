@@ -20,10 +20,10 @@ public sealed class DescribeClusterMessageTests
         request.Write(ref writer, version: 1);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var includeAuthorizedOperations = reader.ReadBoolean();
-        var endpointType = reader.ReadInt8();
+        bool includeAuthorizedOperations = reader.ReadBoolean();
+        sbyte endpointType = reader.ReadInt8();
         reader.SkipTaggedFields();
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(includeAuthorizedOperations).IsTrue();
         await Assert.That(endpointType).IsEqualTo((sbyte)DescribeClusterEndpointType.Controller);

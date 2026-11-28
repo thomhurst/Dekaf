@@ -36,9 +36,9 @@ public class ProtocolReaderFuzzCorpusTests
     [Test]
     public async Task OperationSet_CoversProductionReaderPaths()
     {
-        var operations = Enum.GetValues<ProtocolReaderOperation>();
+        ProtocolReaderOperation[] operations = Enum.GetValues<ProtocolReaderOperation>();
 
-        foreach (var requiredOperation in RequiredProductionOperations)
+        foreach (ProtocolReaderOperation requiredOperation in RequiredProductionOperations)
         {
             await Assert.That(operations).Contains(requiredOperation);
         }
@@ -54,9 +54,9 @@ public class ProtocolReaderFuzzCorpusTests
     [Test]
     public void OperationDispatch_HandlesEveryEnumValue()
     {
-        var input = new byte[9];
+        byte[] input = new byte[9];
 
-        foreach (var operation in Enum.GetValues<ProtocolReaderOperation>())
+        foreach (ProtocolReaderOperation operation in Enum.GetValues<ProtocolReaderOperation>())
         {
             input[0] = ProtocolReaderFuzzTarget.GetSelector(operation);
             ProtocolReaderFuzzTarget.Run(input);
@@ -69,7 +69,7 @@ public class ProtocolReaderFuzzCorpusTests
     [Test]
     public async Task CheckedInCorpus_SelectsNamedOperations()
     {
-        foreach (var seed in ProtocolReaderCorpus.LoadEmbedded())
+        foreach (ProtocolReaderCorpusSeed seed in ProtocolReaderCorpus.LoadEmbedded())
         {
             await Assert.That(ProtocolReaderFuzzTarget.GetOperation(seed.Data[0]))
                 .IsEqualTo(ExpectedCorpusOperations[seed.Name]);
@@ -79,10 +79,10 @@ public class ProtocolReaderFuzzCorpusTests
     [Test]
     public async Task LengthOperations_ReadInt32Counts()
     {
-        var input = new byte[304];
+        byte[] input = new byte[304];
         BinaryPrimitives.WriteInt32BigEndian(input, 256);
 
-        foreach (var operation in new[]
+        foreach (ProtocolReaderOperation operation in new[]
                  {
                      ProtocolReaderOperation.ReadRawBytes,
                      ProtocolReaderOperation.ReadMemorySlice,
@@ -96,7 +96,7 @@ public class ProtocolReaderFuzzCorpusTests
     [Test]
     public async Task CheckedInCorpus_ReplaysWithoutUnexpectedFailures()
     {
-        var seeds = ProtocolReaderCorpus.LoadEmbedded();
+        IReadOnlyList<ProtocolReaderCorpusSeed> seeds = ProtocolReaderCorpus.LoadEmbedded();
 
         await Assert.That(seeds.Select(seed => seed.Name)).IsEquivalentTo([
             "corrupt-varint",
@@ -109,11 +109,11 @@ public class ProtocolReaderFuzzCorpusTests
             "valid-varint"
         ]);
 
-        foreach (var seed in seeds)
+        foreach (ProtocolReaderCorpusSeed seed in seeds)
         {
             KafkaProtocolFuzzTarget.Run(seed.Data);
 
-            var segmentedInput = seed.Data.ToArray();
+            byte[] segmentedInput = seed.Data.ToArray();
             segmentedInput[0] |= 0x80;
             KafkaProtocolFuzzTarget.Run(segmentedInput);
         }

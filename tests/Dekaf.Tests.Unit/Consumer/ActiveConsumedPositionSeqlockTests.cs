@@ -24,13 +24,13 @@ public sealed class ActiveConsumedPositionSeqlockTests
     [Test]
     public async Task PublishThenRead_ReturnsExactPublishedTuple()
     {
-        await using var consumer = CreateConsumer();
-        var (publish, tryRead, clear) = CreateSeqlockDelegates(consumer);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
+        (PublishDelegate publish, TryReadDelegate tryRead, ClearDelegate clear) = CreateSeqlockDelegates(consumer);
         var partition = new TopicPartition("topic-a", 3);
 
         publish(partition, 42, 7);
 
-        var read = tryRead(out var readPartition, out var position, out var leaderEpoch, out _);
+        bool read = tryRead(out TopicPartition readPartition, out long position, out int leaderEpoch, out _);
 
         await Assert.That(read).IsTrue();
         await Assert.That(readPartition).IsEqualTo(partition);
@@ -45,8 +45,8 @@ public sealed class ActiveConsumedPositionSeqlockTests
     [Test]
     public async Task Clear_WithStalePosition_DoesNotClearNewerPublish()
     {
-        await using var consumer = CreateConsumer();
-        var (publish, tryRead, clear) = CreateSeqlockDelegates(consumer);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
+        (PublishDelegate publish, TryReadDelegate tryRead, ClearDelegate clear) = CreateSeqlockDelegates(consumer);
         var partition = new TopicPartition("topic-a", 0);
 
         publish(partition, 10, 1);
@@ -55,7 +55,7 @@ public sealed class ActiveConsumedPositionSeqlockTests
         // A commit thread that snapshotted position 10 must not wipe the newer position 11.
         clear(partition, 10);
 
-        var read = tryRead(out var readPartition, out var position, out _, out _);
+        bool read = tryRead(out TopicPartition readPartition, out long position, out _, out _);
 
         await Assert.That(read).IsTrue();
         await Assert.That(readPartition).IsEqualTo(partition);
@@ -65,8 +65,8 @@ public sealed class ActiveConsumedPositionSeqlockTests
     [Test]
     public async Task ConcurrentPublishReadClear_NeverExposesTornTuple()
     {
-        await using var consumer = CreateConsumer();
-        var (publish, tryRead, clear) = CreateSeqlockDelegates(consumer);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
+        (PublishDelegate publish, TryReadDelegate tryRead, ClearDelegate clear) = CreateSeqlockDelegates(consumer);
 
         // Every published tuple is fully derivable from its position, so any reader
         // observing a (topic, partition, epoch) that does not match its position has
@@ -77,7 +77,7 @@ public sealed class ActiveConsumedPositionSeqlockTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         var observedPositions = new ConcurrentDictionary<long, byte>();
         var violations = new List<string>();
-        var violationLock = new object();
+        object violationLock = new object();
         long distinctPositionCount = 0;
 
         void RecordViolation(string message)
@@ -91,11 +91,11 @@ public sealed class ActiveConsumedPositionSeqlockTests
             }
         }
 
-        var readers = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+        Task[] readers = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
         {
             while (!workersStop.IsCancellationRequested)
             {
-                if (!tryRead(out var partition, out var position, out var leaderEpoch, out _))
+                if (!tryRead(out TopicPartition partition, out long position, out int leaderEpoch, out _))
                 {
                     continue;
                 }
@@ -106,7 +106,7 @@ public sealed class ActiveConsumedPositionSeqlockTests
                     requiredPositionsObserved.TrySetResult();
                 }
 
-                var expected = ExpectedTupleFor(position);
+                (TopicPartition Partition, int LeaderEpoch) expected = ExpectedTupleFor(position);
                 if (partition != expected.Partition || leaderEpoch != expected.LeaderEpoch)
                 {
                     RecordViolation(
@@ -120,7 +120,7 @@ public sealed class ActiveConsumedPositionSeqlockTests
         {
             while (!workersStop.IsCancellationRequested)
             {
-                if (tryRead(out var partition, out var position, out _, out _))
+                if (tryRead(out TopicPartition partition, out long position, out _, out _))
                 {
                     clear(partition, position);
                 }
@@ -132,7 +132,7 @@ public sealed class ActiveConsumedPositionSeqlockTests
         {
             for (long position = 1; !workersStop.IsCancellationRequested; position++)
             {
-                var tuple = ExpectedTupleFor(position);
+                (TopicPartition Partition, int LeaderEpoch) tuple = ExpectedTupleFor(position);
                 publish(tuple.Partition, position, tuple.LeaderEpoch);
             }
         });
@@ -164,25 +164,25 @@ public sealed class ActiveConsumedPositionSeqlockTests
     /// </summary>
     private static (TopicPartition Partition, int LeaderEpoch) ExpectedTupleFor(long position)
     {
-        var partitionIndex = (int)((position / 16) % 5);
-        var topic = partitionIndex % 2 == 0 ? "topic-even" : "topic-odd";
+        int partitionIndex = (int)((position / 16) % 5);
+        string topic = partitionIndex % 2 == 0 ? "topic-even" : "topic-odd";
         return (new TopicPartition(topic, partitionIndex), partitionIndex * 31 + 7);
     }
 
     private static (PublishDelegate Publish, TryReadDelegate TryRead, ClearDelegate Clear) CreateSeqlockDelegates(
         KafkaConsumer<string, string> consumer)
     {
-        var type = typeof(KafkaConsumer<string, string>);
+        Type type = typeof(KafkaConsumer<string, string>);
 
-        var publish = type
+        PublishDelegate publish = type
             .GetMethod("PublishActiveConsumedPosition", BindingFlags.NonPublic | BindingFlags.Instance)!
             .CreateDelegate<PublishDelegate>(consumer);
 
-        var tryRead = type
+        TryReadDelegate tryRead = type
             .GetMethod("TryReadActiveConsumedPosition", BindingFlags.NonPublic | BindingFlags.Instance)!
             .CreateDelegate<TryReadDelegate>(consumer);
 
-        var clear = type
+        ClearDelegate clear = type
             .GetMethod(
                 "ClearActiveConsumedPosition",
                 BindingFlags.NonPublic | BindingFlags.Instance,

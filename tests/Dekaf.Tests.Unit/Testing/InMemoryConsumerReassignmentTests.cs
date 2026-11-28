@@ -24,7 +24,7 @@ public sealed class InMemoryConsumerReassignmentTests
         await Produce(producer, 1, "first");
         await Produce(producer, 1, "second");
         await Produce(producer, 1, "third");
-        await using var first = CreateConsumer(cluster, "a", mode);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", mode);
         if (manualAssignment)
         {
             first.Assign(new TopicPartition("topic", 0), new TopicPartition("topic", 1));
@@ -40,7 +40,7 @@ public sealed class InMemoryConsumerReassignmentTests
         first.StoreOffset(new TopicPartitionOffset("topic", 1, 1));
         var moved = new TopicPartition("topic", 1);
         first.Pause(moved);
-        await using var second = CreateConsumer(cluster, "b", mode);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", mode);
         if (manualAssignment)
         {
             second.Assign(new TopicPartition("topic", 0), new TopicPartition("topic", 1));
@@ -73,7 +73,7 @@ public sealed class InMemoryConsumerReassignmentTests
         await Assert.That((await first.ConsumeOneAsync(TimeSpan.Zero))!.Value.Partition).IsEqualTo(0);
         await first.CommitAsync();
         await Assert.That(cluster.GetCommittedOffset("group", moved)).IsEqualTo(2);
-        var resumed = await first.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? resumed = await first.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(resumed!.Value.Partition).IsEqualTo(1);
         await Assert.That(resumed.Value.Offset).IsEqualTo(2);
     }
@@ -89,13 +89,13 @@ public sealed class InMemoryConsumerReassignmentTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic", 2);
         await using var producer = new InMemoryProducer<string, string>(cluster);
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             await Produce(producer, 1, $"record-{i}");
         }
 
         var moved = new TopicPartition("topic", 1);
-        await using var first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
         if (manualAssignment)
         {
             first.Assign(new TopicPartition("topic", 0), moved);
@@ -108,7 +108,7 @@ public sealed class InMemoryConsumerReassignmentTests
         _ = await first.ConsumeOneAsync(TimeSpan.Zero);
         first.StoreOffset(new TopicPartitionOffset("topic", 1, 1));
         first.Pause(moved);
-        await using var second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
         second.Subscribe("topic");
         if (observeRevocation)
         {
@@ -124,7 +124,7 @@ public sealed class InMemoryConsumerReassignmentTests
         await Assert.That(first.Paused.Contains(moved)).IsFalse();
         await first.CommitAsync();
         await Assert.That(cluster.GetCommittedOffset("group", moved)).IsEqualTo(2);
-        var record = await first.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? record = await first.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(record!.Value.Offset).IsEqualTo(3);
     }
 
@@ -155,13 +155,13 @@ public sealed class InMemoryConsumerReassignmentTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic", 2);
         await using var producer = new InMemoryProducer<string, string>(cluster);
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             await Produce(producer, 1, $"record-{i}");
         }
 
         var moved = new TopicPartition("topic", 1);
-        await using var first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
         if (manualAssignment)
         {
             first.Assign(new TopicPartition("topic", 0), moved);
@@ -173,7 +173,7 @@ public sealed class InMemoryConsumerReassignmentTests
 
         _ = await first.ConsumeOneAsync(TimeSpan.Zero);
         first.Pause(moved);
-        await using var second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
         second.Subscribe("topic");
         if (observeRevocation)
         {
@@ -216,7 +216,7 @@ public sealed class InMemoryConsumerReassignmentTests
         await Assert.That(cluster.GetCommittedOffset("group", moved)).IsEqualTo(expected);
         // End seeks must also drive subsequent consumption from the requested position.
         await Produce(producer, 1, "after-seek");
-        var record = await first.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? record = await first.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(record!.Value.Offset).IsEqualTo(expected);
     }
 
@@ -238,7 +238,7 @@ public sealed class InMemoryConsumerReassignmentTests
         await Produce(producer, 1, "first");
         await Produce(producer, 1, "second");
         var moved = new TopicPartition("topic", 1);
-        await using var first = CreateConsumer(cluster, "a", pendingCommit ? OffsetCommitMode.Auto : OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", pendingCommit ? OffsetCommitMode.Auto : OffsetCommitMode.Manual);
         if (manualAssignment)
         {
             first.Assign(new TopicPartition("topic", 0), moved);
@@ -248,10 +248,10 @@ public sealed class InMemoryConsumerReassignmentTests
             first.Subscribe("topic");
         }
 
-        var barrier = pendingCommit
+        KafkaFaultBarrier? barrier = pendingCommit
             ? cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: "group"))
             : null;
-        var consume = first.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = first.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         if (barrier is not null)
         {
             await barrier.WaitUntilEnteredAsync();
@@ -261,7 +261,7 @@ public sealed class InMemoryConsumerReassignmentTests
             _ = await consume;
         }
 
-        await using var second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
         second.Subscribe("topic");
         if (observeRevocation)
         {
@@ -282,7 +282,7 @@ public sealed class InMemoryConsumerReassignmentTests
         await Assert.That(await first.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
         first.Resume(moved);
         await Assert.That(first.Paused.Contains(moved)).IsFalse();
-        var record = await first.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? record = await first.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(record!.Value.Offset).IsEqualTo(1);
     }
 
@@ -294,10 +294,10 @@ public sealed class InMemoryConsumerReassignmentTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await Produce(producer, 0, "first");
         await Produce(producer, 0, "second");
-        await using var first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
         first.Subscribe("topic");
         _ = await first.ConsumeOneAsync(TimeSpan.Zero);
-        await using var second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
         second.Subscribe("topic");
         await Assert.That(second.GetPosition(new TopicPartition("topic", 0))).IsNull();
         await Assert.That((await first.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(1);
@@ -314,7 +314,7 @@ public sealed class InMemoryConsumerReassignmentTests
         cluster.CreateTopic("topic", 2);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await Produce(producer, 0, "first");
-        await using var consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Auto, timing);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Auto, timing);
         consumer.Subscribe("topic");
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         // AfterProcessing proves the first record on this empty poll.
@@ -335,7 +335,7 @@ public sealed class InMemoryConsumerReassignmentTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic", 2);
-        await using var consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
         consumer.Subscribe("topic");
         consumer.StoreOffset(new TopicPartitionOffset("topic", 0, 5));
         if (explicitOffsets)
@@ -366,10 +366,10 @@ public sealed class InMemoryConsumerReassignmentTests
         cluster.CreateTopic("topic", 2);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await Produce(producer, 1, "unproven");
-        await using var first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual, OffsetStoreTiming.AfterProcessing);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual, OffsetStoreTiming.AfterProcessing);
         first.Subscribe("topic");
         _ = await first.ConsumeOneAsync(TimeSpan.Zero);
-        await using var second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
         second.Subscribe("topic");
         await first.CommitAsync();
         await Assert.That(cluster.GetCommittedOffset("group", new("topic", 1))).IsNull();
@@ -395,7 +395,7 @@ public sealed class InMemoryConsumerReassignmentTests
             OffsetCommitMode = OffsetCommitMode.Manual
         });
         first.Subscribe("topic");
-        await using var second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
         second.Subscribe("topic");
         _ = first.Assignment;
         await using var producer = new InMemoryProducer<string, string>(cluster);
@@ -413,11 +413,11 @@ public sealed class InMemoryConsumerReassignmentTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic");
-        await using var consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
         consumer.Subscribe("topic");
         consumer.StoreOffset(new TopicPartitionOffset("topic", 0, 1));
-        var barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: "group"));
-        var commit = (explicitOffsets ? consumer.CommitAsync([new("topic", 0, 1)]) : consumer.CommitAsync()).AsTask();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: "group"));
+        Task commit = (explicitOffsets ? consumer.CommitAsync([new("topic", 0, 1)]) : consumer.CommitAsync()).AsTask();
         await barrier.WaitUntilEnteredAsync();
         consumer.StoreOffset(new TopicPartitionOffset("topic", 0, 2));
         await Assert.That(barrier.Release()).IsTrue();
@@ -437,10 +437,10 @@ public sealed class InMemoryConsumerReassignmentTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await Produce(producer, 1, "first");
         await Produce(producer, 1, "second");
-        await using var first = CreateConsumer(cluster, "a", mode, OffsetStoreTiming.AfterProcessing);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", mode, OffsetStoreTiming.AfterProcessing);
         first.Subscribe("topic");
         _ = await first.ConsumeOneAsync(TimeSpan.Zero);
-        await using var second = CreateConsumer(cluster, "b", mode);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", mode);
         second.Subscribe("topic");
         _ = await second.ConsumeOneAsync(TimeSpan.Zero);
         _ = await second.ConsumeOneAsync(TimeSpan.Zero);
@@ -457,7 +457,7 @@ public sealed class InMemoryConsumerReassignmentTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic", 2);
-        await using var consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
         consumer.Assign(new TopicPartition("topic", 0));
         consumer.StoreOffset(new TopicPartitionOffset("topic", 0, 5));
         consumer.StoreOffset(new TopicPartitionOffset("topic", 1, 7));
@@ -480,7 +480,7 @@ public sealed class InMemoryConsumerReassignmentTests
         cluster.CreateTopic("topic", 2);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await Produce(producer, 0, "first");
-        await using var consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Manual, OffsetStoreTiming.AfterProcessing);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Manual, OffsetStoreTiming.AfterProcessing);
         consumer.Assign(unassign ? [new("topic", 0), new("topic", 1)] : [new("topic", 0)]);
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         consumer.Pause(new TopicPartition("topic", 0));
@@ -508,22 +508,22 @@ public sealed class InMemoryConsumerReassignmentTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic");
-        await using var consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
         consumer.Subscribe("topic");
         var original = new TopicPartitionOffset("topic", 0, 5, 1) { Metadata = "original" };
-        var newer = changeMetadata ? original with { Metadata = "newer" } : original with { LeaderEpoch = 2 };
+        TopicPartitionOffset newer = changeMetadata ? original with { Metadata = "newer" } : original with { LeaderEpoch = 2 };
         consumer.StoreOffset(original);
-        var barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: "group"));
-        var commit = (explicitOffsets ? consumer.CommitAsync([original]) : consumer.CommitAsync()).AsTask();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: "group"));
+        Task commit = (explicitOffsets ? consumer.CommitAsync([original]) : consumer.CommitAsync()).AsTask();
         await barrier.WaitUntilEnteredAsync();
         consumer.StoreOffset(newer);
         await Assert.That(barrier.Release()).IsTrue();
         await commit;
         var partition = new TopicPartition("topic", 0);
-        var firstCommit = await consumer.GetCommittedOffsetsAsync([partition]);
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> firstCommit = await consumer.GetCommittedOffsetsAsync([partition]);
         await Assert.That(firstCommit[partition]).IsEqualTo(original);
         await consumer.CommitAsync();
-        var secondCommit = await consumer.GetCommittedOffsetsAsync([partition]);
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> secondCommit = await consumer.GetCommittedOffsetsAsync([partition]);
         await Assert.That(secondCommit[partition]).IsEqualTo(newer);
     }
 

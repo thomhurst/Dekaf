@@ -16,8 +16,8 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteTopicsAsync_UnknownTopicOnRetry_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteTopics);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteTopics);
+        int calls = 0;
 
         connection.SendAsync<DeleteTopicsRequest, DeleteTopicsResponse>(
                 Arg.Any<DeleteTopicsRequest>(),
@@ -45,7 +45,7 @@ public sealed class AdminClientIdempotentRetryTests
     {
         // The delete succeeded; the refresh that follows only updates the cached listing. A broker
         // that stops answering must neither push the call past TimeoutMs nor fail it.
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteTopics);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteTopics);
         var topicId = Guid.NewGuid();
 
         connection.SendAsync<DeleteTopicsRequest, DeleteTopicsResponse>(
@@ -67,7 +67,7 @@ public sealed class AdminClientIdempotentRetryTests
 
         var options = new DeleteTopicsOptions { TimeoutMs = 300 };
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var delete = byId
+        Task delete = byId
             ? ((ITopicIdAdminClient)admin).DeleteTopicsAsync([topicId], options).AsTask()
             : admin.DeleteTopicsAsync([TopicName], options).AsTask();
         // 300 ms budget plus a scheduling allowance for loaded CI runners; the unbounded refresh
@@ -87,8 +87,8 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteTopicsAsync_UnknownTopicWithoutPriorSendFailure_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteTopics);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteTopics);
+        int calls = 0;
 
         connection.SendAsync<DeleteTopicsRequest, DeleteTopicsResponse>(
                 Arg.Any<DeleteTopicsRequest>(),
@@ -100,7 +100,7 @@ public sealed class AdminClientIdempotentRetryTests
                 return ValueTask.FromResult(CreateUnknownTopicResponse());
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.DeleteTopicsAsync([TopicName]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
@@ -110,9 +110,9 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteConsumerGroupsAsync_GroupIdNotFoundOnRetry_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteGroups);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteGroups);
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
                 Arg.Any<DeleteGroupsRequest>(),
@@ -146,9 +146,9 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteConsumerGroupsAsync_GroupIdNotFoundAfterNonAmbiguousRetry_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteGroups);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteGroups);
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
                 Arg.Any<DeleteGroupsRequest>(),
@@ -168,7 +168,7 @@ public sealed class AdminClientIdempotentRetryTests
                 ]
             }));
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DeleteConsumerGroupsAsync([GroupId]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
@@ -178,9 +178,9 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteConsumerGroupsAsync_GroupDeletionFailed_ThrowsWithBrokerMessageWithoutRetry()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteGroups);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteGroups);
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
                 Arg.Any<DeleteGroupsRequest>(),
@@ -203,7 +203,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             });
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DeleteConsumerGroupsAsync([GroupId]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupDeletionFailed);
@@ -216,8 +216,8 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task CreatePartitionsAsync_InvalidPartitionsOnRetry_WhenMetadataShowsTarget_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.CreatePartitions);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.CreatePartitions);
+        int calls = 0;
 
         connection.SendAsync<CreatePartitionsRequest, CreatePartitionsResponse>(
                 Arg.Any<CreatePartitionsRequest>(),
@@ -254,8 +254,8 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task CreatePartitionsAsync_InvalidPartitionsAfterNonAmbiguousRetry_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.CreatePartitions);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.CreatePartitions);
+        int calls = 0;
 
         connection.SendAsync<CreatePartitionsRequest, CreatePartitionsResponse>(
                 Arg.Any<CreatePartitionsRequest>(),
@@ -275,7 +275,7 @@ public sealed class AdminClientIdempotentRetryTests
                 ]
             }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.CreatePartitionsAsync(new Dictionary<string, int>
             {
                 [TopicName] = 3
@@ -288,9 +288,9 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteConsumerGroupOffsetsAsync_GroupIdNotFoundOnRetry_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.OffsetDelete);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.OffsetDelete);
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<OffsetDeleteRequest, OffsetDeleteResponse>(
                 Arg.Any<OffsetDeleteRequest>(),
@@ -318,9 +318,9 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteConsumerGroupOffsetsAsync_GroupIdNotFoundAfterNonAmbiguousRetry_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.OffsetDelete);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.OffsetDelete);
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<OffsetDeleteRequest, OffsetDeleteResponse>(
                 Arg.Any<OffsetDeleteRequest>(),
@@ -334,7 +334,7 @@ public sealed class AdminClientIdempotentRetryTests
                 Topics = []
             }));
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DeleteConsumerGroupOffsetsAsync(GroupId, [new TopicPartition(TopicName, 0)]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
@@ -344,9 +344,9 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteShareGroupOffsetsAsync_GroupIdNotFoundOnRetry_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteShareGroupOffsets);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteShareGroupOffsets);
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DeleteShareGroupOffsetsRequest, DeleteShareGroupOffsetsResponse>(
                 Arg.Any<DeleteShareGroupOffsetsRequest>(),
@@ -374,9 +374,9 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteShareGroupOffsetsAsync_GroupIdNotFoundAfterNonAmbiguousRetry_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteShareGroupOffsets);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteShareGroupOffsets);
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DeleteShareGroupOffsetsRequest, DeleteShareGroupOffsetsResponse>(
                 Arg.Any<DeleteShareGroupOffsetsRequest>(),
@@ -390,7 +390,7 @@ public sealed class AdminClientIdempotentRetryTests
                 Responses = []
             }));
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DeleteShareGroupOffsetsAsync(GroupId, [TopicName]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
@@ -400,8 +400,8 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task ElectLeadersAsync_ElectionNotNeededOnRetry_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.ElectLeaders);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.ElectLeaders);
+        int calls = 0;
 
         connection.SendAsync<ElectLeadersRequest, ElectLeadersResponse>(
                 Arg.Any<ElectLeadersRequest>(),
@@ -436,7 +436,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             });
 
-        var results = await admin.ElectLeadersAsync(
+        IReadOnlyDictionary<TopicPartition, ElectLeadersResultInfo> results = await admin.ElectLeadersAsync(
             ElectionType.Preferred,
             [new TopicPartition(TopicName, 0)]);
 
@@ -448,7 +448,7 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task ElectLeadersAsync_ElectionNotNeededWithoutPriorRetry_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.ElectLeaders);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.ElectLeaders);
 
         connection.SendAsync<ElectLeadersRequest, ElectLeadersResponse>(
                 Arg.Any<ElectLeadersRequest>(),
@@ -475,7 +475,7 @@ public sealed class AdminClientIdempotentRetryTests
                 ]
             }));
 
-        var results = await admin.ElectLeadersAsync(
+        IReadOnlyDictionary<TopicPartition, ElectLeadersResultInfo> results = await admin.ElectLeadersAsync(
             ElectionType.Preferred,
             [new TopicPartition(TopicName, 0)]);
 
@@ -486,8 +486,8 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteAclsAsync_LostResponse_ThrowsAmbiguousFailureWithoutReplay()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
+        int calls = 0;
         var lostResponse = new IOException("response lost");
 
         connection.SendAsync<DeleteAclsRequest, DeleteAclsResponse>(
@@ -509,7 +509,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.DeleteAclsAsync([AclBindingFilter.MatchAll()]));
 
         await Assert.That(exception!.IsRetriable).IsFalse();
@@ -522,8 +522,8 @@ public sealed class AdminClientIdempotentRetryTests
     {
         // REQUEST_TIMED_OUT completes the send normally, but the controller only stopped waiting:
         // the deletion may still apply, and a replay would then report an empty list.
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
+        int calls = 0;
         connection.SendAsync<DeleteAclsRequest, DeleteAclsResponse>(
                 Arg.Any<DeleteAclsRequest>(),
                 Arg.Any<short>(),
@@ -537,7 +537,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.DeleteAclsAsync([AclBindingFilter.MatchAll()]));
 
         await Assert.That(exception!.IsRetriable).IsFalse();
@@ -550,8 +550,8 @@ public sealed class AdminClientIdempotentRetryTests
     {
         // One filter deleted bindings, another answered a retriable error. A replay would match
         // nothing for the first filter and hide what this response deleted.
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
+        int calls = 0;
         connection.SendAsync<DeleteAclsRequest, DeleteAclsResponse>(
                 Arg.Any<DeleteAclsRequest>(),
                 Arg.Any<short>(),
@@ -585,7 +585,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.DeleteAclsAsync([AclBindingFilter.MatchAll(), AclBindingFilter.MatchAll()]));
 
         await Assert.That(exception!.IsRetriable).IsFalse();
@@ -598,11 +598,11 @@ public sealed class AdminClientIdempotentRetryTests
         // A connection retired between lease and send fails before any byte of the frame is
         // written, so nothing can have been deleted and the request is retried.
         WriteObservingConnection? observed = null;
-        var (admin, _) = CreateAdminWithConnection(
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithConnection(
             new AdminClientOptions { BootstrapServers = ["localhost:9092"] },
             connection => observed = new WriteObservingConnection(connection),
             ApiKey.DeleteAcls);
-        var calls = 0;
+        int calls = 0;
 
         observed!.DeleteAclsHandler = (writeStarted, _) =>
             {
@@ -637,7 +637,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             };
 
-        var deleted = await admin.DeleteAclsAsync([AclBindingFilter.MatchAll()]);
+        IReadOnlyList<AclBinding> deleted = await admin.DeleteAclsAsync([AclBindingFilter.MatchAll()]);
 
         await Assert.That(deleted.Count).IsEqualTo(1);
         await Assert.That(deleted[0].Pattern.Name).IsEqualTo("orders");
@@ -650,14 +650,14 @@ public sealed class AdminClientIdempotentRetryTests
         // The API timeout ends the wait for the write lock before the frame write starts: nothing
         // was sent, so the caller gets the API timeout, not the unknown-outcome error.
         WriteObservingConnection? observed = null;
-        var (admin, _) = CreateAdminWithConnection(
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithConnection(
             new AdminClientOptions { BootstrapServers = ["localhost:9092"] },
             connection => observed = new WriteObservingConnection(connection),
             ApiKey.DeleteAcls);
 
         observed!.DeleteAclsHandler = static (_, token) => WaitForCancellationAsync(token);
 
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await admin.DeleteAclsAsync([AclBindingFilter.MatchAll()], new DeleteAclsOptions { TimeoutMs = 200 }));
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
@@ -673,11 +673,11 @@ public sealed class AdminClientIdempotentRetryTests
     public async Task DeleteAclsAsync_FailureAfterWriteStarts_ThrowsAmbiguousFailureWithoutReplay()
     {
         WriteObservingConnection? observed = null;
-        var (admin, _) = CreateAdminWithConnection(
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithConnection(
             new AdminClientOptions { BootstrapServers = ["localhost:9092"] },
             connection => observed = new WriteObservingConnection(connection),
             ApiKey.DeleteAcls);
-        var calls = 0;
+        int calls = 0;
         var lostResponse = new IOException("connection reset after the frame was written");
 
         observed!.DeleteAclsHandler = (writeStarted, _) =>
@@ -687,7 +687,7 @@ public sealed class AdminClientIdempotentRetryTests
                 throw lostResponse;
             };
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.DeleteAclsAsync([AclBindingFilter.MatchAll()]));
 
         await Assert.That(exception!.IsRetriable).IsFalse();
@@ -700,8 +700,8 @@ public sealed class AdminClientIdempotentRetryTests
     {
         // The controller accepted the deletion and never answered: the API timeout ends the send,
         // and the outcome is as unknown as after a lost response.
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
+        int calls = 0;
 
         connection.SendAsync<DeleteAclsRequest, DeleteAclsResponse>(
                 Arg.Any<DeleteAclsRequest>(),
@@ -713,7 +713,7 @@ public sealed class AdminClientIdempotentRetryTests
                 return WaitForCancellationAsync(call.ArgAt<CancellationToken>(2));
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.DeleteAclsAsync([AclBindingFilter.MatchAll()], new DeleteAclsOptions { TimeoutMs = 200 }));
 
         await Assert.That(exception).IsNotTypeOf<KafkaTimeoutException>();
@@ -732,7 +732,7 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteAclsAsync_CallerCancelsInFlightSend_ThrowsCancellation()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
         using var cts = new CancellationTokenSource();
 
         connection.SendAsync<DeleteAclsRequest, DeleteAclsResponse>(
@@ -752,10 +752,10 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteAclsAsync_ConnectionRefusedBeforeSend_RetriesAndReturnsDeletedBindings()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
-        var sendCalls = 0;
-        var pool = GetPool(admin);
-        var leaseCalls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteAcls);
+        int sendCalls = 0;
+        IConnectionPool pool = GetPool(admin);
+        int leaseCalls = 0;
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ => Interlocked.Increment(ref leaseCalls) == 1
                 ? ValueTask.FromException<IKafkaConnection>(new System.Net.Sockets.SocketException(
@@ -794,7 +794,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             });
 
-        var deleted = await admin.DeleteAclsAsync([AclBindingFilter.MatchAll()]);
+        IReadOnlyList<AclBinding> deleted = await admin.DeleteAclsAsync([AclBindingFilter.MatchAll()]);
 
         await Assert.That(deleted.Count).IsEqualTo(1);
         await Assert.That(sendCalls).IsEqualTo(1);
@@ -803,9 +803,9 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task ExpireDelegationTokenAsync_TokenNotFoundOnRetryAfterLostResponse_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.ExpireDelegationToken);
-        var calls = 0;
-        var before = DateTimeOffset.UtcNow;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.ExpireDelegationToken);
+        int calls = 0;
+        DateTimeOffset before = DateTimeOffset.UtcNow;
 
         connection.SendAsync<ExpireDelegationTokenRequest, ExpireDelegationTokenResponse>(
                 Arg.Any<ExpireDelegationTokenRequest>(),
@@ -824,7 +824,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             });
 
-        var expiry = await admin.ExpireDelegationTokenAsync([1, 2, 3]);
+        DateTimeOffset expiry = await admin.ExpireDelegationTokenAsync([1, 2, 3]);
 
         await Assert.That(calls).IsEqualTo(2);
         await Assert.That(expiry).IsGreaterThanOrEqualTo(before);
@@ -838,11 +838,11 @@ public sealed class AdminClientIdempotentRetryTests
         // have expired the token. DELEGATION_TOKEN_NOT_FOUND on the retry means the token was never
         // there, and must not be reported as a successful expiry.
         WriteObservingConnection? observed = null;
-        var (admin, _) = CreateAdminWithConnection(
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithConnection(
             new AdminClientOptions { BootstrapServers = ["localhost:9092"] },
             connection => observed = new WriteObservingConnection(connection),
             ApiKey.ExpireDelegationToken);
-        var calls = 0;
+        int calls = 0;
 
         observed!.ExpireDelegationTokenHandler = (writeStarted, _) =>
         {
@@ -858,7 +858,7 @@ public sealed class AdminClientIdempotentRetryTests
             });
         };
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.ExpireDelegationTokenAsync([1, 2, 3]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DelegationTokenNotFound);
@@ -869,11 +869,11 @@ public sealed class AdminClientIdempotentRetryTests
     public async Task ExpireDelegationTokenAsync_FailureAfterWriteThenTokenNotFound_TreatedAsSuccess()
     {
         WriteObservingConnection? observed = null;
-        var (admin, _) = CreateAdminWithConnection(
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithConnection(
             new AdminClientOptions { BootstrapServers = ["localhost:9092"] },
             connection => observed = new WriteObservingConnection(connection),
             ApiKey.ExpireDelegationToken);
-        var calls = 0;
+        int calls = 0;
 
         observed!.ExpireDelegationTokenHandler = (writeStarted, _) =>
         {
@@ -897,7 +897,7 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task ExpireDelegationTokenAsync_TokenNotFoundWithoutPriorSendFailure_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.ExpireDelegationToken);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.ExpireDelegationToken);
 
         connection.SendAsync<ExpireDelegationTokenRequest, ExpireDelegationTokenResponse>(
                 Arg.Any<ExpireDelegationTokenRequest>(),
@@ -908,7 +908,7 @@ public sealed class AdminClientIdempotentRetryTests
                 ErrorCode = ErrorCode.DelegationTokenNotFound
             }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.ExpireDelegationTokenAsync([1, 2, 3]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DelegationTokenNotFound);
@@ -917,9 +917,9 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task AddRaftVoterAsync_DuplicateVoterOnRetry_WhenQuorumShowsVoter_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
         var directoryId = Guid.NewGuid();
-        var calls = SetupAddRaftVoterLostResponse(connection);
+        Func<int> calls = SetupAddRaftVoterLostResponse(connection);
         SetupQuorumVoters(connection, (VoterId, directoryId));
 
         await admin.AddRaftVoterAsync(VoterId, directoryId, [VoterEndpoint]);
@@ -933,19 +933,19 @@ public sealed class AdminClientIdempotentRetryTests
         // The DUPLICATE_VOTER check runs inside AddRaftVoter's attempt. With TimeoutMs longer than
         // the default API budget, a quorum read that keeps failing must keep retrying under the
         // call's deadline instead of stopping at a default budget of its own.
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
         typeof(AdminClient)
             .GetProperty(nameof(AdminClient.DefaultApiTimeoutBudgetMs),
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .SetValue(admin, 200);
         var directoryId = Guid.NewGuid();
-        var calls = SetupAddRaftVoterLostResponse(connection);
+        Func<int> calls = SetupAddRaftVoterLostResponse(connection);
         SetupQuorumVoters(connection, (VoterId, directoryId));
-        var quorum = await connection.SendAsync<DescribeQuorumRequest, DescribeQuorumResponse>(new DescribeQuorumRequest { Topics = [] }, 0);
+        DescribeQuorumResponse quorum = await connection.SendAsync<DescribeQuorumRequest, DescribeQuorumResponse>(new DescribeQuorumRequest { Topics = [] }, 0);
         // The outage clock starts at the first quorum read, so the reads fail for 800 ms however
         // long the test takes to get there.
         var outage = new System.Diagnostics.Stopwatch();
-        var failedQuorumReads = 0;
+        int failedQuorumReads = 0;
         connection.SendAsync<DescribeQuorumRequest, DescribeQuorumResponse>(
                 Arg.Any<DescribeQuorumRequest>(),
                 Arg.Any<short>(),
@@ -979,10 +979,10 @@ public sealed class AdminClientIdempotentRetryTests
         // REQUEST_TIMED_OUT means the controller stopped waiting, not that it dropped the change:
         // the voter can still be added. The replay's DUPLICATE_VOTER is then verified against the
         // quorum like a replay after a lost response.
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
         var directoryId = Guid.NewGuid();
         SetupQuorumVoters(connection, (VoterId, directoryId));
-        var calls = 0;
+        int calls = 0;
         connection.SendAsync<AddRaftVoterRequest, AddRaftVoterResponse>(
                 Arg.Any<AddRaftVoterRequest>(),
                 Arg.Any<short>(),
@@ -1000,8 +1000,8 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteTopicsAsync_RequestTimedOutThenUnknownTopic_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteTopics);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteTopics);
+        int calls = 0;
         connection.SendAsync<DeleteTopicsRequest, DeleteTopicsResponse>(
                 Arg.Any<DeleteTopicsRequest>(),
                 Arg.Any<short>(),
@@ -1028,8 +1028,8 @@ public sealed class AdminClientIdempotentRetryTests
     {
         // LEADER_NOT_AVAILABLE rejects the request before it is applied, so the replay's
         // UNKNOWN_TOPIC_OR_PARTITION is a real answer.
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.DeleteTopics);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.DeleteTopics);
+        int calls = 0;
         connection.SendAsync<DeleteTopicsRequest, DeleteTopicsResponse>(
                 Arg.Any<DeleteTopicsRequest>(),
                 Arg.Any<short>(),
@@ -1046,7 +1046,7 @@ public sealed class AdminClientIdempotentRetryTests
                 ]
             }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () => await admin.DeleteTopicsAsync([TopicName]));
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () => await admin.DeleteTopicsAsync([TopicName]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
     }
@@ -1056,15 +1056,15 @@ public sealed class AdminClientIdempotentRetryTests
     {
         // The quorum holds this voter ID and directory, but with other listener endpoints: the
         // requested endpoints were never installed, so the replay's DUPLICATE_VOTER is an error.
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
         var directoryId = Guid.NewGuid();
-        var calls = SetupAddRaftVoterLostResponse(connection);
+        Func<int> calls = SetupAddRaftVoterLostResponse(connection);
         SetupQuorumVoters(
             connection,
             new RaftVoterEndpoint { Name = "CONTROLLER", Host = "old-controller-3", Port = 9093 },
             (VoterId, directoryId));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.AddRaftVoterAsync(VoterId, directoryId, [VoterEndpoint]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DuplicateVoter);
@@ -1074,11 +1074,11 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task AddRaftVoterAsync_DuplicateVoterOnRetry_WhenQuorumShowsOtherDirectory_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
-        var calls = SetupAddRaftVoterLostResponse(connection);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
+        Func<int> calls = SetupAddRaftVoterLostResponse(connection);
         SetupQuorumVoters(connection, (VoterId, Guid.NewGuid()));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.AddRaftVoterAsync(VoterId, Guid.NewGuid(), [VoterEndpoint]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DuplicateVoter);
@@ -1088,7 +1088,7 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task AddRaftVoterAsync_DuplicateVoterWithoutPriorSendFailure_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.AddRaftVoter, ApiKey.DescribeQuorum);
         var directoryId = Guid.NewGuid();
         SetupQuorumVoters(connection, (VoterId, directoryId));
         connection.SendAsync<AddRaftVoterRequest, AddRaftVoterResponse>(
@@ -1097,7 +1097,7 @@ public sealed class AdminClientIdempotentRetryTests
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new AddRaftVoterResponse { ErrorCode = ErrorCode.DuplicateVoter }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.AddRaftVoterAsync(VoterId, directoryId, [VoterEndpoint]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DuplicateVoter);
@@ -1106,9 +1106,9 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task RemoveRaftVoterAsync_VoterNotFoundOnRetry_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.RemoveRaftVoter, ApiKey.DescribeQuorum);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.RemoveRaftVoter, ApiKey.DescribeQuorum);
         SetupQuorumVoters(connection, (1, Guid.NewGuid()));
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<RemoveRaftVoterRequest, RemoveRaftVoterResponse>(
                 Arg.Any<RemoveRaftVoterRequest>(),
@@ -1134,9 +1134,9 @@ public sealed class AdminClientIdempotentRetryTests
     {
         // The lost first response may itself have been VOTER_NOT_FOUND (a stale directory ID).
         // While the quorum still holds this voter ID, the replay's answer is not a removal.
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.RemoveRaftVoter, ApiKey.DescribeQuorum);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.RemoveRaftVoter, ApiKey.DescribeQuorum);
         SetupQuorumVoters(connection, (VoterId, Guid.NewGuid()));
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<RemoveRaftVoterRequest, RemoveRaftVoterResponse>(
                 Arg.Any<RemoveRaftVoterRequest>(),
@@ -1152,7 +1152,7 @@ public sealed class AdminClientIdempotentRetryTests
                 return ValueTask.FromResult(new RemoveRaftVoterResponse { ErrorCode = ErrorCode.VoterNotFound });
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.RemoveRaftVoterAsync(VoterId, Guid.NewGuid()));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.VoterNotFound);
@@ -1166,7 +1166,7 @@ public sealed class AdminClientIdempotentRetryTests
         // frame write. The retry must not resend group-a, whose GROUP_ID_NOT_FOUND would then be
         // reported as a failure although the call deleted it.
         WriteObservingConnection? observed = null;
-        var (admin, connection) = CreateAdminWithConnection(
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithConnection(
             new AdminClientOptions { BootstrapServers = ["localhost:9092"] },
             inner => observed = new WriteObservingConnection(inner),
             ApiKey.DeleteGroups);
@@ -1176,7 +1176,7 @@ public sealed class AdminClientIdempotentRetryTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var key = call.ArgAt<FindCoordinatorRequest>(0).Key!;
+                string key = call.ArgAt<FindCoordinatorRequest>(0).Key!;
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
                     Coordinators =
@@ -1194,7 +1194,7 @@ public sealed class AdminClientIdempotentRetryTests
             });
         var deleted = new HashSet<string>(StringComparer.Ordinal);
         var sent = new List<string>();
-        var groupBFailures = 0;
+        int groupBFailures = 0;
 
         observed!.DeleteGroupsHandler = (request, writeStarted, _) =>
         {
@@ -1208,7 +1208,7 @@ public sealed class AdminClientIdempotentRetryTests
 
                 writeStarted();
                 var results = new List<DeleteGroupsResponseResult>();
-                foreach (var group in request.GroupsNames)
+                foreach (string group in request.GroupsNames)
                 {
                     results.Add(new DeleteGroupsResponseResult
                     {
@@ -1234,12 +1234,12 @@ public sealed class AdminClientIdempotentRetryTests
         // write. The write start of group-a's batch must not carry over to group-b: group-b's
         // request never reached a coordinator, so GROUP_ID_NOT_FOUND on the retry is a failure.
         WriteObservingConnection? observed = null;
-        var (admin, connection) = CreateAdminWithConnection(
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithConnection(
             new AdminClientOptions { BootstrapServers = ["localhost:9092"] },
             inner => observed = new WriteObservingConnection(inner),
             ApiKey.DeleteGroups);
         SetupCoordinatorPerGroup(connection);
-        var groupBAttempts = 0;
+        int groupBAttempts = 0;
 
         observed!.DeleteGroupsHandler = (request, writeStarted, _) =>
         {
@@ -1264,7 +1264,7 @@ public sealed class AdminClientIdempotentRetryTests
             });
         };
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DeleteConsumerGroupsAsync(["group-a", "group-b"]));
 
         await Assert.That(exception!.GroupId).IsEqualTo("group-b");
@@ -1281,7 +1281,7 @@ public sealed class AdminClientIdempotentRetryTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var key = call.ArgAt<FindCoordinatorRequest>(0).Key!;
+                string key = call.ArgAt<FindCoordinatorRequest>(0).Key!;
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
                     Coordinators =
@@ -1302,7 +1302,7 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task RemoveRaftVoterAsync_VoterNotFoundWithoutPriorSendFailure_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.RemoveRaftVoter);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.RemoveRaftVoter);
 
         connection.SendAsync<RemoveRaftVoterRequest, RemoveRaftVoterResponse>(
                 Arg.Any<RemoveRaftVoterRequest>(),
@@ -1310,7 +1310,7 @@ public sealed class AdminClientIdempotentRetryTests
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new RemoveRaftVoterResponse { ErrorCode = ErrorCode.VoterNotFound }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.RemoveRaftVoterAsync(VoterId, Guid.NewGuid()));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.VoterNotFound);
@@ -1319,8 +1319,8 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task UnregisterBrokerAsync_BrokerIdNotRegisteredOnRetry_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.UnregisterBroker);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.UnregisterBroker);
+        int calls = 0;
 
         connection.SendAsync<UnregisterBrokerRequest, UnregisterBrokerResponse>(
                 Arg.Any<UnregisterBrokerRequest>(),
@@ -1344,7 +1344,7 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task UnregisterBrokerAsync_BrokerIdNotRegisteredWithoutPriorSendFailure_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.UnregisterBroker);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.UnregisterBroker);
 
         connection.SendAsync<UnregisterBrokerRequest, UnregisterBrokerResponse>(
                 Arg.Any<UnregisterBrokerRequest>(),
@@ -1352,7 +1352,7 @@ public sealed class AdminClientIdempotentRetryTests
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new UnregisterBrokerResponse { ErrorCode = ErrorCode.BrokerIdNotRegistered }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.UnregisterBrokerAsync(4));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.BrokerIdNotRegistered);
@@ -1373,15 +1373,15 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task CreateTopicsAsync_SiblingTimesOut_DefinitiveTopicAlreadyExistsStillFails()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(MixedBatchOptions(), ApiKey.CreateTopics);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(MixedBatchOptions(), ApiKey.CreateTopics);
+        int calls = 0;
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
                 Arg.Any<CreateTopicsRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var first = Interlocked.Increment(ref calls) == 1;
+                bool first = Interlocked.Increment(ref calls) == 1;
                 return ValueTask.FromResult(new CreateTopicsResponse
                 {
                     Topics =
@@ -1396,7 +1396,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.CreateTopicsAsync([new NewTopic { Name = TopicName }, new NewTopic { Name = "existing-topic" }]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
@@ -1407,15 +1407,15 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task DeleteTopicsAsync_SiblingTimesOut_DefinitiveUnknownTopicStillFails()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(MixedBatchOptions(), ApiKey.DeleteTopics);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(MixedBatchOptions(), ApiKey.DeleteTopics);
+        int calls = 0;
         connection.SendAsync<DeleteTopicsRequest, DeleteTopicsResponse>(
                 Arg.Any<DeleteTopicsRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var first = Interlocked.Increment(ref calls) == 1;
+                bool first = Interlocked.Increment(ref calls) == 1;
                 return ValueTask.FromResult(new DeleteTopicsResponse
                 {
                     Responses =
@@ -1432,7 +1432,7 @@ public sealed class AdminClientIdempotentRetryTests
 
         // UNKNOWN_TOPIC_OR_PARTITION is retriable, so the missing topic is retried within the
         // usual bound, but only the timed-out topic's own ambiguity is ever tolerated.
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.DeleteTopicsAsync([TopicName, "missing-topic"]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
@@ -1442,15 +1442,15 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task AlterUserScramCredentialsAsync_SiblingTimesOut_DefinitiveResourceNotFoundStillFails()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(MixedBatchOptions(), ApiKey.AlterUserScramCredentials);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(MixedBatchOptions(), ApiKey.AlterUserScramCredentials);
+        int calls = 0;
         connection.SendAsync<AlterUserScramCredentialsRequest, AlterUserScramCredentialsResponse>(
                 Arg.Any<AlterUserScramCredentialsRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var first = Interlocked.Increment(ref calls) == 1;
+                bool first = Interlocked.Increment(ref calls) == 1;
                 return ValueTask.FromResult(new AlterUserScramCredentialsResponse
                 {
                     Results =
@@ -1465,7 +1465,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.AlterUserScramCredentialsAsync(
             [
                 new UserScramCredentialDeletion { User = "alice", Mechanism = ScramMechanism.ScramSha256 },
@@ -1482,8 +1482,8 @@ public sealed class AdminClientIdempotentRetryTests
     {
         // The confirmed sibling is not resent; the timed-out topic's own TopicAlreadyExists on
         // the retry counts as success.
-        var (admin, connection) = CreateAdminWithMockConnection(MixedBatchOptions(), ApiKey.CreateTopics);
-        var metadata = CreateMetadataResponse();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(MixedBatchOptions(), ApiKey.CreateTopics);
+        MetadataResponse metadata = CreateMetadataResponse();
         connection.SendAsync<MetadataRequest, MetadataResponse>(
                 Arg.Any<MetadataRequest>(),
                 Arg.Any<short>(),
@@ -1506,13 +1506,13 @@ public sealed class AdminClientIdempotentRetryTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var names = call.ArgAt<CreateTopicsRequest>(0).Topics.Select(static topic => topic.Name).ToArray();
+                string[] names = call.ArgAt<CreateTopicsRequest>(0).Topics.Select(static topic => topic.Name).ToArray();
                 lock (requests)
                 {
                     requests.Add(names);
                 }
 
-                var first = requests.Count == 1;
+                bool first = requests.Count == 1;
                 return ValueTask.FromResult(new CreateTopicsResponse
                 {
                     Topics = names.Select(name => new CreateTopicsResponseTopic
@@ -1534,8 +1534,8 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task AlterUserScramCredentialsAsync_DeletionNotFoundOnRetry_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.AlterUserScramCredentials);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.AlterUserScramCredentials);
+        int calls = 0;
 
         connection.SendAsync<AlterUserScramCredentialsRequest, AlterUserScramCredentialsResponse>(
                 Arg.Any<AlterUserScramCredentialsRequest>(),
@@ -1563,8 +1563,8 @@ public sealed class AdminClientIdempotentRetryTests
     [Test]
     public async Task AlterUserScramCredentialsAsync_UpsertOnlyUserNotFoundOnRetry_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.AlterUserScramCredentials);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.AlterUserScramCredentials);
+        int calls = 0;
 
         connection.SendAsync<AlterUserScramCredentialsRequest, AlterUserScramCredentialsResponse>(
                 Arg.Any<AlterUserScramCredentialsRequest>(),
@@ -1583,7 +1583,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.AlterUserScramCredentialsAsync(
             [
                 new UserScramCredentialDeletion { User = "alice", Mechanism = ScramMechanism.ScramSha256 },
@@ -1605,8 +1605,8 @@ public sealed class AdminClientIdempotentRetryTests
         // "alice" has a deletion and an upsertion. RESOURCE_NOT_FOUND on the replay may mean the
         // lost request applied both, or that it was rejected as a whole and the upsertion never
         // applied. The client cannot tell which, so it must not report success.
-        var (admin, connection) = CreateAdminWithMockConnection(ApiKey.AlterUserScramCredentials);
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(ApiKey.AlterUserScramCredentials);
+        int calls = 0;
 
         connection.SendAsync<AlterUserScramCredentialsRequest, AlterUserScramCredentialsResponse>(
                 Arg.Any<AlterUserScramCredentialsRequest>(),
@@ -1625,7 +1625,7 @@ public sealed class AdminClientIdempotentRetryTests
                 });
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.AlterUserScramCredentialsAsync(
             [
                 new UserScramCredentialDeletion { User = "alice", Mechanism = ScramMechanism.ScramSha256 },
@@ -1653,7 +1653,7 @@ public sealed class AdminClientIdempotentRetryTests
 
     private static Func<int> SetupAddRaftVoterLostResponse(IKafkaConnection connection)
     {
-        var calls = 0;
+        int calls = 0;
         connection.SendAsync<AddRaftVoterRequest, AddRaftVoterResponse>(
                 Arg.Any<AddRaftVoterRequest>(),
                 Arg.Any<short>(),
@@ -1797,14 +1797,14 @@ public sealed class AdminClientIdempotentRetryTests
         Func<IKafkaConnection, IKafkaConnection> wrapConnection,
         params ApiKey[] extraApiKeys)
     {
-        var connection = Substitute.For<IKafkaConnection>();
-        var pooledConnection = wrapConnection(connection);
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection pooledConnection = wrapConnection(connection);
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(pooledConnection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -1815,7 +1815,7 @@ public sealed class AdminClientIdempotentRetryTests
         metadataManager.SetApiVersion(ApiKey.Metadata, 9, 13);
         metadataManager.SetApiVersion(ApiKey.FindCoordinator, 4, 5);
 
-        foreach (var apiKey in extraApiKeys)
+        foreach (ApiKey apiKey in extraApiKeys)
         {
             metadataManager.SetApiVersion(apiKey, 0, 99);
         }

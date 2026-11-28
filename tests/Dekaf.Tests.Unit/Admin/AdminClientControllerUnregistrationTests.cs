@@ -25,7 +25,7 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_SendsV0RequestToController()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         UnregisterControllerRequest? sent = null;
         short sentVersion = -1;
         connection.SendAsync<UnregisterControllerRequest, UnregisterControllerResponse>(
@@ -52,7 +52,7 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_ThroughIAdminClientExtension_DispatchesToCapability()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         ReturnsResponses(connection, ErrorCode.None);
 
         await using (admin)
@@ -66,7 +66,7 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_CustomClientWithoutCapability_ThrowsNotSupported()
     {
-        var custom = Substitute.For<IAdminClient>();
+        IAdminClient custom = Substitute.For<IAdminClient>();
 
         await Assert.That(async () => await custom.UnregisterControllerAsync(ControllerId))
             .Throws<NotSupportedException>();
@@ -75,7 +75,7 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_UnknownController_ThrowsControllerIdNotRegistered()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         connection.SendAsync<UnregisterControllerRequest, UnregisterControllerResponse>(
                 Arg.Any<UnregisterControllerRequest>(),
                 Arg.Any<short>(),
@@ -88,7 +88,7 @@ public sealed class AdminClientControllerUnregistrationTests
 
         await using (admin)
         {
-            var exception = await Assert.That(async () => await admin.UnregisterControllerAsync(ControllerId))
+            KafkaException? exception = await Assert.That(async () => await admin.UnregisterControllerAsync(ControllerId))
                 .Throws<KafkaException>();
 
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ControllerIdNotRegistered);
@@ -103,12 +103,12 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_NullErrorMessage_UsesErrorCodeInMessage()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         ReturnsResponses(connection, ErrorCode.ClusterAuthorizationFailed);
 
         await using (admin)
         {
-            var exception = await Assert.That(async () => await admin.UnregisterControllerAsync(ControllerId))
+            KafkaException? exception = await Assert.That(async () => await admin.UnregisterControllerAsync(ControllerId))
                 .Throws<KafkaException>();
 
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
@@ -119,7 +119,7 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_MetadataVersionTooOld_ThrowsUnsupportedVersionWithoutRetry()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         connection.SendAsync<UnregisterControllerRequest, UnregisterControllerResponse>(
                 Arg.Any<UnregisterControllerRequest>(),
                 Arg.Any<short>(),
@@ -132,7 +132,7 @@ public sealed class AdminClientControllerUnregistrationTests
 
         await using (admin)
         {
-            var exception = await Assert.That(async () => await admin.UnregisterControllerAsync(ControllerId))
+            KafkaException? exception = await Assert.That(async () => await admin.UnregisterControllerAsync(ControllerId))
                 .Throws<KafkaException>();
 
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnsupportedVersion);
@@ -145,7 +145,7 @@ public sealed class AdminClientControllerUnregistrationTests
     public async Task UnregisterControllerAsync_BrokerWithoutApi_ThrowsBrokerVersionWithoutSending()
     {
         // Kafka before 4.4 does not advertise API key 94.
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(FastRetryOptions());
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(FastRetryOptions());
 
         await using (admin)
         {
@@ -159,8 +159,8 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_LostResponseThenNotRegistered_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdmin();
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        int calls = 0;
         connection.SendAsync<UnregisterControllerRequest, UnregisterControllerResponse>(
                 Arg.Any<UnregisterControllerRequest>(),
                 Arg.Any<short>(),
@@ -186,7 +186,7 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_RequestTimedOutThenNotRegistered_TreatedAsSuccess()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         ReturnsResponses(connection, ErrorCode.RequestTimedOut, ErrorCode.ControllerIdNotRegistered);
 
         await using (admin)
@@ -202,12 +202,12 @@ public sealed class AdminClientControllerUnregistrationTests
     {
         // NOT_CONTROLLER means the request was not applied, so a later
         // CONTROLLER_ID_NOT_REGISTERED is the controller's real answer.
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         ReturnsResponses(connection, ErrorCode.NotController, ErrorCode.ControllerIdNotRegistered);
 
         await using (admin)
         {
-            var exception = await Assert.That(async () => await admin.UnregisterControllerAsync(ControllerId))
+            KafkaException? exception = await Assert.That(async () => await admin.UnregisterControllerAsync(ControllerId))
                 .Throws<KafkaException>();
 
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ControllerIdNotRegistered);
@@ -219,7 +219,7 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_CanceledBeforeCall_DoesNotSend()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         ReturnsResponses(connection, ErrorCode.None);
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
@@ -236,7 +236,7 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_CanceledWhileWaiting_StopsWaiting()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         var sendStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendAsync<UnregisterControllerRequest, UnregisterControllerResponse>(
                 Arg.Any<UnregisterControllerRequest>(),
@@ -247,7 +247,7 @@ public sealed class AdminClientControllerUnregistrationTests
 
         await using (admin)
         {
-            var pending = admin.UnregisterControllerAsync(ControllerId, cancellationToken: cts.Token).AsTask();
+            Task pending = admin.UnregisterControllerAsync(ControllerId, cancellationToken: cts.Token).AsTask();
             await sendStarted.Task;
             await cts.CancelAsync();
 
@@ -260,7 +260,7 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_UnansweredRequest_EndsAtTimeout()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         var sendStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendAsync<UnregisterControllerRequest, UnregisterControllerResponse>(
                 Arg.Any<UnregisterControllerRequest>(),
@@ -270,7 +270,7 @@ public sealed class AdminClientControllerUnregistrationTests
 
         await using (admin)
         {
-            var exception = await Assert.That(async () => await admin.UnregisterControllerAsync(
+            KafkaTimeoutException? exception = await Assert.That(async () => await admin.UnregisterControllerAsync(
                     ControllerId,
                     new UnregisterControllerOptions { TimeoutMs = 200 }))
                 .Throws<KafkaTimeoutException>();
@@ -282,7 +282,7 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_ZeroTimeout_ThrowsWithoutSending()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         ReturnsResponses(connection, ErrorCode.None);
 
         await using (admin)
@@ -299,7 +299,7 @@ public sealed class AdminClientControllerUnregistrationTests
     [Test]
     public async Task UnregisterControllerAsync_InvalidArguments_Throw()
     {
-        var (admin, _) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection _) = CreateAdmin();
 
         await using (admin)
         {
@@ -350,14 +350,14 @@ public sealed class AdminClientControllerUnregistrationTests
 
     private static void ReturnsResponses(IKafkaConnection connection, params ErrorCode[] errorCodes)
     {
-        var calls = -1;
+        int calls = -1;
         connection.SendAsync<UnregisterControllerRequest, UnregisterControllerResponse>(
                 Arg.Any<UnregisterControllerRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var index = Math.Min(Interlocked.Increment(ref calls), errorCodes.Length - 1);
+                int index = Math.Min(Interlocked.Increment(ref calls), errorCodes.Length - 1);
                 return ValueTask.FromResult(new UnregisterControllerResponse { ErrorCode = errorCodes[index] });
             });
     }

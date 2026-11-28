@@ -13,8 +13,8 @@ public class AdminClientGroupListingTests
     [Test]
     public async Task ConsumerListing_ExcludesOtherProtocolsAndTypes_ButIncludesSimpleConsumers()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var adminDisposal = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient adminDisposal = admin;
         var groups = new ListGroupsResponseGroup[]
         {
             Group("modern", "Consumer", "consumer"),
@@ -25,12 +25,12 @@ public class AdminClientGroupListingTests
             Group("streams", "Streams", "streams"),
             Group("future", "Future", "consumer")
         };
-        foreach (var connection in connections.Values)
+        foreach (IKafkaConnection connection in connections.Values)
         {
             Respond(connection, groups);
         }
 
-        var result = await admin.ListConsumerGroupsAsync();
+        IReadOnlyList<GroupListing> result = await admin.ListConsumerGroupsAsync();
 
         await Assert.That(result.Select(static group => group.GroupId))
             .IsEquivalentTo(["modern", "classic", "simple"]);
@@ -50,8 +50,8 @@ public class AdminClientGroupListingTests
     [Test]
     public async Task UnifiedListing_PreservesUnknownTypesAndCombinesFiltersBeforeDeduplication()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var adminDisposal = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient adminDisposal = admin;
         Respond(connections[1],
         [
             Group("moving", "Classic", "connect", "Empty"),
@@ -64,7 +64,7 @@ public class AdminClientGroupListingTests
             Group("future", "FutureV2", "custom"),
             Group("wrong-protocol", "Classic", "consumer")
         ]);
-        var result = await admin.ListGroupsAsync(new ListGroupsOptions
+        IReadOnlyList<GroupListing> result = await admin.ListGroupsAsync(new ListGroupsOptions
         {
             States = ["stable"],
             Types = ["classic", "futurev2"],
@@ -83,12 +83,12 @@ public class AdminClientGroupListingTests
     [Arguments((short)4, true)]
     public async Task UnsupportedFilter_ThrowsBeforeSendingRequest(short version, bool filterType)
     {
-        var (admin, connections) = CreateAdmin(version);
-        await using var adminDisposal = admin;
-        var options = filterType ? new ListGroupsOptions { Types = ["Consumer"] }
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin(version);
+        await using AdminClient adminDisposal = admin;
+        ListGroupsOptions options = filterType ? new ListGroupsOptions { Types = ["Consumer"] }
             : new ListGroupsOptions { States = ["Stable"] };
         await Assert.That(async () => await admin.ListGroupsAsync(options)).Throws<KafkaException>();
-        foreach (var connection in connections.Values)
+        foreach (IKafkaConnection connection in connections.Values)
         {
             await connection.DidNotReceiveWithAnyArgs().SendAsync<ListGroupsRequest, ListGroupsResponse>(default!, default, default);
         }
@@ -99,10 +99,10 @@ public class AdminClientGroupListingTests
     [Arguments((short)4)]
     public async Task OlderResponse_LeavesTypeUnavailableAndStillFiltersProtocol(short version)
     {
-        var (admin, connections) = CreateAdmin(version);
-        await using var adminDisposal = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin(version);
+        await using AdminClient adminDisposal = admin;
         Respond(connections[1], [Group("connect", null, "connect"), Group("consumer", null, "consumer")]);
-        var result = await admin.ListGroupsAsync(new ListGroupsOptions { ProtocolTypes = ["connect"] });
+        IReadOnlyList<GroupListing> result = await admin.ListGroupsAsync(new ListGroupsOptions { ProtocolTypes = ["connect"] });
         await Assert.That(result.Count).IsEqualTo(1);
         await Assert.That(result[0].GroupId).IsEqualTo("connect");
         await Assert.That(result[0].GroupType).IsNull();
@@ -113,15 +113,15 @@ public class AdminClientGroupListingTests
     [Arguments((short)4)]
     public async Task ConsumerListing_OnBrokersBeforeGroupTypes_FiltersByProtocolOnly(short version)
     {
-        var (admin, connections) = CreateAdmin(version, secondVersion: 5);
-        await using var adminDisposal = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin(version, secondVersion: 5);
+        await using AdminClient adminDisposal = admin;
         Respond(connections[1],
         [
             Group("classic", null, "consumer"), Group("simple", null, ""), Group("connect", null, "connect")
         ]);
         Respond(connections[2], [Group("modern", "Consumer", "consumer"), Group("share", "Share", "share")]);
 
-        var result = await admin.ListConsumerGroupsAsync();
+        IReadOnlyList<GroupListing> result = await admin.ListConsumerGroupsAsync();
 
         await Assert.That(result.Select(static group => group.GroupId))
             .IsEquivalentTo(["classic", "simple", "modern"]);
@@ -134,25 +134,25 @@ public class AdminClientGroupListingTests
     [Test]
     public async Task ProtocolFilters_AreExactAndDistinguishEmptyFromUnavailable()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var adminDisposal = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient adminDisposal = admin;
         Respond(connections[1],
         [
             Group("simple", "Classic", ""), Group("missing", "Classic", null),
             Group("upper", "Classic", "Connect"), Group("lower", "Classic", "connect")
         ]);
-        var result = await admin.ListGroupsAsync(new ListGroupsOptions { ProtocolTypes = ["", "Connect"] });
+        IReadOnlyList<GroupListing> result = await admin.ListGroupsAsync(new ListGroupsOptions { ProtocolTypes = ["", "Connect"] });
         await Assert.That(result.Select(static group => group.GroupId)).IsEquivalentTo(["simple", "upper"]);
     }
 
     [Test]
     public async Task EmptyFilters_IncludeAllTypesAndCaseDistinctGroupIds()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var adminDisposal = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient adminDisposal = admin;
         Respond(connections[1], [Group("id", "Classic", "consumer"), Group("ID", "FutureV2", "custom")]);
         Respond(connections[2], [Group("id", "Classic", "consumer")]);
-        var result = await admin.ListGroupsAsync(new ListGroupsOptions { States = [], Types = [], ProtocolTypes = [] });
+        IReadOnlyList<GroupListing> result = await admin.ListGroupsAsync(new ListGroupsOptions { States = [], Types = [], ProtocolTypes = [] });
         await Assert.That(result.Select(static group => group.GroupId)).IsEquivalentTo(["id", "ID"]);
         await Assert.That(result.Select(static group => group.GroupType!)).IsEquivalentTo(["Classic", "FutureV2"]);
     }
@@ -160,15 +160,15 @@ public class AdminClientGroupListingTests
     [Test]
     public async Task ShareAndStreamsConveniences_DefensivelyFilterBrokerResults()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var adminDisposal = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient adminDisposal = admin;
         Respond(connections[1],
         [
             Group("share", "Share", "share"), Group("streams", "Streams", "streams"),
             Group("consumer", "Consumer", "consumer")
         ]);
-        var share = await admin.ListShareGroupsAsync();
-        var streams = await admin.ListStreamsGroupsAsync();
+        IReadOnlyList<GroupListing> share = await admin.ListShareGroupsAsync();
+        IReadOnlyList<GroupListing> streams = await admin.ListStreamsGroupsAsync();
         await Assert.That(share.Select(static group => group.GroupId)).IsEquivalentTo(["share"]);
         await Assert.That(streams.Select(static group => group.GroupId)).IsEquivalentTo(["streams"]);
         await Assert.That(share[0].GroupType).IsEqualTo("Share");
@@ -178,13 +178,13 @@ public class AdminClientGroupListingTests
     [Test]
     public async Task Extension_PreservesCustomAdminCompatibility()
     {
-        var legacy = Substitute.For<IAdminClient>();
+        IAdminClient legacy = Substitute.For<IAdminClient>();
         await Assert.That(async () => await legacy.ListGroupsAsync()).Throws<NotSupportedException>();
-        var capable = Substitute.For<IAdminClient, IGroupListingAdminClient>();
+        IAdminClient capable = Substitute.For<IAdminClient, IGroupListingAdminClient>();
         var expected = new GroupListing { GroupId = "future", GroupType = "FutureV2" };
         ((IGroupListingAdminClient)capable).ListGroupsAsync(null, default)
             .Returns(new ValueTask<IReadOnlyList<GroupListing>>([expected]));
-        var result = await capable.ListGroupsAsync();
+        IReadOnlyList<GroupListing> result = await capable.ListGroupsAsync();
         await Assert.That(result[0]).IsEqualTo(expected);
     }
 
@@ -193,9 +193,9 @@ public class AdminClientGroupListingTests
     [Arguments((short)3, false)]
     public async Task FilterCapability_IsCheckedOnEachDestination(short secondVersion, bool filterType)
     {
-        var (admin, connections) = CreateAdmin(secondVersion: secondVersion);
-        await using var adminDisposal = admin;
-        var options = filterType ? new ListGroupsOptions { Types = ["Consumer"] }
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin(secondVersion: secondVersion);
+        await using AdminClient adminDisposal = admin;
+        ListGroupsOptions options = filterType ? new ListGroupsOptions { Types = ["Consumer"] }
             : new ListGroupsOptions { States = ["Stable"] };
         await Assert.That(async () => await admin.ListGroupsAsync(options))
             .Throws<KafkaException>();
@@ -209,8 +209,8 @@ public class AdminClientGroupListingTests
     [Arguments((short)4)]
     public async Task ShareAndStreamsConveniences_RejectOlderResponses(short version)
     {
-        var (admin, _) = CreateAdmin(version);
-        await using var adminDisposal = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> _) = CreateAdmin(version);
+        await using AdminClient adminDisposal = admin;
         await Assert.That(async () => await admin.ListShareGroupsAsync()).Throws<KafkaException>();
         await Assert.That(async () => await admin.ListStreamsGroupsAsync()).Throws<KafkaException>();
     }
@@ -218,8 +218,8 @@ public class AdminClientGroupListingTests
     [Test]
     public async Task BrokersAreQueriedConcurrentlyAndAllResultsAreObserved()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var adminDisposal = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient adminDisposal = admin;
         var pending = new TaskCompletionSource<ListGroupsResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connections[1].SendAsync<ListGroupsRequest, ListGroupsResponse>(Arg.Any<ListGroupsRequest>(),
@@ -230,7 +230,7 @@ public class AdminClientGroupListingTests
                 secondStarted.TrySetResult();
                 return new ValueTask<ListGroupsResponse>(new ListGroupsResponse { Groups = [Group("second", "Consumer", "consumer")] });
             });
-        var operation = admin.ListGroupsAsync();
+        ValueTask<IReadOnlyList<GroupListing>> operation = admin.ListGroupsAsync();
         try
         {
             await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -241,7 +241,7 @@ public class AdminClientGroupListingTests
             pending.TrySetResult(new ListGroupsResponse { Groups = [Group("first", "Share", "share")] });
         }
 
-        var result = await operation;
+        IReadOnlyList<GroupListing> result = await operation;
         await Assert.That(result.Select(static group => group.GroupId)).IsEquivalentTo(["first", "second"]);
     }
 
@@ -251,16 +251,16 @@ public class AdminClientGroupListingTests
     [Arguments(2)]
     public async Task InvalidFilters_AreRejectedBeforeBrokerQueries(int filter)
     {
-        var (admin, connections) = CreateAdmin();
-        await using var adminDisposal = admin;
-        var options = filter switch
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient adminDisposal = admin;
+        ListGroupsOptions options = filter switch
         {
             0 => new ListGroupsOptions { States = [" "] },
             1 => new ListGroupsOptions { Types = [""] },
             _ => new ListGroupsOptions { ProtocolTypes = [null!] }
         };
         await Assert.That(async () => await admin.ListGroupsAsync(options)).Throws<ArgumentException>();
-        foreach (var connection in connections.Values)
+        foreach (IKafkaConnection connection in connections.Values)
         {
             await connection.DidNotReceiveWithAnyArgs().SendAsync<ListGroupsRequest, ListGroupsResponse>(default!, default, default);
         }
@@ -269,8 +269,8 @@ public class AdminClientGroupListingTests
     [Test]
     public async Task BrokerFailure_DoesNotReturnPartialInventory()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var adminDisposal = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient adminDisposal = admin;
         Respond(connections[1], [Group("valid", "Consumer", "consumer")]);
         connections[2].SendAsync<ListGroupsRequest, ListGroupsResponse>(Arg.Any<ListGroupsRequest>(),
                 Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -279,24 +279,24 @@ public class AdminClientGroupListingTests
                 Groups = [],
                 ErrorCode = ErrorCode.ClusterAuthorizationFailed
             }));
-        var error = await Assert.That(async () => await admin.ListGroupsAsync()).Throws<KafkaException>();
+        KafkaException? error = await Assert.That(async () => await admin.ListGroupsAsync()).Throws<KafkaException>();
         await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
     }
 
     [Test]
     public async Task CallerCancellation_ReachesEveryBroker()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var adminDisposal = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient adminDisposal = admin;
         using var cancellation = new CancellationTokenSource();
-        foreach (var connection in connections.Values)
+        foreach (IKafkaConnection connection in connections.Values)
         {
             connection.SendAsync<ListGroupsRequest, ListGroupsResponse>(Arg.Any<ListGroupsRequest>(),
                     Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(call => new ValueTask<ListGroupsResponse>(WaitForCancellationAsync(call.ArgAt<CancellationToken>(2))));
         }
 
-        var operation = admin.ListGroupsAsync(cancellationToken: cancellation.Token);
+        ValueTask<IReadOnlyList<GroupListing>> operation = admin.ListGroupsAsync(cancellationToken: cancellation.Token);
         cancellation.Cancel();
         await Assert.That(async () => await operation).Throws<OperationCanceledException>();
 
@@ -318,9 +318,9 @@ public class AdminClientGroupListingTests
     {
         var connections = new Dictionary<int, IKafkaConnection>();
         var destinations = new Dictionary<int, IKafkaConnection>();
-        for (var id = 1; id <= 2; id++)
+        for (int id = 1; id <= 2; id++)
         {
-            var connection = Substitute.For<IKafkaConnection>();
+            IKafkaConnection connection = Substitute.For<IKafkaConnection>();
             connection.BrokerId.Returns(id);
             connection.Host.Returns("localhost");
             connection.Port.Returns(9091 + id);
@@ -332,7 +332,7 @@ public class AdminClientGroupListingTests
                 : connection);
         }
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask<IKafkaConnection>(destinations[call.ArgAt<int>(0)]));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())

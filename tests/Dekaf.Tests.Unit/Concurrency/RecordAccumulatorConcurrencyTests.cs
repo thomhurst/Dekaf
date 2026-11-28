@@ -33,23 +33,23 @@ public class RecordAccumulatorConcurrencyTests
 
         const int taskCount = 8;
         const int messagesPerTask = 100;
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var successCount = 0;
+        int successCount = 0;
 
         try
         {
-            var tasks = Enumerable.Range(0, taskCount).Select(async taskIndex =>
+            Task[] tasks = Enumerable.Range(0, taskCount).Select(async taskIndex =>
             {
-                for (var i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < messagesPerTask; i++)
                 {
-                    var partition = taskIndex; // Each task gets its own partition
-                    var completion = pool.Rent();
+                    int partition = taskIndex; // Each task gets its own partition
+                    PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                     var key = new PooledMemory(null, 0, isNull: true);
                     var value = new PooledMemory(null, 0, isNull: true);
 
-                    var result = accumulator.TryAppendWithCompletion(
+                    bool result = accumulator.TryAppendWithCompletion(
                         "test-topic",
                         partition,
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -85,10 +85,10 @@ public class RecordAccumulatorConcurrencyTests
 
         const int taskCount = 8;
         const int messagesPerTask = 50;
-        var options = CreateTestOptions(batchSize: 512); // Small batch to force rotation
+        ProducerOptions options = CreateTestOptions(batchSize: 512); // Small batch to force rotation
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var successCount = 0;
+        int successCount = 0;
 
         try
         {
@@ -96,15 +96,15 @@ public class RecordAccumulatorConcurrencyTests
             // Barrier(8) across 25 reps = 200 threads blocking on SignalAndWait,
             // causing thread pool starvation and deadlock. The concurrent Tasks
             // still race against each other without the barrier.
-            var tasks = Enumerable.Range(0, taskCount).Select(async taskIndex =>
+            Task[] tasks = Enumerable.Range(0, taskCount).Select(async taskIndex =>
             {
-                for (var i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < messagesPerTask; i++)
                 {
-                    var completion = pool.Rent();
+                    PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                     var key = new PooledMemory(null, 0, isNull: true);
                     var value = new PooledMemory(null, 0, isNull: true);
 
-                    var result = accumulator.TryAppendWithCompletion(
+                    bool result = accumulator.TryAppendWithCompletion(
                         "test-topic",
                         0, // All tasks target partition 0
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -140,22 +140,22 @@ public class RecordAccumulatorConcurrencyTests
 
         const int taskCount = 8;
         const int messagesPerTask = 100;
-        var options = CreateTestOptions(batchSize: 512);
+        ProducerOptions options = CreateTestOptions(batchSize: 512);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var successCount = 0;
+        int successCount = 0;
 
         try
         {
-            var tasks = Enumerable.Range(0, taskCount).Select(taskIndex => Task.Run(() =>
+            Task[] tasks = Enumerable.Range(0, taskCount).Select(taskIndex => Task.Run(() =>
             {
-                for (var i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < messagesPerTask; i++)
                 {
-                    var completion = pool.Rent();
+                    PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                     var key = new PooledMemory(null, 0, isNull: true);
                     var value = new PooledMemory(null, 0, isNull: true);
 
-                    var appended = accumulator.TryAppendWithCompletion(
+                    bool appended = accumulator.TryAppendWithCompletion(
                         "test-topic",
                         0,
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -192,17 +192,17 @@ public class RecordAccumulatorConcurrencyTests
         const int taskCount = 8;
         const int opsPerTask = 200;
         const int recordSize = 100;
-        var options = CreateTestOptions(bufferMemory: (ulong)(taskCount * opsPerTask * recordSize * 2));
+        ProducerOptions options = CreateTestOptions(bufferMemory: (ulong)(taskCount * opsPerTask * recordSize * 2));
         var accumulator = new RecordAccumulator(options);
 
         try
         {
-            var totalReserved = 0L;
-            var totalReleased = 0L;
+            long totalReserved = 0L;
+            long totalReleased = 0L;
 
-            var tasks = Enumerable.Range(0, taskCount).Select(taskIndex => Task.Run(() =>
+            Task[] tasks = Enumerable.Range(0, taskCount).Select(taskIndex => Task.Run(() =>
             {
-                for (var i = 0; i < opsPerTask; i++)
+                for (int i = 0; i < opsPerTask; i++)
                 {
                     if (accumulator.TryReserveMemory(recordSize))
                     {
@@ -220,7 +220,7 @@ public class RecordAccumulatorConcurrencyTests
 
             await Task.WhenAll(tasks);
 
-            var expectedBuffered = Interlocked.Read(ref totalReserved) - Interlocked.Read(ref totalReleased);
+            long expectedBuffered = Interlocked.Read(ref totalReserved) - Interlocked.Read(ref totalReleased);
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(expectedBuffered);
         }
         finally
@@ -239,17 +239,17 @@ public class RecordAccumulatorConcurrencyTests
         const int taskCount = 4;
         const int messagesPerTask = 20;
         // Very small buffer to trigger backpressure
-        var options = CreateTestOptions(batchSize: 256, bufferMemory: 2048);
+        ProducerOptions options = CreateTestOptions(batchSize: 256, bufferMemory: 2048);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var successCount = 0;
-        var backpressureCount = 0;
-        var cancelledCount = 0;
+        int successCount = 0;
+        int backpressureCount = 0;
+        int cancelledCount = 0;
 
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var cancelled = false;
+            bool cancelled = false;
 
             // Start a background drain that continuously releases memory
             // to prevent permanent blocking. Don't pass cts.Token to Task.Run
@@ -261,7 +261,7 @@ public class RecordAccumulatorConcurrencyTests
                     while (!Volatile.Read(ref cancelled))
                     {
                         // Read and drain ready batches to release memory
-                        if (accumulator.TryDrainBatch(out var readyBatch))
+                        if (accumulator.TryDrainBatch(out ReadyBatch? readyBatch))
                         {
                             accumulator.ReleaseMemory(readyBatch.DataSize);
                             accumulator.OnBatchExitsPipeline(readyBatch);
@@ -275,17 +275,17 @@ public class RecordAccumulatorConcurrencyTests
                 catch (ObjectDisposedException) { }
             });
 
-            var tasks = Enumerable.Range(0, taskCount).Select(async taskIndex =>
+            Task[] tasks = Enumerable.Range(0, taskCount).Select(async taskIndex =>
             {
-                for (var i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < messagesPerTask; i++)
                 {
                     try
                     {
-                        var completion = pool.Rent();
+                        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                         var key = new PooledMemory(null, 0, isNull: true);
                         var value = new PooledMemory(null, 0, isNull: true);
 
-                        var result = accumulator.TryAppendWithCompletion(
+                        bool result = accumulator.TryAppendWithCompletion(
                             "test-topic",
                             taskIndex,
                             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -340,15 +340,15 @@ public class RecordAccumulatorConcurrencyTests
 
         const int appendTasks = 4;
         const int messagesPerTask = 50;
-        var options = CreateTestOptions(batchSize: 512, lingerMs: 1); // Very short linger
+        ProducerOptions options = CreateTestOptions(batchSize: 512, lingerMs: 1); // Very short linger
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var successCount = 0;
-        var readyBatchCount = 0;
+        int successCount = 0;
+        int readyBatchCount = 0;
 
         try
         {
-            var cancelled = false;
+            bool cancelled = false;
 
             // Background linger expiration loop. Don't pass cts.Token to Task.Run
             // to avoid TaskCanceledException on the outer task.
@@ -372,7 +372,7 @@ public class RecordAccumulatorConcurrencyTests
                 {
                     while (!Volatile.Read(ref cancelled))
                     {
-                        if (accumulator.TryDrainBatch(out var batch))
+                        if (accumulator.TryDrainBatch(out ReadyBatch? batch))
                         {
                             Interlocked.Increment(ref readyBatchCount);
                             accumulator.ReleaseMemory(batch.DataSize);
@@ -387,15 +387,15 @@ public class RecordAccumulatorConcurrencyTests
                 catch (ObjectDisposedException) { }
             });
 
-            var appendTaskList = Enumerable.Range(0, appendTasks).Select(async taskIndex =>
+            Task[] appendTaskList = Enumerable.Range(0, appendTasks).Select(async taskIndex =>
             {
-                for (var i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < messagesPerTask; i++)
                 {
-                    var completion = pool.Rent();
+                    PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                     var key = new PooledMemory(null, 0, isNull: true);
                     var value = new PooledMemory(null, 0, isNull: true);
 
-                    var result = accumulator.TryAppendWithCompletion(
+                    bool result = accumulator.TryAppendWithCompletion(
                         "test-topic",
                         taskIndex % 2, // Two partitions
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -437,11 +437,11 @@ public class RecordAccumulatorConcurrencyTests
 
         const int taskCount = 4;
         const int messagesPerTask = 20;
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var successCount = 0;
-        var failedCount = 0;
+        int successCount = 0;
+        int failedCount = 0;
 
         try
         {
@@ -450,17 +450,17 @@ public class RecordAccumulatorConcurrencyTests
             // on all code paths.
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-            var appendTasks = Enumerable.Range(0, taskCount).Select(taskIndex => Task.Run(async () =>
+            Task[] appendTasks = Enumerable.Range(0, taskCount).Select(taskIndex => Task.Run(async () =>
             {
-                for (var i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < messagesPerTask; i++)
                 {
                     try
                     {
-                        var completion = pool.Rent();
+                        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                         var key = new PooledMemory(null, 0, isNull: true);
                         var value = new PooledMemory(null, 0, isNull: true);
 
-                        var result = accumulator.TryAppendWithCompletion(
+                        bool result = accumulator.TryAppendWithCompletion(
                             "test-topic",
                             taskIndex,
                             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -511,13 +511,13 @@ public class RecordAccumulatorConcurrencyTests
         // FlushAsync seals all batches and waits for in-flight batches to complete.
         // Concurrent appends during flush should not deadlock.
 
-        var options = CreateTestOptions(batchSize: 512, lingerMs: 1000);
+        ProducerOptions options = CreateTestOptions(batchSize: 512, lingerMs: 1000);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
         try
         {
-            var cancelled = false;
+            bool cancelled = false;
 
             // Drain ready batches to let flush complete. Don't pass cts.Token
             // to Task.Run to avoid TaskCanceledException on the outer task.
@@ -527,7 +527,7 @@ public class RecordAccumulatorConcurrencyTests
                 {
                     while (!Volatile.Read(ref cancelled))
                     {
-                        if (accumulator.TryDrainBatch(out var batch))
+                        if (accumulator.TryDrainBatch(out ReadyBatch? batch))
                         {
                             accumulator.ReleaseMemory(batch.DataSize);
                             accumulator.OnBatchExitsPipeline(batch);
@@ -542,9 +542,9 @@ public class RecordAccumulatorConcurrencyTests
             });
 
             // Append some messages first
-            for (var i = 0; i < 20; i++)
+            for (int i = 0; i < 20; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion(
                     "test-topic",
                     i % 4,
@@ -555,15 +555,15 @@ public class RecordAccumulatorConcurrencyTests
             }
 
             // Run flush and more appends concurrently
-            var flushTask = accumulator.FlushAsync(CancellationToken.None);
+            ValueTask flushTask = accumulator.FlushAsync(CancellationToken.None);
 
             var appendTask = Task.Run(async () =>
             {
-                for (var i = 0; i < 10; i++)
+                for (int i = 0; i < 10; i++)
                 {
                     try
                     {
-                        var completion = pool.Rent();
+                        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                         accumulator.TryAppendWithCompletion(
                             "test-topic",
                             i % 4,

@@ -15,13 +15,13 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Arguments(true)]
     public async Task GroupDeletion_DiscoveryFailureDoesNotSkipHealthySiblings(bool deniedFirst)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         var sent = new List<string>();
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<FindCoordinatorRequest>();
+                FindCoordinatorRequest request = call.Arg<FindCoordinatorRequest>();
                 if (request.Key == "denied")
                 {
                     throw new KafkaException(ErrorCode.GroupAuthorizationFailed, "discovery denied");
@@ -34,7 +34,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             sent.AddRange(groups);
             return groups.Select(static group => (group, ErrorCode.None)).ToArray();
         });
-        var results = await admin.DeleteConsumerGroupsDetailedAsync(deniedFirst
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteConsumerGroupsDetailedAsync(deniedFirst
             ? ["denied", "healthy", "sibling"] : ["healthy", "denied", "sibling"]);
         await Assert.That(sent).IsEquivalentTo(["healthy", "sibling"]);
         await Assert.That(results["healthy"].IsSuccess).IsTrue();
@@ -50,14 +50,14 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     public async Task GroupDeletion_LeaseFailureDoesNotSkipHealthyCoordinator(string failure)
     {
         IKafkaConnection unsupported = new UnsupportedDeleteGroupsConnection();
-        var (admin, connection) = CreateAdmin(configurePool: pool =>
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(configurePool: pool =>
             pool.GetConnectionAsync(2, Arg.Any<CancellationToken>()).Returns(_ => failure switch
             {
                 "io" => throw new IOException("coordinator connection unavailable"),
                 "registration" => throw new InvalidOperationException("coordinator not registered"),
                 _ => ValueTask.FromResult(unsupported)
             }));
-        await using var owned = admin;
+        await using AdminClient owned = admin;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult(Coordinator(call.Arg<FindCoordinatorRequest>(),
                 call.Arg<FindCoordinatorRequest>().Key == "bad" ? 2 : 3)));
@@ -67,7 +67,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             sent.AddRange(groups);
             return groups.Select(static group => (group, ErrorCode.None)).ToArray();
         });
-        var results = await admin.DeleteConsumerGroupsDetailedAsync(["bad", "good"]);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteConsumerGroupsDetailedAsync(["bad", "good"]);
         await Assert.That(sent).IsEquivalentTo(["good"]);
         await Assert.That(results["good"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
@@ -81,20 +81,20 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     public async Task TopicIdMappingFailurePreservesIndependentOutcomes(bool allMissing, bool loseResponse)
     {
         var goodId = Guid.NewGuid();
-        var (admin, connection) = CreateAdmin(OffsetCommitRequest.TopicIdVersion, metadata =>
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(OffsetCommitRequest.TopicIdVersion, metadata =>
             metadata.Metadata.Update(new MetadataResponse
             {
                 Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }],
                 ControllerId = 1,
                 Topics = allMissing ? [] : [new() { Name = "good", TopicId = goodId, ErrorCode = ErrorCode.None, Partitions = [] }]
             }));
-        await using var owned = admin;
-        var sends = 0;
+        await using AdminClient owned = admin;
+        int sends = 0;
         connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(Arg.Any<OffsetCommitRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 sends++;
-                var request = call.Arg<OffsetCommitRequest>();
+                OffsetCommitRequest request = call.Arg<OffsetCommitRequest>();
                 if (request.Topics.Count != 1 || request.Topics[0].TopicId != goodId)
                 {
                     throw new InvalidOperationException("The request must contain only the mapped topic.");
@@ -110,12 +110,12 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                     Topics = [new() { TopicId = goodId, Partitions = [new() { PartitionIndex = 0, ErrorCode = ErrorCode.None }] }]
                 });
             });
-        var results = await admin.AlterConsumerGroupOffsetsDetailedAsync("group",
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = await admin.AlterConsumerGroupOffsetsDetailedAsync("group",
             [new("bad", 0, 10), new("good", 0, 20), new("bad", 1, 30)]);
         await Assert.That(sends).IsEqualTo(allMissing ? 0 : 1);
         await Assert.That(results[new("bad", 0)].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(results[new("bad", 1)].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
-        var expected = (allMissing, loseResponse) switch
+        AdminMutationOutcome expected = (allMissing, loseResponse) switch
         {
             (true, _) => AdminMutationOutcome.NotAttempted,
             (_, true) => AdminMutationOutcome.Unknown,
@@ -127,17 +127,17 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Test]
     public async Task GroupDeletion_BatchesByCoordinatorAndRegroupsOnlyRejectedGroups()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         var discoveries = new Dictionary<string, int>();
         var requests = new List<string[]>();
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<FindCoordinatorRequest>();
-                discoveries.TryGetValue(request.Key, out var count);
+                FindCoordinatorRequest request = call.Arg<FindCoordinatorRequest>();
+                discoveries.TryGetValue(request.Key, out int count);
                 discoveries[request.Key] = ++count;
-                var node = request.Key == "third" ? 2 : request.Key == "bad" && count > 1 ? 3 : 1;
+                int node = request.Key == "third" ? 2 : request.Key == "bad" && count > 1 ? 3 : 1;
                 return ValueTask.FromResult(Coordinator(request, node));
             });
         Setup(connection, "groups", groups =>
@@ -145,7 +145,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             requests.Add(groups);
             return groups.Select(group => (group, group == "bad" && discoveries[group] == 1 ? ErrorCode.NotCoordinator : ErrorCode.None)).ToArray();
         });
-        var results = await admin.DeleteConsumerGroupsDetailedAsync(["good", "bad", "third"]);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteConsumerGroupsDetailedAsync(["good", "bad", "third"]);
         await Assert.That(results.Values.All(static result => result.IsSuccess)).IsTrue();
         await Assert.That(requests.Count).IsEqualTo(3);
         await Assert.That(requests[0]).IsEquivalentTo(["good", "bad"]);
@@ -161,15 +161,15 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Arguments(true)]
     public async Task GroupDeletion_LaterFailureNeverReplaysCompletedCoordinator(bool discoveryFailure)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
-        var goodSends = 0;
-        var badSends = 0;
-        var badDiscoveries = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
+        int goodSends = 0;
+        int badSends = 0;
+        int badDiscoveries = 0;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<FindCoordinatorRequest>();
+                FindCoordinatorRequest request = call.Arg<FindCoordinatorRequest>();
                 if (request.Key == "bad" && ++badDiscoveries > 1 && discoveryFailure)
                 {
                     throw new KafkaException(ErrorCode.GroupAuthorizationFailed, "discovery denied");
@@ -192,7 +192,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
 
             throw new IOException("lost response on retry");
         });
-        var results = await Invoke(admin, "groups");
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "groups");
         await Assert.That(goodSends).IsEqualTo(1);
         await Assert.That(badSends).IsEqualTo(discoveryFailure ? 1 : 2);
         await Assert.That(results["good"].IsSuccess).IsTrue();
@@ -203,10 +203,10 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Test]
     public async Task GroupDeletion_CancellationDuringBatchedSendMakesAllSentGroupsUnknown()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         using var cancellation = new CancellationTokenSource();
-        var sends = 0;
+        int sends = 0;
         Setup(connection, "groups", groups =>
         {
             sends++;
@@ -218,7 +218,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             cancellation.Cancel();
             throw new OperationCanceledException(cancellation.Token);
         });
-        var results = await Invoke(admin, "groups", cancellationToken: cancellation.Token);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "groups", cancellationToken: cancellation.Token);
         await Assert.That(sends).IsEqualTo(1);
         await Assert.That(results.Values.All(static result => result.Outcome == AdminMutationOutcome.Unknown)).IsTrue();
     }
@@ -229,10 +229,10 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Arguments("delete")]
     public async Task MixedResults_RetainSuccessAndBrokerCode(string operation)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         Setup(connection, operation, names => names.Select(name => (name, name == "good" ? ErrorCode.None : ErrorCode.GroupAuthorizationFailed)).ToArray());
-        var results = await Invoke(admin, operation);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation);
         await Assert.That(results["good"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].Outcome).IsEqualTo(AdminMutationOutcome.Failed);
         await Assert.That(results["bad"].ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
@@ -248,11 +248,11 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Arguments("delete", ErrorCode.CoordinatorLoadInProgress)]
     public async Task CoordinatorRejection_RediscoverAndRetryOnlyRejectedEntities(string operation, ErrorCode error)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
-        var goodCalls = 0;
-        var badCalls = 0;
-        var discoveries = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
+        int goodCalls = 0;
+        int badCalls = 0;
+        int discoveries = 0;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -269,7 +269,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
 
             return (name, ++badCalls == 1 ? error : ErrorCode.None);
         }).ToArray());
-        var results = await Invoke(admin, operation);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation);
         await Assert.That(results.Values.All(static result => result.IsSuccess)).IsTrue();
         await Assert.That(goodCalls).IsEqualTo(1);
         await Assert.That(badCalls).IsEqualTo(2);
@@ -285,9 +285,9 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Arguments("delete", true)]
     public async Task AmbiguousFailure_IsUnknownWithoutReplay(string operation, bool brokerTimeout)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
-        var entitiesSent = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
+        int entitiesSent = 0;
         Setup(connection, operation, names =>
         {
             entitiesSent += names.Length;
@@ -298,9 +298,9 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
 
             return names.Select(static name => (name, ErrorCode.RequestTimedOut)).ToArray();
         });
-        var results = await Invoke(admin, operation);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation);
         await Assert.That(entitiesSent).IsEqualTo(2);
-        foreach (var result in results.Values)
+        foreach (AdminMutationResult result in results.Values)
         {
             await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
             await Assert.That(result.ErrorCode).IsEqualTo(brokerTimeout ? ErrorCode.RequestTimedOut : (ErrorCode?)null);
@@ -313,10 +313,10 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Arguments("delete")]
     public async Task MissingDuplicateAndUnrequestedEntries_NeverConfirmSuccess(string operation)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         Setup(connection, operation, _ => [("good", ErrorCode.None), ("good", ErrorCode.None), ("other", ErrorCode.None)]);
-        var results = await Invoke(admin, operation);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation);
         await Assert.That(results.Count).IsEqualTo(2);
         await Assert.That(results.Values.All(static result => result.Outcome == AdminMutationOutcome.Unknown)).IsTrue();
     }
@@ -327,8 +327,8 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Arguments("delete")]
     public async Task CancellationAfterResponse_PreservesSuccessAndConfirmedRejection(string operation)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         using var cancellation = new CancellationTokenSource();
         Setup(connection, operation, names =>
         {
@@ -339,7 +339,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
 
             return names.Select(name => (name, name == "good" ? ErrorCode.None : ErrorCode.NotCoordinator)).ToArray();
         });
-        var results = await Invoke(admin, operation, cancellationToken: cancellation.Token);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation, cancellationToken: cancellation.Token);
         await Assert.That(results["good"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].Outcome).IsEqualTo(AdminMutationOutcome.Failed);
         await Assert.That(results["bad"].ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
@@ -351,10 +351,10 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Arguments("delete")]
     public async Task ZeroTimeout_IsNotAttempted(string operation)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
-        var results = await Invoke(admin, operation, timeoutMs: 0);
-        foreach (var result in results.Values)
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation, timeoutMs: 0);
+        foreach (AdminMutationResult result in results.Values)
         {
             await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
             await Assert.That(result.Exception).IsTypeOf<KafkaTimeoutException>();
@@ -369,8 +369,8 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Arguments("delete")]
     public async Task CancellationDuringSend_IsUnknownAndLeavesUnsentGroupsNotAttempted(string operation)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         using var cancellation = new CancellationTokenSource();
         if (operation == "groups")
         {
@@ -382,7 +382,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             cancellation.Cancel();
             throw new OperationCanceledException(cancellation.Token);
         });
-        var results = await Invoke(admin, operation, cancellationToken: cancellation.Token);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation, cancellationToken: cancellation.Token);
         await Assert.That(results["good"].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         await Assert.That(results["bad"].Outcome).IsEqualTo(operation == "groups" ? AdminMutationOutcome.NotAttempted : AdminMutationOutcome.Unknown);
     }
@@ -390,24 +390,24 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Test]
     public async Task DeleteOffsets_GroupErrorAppliesToEveryRequestedPartition()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         connection.SendAsync<OffsetDeleteRequest, OffsetDeleteResponse>(Arg.Any<OffsetDeleteRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new OffsetDeleteResponse { ErrorCode = ErrorCode.GroupIdNotFound, Topics = [] }));
-        var results = await Invoke(admin, "delete");
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "delete");
         await Assert.That(results.Values.All(static result => result.ErrorCode == ErrorCode.GroupIdNotFound && result.Outcome == AdminMutationOutcome.Failed)).IsTrue();
     }
 
     [Test]
     public async Task AlterOffsets_RetryPreservesExactPartitionPayload()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         var requests = new List<OffsetCommitRequest>();
         connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(Arg.Any<OffsetCommitRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<OffsetCommitRequest>();
+                OffsetCommitRequest request = call.Arg<OffsetCommitRequest>();
                 requests.Add(request);
                 return ValueTask.FromResult(new OffsetCommitResponse
                 {
@@ -423,10 +423,10 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                     }]
                 });
             });
-        var results = await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("topic", 0, 12), new("topic", 1, 24) { LeaderEpoch = 7, Metadata = "retained" }]);
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("topic", 0, 12), new("topic", 1, 24) { LeaderEpoch = 7, Metadata = "retained" }]);
         await Assert.That(results.Values.All(static result => result.IsSuccess)).IsTrue();
         await Assert.That(requests.Count).IsEqualTo(2);
-        var retried = requests[1].Topics.Single().Partitions.Single();
+        OffsetCommitRequestPartition retried = requests[1].Topics.Single().Partitions.Single();
         await Assert.That(retried.PartitionIndex).IsEqualTo(1);
         await Assert.That(retried.CommittedOffset).IsEqualTo(24);
         await Assert.That(retried.CommittedLeaderEpoch).IsEqualTo(7);
@@ -438,8 +438,8 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Test]
     public async Task EmptyInvalidAndPreCanceledInputs_DoNotSend()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         await Assert.That((await admin.DeleteConsumerGroupsDetailedAsync([])).Count).IsEqualTo(0);
         await Assert.That((await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [])).Count).IsEqualTo(0);
         await Assert.That((await admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [])).Count).IsEqualTo(0);
@@ -449,7 +449,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         await Assert.ThrowsAsync<ArgumentException>(() => admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("topic", 0, 1), new("topic", 0, 2)]).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [new("topic", 0), new("topic", 0)]).AsTask());
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [new("topic", -1)]).AsTask());
-        foreach (var operation in new[] { "groups", "alter", "delete" })
+        foreach (string operation in new[] { "groups", "alter", "delete" })
         {
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Invoke(admin, operation, -1).AsTask());
             await Assert.ThrowsAsync<OperationCanceledException>(() => Invoke(admin, operation, cancellationToken: new(true)).AsTask());
@@ -483,16 +483,16 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             };
         }
 
-        var (admin, connection) = CreateAdmin(OffsetCommitRequest.TopicIdVersion, metadata =>
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(OffsetCommitRequest.TopicIdVersion, metadata =>
         {
             manager = metadata;
             metadata.Metadata.Update(Metadata(goodId));
         });
-        await using var owned = admin;
+        await using AdminClient owned = admin;
         connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(Arg.Any<OffsetCommitRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<OffsetCommitRequest>();
+                OffsetCommitRequest request = call.Arg<OffsetCommitRequest>();
                 if (call.Arg<short>() != OffsetCommitRequest.TopicIdVersion || request.Topics[0].TopicId != goodId || request.Topics[1].TopicId != badId)
                 {
                     throw new InvalidOperationException("Request did not capture the requested topic IDs.");
@@ -516,7 +516,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
 
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = topics });
             });
-        var results = await Invoke(admin, "alter");
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "alter");
         await Assert.That(results["bad"].IsSuccess).IsTrue();
         await Assert.That(results["good"].Outcome).IsEqualTo(stale || duplicate ? AdminMutationOutcome.Unknown : AdminMutationOutcome.Succeeded);
     }
@@ -528,7 +528,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     {
         var duplicateId = Guid.NewGuid();
         var healthyId = Guid.NewGuid();
-        var (admin, connection) = CreateAdmin(OffsetCommitRequest.TopicIdVersion, metadata =>
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(OffsetCommitRequest.TopicIdVersion, metadata =>
             metadata.Metadata.Update(new MetadataResponse
             {
                 Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }],
@@ -538,7 +538,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                     new() { Name = "third", TopicId = duplicateId, ErrorCode = ErrorCode.None, Partitions = [] },
                     new() { Name = "healthy", TopicId = healthyId, ErrorCode = ErrorCode.None, Partitions = [] }]
             }));
-        await using var owned = admin;
+        await using AdminClient owned = admin;
         var requests = new List<OffsetCommitRequest>();
         connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(Arg.Any<OffsetCommitRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -557,9 +557,9 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
 
         offsets.Add(new("second", 0, 40));
         offsets.Add(new("third", 0, 50));
-        var results = await admin.AlterConsumerGroupOffsetsDetailedAsync("group", offsets);
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = await admin.AlterConsumerGroupOffsetsDetailedAsync("group", offsets);
         await Assert.That(results.Count).IsEqualTo(offsets.Count);
-        foreach (var offset in offsets)
+        foreach (TopicPartitionOffset offset in offsets)
         {
             await Assert.That(results[new(offset.Topic, offset.Partition)].Outcome).IsEqualTo(
                 offset.Topic == "healthy" ? AdminMutationOutcome.Succeeded : AdminMutationOutcome.NotAttempted);
@@ -580,7 +580,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     {
         var duplicateId = Guid.NewGuid();
         var healthyId = Guid.NewGuid();
-        var (admin, connection) = CreateAdmin(OffsetCommitRequest.TopicIdVersion, metadata =>
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(OffsetCommitRequest.TopicIdVersion, metadata =>
             metadata.Metadata.Update(new MetadataResponse
             {
                 Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }],
@@ -588,8 +588,8 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                 Topics = [new() { Name = "duplicate", TopicId = duplicateId, ErrorCode = ErrorCode.None, Partitions = [] },
                     new() { Name = "healthy", TopicId = healthyId, ErrorCode = ErrorCode.None, Partitions = [] }]
             }));
-        await using var owned = admin;
-        var sends = 0;
+        await using AdminClient owned = admin;
+        int sends = 0;
         connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(Arg.Any<OffsetCommitRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -602,11 +602,11 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                         new() { TopicId = duplicateId, Partitions = [new() { PartitionIndex = 2, ErrorCode = ErrorCode.None }] }]
                 });
             });
-        var results = await admin.AlterConsumerGroupOffsetsDetailedAsync("group",
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = await admin.AlterConsumerGroupOffsetsDetailedAsync("group",
             [new("duplicate", 0, 10), new("duplicate", 1, 20), new("duplicate", 2, 30), new("healthy", 0, 40)]);
         await Assert.That(results.Count).IsEqualTo(4);
         await Assert.That(results[new("healthy", 0)].IsSuccess).IsTrue();
-        for (var partition = 0; partition < 3; partition++)
+        for (int partition = 0; partition < 3; partition++)
         {
             await Assert.That(results[new("duplicate", partition)].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         }
@@ -620,10 +620,10 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Arguments("delete", ApiKey.OffsetDelete)]
     public async Task UnsupportedBroker_IsNotAttempted(string operation, ApiKey apiKey)
     {
-        var (admin, _) = CreateAdmin(configure: metadata => metadata.SetApiVersion(apiKey, 100, 100));
-        await using var owned = admin;
-        var results = await Invoke(admin, operation);
-        foreach (var result in results.Values)
+        (AdminClient admin, IKafkaConnection _) = CreateAdmin(configure: metadata => metadata.SetApiVersion(apiKey, 100, 100));
+        await using AdminClient owned = admin;
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation);
+        foreach (AdminMutationResult result in results.Values)
         {
             await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
             await Assert.That(result.ErrorCode).IsNull();
@@ -634,8 +634,8 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Test]
     public async Task DeleteGroupsErrorMessage_ReachesDetailedResult()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         UseSeparateGroupCoordinators(connection);
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(Arg.Any<DeleteGroupsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult(new DeleteGroupsResponse
@@ -650,7 +650,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                     .ToArray()
             }));
 
-        var results = await admin.DeleteConsumerGroupsDetailedAsync(["good", "bad"]);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteConsumerGroupsDetailedAsync(["good", "bad"]);
 
         await Assert.That(results["good"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].ErrorCode).IsEqualTo(ErrorCode.GroupDeletionFailed);
@@ -661,19 +661,19 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     [Test]
     public async Task DeadlineDuringSend_IsUnknownAndDoesNotResetForNextGroup()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         UseSeparateGroupCoordinators(connection);
-        var sent = 0;
+        int sent = 0;
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(Arg.Any<DeleteGroupsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 sent++;
-                var blocked = BlockUntilCanceled(call.Arg<CancellationToken>());
+                ValueTask<DeleteGroupsResponse> blocked = BlockUntilCanceled(call.Arg<CancellationToken>());
                 AdminDeadline.Expire(call.Arg<CancellationToken>());
                 return blocked;
             });
-        var results = await Invoke(admin, "groups");
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "groups");
         await Assert.That(sent).IsEqualTo(1);
         await Assert.That(results["good"].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         await Assert.That(results["good"].Exception).IsTypeOf<KafkaTimeoutException>();
@@ -698,12 +698,12 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     {
         // Coordinator discovery keeps failing at the transport until the mutation's deadline.
         // The timeout must carry that failure itself, not the retry loop's cancellation around it.
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns<ValueTask<FindCoordinatorResponse>>(_ => throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused));
-        var results = await admin.DeleteConsumerGroupsDetailedAsync(["group-a"], new() { TimeoutMs = 300 }).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
-        var result = results["group-a"];
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteConsumerGroupsDetailedAsync(["group-a"], new() { TimeoutMs = 300 }).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        AdminMutationResult result = results["group-a"];
         await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(result.Exception).IsTypeOf<KafkaTimeoutException>();
         await Assert.That(result.Exception!.InnerException).IsTypeOf<System.Net.Sockets.SocketException>();
@@ -712,25 +712,25 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
     private static (AdminClient Admin, IKafkaConnection Connection) CreateAdmin(short offsetCommitVersion = 8,
         Action<MetadataManager>? configure = null, Action<IConnectionPool>? configurePool = null)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(connection));
         configurePool?.Invoke(pool);
         var metadata = new MetadataResponse { Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }], ControllerId = 1, Topics = [] };
         var manager = new MetadataManager(pool, ["localhost:9092"]);
         manager.Metadata.Update(metadata);
-        foreach (var key in new[] { ApiKey.Metadata, ApiKey.FindCoordinator, ApiKey.DeleteGroups, ApiKey.OffsetCommit, ApiKey.OffsetDelete })
+        foreach (ApiKey key in new[] { ApiKey.Metadata, ApiKey.FindCoordinator, ApiKey.DeleteGroups, ApiKey.OffsetCommit, ApiKey.OffsetDelete })
         {
             manager.SetApiVersion(key, 0, key == ApiKey.OffsetCommit ? offsetCommitVersion : (short)99);
         }
 
         configure?.Invoke(manager);
-        var result = (Admin: new AdminClient(new() { BootstrapServers = ["localhost:9092"], RetryBackoffMs = 1, RetryBackoffMaxMs = 1 }, pool, manager), Connection: connection);
+        (AdminClient Admin, IKafkaConnection Connection) result = (Admin: new AdminClient(new() { BootstrapServers = ["localhost:9092"], RetryBackoffMs = 1, RetryBackoffMaxMs = 1 }, pool, manager), Connection: connection);
         connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(metadata));
         result.Connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(Arg.Any<ApiVersionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -810,7 +810,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             return await admin.DeleteConsumerGroupsDetailedAsync(["good", "bad"], new() { TimeoutMs = timeoutMs }, cancellationToken);
         }
 
-        var results = operation == "alter"
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = operation == "alter"
             ? await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("good", 0, 12), new("bad", 0, 24)], new() { TimeoutMs = timeoutMs }, cancellationToken)
             : await admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [new("good", 0), new("bad", 0)], new() { TimeoutMs = timeoutMs }, cancellationToken);
         return results.ToDictionary(static pair => pair.Key.Topic, static pair => pair.Value);

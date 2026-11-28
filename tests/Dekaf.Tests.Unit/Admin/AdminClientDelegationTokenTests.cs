@@ -29,12 +29,12 @@ public sealed class AdminClientDelegationTokenTests
             ThrottleTimeMs = 5
         });
 
-        var token = await context.Client.CreateDelegationTokenAsync(
+        DelegationToken token = await context.Client.CreateDelegationTokenAsync(
             owner: new DelegationTokenPrincipal("User", "owner"),
             renewers: [new DelegationTokenPrincipal("User", "renewer")],
             maxLifetime: TimeSpan.FromMinutes(5));
 
-        var request = context.SingleRequest<CreateDelegationTokenRequest>();
+        CreateDelegationTokenRequest request = context.SingleRequest<CreateDelegationTokenRequest>();
         await Assert.That(request.Owner!.PrincipalName).IsEqualTo("owner");
         await Assert.That(request.Renewers![0].PrincipalName).IsEqualTo("renewer");
         await Assert.That(request.MaxLifetimeMs).IsEqualTo(300000);
@@ -58,7 +58,7 @@ public sealed class AdminClientDelegationTokenTests
             Hmac = []
         });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await context.Client.CreateDelegationTokenAsync());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DelegationTokenAuthDisabled);
@@ -77,7 +77,7 @@ public sealed class AdminClientDelegationTokenTests
             Hmac = []
         });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await context.Client.CreateDelegationTokenAsync());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
@@ -113,9 +113,9 @@ public sealed class AdminClientDelegationTokenTests
             ThrottleTimeMs = 1
         });
 
-        var expiry = await context.Client.RenewDelegationTokenAsync([9, 8], TimeSpan.FromSeconds(30));
+        DateTimeOffset expiry = await context.Client.RenewDelegationTokenAsync([9, 8], TimeSpan.FromSeconds(30));
 
-        var request = context.SingleRequest<RenewDelegationTokenRequest>();
+        RenewDelegationTokenRequest request = context.SingleRequest<RenewDelegationTokenRequest>();
         await Assert.That(request.Hmac).IsEquivalentTo(new byte[] { 9, 8 });
         await Assert.That(request.RenewPeriodMs).IsEqualTo(30000);
         await Assert.That(expiry).IsEqualTo(DateTimeOffset.FromUnixTimeMilliseconds(5000));
@@ -130,7 +130,7 @@ public sealed class AdminClientDelegationTokenTests
             ErrorCode = ErrorCode.DelegationTokenNotFound
         });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await context.Client.RenewDelegationTokenAsync([9, 8]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DelegationTokenNotFound);
@@ -147,9 +147,9 @@ public sealed class AdminClientDelegationTokenTests
             ThrottleTimeMs = 1
         });
 
-        var expiry = await context.Client.ExpireDelegationTokenAsync([7, 6], TimeSpan.Zero);
+        DateTimeOffset expiry = await context.Client.ExpireDelegationTokenAsync([7, 6], TimeSpan.Zero);
 
-        var request = context.SingleRequest<ExpireDelegationTokenRequest>();
+        ExpireDelegationTokenRequest request = context.SingleRequest<ExpireDelegationTokenRequest>();
         await Assert.That(request.Hmac).IsEquivalentTo(new byte[] { 7, 6 });
         await Assert.That(request.ExpiryTimePeriodMs).IsEqualTo(0);
         await Assert.That(expiry).IsEqualTo(DateTimeOffset.FromUnixTimeMilliseconds(6000));
@@ -164,7 +164,7 @@ public sealed class AdminClientDelegationTokenTests
             ErrorCode = ErrorCode.DelegationTokenNotFound
         });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await context.Client.ExpireDelegationTokenAsync([7, 6]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DelegationTokenNotFound);
@@ -203,10 +203,10 @@ public sealed class AdminClientDelegationTokenTests
             ThrottleTimeMs = 2
         });
 
-        var tokens = await context.Client.DescribeDelegationTokensAsync(
+        IReadOnlyList<DelegationToken> tokens = await context.Client.DescribeDelegationTokensAsync(
             [new DelegationTokenPrincipal("User", "owner")]);
 
-        var request = context.SingleRequest<DescribeDelegationTokenRequest>();
+        DescribeDelegationTokenRequest request = context.SingleRequest<DescribeDelegationTokenRequest>();
         await Assert.That(request.Owners![0].PrincipalName).IsEqualTo("owner");
         await Assert.That(tokens.Count).IsEqualTo(1);
         await Assert.That(tokens[0].Owner.PrincipalName).IsEqualTo("owner");
@@ -224,7 +224,7 @@ public sealed class AdminClientDelegationTokenTests
             Tokens = []
         });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await context.Client.DescribeDelegationTokensAsync());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DelegationTokenAuthorizationFailed);

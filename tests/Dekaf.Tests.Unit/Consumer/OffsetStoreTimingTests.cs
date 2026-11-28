@@ -36,12 +36,12 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(async () =>
         {
-            await foreach (var result in consumer.ConsumeAsync(CancellationToken.None))
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(CancellationToken.None))
             {
                 throw new InvalidOperationException("processing failed");
             }
@@ -62,12 +62,12 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(1, "b", "two"),
                 CreateRecord(2, "c", "three"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(async () =>
         {
-            await foreach (var result in consumer.ConsumeAsync(CancellationToken.None))
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(CancellationToken.None))
             {
                 if (result.Offset == 22)
                 {
@@ -91,9 +91,9 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
-        await using var records = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator();
 
         await Assert.That(await records.MoveNextAsync()).IsTrue();
         await Assert.That(records.Current.Offset).IsEqualTo(20L);
@@ -113,9 +113,9 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Manual, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Manual, fetch);
         var tp = new TopicPartition(Topic, Partition);
-        await using var records = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator();
 
         await Assert.That(await records.MoveNextAsync()).IsTrue();
         await Assert.That(records.Current.Offset).IsEqualTo(20L);
@@ -138,10 +138,10 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(2, "c", "three"))
         ]);
         var deserializer = new FailOnceDeserializer("two");
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, deserializer, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, deserializer, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
-        await Assert.That(TryConsumeOneFromPendingFetches(consumer, out var first)).IsTrue();
+        await Assert.That(TryConsumeOneFromPendingFetches(consumer, out ConsumeResult<string, string> first)).IsTrue();
         await Assert.That(first.Offset).IsEqualTo(20L);
         await Assert.That(() => TryConsumeOneFromPendingFetches(consumer, out _))
             .Throws<RecordDeserializationException>();
@@ -158,7 +158,7 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(1, "c", "three"))
         ]));
 
-        await Assert.That(TryConsumeOneFromPendingFetches(consumer, out var replay)).IsTrue();
+        await Assert.That(TryConsumeOneFromPendingFetches(consumer, out ConsumeResult<string, string> replay)).IsTrue();
         await Assert.That(replay.Offset).IsEqualTo(21L);
     }
 
@@ -173,12 +173,12 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(2, "c", "three"))
         ]);
         var deserializer = new FailOnceDeserializer("two");
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, deserializer, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, deserializer, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(async () =>
         {
-            await foreach (var result in consumer.ConsumeAsync(CancellationToken.None))
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(CancellationToken.None))
             {
                 await Assert.That(result.Offset).IsEqualTo(20L);
             }
@@ -197,7 +197,7 @@ public sealed partial class OffsetStoreTimingTests
         ]));
 
         long? replayOffset = null;
-        await foreach (var result in consumer.ConsumeAsync(CancellationToken.None))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(CancellationToken.None))
         {
             replayOffset = result.Offset;
             break;
@@ -215,13 +215,13 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
         using var cts = new CancellationTokenSource();
 
         try
         {
-            await foreach (var result in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
             {
                 if (result.Offset == 21)
                 {
@@ -248,10 +248,10 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
-        await foreach (var result in consumer.ConsumeAsync(CancellationToken.None))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(CancellationToken.None))
         {
             if (result.Offset == 21)
             {
@@ -274,16 +274,16 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
-        await using (var firstStream = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ConsumeResult<string, string>> firstStream = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator())
         {
             await Assert.That(await firstStream.MoveNextAsync()).IsTrue();
             await Assert.That(firstStream.Current.Offset).IsEqualTo(20L);
         }
 
-        await using (var secondStream = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ConsumeResult<string, string>> secondStream = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator())
         {
             await Assert.That(await secondStream.MoveNextAsync()).IsTrue();
             await Assert.That(secondStream.Current.Offset).IsEqualTo(21L);
@@ -301,10 +301,10 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
-        await foreach (var result in consumer.ConsumeAsync(CancellationToken.None))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(CancellationToken.None))
         {
             if (result.Offset == 21)
             {
@@ -327,7 +327,7 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(await consumer.ConsumeOneAsync(
@@ -350,7 +350,7 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         // Yield offset 20: the active snapshot now holds position 21.
@@ -376,14 +376,14 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(async () =>
         {
-            await foreach (var batch in consumer.ConsumeBatchAsync(CancellationToken.None))
+            await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(CancellationToken.None))
             {
-                foreach (var _ in batch)
+                foreach (ConsumeResult<string, string> _ in batch)
                 {
                 }
 
@@ -404,15 +404,15 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
         using var cts = new CancellationTokenSource();
 
         try
         {
-            await foreach (var batch in consumer.ConsumeBatchAsync(cts.Token))
+            await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(cts.Token))
             {
-                foreach (var _ in batch)
+                foreach (ConsumeResult<string, string> _ in batch)
                 {
                 }
                 // Cancel without breaking: the next MoveNextAsync proves this batch
@@ -436,14 +436,14 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(async () =>
         {
-            await foreach (var batch in consumer.ConsumeBatchAsync(CancellationToken.None))
+            await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(CancellationToken.None))
             {
-                foreach (var _ in batch)
+                foreach (ConsumeResult<string, string> _ in batch)
                 {
                 }
 
@@ -464,14 +464,14 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(async () =>
         {
-            await foreach (var batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
+            await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
             {
-                foreach (var _ in batch)
+                foreach (ConsumeRawRecord _ in batch)
                 {
                 }
 
@@ -492,15 +492,15 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(
             OffsetCommitMode.Auto, OffsetStoreTiming.OnDelivery, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(async () =>
         {
-            await foreach (var batch in consumer.ConsumeBatchAsync(CancellationToken.None))
+            await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(CancellationToken.None))
             {
-                foreach (var _ in batch)
+                foreach (ConsumeResult<string, string> _ in batch)
                 {
                     await Assert.That(GetDirtyStoredOffsets(consumer)[tp]).IsEqualTo(21L);
                     throw new InvalidOperationException("stop during batch processing");
@@ -518,15 +518,15 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(
             OffsetCommitMode.Auto, OffsetStoreTiming.OnDelivery, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(async () =>
         {
-            await foreach (var batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
+            await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
             {
-                foreach (var _ in batch)
+                foreach (ConsumeRawRecord _ in batch)
                 {
                     await Assert.That(GetDirtyStoredOffsets(consumer)[tp]).IsEqualTo(21L);
                     throw new InvalidOperationException("stop during batch processing");
@@ -546,16 +546,16 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(
             OffsetCommitMode.Auto, OffsetStoreTiming.OnDelivery, enableAutoOffsetStore: false, fetch);
 
         await Assert.That(async () =>
         {
             if (raw)
             {
-                await foreach (var batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
+                await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
                 {
-                    foreach (var _ in batch)
+                    foreach (ConsumeRawRecord _ in batch)
                     {
                         throw new InvalidOperationException("stop during batch processing");
                     }
@@ -563,9 +563,9 @@ public sealed partial class OffsetStoreTimingTests
             }
             else
             {
-                await foreach (var batch in consumer.ConsumeBatchAsync(CancellationToken.None))
+                await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(CancellationToken.None))
                 {
-                    foreach (var _ in batch)
+                    foreach (ConsumeResult<string, string> _ in batch)
                     {
                         throw new InvalidOperationException("stop during batch processing");
                     }
@@ -587,16 +587,16 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(2, "c", "three"))
         ]);
         var deserializer = new FailOnceDeserializer("two");
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, deserializer, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, deserializer, fetch);
         var tp = new TopicPartition(Topic, Partition);
-        await using var batches = consumer.ConsumeBatchAsync(CancellationToken.None).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync(CancellationToken.None).GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        using (var records = batches.Current.GetEnumerator())
+        using (ConsumeBatch<string, string>.Enumerator records = batches.Current.GetEnumerator())
         {
             await Assert.That(records.MoveNext()).IsTrue();
             await Assert.That(records.Current.Offset).IsEqualTo(20L);
-            var threw = false;
+            bool threw = false;
             try
             {
                 records.MoveNext();
@@ -637,14 +637,14 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         if (raw)
         {
-            await foreach (var batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
+            await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
             {
-                foreach (var _ in batch)
+                foreach (ConsumeRawRecord _ in batch)
                 {
                 }
 
@@ -653,9 +653,9 @@ public sealed partial class OffsetStoreTimingTests
         }
         else
         {
-            await foreach (var batch in consumer.ConsumeBatchAsync(CancellationToken.None))
+            await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(CancellationToken.None))
             {
-                foreach (var _ in batch)
+                foreach (ConsumeResult<string, string> _ in batch)
                 {
                 }
 
@@ -678,14 +678,14 @@ public sealed partial class OffsetStoreTimingTests
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, firstFetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, firstFetch);
         var tp = new TopicPartition(Topic, Partition);
 
         if (raw)
         {
-            await foreach (var batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
+            await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
             {
-                foreach (var _ in batch)
+                foreach (ConsumeRawRecord _ in batch)
                 {
                 }
 
@@ -694,9 +694,9 @@ public sealed partial class OffsetStoreTimingTests
         }
         else
         {
-            await foreach (var batch in consumer.ConsumeBatchAsync(CancellationToken.None))
+            await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(CancellationToken.None))
             {
-                foreach (var _ in batch)
+                foreach (ConsumeResult<string, string> _ in batch)
                 {
                 }
 
@@ -711,13 +711,13 @@ public sealed partial class OffsetStoreTimingTests
 
         if (raw)
         {
-            await using var batches = consumer.ConsumeRawBatchAsync(CancellationToken.None).GetAsyncEnumerator();
+            await using IAsyncEnumerator<ConsumeRawBatch> batches = consumer.ConsumeRawBatchAsync(CancellationToken.None).GetAsyncEnumerator();
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
             await Assert.That(batches.Current.Select(record => record.Offset).ToArray()).IsEquivalentTo([30L]);
         }
         else
         {
-            await using var batches = consumer.ConsumeBatchAsync(CancellationToken.None).GetAsyncEnumerator();
+            await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync(CancellationToken.None).GetAsyncEnumerator();
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
             await Assert.That(batches.Current.Select(record => record.Offset).ToArray()).IsEquivalentTo([30L]);
         }
@@ -736,7 +736,7 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None)).IsNotNull();
@@ -759,7 +759,7 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(
             OffsetCommitMode.Auto, OffsetStoreTiming.OnDelivery, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
@@ -778,7 +778,7 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None)).IsNotNull();
@@ -798,7 +798,7 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None)).IsNotNull();
@@ -813,14 +813,14 @@ public sealed partial class OffsetStoreTimingTests
     public async Task CommitAsync_ThenClose_DoesNotRegressActiveConsumedOffset()
     {
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateGroupedCommitCapturingConsumer(requests);
+        await using KafkaConsumer<string, string> consumer = CreateGroupedCommitCapturingConsumer(requests);
         InjectPendingFetch(consumer, PendingFetchData.Create(Topic, Partition,
         [
             CreateBatch(20,
                 CreateRecord(0, "a", "one"),
                 CreateRecord(1, "b", "two"))
         ]));
-        await using (var records = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator())
         {
             await Assert.That(await records.MoveNextAsync()).IsTrue();
             await Assert.That(await records.MoveNextAsync()).IsTrue();
@@ -846,16 +846,16 @@ public sealed partial class OffsetStoreTimingTests
                 CreateRecord(1, "b", "two"),
                 CreateRecord(2, "c", "three"))
         ]);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
 
-        await using (var records = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(CancellationToken.None).GetAsyncEnumerator())
         {
             await Assert.That(await records.MoveNextAsync()).IsTrue();
             await Assert.That(records.Current.Offset).IsEqualTo(20L);
         }
 
-        await using (var batches = consumer.ConsumeBatchAsync(CancellationToken.None).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync(CancellationToken.None).GetAsyncEnumerator())
         {
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
             await Assert.That(batches.Current.Select(record => record.Offset).ToArray())
@@ -875,7 +875,7 @@ public sealed partial class OffsetStoreTimingTests
     public async Task CloseAsync_AutoCommit_CommitsProvenRecordsButNotInDoubtRecord()
     {
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateGroupedCommitCapturingConsumer(requests);
+        await using KafkaConsumer<string, string> consumer = CreateGroupedCommitCapturingConsumer(requests);
         var tp = new TopicPartition(Topic, Partition);
         InjectPendingFetch(consumer, PendingFetchData.Create(Topic, Partition,
         [
@@ -891,7 +891,7 @@ public sealed partial class OffsetStoreTimingTests
         await consumer.CloseAsync();
 
         await Assert.That(requests.Count).IsEqualTo(1);
-        var committed = requests.Single().Topics.Single().Partitions.Single();
+        OffsetCommitRequestPartition committed = requests.Single().Topics.Single().Partitions.Single();
         await Assert.That(committed.CommittedOffset).IsEqualTo(11L);
     }
 
@@ -920,7 +920,7 @@ public sealed partial class OffsetStoreTimingTests
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))).IsNotNull();
         await consumer.CloseAsync();
 
-        var offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
 
         // First record proven by the second consume call; second record in doubt.
         await Assert.That(offsets[partition]).IsEqualTo(1);
@@ -945,13 +945,13 @@ public sealed partial class OffsetStoreTimingTests
         await producer.ProduceAsync("jobs", "a", "one");
         consumer.Subscribe("jobs");
 
-        await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
         {
             cts.Cancel();
         }
 
         await consumer.CloseAsync();
-        var offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
 
         await Assert.That(offsets[partition]).IsEqualTo(1);
     }
@@ -977,7 +977,7 @@ public sealed partial class OffsetStoreTimingTests
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))).IsNotNull();
         await consumer.CommitAsync();
 
-        var offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
         await Assert.That(offsets[partition]).IsEqualTo(1);
     }
 
@@ -1002,7 +1002,7 @@ public sealed partial class OffsetStoreTimingTests
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))).IsNotNull();
 
-        var offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
         await Assert.That(offsets[partition]).IsEqualTo(1);
     }
 
@@ -1026,10 +1026,10 @@ public sealed partial class OffsetStoreTimingTests
         consumer.Subscribe("jobs");
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))).IsNotNull();
-        var offsetsAfterFirst = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsetsAfterFirst = await admin.ListConsumerGroupOffsetsAsync("workers");
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))).IsNotNull();
-        var offsetsAfterSecond = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsetsAfterSecond = await admin.ListConsumerGroupOffsetsAsync("workers");
 
         await Assert.That(offsetsAfterFirst.ContainsKey(partition)).IsFalse();
         await Assert.That(offsetsAfterSecond[partition]).IsEqualTo(1);
@@ -1053,13 +1053,13 @@ public sealed partial class OffsetStoreTimingTests
         await producer.ProduceAsync("jobs", "a", "one");
         consumer.Assign(partition);
 
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
         consumer.Assign(partition);
-        var replay = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? replay = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(first!.Value.Offset).IsEqualTo(0L);
         await Assert.That(replay!.Value.Offset).IsEqualTo(0L);
-        var offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
         await Assert.That(offsets.ContainsKey(partition)).IsFalse();
     }
 
@@ -1081,13 +1081,13 @@ public sealed partial class OffsetStoreTimingTests
         await producer.ProduceAsync("jobs", "a", "one");
         consumer.Assign(partition);
 
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
         consumer.IncrementalAssign([new TopicPartitionOffset(partition.Topic, partition.Partition, 0)]);
-        var replay = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? replay = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(first!.Value.Offset).IsEqualTo(0L);
         await Assert.That(replay!.Value.Offset).IsEqualTo(0L);
-        var offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
         await Assert.That(offsets.ContainsKey(partition)).IsFalse();
     }
 
@@ -1113,10 +1113,10 @@ public sealed partial class OffsetStoreTimingTests
 
         await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1)))
             .Throws<RecordDeserializationException>();
-        var replay = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? replay = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(replay!.Value.Offset).IsEqualTo(0L);
-        var offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
         await Assert.That(offsets.ContainsKey(partition)).IsFalse();
     }
 
@@ -1179,7 +1179,7 @@ public sealed partial class OffsetStoreTimingTests
 
         SetInitialized(consumer);
 
-        foreach (var fetch in fetches)
+        foreach (PendingFetchData fetch in fetches)
         {
             InjectPendingFetch(consumer, fetch);
         }
@@ -1190,8 +1190,8 @@ public sealed partial class OffsetStoreTimingTests
     private static KafkaConsumer<string, string> CreateGroupedCommitCapturingConsumer(
         List<OffsetCommitRequest> requests)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
 
         connectionPool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
@@ -1221,7 +1221,7 @@ public sealed partial class OffsetStoreTimingTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<OffsetCommitRequest>()!;
+                OffsetCommitRequest request = call.Arg<OffsetCommitRequest>()!;
                 requests.Add(request);
                 return ValueTask.FromResult(new OffsetCommitResponse
                 {
@@ -1286,7 +1286,7 @@ public sealed partial class OffsetStoreTimingTests
 
     private static void MarkManualAssignmentCurrent(KafkaConsumer<string, string> consumer)
     {
-        var assignmentVersion = GetField("_assignmentEnsureVersion");
+        FieldInfo assignmentVersion = GetField("_assignmentEnsureVersion");
         GetField("_lastManualAssignmentEnsureVersion").SetValue(consumer, assignmentVersion.GetValue(consumer));
     }
 
@@ -1317,7 +1317,7 @@ public sealed partial class OffsetStoreTimingTests
         KafkaConsumer<string, string> consumer,
         out ConsumeResult<string, string> result)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("TryConsumeOneFromPendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("TryConsumeOneFromPendingFetches method not found.");
 
@@ -1345,7 +1345,7 @@ public sealed partial class OffsetStoreTimingTests
 
         public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {
-            var value = Encoding.UTF8.GetString(data.Span);
+            string value = Encoding.UTF8.GetString(data.Span);
             if (!_failed && value == rejectedValue)
             {
                 _failed = true;

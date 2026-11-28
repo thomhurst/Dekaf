@@ -42,7 +42,7 @@ public class ProtobufSchemaRegistrySerializerTests
     public async Task Serialize_WritesCorrectWireFormat()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(42));
 
@@ -55,26 +55,26 @@ public class ProtobufSchemaRegistrySerializerTests
         serializer.Serialize(message, ref buffer, CreateContext());
 
         // Assert
-        var written = buffer.WrittenMemory.ToArray();
+        byte[] written = buffer.WrittenMemory.ToArray();
 
         // Magic byte
         await Assert.That(written[0]).IsEqualTo((byte)0x00);
 
         // Schema ID (big-endian)
-        var schemaId = BinaryPrimitives.ReadInt32BigEndian(written.AsSpan(1, 4));
+        int schemaId = BinaryPrimitives.ReadInt32BigEndian(written.AsSpan(1, 4));
         await Assert.That(schemaId).IsEqualTo(42);
 
         // Message index array [0] is encoded as a single 0x00 byte in Confluent's Protobuf format.
         await Assert.That(written[5]).IsEqualTo((byte)0);
 
-        var expectedPayload = message.ToByteArray();
+        byte[] expectedPayload = message.ToByteArray();
         await Assert.That(written.AsSpan(6).ToArray()).IsEquivalentTo(expectedPayload);
     }
 
     [Test]
     public async Task Serialize_RuleExecutor_TransformsMessageBytes_AfterMessageIndexes()
     {
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetOrRegisterSchemaAsync(
                 "test-topic-value",
                 Arg.Any<Schema>(),
@@ -89,7 +89,7 @@ public class ProtobufSchemaRegistrySerializerTests
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize(new TestMessage { Id = 1, Name = "Plain", Value = 3.14 }, ref buffer, CreateContext());
 
-        var written = buffer.WrittenMemory.ToArray();
+        byte[] written = buffer.WrittenMemory.ToArray();
         await Assert.That(written[5]).IsEqualTo((byte)0);
         await Assert.That(written.AsSpan(6).ToArray()).IsEquivalentTo(replacement.ToByteArray());
         await Assert.That(executor.Context).IsNotNull();
@@ -108,8 +108,8 @@ public class ProtobufSchemaRegistrySerializerTests
     public async Task Serialize_CachesSchemaId()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
-        var callCount = 0;
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        int callCount = 0;
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -119,7 +119,7 @@ public class ProtobufSchemaRegistrySerializerTests
 
         await using var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(schemaRegistry);
         var message = new TestMessage { Id = 1, Name = "Test", Value = 3.14 };
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         // Act - serialize multiple times
         var buffer1 = new ArrayBufferWriter<byte>();
@@ -139,7 +139,7 @@ public class ProtobufSchemaRegistrySerializerTests
     public async Task Serialize_UsesTopicNameSubjectStrategy()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         string? capturedSubject = null;
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
@@ -165,7 +165,7 @@ public class ProtobufSchemaRegistrySerializerTests
     public async Task Serialize_UsesRecordNameSubjectStrategy()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         string? capturedSubject = null;
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
@@ -190,7 +190,7 @@ public class ProtobufSchemaRegistrySerializerTests
     [Test]
     public async Task Serialize_UsesTopicRecordNameSubjectStrategy()
     {
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         string? capturedSubject = null;
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
@@ -213,7 +213,7 @@ public class ProtobufSchemaRegistrySerializerTests
     [Arguments(true)]
     public async Task Serialize_UseDeprecatedFormat_DoesNotAffectRecordNameSubject(bool useDeprecatedFormat)
     {
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         string? capturedSubject = null;
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
@@ -238,7 +238,7 @@ public class ProtobufSchemaRegistrySerializerTests
     [Test]
     public async Task Serialize_LegacyRecordNameSubjectStrategy_RetainsSuffix()
     {
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         string? capturedSubject = null;
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
@@ -264,7 +264,7 @@ public class ProtobufSchemaRegistrySerializerTests
     public async Task Serialize_UsesKeySubjectSuffix()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         string? capturedSubject = null;
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
@@ -289,7 +289,7 @@ public class ProtobufSchemaRegistrySerializerTests
     public async Task Serialize_RegistersProtobufSchema()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         Schema? capturedSchema = null;
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
@@ -317,7 +317,7 @@ public class ProtobufSchemaRegistrySerializerTests
     public async Task Serialize_DisablesAutoRegisterSchemas()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         var registeredSchema = new RegisteredSchema
         {
             Id = 99,
@@ -356,7 +356,7 @@ public class ProtobufSchemaRegistrySerializerTests
     public async Task Serialize_NormalizeSchemas_PassesNormalizeToRegistry()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetOrRegisterSchemaAsync(
                 Arg.Any<string>(),
                 Arg.Any<Schema>(),
@@ -401,7 +401,7 @@ public class ProtobufSchemaRegistrySerializerTests
         ProtobufSerializerConfig config,
         int errorCode)
     {
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         if (config.UseLatestVersion)
         {
             schemaRegistry.GetSchemaBySubjectAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -424,7 +424,7 @@ public class ProtobufSchemaRegistrySerializerTests
         var buffer = new ArrayBufferWriter<byte>();
 
         // Act & Assert
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
         {
             serializer.Serialize(message, ref buffer, CreateContext());
             return Task.CompletedTask;
@@ -454,7 +454,7 @@ public class ProtobufSchemaRegistrySerializerTests
     public async Task DisposeAsync_DisposesOwnedClient()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(schemaRegistry, ownsClient: true);
 
         // Act
@@ -468,7 +468,7 @@ public class ProtobufSchemaRegistrySerializerTests
     public async Task DisposeAsync_DoesNotDisposeNonOwnedClient()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(schemaRegistry, ownsClient: false);
 
         // Act

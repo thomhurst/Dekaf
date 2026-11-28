@@ -15,9 +15,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.SetAssignment(partition);
         consumer.Enqueue(CreateResult(partition, 0, key: "a"), CreateResult(partition, 1, key: "a"));
 
-        var parked = NewCompletionSource();
+        TaskCompletionSource parked = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, message, cancellationToken) =>
             {
                 if (message.Offset != 1)
@@ -60,13 +60,13 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         var control = new PartitionedProcessingControl();
         var received = new ConcurrentQueue<long>();
-        var parked = NewCompletionSource();
-        var replayed = NewCompletionSource();
+        TaskCompletionSource parked = NewCompletionSource();
+        TaskCompletionSource replayed = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedBatchesAsync(
+        Task runTask = consumer.RunPartitionedBatchesAsync(
             async (context, messages, cancellationToken) =>
             {
-                foreach (var message in messages)
+                foreach (ConsumeResult<string, string> message in messages)
                 {
                     received.Enqueue(message.Offset);
                     if (message.Offset != 1)
@@ -111,9 +111,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.SetAssignment(partition);
         consumer.Enqueue(CreateResult(partition, 0, key: "a"), CreateResult(partition, 1, key: "b"));
 
-        var parked = NewCompletionSource();
+        TaskCompletionSource parked = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, message, cancellationToken) =>
             {
                 if (message.Key == "a")
@@ -136,7 +136,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             cts.Token).AsTask();
 
         // The sibling's failure surfaces without waiting for StopTimeout.
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await runTask.WaitAsync(cts.Token).ConfigureAwait(false));
         await Assert.That(exception!.Message).IsEqualTo("sibling failed");
     }
@@ -149,14 +149,14 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.SetAssignment(partition);
         consumer.Enqueue(CreateResult(partition, 0, key: "a"), CreateResult(partition, 1, key: "b"));
 
-        var parked = NewCompletionSource();
+        TaskCompletionSource parked = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, message, cancellationToken) =>
             {
                 if (message.Key == "a")
                 {
-                    using var registration = context.StopRequestedToken.Register(
+                    using CancellationTokenRegistration registration = context.StopRequestedToken.Register(
                         static () => throw new InvalidOperationException("callback failed"));
                     parked.TrySetResult();
                     // Watches only the handler token, so it needs the dispatcher's own cancellation.
@@ -175,7 +175,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             },
             cts.Token).AsTask();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await runTask.WaitAsync(cts.Token).ConfigureAwait(false));
         await Assert.That(exception!.Message).IsEqualTo("sibling failed");
     }
@@ -188,17 +188,17 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.SetAssignment(partition);
         consumer.Enqueue(CreateResult(partition, 0, key: "a"), CreateResult(partition, 1, key: "b"));
 
-        var parked = NewCompletionSource();
-        var exited = NewCompletionSource();
+        TaskCompletionSource parked = NewCompletionSource();
+        TaskCompletionSource exited = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, message, cancellationToken) =>
             {
                 if (message.Key == "a")
                 {
                     // The callback waits for this handler to exit, which needs the dispatcher's
                     // own cancellation, so the dispatcher must not wait for the callback first.
-                    using var registration = context.StopRequestedToken.Register(
+                    using CancellationTokenRegistration registration = context.StopRequestedToken.Register(
                         static state => ((TaskCompletionSource)state!).Task.Wait(TimeSpan.FromSeconds(20)),
                         exited);
                     parked.TrySetResult();
@@ -225,7 +225,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             },
             cts.Token).AsTask();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await runTask.WaitAsync(cts.Token).ConfigureAwait(false));
         await Assert.That(exception!.Message).IsEqualTo("sibling failed");
     }

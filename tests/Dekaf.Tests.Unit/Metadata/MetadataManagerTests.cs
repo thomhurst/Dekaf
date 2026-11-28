@@ -53,10 +53,10 @@ public class MetadataManagerTests
         short clientMaxVersion,
         short expectedVersion)
     {
-        await using var manager = CreateTestManager();
+        await using MetadataManager manager = CreateTestManager();
         manager.SetApiVersion(ApiKey.Fetch, brokerMinVersion, brokerMaxVersion);
 
-        var version = manager.GetNegotiatedApiVersion(ApiKey.Fetch, clientMinVersion, clientMaxVersion);
+        short version = manager.GetNegotiatedApiVersion(ApiKey.Fetch, clientMinVersion, clientMaxVersion);
 
         await Assert.That(version).IsEqualTo(expectedVersion);
     }
@@ -70,10 +70,10 @@ public class MetadataManagerTests
         short clientMinVersion,
         short clientMaxVersion)
     {
-        await using var manager = CreateTestManager();
+        await using MetadataManager manager = CreateTestManager();
         manager.SetApiVersion(ApiKey.Fetch, brokerMinVersion, brokerMaxVersion);
 
-        var exception = Assert.Throws<BrokerVersionException>(() =>
+        BrokerVersionException exception = Assert.Throws<BrokerVersionException>(() =>
             manager.GetNegotiatedApiVersion(ApiKey.Fetch, clientMinVersion, clientMaxVersion));
 
         await Assert.That(exception).IsNotNull();
@@ -85,9 +85,9 @@ public class MetadataManagerTests
     [Test]
     public async Task GetNegotiatedApiVersion_MissingApiKey_ThrowsBrokerVersionException()
     {
-        await using var manager = CreateTestManager();
+        await using MetadataManager manager = CreateTestManager();
 
-        var exception = Assert.Throws<BrokerVersionException>(() =>
+        BrokerVersionException exception = Assert.Throws<BrokerVersionException>(() =>
             manager.GetNegotiatedApiVersion(ApiKey.Fetch, 0, 18));
 
         await Assert.That(exception).IsNotNull();
@@ -99,10 +99,10 @@ public class MetadataManagerTests
     [Test]
     public async Task GetNegotiatedApiVersion_InvalidClientRange_ThrowsArgumentOutOfRangeException()
     {
-        await using var manager = CreateTestManager();
+        await using MetadataManager manager = CreateTestManager();
         manager.SetApiVersion(ApiKey.Fetch, 0, 18);
 
-        var exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ArgumentOutOfRangeException exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
             manager.GetNegotiatedApiVersion(ApiKey.Fetch, 5, 4));
 
         await Assert.That(exception).IsNotNull();
@@ -111,11 +111,11 @@ public class MetadataManagerTests
     [Test]
     public async Task TryGetNegotiatedApiVersion_ReturnsFalseForMissingOrDisjointApi()
     {
-        await using var manager = CreateTestManager();
+        await using MetadataManager manager = CreateTestManager();
         manager.SetApiVersion(ApiKey.Fetch, 0, 3);
 
-        var disjoint = manager.TryGetNegotiatedApiVersion(ApiKey.Fetch, 5, 6, out var disjointVersion);
-        var missing = manager.TryGetNegotiatedApiVersion(ApiKey.Produce, 0, 12, out var missingVersion);
+        bool disjoint = manager.TryGetNegotiatedApiVersion(ApiKey.Fetch, 5, 6, out short disjointVersion);
+        bool missing = manager.TryGetNegotiatedApiVersion(ApiKey.Produce, 0, 12, out short missingVersion);
 
         await Assert.That(disjoint).IsFalse();
         await Assert.That(disjointVersion).IsEqualTo(default(short));
@@ -126,10 +126,10 @@ public class MetadataManagerTests
     [Test]
     public async Task TryGetNegotiatedApiVersion_OverlappingRange_ReturnsHighestCommonVersion()
     {
-        await using var manager = CreateTestManager();
+        await using MetadataManager manager = CreateTestManager();
         manager.SetApiVersion(ApiKey.Fetch, 2, 6);
 
-        var supported = manager.TryGetNegotiatedApiVersion(ApiKey.Fetch, 0, 3, out var version);
+        bool supported = manager.TryGetNegotiatedApiVersion(ApiKey.Fetch, 0, 3, out short version);
 
         await Assert.That(supported).IsTrue();
         await Assert.That(version).IsEqualTo((short)3);
@@ -141,7 +141,7 @@ public class MetadataManagerTests
     private static MetadataResponse CreateMetadataResponse(params (int nodeId, string host, int port)[] brokers)
     {
         var brokerList = new List<BrokerMetadata>();
-        foreach (var (nodeId, host, port) in brokers)
+        foreach ((int nodeId, string host, int port) in brokers)
         {
             brokerList.Add(new BrokerMetadata
             {
@@ -161,9 +161,9 @@ public class MetadataManagerTests
     [Test]
     public async Task GetEndpointsToTry_InitialState_ReturnsBootstrapServers()
     {
-        var manager = CreateTestManager();
+        MetadataManager manager = CreateTestManager();
 
-        var endpoints = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints = manager.GetEndpointsToTry();
 
         await Assert.That(endpoints.Count).IsEqualTo(1);
         await Assert.That(endpoints[0]).IsEquivalentTo((-1, "localhost", 9092));
@@ -172,17 +172,17 @@ public class MetadataManagerTests
     [Test]
     public async Task GetEndpointsToTry_AfterMetadataUpdate_RetainsBootstrapFallback()
     {
-        var manager = CreateTestManager();
+        MetadataManager manager = CreateTestManager();
 
         // Update with broker metadata
-        var response = CreateMetadataResponse(
+        MetadataResponse response = CreateMetadataResponse(
             (1, "broker1", 9092),
             (2, "broker2", 9092),
             (3, "broker3", 9092));
         manager.Metadata.Update(response);
         SetTrustedClusterId(manager, "cluster-a");
 
-        var endpoints = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints = manager.GetEndpointsToTry();
 
         await Assert.That(endpoints.Count).IsEqualTo(4);
 
@@ -196,19 +196,19 @@ public class MetadataManagerTests
     [Test]
     public async Task GetEndpointsToTry_CacheHit_ReturnsSameCachedInstance()
     {
-        var manager = CreateTestManager();
+        MetadataManager manager = CreateTestManager();
 
         // Update with broker metadata
-        var response = CreateMetadataResponse(
+        MetadataResponse response = CreateMetadataResponse(
             (1, "broker1", 9092),
             (2, "broker2", 9092));
         manager.Metadata.Update(response);
 
         // First call builds cache
-        var endpoints1 = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints1 = manager.GetEndpointsToTry();
 
         // Second call should return the same cached list (zero allocation)
-        var endpoints2 = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints2 = manager.GetEndpointsToTry();
 
         // Verify endpoints are equal
         await Assert.That(endpoints1.Count).IsEqualTo(endpoints2.Count);
@@ -224,22 +224,22 @@ public class MetadataManagerTests
     [Test]
     public async Task GetEndpointsToTry_BrokerCountChanges_InvalidatesCache()
     {
-        var manager = CreateTestManager();
+        MetadataManager manager = CreateTestManager();
 
         // Initial: 2 brokers
-        var response1 = CreateMetadataResponse(
+        MetadataResponse response1 = CreateMetadataResponse(
             (1, "broker1", 9092),
             (2, "broker2", 9092));
         manager.Metadata.Update(response1);
-        var endpoints1 = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints1 = manager.GetEndpointsToTry();
 
         // Update: 3 brokers (count increased)
-        var response2 = CreateMetadataResponse(
+        MetadataResponse response2 = CreateMetadataResponse(
             (1, "broker1", 9092),
             (2, "broker2", 9092),
             (3, "broker3", 9092));
         manager.Metadata.Update(response2);
-        var endpoints2 = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints2 = manager.GetEndpointsToTry();
 
         // Verify cache was invalidated and new broker appears
         await Assert.That(endpoints1.Count).IsEqualTo(3); // 2 brokers + 1 bootstrap
@@ -252,24 +252,24 @@ public class MetadataManagerTests
     [Test]
     public async Task GetEndpointsToTry_BrokerMembershipChanges_InvalidatesCache()
     {
-        var manager = CreateTestManager();
+        MetadataManager manager = CreateTestManager();
 
         // Initial: brokers 1, 2, 3
-        var response1 = CreateMetadataResponse(
+        MetadataResponse response1 = CreateMetadataResponse(
             (1, "broker1", 9092),
             (2, "broker2", 9092),
             (3, "broker3", 9092));
         manager.Metadata.Update(response1);
-        var endpoints1 = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints1 = manager.GetEndpointsToTry();
 
         // Update: broker 3 replaced by broker 4 (same count, different membership)
         // This is the critical scenario fixed by PR #86
-        var response2 = CreateMetadataResponse(
+        MetadataResponse response2 = CreateMetadataResponse(
             (1, "broker1", 9092),
             (2, "broker2", 9092),
             (4, "broker4", 9092));  // broker3 replaced by broker4
         manager.Metadata.Update(response2);
-        var endpoints2 = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints2 = manager.GetEndpointsToTry();
 
         // Count should be the same
         await Assert.That(endpoints1.Count).IsEqualTo(endpoints2.Count);
@@ -285,25 +285,25 @@ public class MetadataManagerTests
     [Test]
     public async Task GetEndpointsToTry_BrokerHostOrPortChanges_InvalidatesCache()
     {
-        var manager = CreateTestManager();
+        MetadataManager manager = CreateTestManager();
 
         // Initial: brokers on port 9092
-        var response1 = CreateMetadataResponse(
+        MetadataResponse response1 = CreateMetadataResponse(
             (1, "broker1", 9092),
             (2, "broker2", 9092));
         manager.Metadata.Update(response1);
-        var endpoints1 = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints1 = manager.GetEndpointsToTry();
 
         // Update: broker2's port changed (same node ID, different port)
-        var response2 = CreateMetadataResponse(
+        MetadataResponse response2 = CreateMetadataResponse(
             (1, "broker1", 9092),
             (2, "broker2", 9093));  // port changed
         manager.Metadata.Update(response2);
-        var endpoints2 = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints2 = manager.GetEndpointsToTry();
 
         // Verify endpoints changed
-        var broker2Port1 = endpoints1.FirstOrDefault(e => e.Host == "broker2").Port;
-        var broker2Port2 = endpoints2.FirstOrDefault(e => e.Host == "broker2").Port;
+        int broker2Port1 = endpoints1.FirstOrDefault(e => e.Host == "broker2").Port;
+        int broker2Port2 = endpoints2.FirstOrDefault(e => e.Host == "broker2").Port;
 
         await Assert.That(broker2Port1).IsEqualTo(9092);
         await Assert.That(broker2Port2).IsEqualTo(9093);
@@ -312,13 +312,13 @@ public class MetadataManagerTests
     [Test]
     public async Task GetEndpointsToTry_MultipleCalls_ReturnsCachedReadOnlyList()
     {
-        var manager = CreateTestManager();
+        MetadataManager manager = CreateTestManager();
 
-        var response = CreateMetadataResponse((1, "broker1", 9092));
+        MetadataResponse response = CreateMetadataResponse((1, "broker1", 9092));
         manager.Metadata.Update(response);
 
-        var endpoints1 = manager.GetEndpointsToTry();
-        var endpoints2 = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints1 = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints2 = manager.GetEndpointsToTry();
 
         // Both calls should return the same cached content (IReadOnlyList prevents modification)
         await Assert.That(endpoints1.Count).IsEqualTo(endpoints2.Count);
@@ -328,9 +328,9 @@ public class MetadataManagerTests
     [Test]
     public async Task GetEndpointsToTry_ThreadSafety_ConcurrentCallsDontCrash()
     {
-        var manager = CreateTestManager();
+        MetadataManager manager = CreateTestManager();
 
-        var response = CreateMetadataResponse(
+        MetadataResponse response = CreateMetadataResponse(
             (1, "broker1", 9092),
             (2, "broker2", 9092));
         manager.Metadata.Update(response);
@@ -343,7 +343,7 @@ public class MetadataManagerTests
             {
                 for (int j = 0; j < 100; j++)
                 {
-                    var _ = manager.GetEndpointsToTry();
+                    IReadOnlyList<(int BrokerId, string Host, int Port)> _ = manager.GetEndpointsToTry();
                 }
             }));
         }
@@ -357,9 +357,9 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_ConcurrentCalls_StartsOnce()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
-        var metadataRequests = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        int metadataRequests = 0;
 
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection>(connection));
@@ -405,7 +405,7 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_PublishesAuthoritativeBrokerStatusSnapshot()
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.IsConnected.Returns(true);
         connection.BrokerId.Returns(-1);
         connection.Host.Returns("localhost");
@@ -443,9 +443,9 @@ public class MetadataManagerTests
             new MetadataOptions { EnableBackgroundRefresh = false });
 
         await manager.InitializeAsync();
-        var initial = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus();
+        IReadOnlyList<Dekaf.Diagnostics.BrokerConnectionStatus> initial = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus();
         await manager.RefreshMetadataAsync();
-        var refreshed = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus();
+        IReadOnlyList<Dekaf.Diagnostics.BrokerConnectionStatus> refreshed = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus();
 
         await Assert.That(initial.Select(static broker => broker.BrokerId)).IsEquivalentTo([1, 3]);
         await Assert.That(refreshed.Select(static broker => broker.BrokerId)).IsEquivalentTo([3]);
@@ -460,7 +460,7 @@ public class MetadataManagerTests
     public async Task RefreshMetadataAsync_RebootstrapRequired_NeverAppliesBrokersOrSnapshot(
         MetadataRecoveryStrategy recoveryStrategy)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.IsConnected.Returns(true);
         connection.BrokerId.Returns(-1);
         connection.Host.Returns("127.0.0.1");
@@ -511,9 +511,9 @@ public class MetadataManagerTests
             });
 
         await manager.InitializeAsync();
-        var trustedStatus = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus();
+        IReadOnlyList<Dekaf.Diagnostics.BrokerConnectionStatus> trustedStatus = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus();
         await Assert.That(async () => await manager.RefreshMetadataAsync()).ThrowsException();
-        var rejectedStatus = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus();
+        IReadOnlyList<Dekaf.Diagnostics.BrokerConnectionStatus> rejectedStatus = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus();
 
         await Assert.That(trustedStatus.Select(static broker => broker.BrokerId)).IsEquivalentTo([1]);
         await Assert.That(rejectedStatus.Select(static broker => broker.BrokerId)).IsEquivalentTo([1]);
@@ -525,8 +525,8 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_VersionlessConnection_UsesCompatibleApiVersionsV3()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         short? requestedVersion = null;
 
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
@@ -569,7 +569,7 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_HoldsConnectionLeaseAcrossNegotiationAndMetadataRequest()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var connection = new LeaseTrackingConnection();
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
@@ -588,7 +588,7 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_AttemptCapped_LogEarlyDebugAndTerminalWarning()
     {
-        var pool = CreateFailingConnectionPool();
+        IConnectionPool pool = CreateFailingConnectionPool();
         var logger = new CapturingLogger<MetadataManager>();
         await using var manager = new MetadataManager(
             pool,
@@ -602,12 +602,12 @@ public class MetadataManagerTests
             },
             logger);
 
-        var act = () => manager.InitializeAsync().AsTask();
+        Func<Task> act = () => manager.InitializeAsync().AsTask();
         await Assert.That(act).Throws<InvalidOperationException>();
 
-        for (var attempt = 1; attempt <= 3; attempt++)
+        for (int attempt = 1; attempt <= 3; attempt++)
         {
-            var expectedMessage = $"attempt {attempt} failed";
+            string expectedMessage = $"attempt {attempt} failed";
             await Assert.That(logger.Entries.Any(entry =>
                 entry.Level == LogLevel.Debug &&
                 entry.Message.Contains(expectedMessage, StringComparison.Ordinal))).IsTrue();
@@ -625,9 +625,9 @@ public class MetadataManagerTests
         // A produce to an uncached topic waits on this path for max.block.ms. A broker that
         // refuses connections used to fault it on the first attempt with a raw
         // InvalidOperationException instead of retrying for the caller's budget.
-        var attempts = 0;
+        int attempts = 0;
         var retried = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -649,11 +649,11 @@ public class MetadataManagerTests
                 RetryBackoffMaxMs = 10
             });
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var pending = manager.GetTopicMetadataAsync("orders", budget.Token).AsTask();
+        Task<TopicInfo?> pending = manager.GetTopicMetadataAsync("orders", budget.Token).AsTask();
         await retried.Task.WaitAsync(cancellationToken);
         budget.Cancel();
 
-        var exception = await Assert.That(() => pending)
+        OperationCanceledException? exception = await Assert.That(() => pending)
             .Throws<OperationCanceledException>();
 
         await Assert.That(exception!.InnerException).IsTypeOf<SocketException>();
@@ -668,9 +668,9 @@ public class MetadataManagerTests
         // "bootstrap resolution pending" state. The public RefreshMetadataAsync reports it as a
         // fatal BootstrapResolutionException; the metadata wait must keep retrying instead, so
         // a producer's first produce during a DNS outage waits for max.block.ms.
-        var attempts = 0;
+        int attempts = 0;
         var retried = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -691,11 +691,11 @@ public class MetadataManagerTests
                 RetryBackoffMaxMs = 10
             });
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var pending = manager.GetTopicMetadataAsync("orders", budget.Token).AsTask();
+        Task<TopicInfo?> pending = manager.GetTopicMetadataAsync("orders", budget.Token).AsTask();
         await retried.Task.WaitAsync(cancellationToken);
         budget.Cancel();
 
-        var exception = await Assert.That(() => pending)
+        OperationCanceledException? exception = await Assert.That(() => pending)
             .Throws<OperationCanceledException>();
 
         await Assert.That(exception!.InnerException).IsTypeOf<DnsResolutionException>();
@@ -705,8 +705,8 @@ public class MetadataManagerTests
     [Test]
     public async Task GetTopicMetadataAsync_FatalFailure_PropagatesWithoutRetry(CancellationToken cancellationToken)
     {
-        var attempts = 0;
-        var pool = Substitute.For<IConnectionPool>();
+        int attempts = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -736,9 +736,9 @@ public class MetadataManagerTests
     {
         // Only the timeout side of the retry was covered: a cluster that comes back inside the
         // caller's budget must hand the topic to the waiting produce.
-        var attempts = 0;
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = CreateTopicMetadataConnection("orders");
+        int attempts = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateTopicMetadataConnection("orders");
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(_ => Interlocked.Increment(ref attempts) <= 3
                 ? ValueTask.FromException<IKafkaConnection>(new SocketException((int)SocketError.ConnectionRefused))
@@ -753,7 +753,7 @@ public class MetadataManagerTests
                 RetryBackoffMaxMs = 2
             });
 
-        var topic = await manager.GetTopicMetadataAsync("orders", cancellationToken);
+        TopicInfo? topic = await manager.GetTopicMetadataAsync("orders", cancellationToken);
 
         await Assert.That(topic).IsNotNull();
         await Assert.That(topic!.PartitionCount).IsEqualTo(1);
@@ -768,10 +768,10 @@ public class MetadataManagerTests
         // the refresh lock and run 50 back-to-back endpoint sweeps, each with its own Warning;
         // a waiter whose budget ended while still queued had no cause to report.
         const int waiters = 50;
-        var attempts = 0;
-        var joined = 0;
+        int attempts = 0;
+        int joined = 0;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(call => Interlocked.Increment(ref attempts) switch
             {
@@ -818,14 +818,14 @@ public class MetadataManagerTests
             logger);
 
         var waits = new Task<Exception?>[waiters];
-        for (var i = 0; i < waiters; i++)
+        for (int i = 0; i < waiters; i++)
         {
             waits[i] = Task.Run(async () =>
             {
                 try
                 {
                     // The synchronous part of the call joins the shared fetch.
-                    var wait = manager.GetTopicMetadataAsync("orders", budget.Token);
+                    ValueTask<TopicInfo?> wait = manager.GetTopicMetadataAsync("orders", budget.Token);
                     Interlocked.Increment(ref joined);
                     await wait.ConfigureAwait(false);
                     return (Exception?)null;
@@ -837,9 +837,9 @@ public class MetadataManagerTests
             }, CancellationToken.None);
         }
 
-        var failures = await Task.WhenAll(waits);
+        Exception?[] failures = await Task.WhenAll(waits);
 
-        foreach (var failure in failures)
+        foreach (Exception? failure in failures)
         {
             await Assert.That(failure).IsTypeOf<OperationCanceledException>();
             await Assert.That(failure!.InnerException).IsTypeOf<SocketException>();
@@ -848,7 +848,7 @@ public class MetadataManagerTests
         // One shared fetch: the failed attempt, the budget-ending attempt, and at most one more
         // before the last waiter leaves. Fifty independent loops would make at least fifty.
         await Assert.That(Volatile.Read(ref attempts)).IsLessThanOrEqualTo(3);
-        var topicWarnings = logger.Entries.Count(entry =>
+        int topicWarnings = logger.Entries.Count(entry =>
             entry.Level == LogLevel.Warning &&
             entry.Message.Contains("orders", StringComparison.Ordinal));
         await Assert.That(topicWarnings).IsEqualTo(1);
@@ -859,10 +859,10 @@ public class MetadataManagerTests
     {
         // The shared fetch must not keep probing an unreachable cluster after everyone who
         // wanted the topic gave up.
-        var attempts = 0;
-        var fetchAttempts = 0;
+        int attempts = 0;
+        int fetchAttempts = 0;
         CancellationTokenSource? endBudget = null;
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -896,7 +896,7 @@ public class MetadataManagerTests
         // Only an attempt already past its cancellation check may still start. A fetch that kept
         // probing would start one every 5 ms; load only slows such a loop down, so this window
         // cannot fail a correct fetch.
-        var settled = Volatile.Read(ref attempts);
+        int settled = Volatile.Read(ref attempts);
         await Task.Delay(200, cancellationToken);
         await Assert.That(Volatile.Read(ref attempts) - settled).IsLessThanOrEqualTo(1);
 
@@ -905,7 +905,7 @@ public class MetadataManagerTests
         using var secondBudget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Volatile.Write(ref endBudget, secondBudget);
         Volatile.Write(ref fetchAttempts, 0);
-        var second = await Assert.That(() => manager.GetTopicMetadataAsync("orders", secondBudget.Token).AsTask())
+        OperationCanceledException? second = await Assert.That(() => manager.GetTopicMetadataAsync("orders", secondBudget.Token).AsTask())
             .Throws<OperationCanceledException>();
         await Assert.That(second!.InnerException).IsTypeOf<SocketException>();
         await Assert.That(Volatile.Read(ref attempts)).IsGreaterThan(settled);
@@ -913,7 +913,7 @@ public class MetadataManagerTests
 
     private static IKafkaConnection CreateTopicMetadataConnection(string topicName)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
                 Arg.Any<ApiVersionsRequest>(),
                 Arg.Any<short>(),
@@ -966,8 +966,8 @@ public class MetadataManagerTests
     {
         // Every topic lookup used to hardcode allowAutoTopicCreation: true, so a client with the
         // option off still created mistyped topics on brokers with auto.create.topics.enable=true.
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = CreateTopicMetadataConnection("orders");
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateTopicMetadataConnection("orders");
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection>(connection));
         var options = new MetadataOptions { EnableBackgroundRefresh = false, AllowAutoTopicCreation = allow };
@@ -1006,7 +1006,7 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_DefaultRetries_TimeBounded_ThrowsKafkaTimeoutException()
     {
-        var pool = CreateFailingConnectionPool();
+        IConnectionPool pool = CreateFailingConnectionPool();
         var logger = new CapturingLogger<MetadataManager>();
         await using var manager = new MetadataManager(
             pool,
@@ -1020,10 +1020,10 @@ public class MetadataManagerTests
             },
             logger);
 
-        var startedAt = Stopwatch.GetTimestamp();
-        var act = () => manager.InitializeAsync().AsTask();
-        var exception = await Assert.That(act).Throws<KafkaTimeoutException>();
-        var elapsed = Stopwatch.GetElapsedTime(startedAt);
+        long startedAt = Stopwatch.GetTimestamp();
+        Func<Task> act = () => manager.InitializeAsync().AsTask();
+        KafkaTimeoutException? exception = await Assert.That(act).Throws<KafkaTimeoutException>();
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(startedAt);
 
         // Retries until the time budget is exhausted, then surfaces a timeout
         // carrying the last underlying failure.
@@ -1038,9 +1038,9 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_TransientBootstrapDnsFailure_RecoversWithinDedicatedDeadline()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = CreateSuccessfulMetadataConnection("recovering-host", 9092);
-        var attempts = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateSuccessfulMetadataConnection("recovering-host", 9092);
+        int attempts = 0;
         pool.GetConnectionAsync("recovering-host", 9092, Arg.Any<CancellationToken>())
             .Returns(_ => Interlocked.Increment(ref attempts) <= 2
                 ? ValueTask.FromException<IKafkaConnection>(CreateDnsFailure("recovering-host", 9092))
@@ -1068,9 +1068,9 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_MetadataDeadlineDoesNotCapBootstrapDnsRecovery()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = CreateSuccessfulMetadataConnection("recovering-host", 9092);
-        var attempts = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateSuccessfulMetadataConnection("recovering-host", 9092);
+        int attempts = 0;
         pool.GetConnectionAsync("missing-host", 9092, Arg.Any<CancellationToken>())
             .Returns(_ => Interlocked.Increment(ref attempts) == 1
                 ? ValueTask.FromException<IKafkaConnection>(CreateDnsFailure("missing-host", 9092))
@@ -1097,7 +1097,7 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_BootstrapDnsDeadlineExpires_ThrowsDedicatedException()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("missing-host", 9092, Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromException<IKafkaConnection>(CreateDnsFailure("missing-host", 9092)));
 
@@ -1112,7 +1112,7 @@ public class MetadataManagerTests
                 RetryBackoffMaxMs = 0
             });
 
-        var exception = await Assert.That(() => manager.InitializeAsync().AsTask())
+        BootstrapResolutionException? exception = await Assert.That(() => manager.InitializeAsync().AsTask())
             .Throws<BootstrapResolutionException>();
 
         await Assert.That(exception!.IsRetriable).IsFalse();
@@ -1125,7 +1125,7 @@ public class MetadataManagerTests
     public async Task InitializeAsync_FirstBootstrapDnsAttempt_RespectsDedicatedDeadline(
         CancellationToken cancellationToken)
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("slow-host", 9092, Arg.Any<CancellationToken>())
             .Returns(call => WaitForDnsCancellationAsync(
                 "slow-host",
@@ -1146,7 +1146,7 @@ public class MetadataManagerTests
                 RetryBackoffMaxMs = 0
             });
 
-        var exception = await Assert.That(() => manager.InitializeAsync(cancellationToken).AsTask())
+        BootstrapResolutionException? exception = await Assert.That(() => manager.InitializeAsync(cancellationToken).AsTask())
             .Throws<BootstrapResolutionException>();
 
         await Assert.That(exception!.Timeout).IsEqualTo(TimeSpan.FromMilliseconds(20));
@@ -1156,9 +1156,9 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_AfterBootstrapDeadlineFailure_GetsFreshDeadline()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = CreateSuccessfulMetadataConnection("recovering-host", 9092);
-        var resolve = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateSuccessfulMetadataConnection("recovering-host", 9092);
+        int resolve = 0;
         pool.GetConnectionAsync("recovering-host", 9092, Arg.Any<CancellationToken>())
             .Returns(call => Volatile.Read(ref resolve) != 0
                 ? YieldSuccessfulConnectionAsync(connection, call.Arg<CancellationToken>())
@@ -1187,8 +1187,8 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_AfterConnectionPhase_DnsFailureUsesMetadataRetryPolicy()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var attempts = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        int attempts = 0;
         pool.GetConnectionAsync("intermittent-host", 9092, Arg.Any<CancellationToken>())
             .Returns(call => Interlocked.Increment(ref attempts) == 1
                 ? WaitForCancellationAsync(call.Arg<CancellationToken>())
@@ -1215,8 +1215,8 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_OneResolvableBootstrapHost_Succeeds()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = CreateSuccessfulMetadataConnection("available-host", 9093);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateSuccessfulMetadataConnection("available-host", 9093);
         pool.GetConnectionAsync("missing-host", 9092, Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromException<IKafkaConnection>(CreateDnsFailure("missing-host", 9092)));
         pool.GetConnectionAsync("available-host", 9093, Arg.Any<CancellationToken>())
@@ -1241,8 +1241,8 @@ public class MetadataManagerTests
     public async Task InitializeAsync_ZeroBootstrapResolveTimeout_WaitsForSlowAsynchronousResolution(
         CancellationToken cancellationToken)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = CreateSuccessfulMetadataConnection("slow-host", 9092);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateSuccessfulMetadataConnection("slow-host", 9092);
         pool.GetConnectionAsync("slow-host", 9092, Arg.Any<CancellationToken>())
             .Returns(call => ResolveSlowlyAsync(call.Arg<CancellationToken>()));
 
@@ -1281,7 +1281,7 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_BootstrapDnsRetry_CancellationStopsPromptly()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var attempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         pool.GetConnectionAsync("missing-host", 9092, Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -1301,7 +1301,7 @@ public class MetadataManagerTests
                 RetryBackoffMaxMs = 1000
             });
         using var cts = new CancellationTokenSource();
-        var initialization = manager.InitializeAsync(cts.Token).AsTask();
+        Task initialization = manager.InitializeAsync(cts.Token).AsTask();
         await attempted.Task;
 
         cts.Cancel();
@@ -1312,7 +1312,7 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_BootstrapDnsRetry_DisposalStopsPromptly(CancellationToken cancellationToken)
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var attempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         pool.GetConnectionAsync("missing-host", 9092, Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -1331,7 +1331,7 @@ public class MetadataManagerTests
                 RetryBackoffMs = 1000,
                 RetryBackoffMaxMs = 1000
             });
-        var initialization = manager.InitializeAsync(CancellationToken.None).AsTask();
+        Task initialization = manager.InitializeAsync(CancellationToken.None).AsTask();
         await attempted.Task.WaitAsync(cancellationToken);
 
         await manager.DisposeAsync().AsTask().WaitAsync(cancellationToken);
@@ -1342,7 +1342,7 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_SixthBootstrapFailure_LogsWarning()
     {
-        var pool = CreateFailingConnectionPool();
+        IConnectionPool pool = CreateFailingConnectionPool();
         var logger = new CapturingLogger<MetadataManager>();
         await using var manager = new MetadataManager(
             pool,
@@ -1356,12 +1356,12 @@ public class MetadataManagerTests
             },
             logger);
 
-        var act = () => manager.InitializeAsync().AsTask();
+        Func<Task> act = () => manager.InitializeAsync().AsTask();
         await Assert.That(act).Throws<InvalidOperationException>();
 
-        for (var attempt = 1; attempt <= 5; attempt++)
+        for (int attempt = 1; attempt <= 5; attempt++)
         {
-            var expectedMessage = $"attempt {attempt} failed";
+            string expectedMessage = $"attempt {attempt} failed";
             await Assert.That(logger.Entries.Any(entry =>
                 entry.Level == LogLevel.Debug &&
                 entry.Message.Contains(expectedMessage, StringComparison.Ordinal))).IsTrue();
@@ -1387,7 +1387,7 @@ public class MetadataManagerTests
             logger);
         SetInstanceField(manager, "_initializationAttempt", 6);
 
-        var rebootstrapped = await manager.TryRebootstrapAsync(null, CancellationToken.None);
+        bool rebootstrapped = await manager.TryRebootstrapAsync(null, CancellationToken.None);
 
         await Assert.That(rebootstrapped).IsFalse();
         await Assert.That(logger.Entries.Any(entry =>
@@ -1401,9 +1401,9 @@ public class MetadataManagerTests
     [Test]
     public async Task RefreshMetadataAsync_AfterSuccessfulRefreshFailure_LogsWarning()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
-        var failConnections = false;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        bool failConnections = false;
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(_ => failConnections
                 ? ValueTask.FromException<IKafkaConnection>(new SocketException())
@@ -1437,7 +1437,7 @@ public class MetadataManagerTests
         await manager.InitializeAsync();
         failConnections = true;
 
-        var act = () => manager.RefreshMetadataAsync().AsTask();
+        Func<Task> act = () => manager.RefreshMetadataAsync().AsTask();
         await Assert.That(act).Throws<InvalidOperationException>();
 
         await Assert.That(logger.Entries.Any(entry =>
@@ -1448,8 +1448,8 @@ public class MetadataManagerTests
     [Test]
     public async Task InitializeAsync_DisposeDuringRefresh_DoesNotStartBackgroundRefresh()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         var refreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRefresh = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -1476,13 +1476,13 @@ public class MetadataManagerTests
             });
         SetMetadataApiVersion(manager);
 
-        var initializeTask = manager.InitializeAsync().AsTask();
+        Task initializeTask = manager.InitializeAsync().AsTask();
         await refreshStarted.Task;
 
-        var disposeTask = manager.DisposeAsync().AsTask();
+        Task disposeTask = manager.DisposeAsync().AsTask();
         releaseRefresh.SetResult(CreateMetadataResponse((1, "broker1", 9092)));
 
-        var act = () => initializeTask;
+        Func<Task> act = () => initializeTask;
         await Assert.That(act).Throws<ObjectDisposedException>();
 
         await disposeTask;
@@ -1499,16 +1499,16 @@ public class MetadataManagerTests
             Substitute.For<IConnectionPool>(),
             ["localhost:9092"],
             new MetadataOptions { MetadataRefreshInterval = TimeSpan.FromHours(1) });
-        var initializeLock = GetInstanceField<SemaphoreSlim>(manager, "_initializeLock");
+        SemaphoreSlim initializeLock = GetInstanceField<SemaphoreSlim>(manager, "_initializeLock");
         await initializeLock.WaitAsync();
         var firstCancelObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var firstCts = new CancellationTokenSource();
-        using var registration = firstCts.Token.Register(
+        using CancellationTokenRegistration registration = firstCts.Token.Register(
             static state => ((TaskCompletionSource)state!).TrySetResult(),
             firstCancelObserved);
         SetInstanceField(manager, "_backgroundRefreshCts", firstCts);
 
-        var disposeTask = manager.DisposeAsync().AsTask();
+        Task disposeTask = manager.DisposeAsync().AsTask();
         await firstCancelObserved.Task.WaitAsync(timeout);
         await Assert.That(disposeTask.IsCompleted).IsFalse();
 
@@ -1524,10 +1524,10 @@ public class MetadataManagerTests
     [Test]
     public async Task RefreshMetadataAsync_ObjectDisposedConnection_TriesNextEndpoint()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
-        var firstEndpointAttempts = 0;
-        var secondEndpointAttempts = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        int firstEndpointAttempts = 0;
+        int secondEndpointAttempts = 0;
 
         pool.GetConnectionAsync("broker1", 9092, Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -1567,8 +1567,8 @@ public class MetadataManagerTests
         const int brokerId = 7;
         const string host = "known-broker";
         const int port = 9093;
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         pool.GetConnectionAsync(brokerId, Arg.Any<CancellationToken>())
             .Returns(connection);
         connection.SendAsync<MetadataRequest, MetadataResponse>(
@@ -1593,7 +1593,7 @@ public class MetadataManagerTests
     [Test]
     public async Task RefreshMetadataAsync_CallerCancellation_PreservesOperationCanceledException()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         using var cts = new CancellationTokenSource();
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -1619,7 +1619,7 @@ public class MetadataManagerTests
     [Test]
     public async Task RefreshMetadataAsync_BootstrapDnsFailure_ThrowsPublicException()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("missing-host", 9092, Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromException<IKafkaConnection>(CreateDnsFailure("missing-host", 9092)));
 
@@ -1632,7 +1632,7 @@ public class MetadataManagerTests
                 BootstrapResolveTimeoutMs = 1000
             });
 
-        var exception = await Assert.That(() => manager.RefreshMetadataAsync().AsTask())
+        BootstrapResolutionException? exception = await Assert.That(() => manager.RefreshMetadataAsync().AsTask())
             .Throws<BootstrapResolutionException>();
 
         await Assert.That(exception!.UnresolvedBootstrapServers)
@@ -1643,7 +1643,7 @@ public class MetadataManagerTests
     [Test]
     public async Task BackgroundRefreshLoop_ObjectDisposedConnection_DoesNotResetInitialized()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         using var cts = new CancellationTokenSource();
 
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
@@ -1660,7 +1660,7 @@ public class MetadataManagerTests
         SetMetadataApiVersion(manager);
         SetInstanceField(manager, "_initialized", true);
 
-        var loop = InvokeBackgroundRefreshLoop(manager, cts.Token);
+        Task loop = InvokeBackgroundRefreshLoop(manager, cts.Token);
         await loop;
 
         await Assert.That(GetInstanceField<bool>(manager, "_initialized")).IsTrue();
@@ -1670,7 +1670,7 @@ public class MetadataManagerTests
     [Test]
     public async Task ObjectDisposedException_IsFatalMetadataErrorOnlyWhenManagerDisposed()
     {
-        var manager = CreateTestManager();
+        MetadataManager manager = CreateTestManager();
         await Assert.That(IsFatalMetadataError(manager, new ObjectDisposedException("KafkaConnection"))).IsFalse();
 
         await manager.DisposeAsync();
@@ -1681,7 +1681,7 @@ public class MetadataManagerTests
     [Test]
     public async Task BackgroundRefreshLoop_FatalError_ResetsInitialized()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromException<IKafkaConnection>(new AuthenticationException("auth failed")));
 
@@ -1691,7 +1691,7 @@ public class MetadataManagerTests
             new MetadataOptions { MetadataRefreshInterval = TimeSpan.Zero });
         SetInstanceField(manager, "_initialized", true);
 
-        var loop = InvokeBackgroundRefreshLoop(manager, CancellationToken.None);
+        Task loop = InvokeBackgroundRefreshLoop(manager, CancellationToken.None);
         await loop;
 
         await Assert.That(GetInstanceField<bool>(manager, "_initialized")).IsFalse();
@@ -1709,7 +1709,7 @@ public class MetadataManagerTests
 
         InvokeStartBackgroundRefresh(manager);
 
-        var backgroundTask = GetInstanceField<Task?>(manager, "_backgroundRefreshTask");
+        Task? backgroundTask = GetInstanceField<Task?>(manager, "_backgroundRefreshTask");
         await Assert.That((object?)backgroundTask).IsNotNull();
         await Assert.That(backgroundTask!.IsCompleted).IsFalse();
         await manager.DisposeAsync();
@@ -1717,7 +1717,7 @@ public class MetadataManagerTests
 
     private static void SetMetadataApiVersion(MetadataManager metadataManager)
     {
-        var field = typeof(MetadataManager)
+        FieldInfo field = typeof(MetadataManager)
             .GetField("_metadataApiVersion", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_metadataApiVersion field not found");
 
@@ -1726,7 +1726,7 @@ public class MetadataManagerTests
 
     private static IConnectionPool CreateFailingConnectionPool()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromException<IKafkaConnection>(new SocketException()));
         return pool;
@@ -1771,7 +1771,7 @@ public class MetadataManagerTests
 
     private static IKafkaConnection CreateSuccessfulMetadataConnection(string host, int port)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
                 Arg.Any<ApiVersionsRequest>(),
                 Arg.Any<short>(),
@@ -1797,7 +1797,7 @@ public class MetadataManagerTests
 
     private static bool IsFatalMetadataError(MetadataManager metadataManager, Exception exception)
     {
-        var method = typeof(MetadataManager)
+        MethodInfo method = typeof(MetadataManager)
             .GetMethod("IsFatalMetadataError", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("IsFatalMetadataError method not found");
 
@@ -1806,7 +1806,7 @@ public class MetadataManagerTests
 
     private static Task InvokeBackgroundRefreshLoop(MetadataManager metadataManager, CancellationToken cancellationToken)
     {
-        var method = typeof(MetadataManager)
+        MethodInfo method = typeof(MetadataManager)
             .GetMethod("BackgroundRefreshLoopAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("BackgroundRefreshLoopAsync method not found");
 
@@ -1815,7 +1815,7 @@ public class MetadataManagerTests
 
     private static void InvokeStartBackgroundRefresh(MetadataManager metadataManager)
     {
-        var method = typeof(MetadataManager)
+        MethodInfo method = typeof(MetadataManager)
             .GetMethod("StartBackgroundRefresh", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("StartBackgroundRefresh method not found");
 
@@ -1824,7 +1824,7 @@ public class MetadataManagerTests
 
     private static T GetInstanceField<T>(object instance, string name)
     {
-        var field = instance.GetType()
+        FieldInfo field = instance.GetType()
             .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{name} field not found");
 
@@ -1833,7 +1833,7 @@ public class MetadataManagerTests
 
     private static void SetInstanceField<T>(object instance, string name, T value)
     {
-        var field = instance.GetType()
+        FieldInfo field = instance.GetType()
             .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{name} field not found");
 
@@ -2001,8 +2001,8 @@ public class MetadataManagerTests
         CancellationToken cancellationToken)
     {
         var setupTimeout = TimeSpan.FromMilliseconds(600);
-        var silentAttempts = 0;
-        var healthy = Substitute.For<IKafkaConnection>();
+        int silentAttempts = 0;
+        IKafkaConnection healthy = Substitute.For<IKafkaConnection>();
         healthy.IsConnected.Returns(true);
         healthy.BrokerId.Returns(1);
         healthy.Host.Returns("broker-1");
@@ -2055,9 +2055,9 @@ public class MetadataManagerTests
 
         // The first refresh cannot know broker 0 is silent; it pays one setup timeout.
         await manager.InitializeAsync(cancellationToken);
-        var attemptsAfterInitialize = Volatile.Read(ref silentAttempts);
+        int attemptsAfterInitialize = Volatile.Read(ref silentAttempts);
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await manager.RefreshMetadataAsync(cancellationToken);
         }
@@ -2074,9 +2074,9 @@ public class MetadataManagerTests
     public async Task RefreshMetadataAsync_AfterRebootstrapThroughAnotherBroker_LaterRefreshesStartThere(
         CancellationToken cancellationToken)
     {
-        var misroutedBrokerRequests = 0;
-        var brokerZeroMisrouted = false;
-        var brokerZero = CreateRespondingConnection(0, "10.0.0.1", 9092, () =>
+        int misroutedBrokerRequests = 0;
+        bool brokerZeroMisrouted = false;
+        IKafkaConnection brokerZero = CreateRespondingConnection(0, "10.0.0.1", 9092, () =>
         {
             Interlocked.Increment(ref misroutedBrokerRequests);
             return Volatile.Read(ref brokerZeroMisrouted)
@@ -2088,7 +2088,7 @@ public class MetadataManagerTests
                 }
                 : CreateMetadataResponse((0, "10.0.0.1", 9092), (1, "10.0.0.2", 9093));
         });
-        var brokerOne = CreateRespondingConnection(1, "10.0.0.2", 9093,
+        IKafkaConnection brokerOne = CreateRespondingConnection(1, "10.0.0.2", 9093,
             () => CreateMetadataResponse((0, "10.0.0.1", 9092), (1, "10.0.0.2", 9093)));
         await using var pool = new ConnectionPool(
             "metadata-rebootstrap-preference-test",
@@ -2111,7 +2111,7 @@ public class MetadataManagerTests
         // Broker 0 answered last, so it is asked first; it requests a rebootstrap, which it
         // refuses again, and broker 1 completes the rebootstrap.
         await manager.RefreshMetadataAsync(cancellationToken);
-        var requestsAfterRebootstrap = Volatile.Read(ref misroutedBrokerRequests);
+        int requestsAfterRebootstrap = Volatile.Read(ref misroutedBrokerRequests);
 
         await manager.RefreshMetadataAsync(cancellationToken);
 
@@ -2130,7 +2130,7 @@ public class MetadataManagerTests
         int rebootstrapTriggerMs,
         CancellationToken cancellationToken)
     {
-        var misrouted = false;
+        bool misrouted = false;
 
         MetadataResponse Respond()
         {
@@ -2139,10 +2139,10 @@ public class MetadataManagerTests
                 : CreateMetadataResponse((0, "broker-0", 9092), (1, "broker-1", 9093));
         }
 
-        var bootstrap = CreateRespondingConnection(-1, "kafka.example", 9092, Respond);
-        var brokerZero = CreateRespondingConnection(0, "broker-0", 9092, Respond);
-        var brokerOne = CreateRespondingConnection(1, "broker-1", 9093, Respond);
-        var resolvedAddress = CreateRespondingConnection(-1, "10.0.0.1", 9092, Respond);
+        IKafkaConnection bootstrap = CreateRespondingConnection(-1, "kafka.example", 9092, Respond);
+        IKafkaConnection brokerZero = CreateRespondingConnection(0, "broker-0", 9092, Respond);
+        IKafkaConnection brokerOne = CreateRespondingConnection(1, "broker-1", 9093, Respond);
+        IKafkaConnection resolvedAddress = CreateRespondingConnection(-1, "10.0.0.1", 9092, Respond);
         await using var pool = new ConnectionPool(
             "metadata-rebootstrap-once-test",
             new ConnectionOptions(),
@@ -2169,9 +2169,9 @@ public class MetadataManagerTests
         await manager.InitializeAsync(cancellationToken);
         Volatile.Write(ref misrouted, true);
 
-        for (var refresh = 0; refresh < 2; refresh++)
+        for (int refresh = 0; refresh < 2; refresh++)
         {
-            var lookupsBeforeRefresh = dnsLookup.Lookups;
+            int lookupsBeforeRefresh = dnsLookup.Lookups;
 
             await Assert.That(async () => await manager.RefreshMetadataAsync(cancellationToken))
                 .Throws<MetadataRefreshFailedException>();
@@ -2187,7 +2187,7 @@ public class MetadataManagerTests
     public async Task RefreshMetadataAsync_SharesApiVersionsHintWithAdditionalPool(
         CancellationToken cancellationToken)
     {
-        var bootstrap = CreateRespondingConnection(-1, "kafka.example", 9092,
+        IKafkaConnection bootstrap = CreateRespondingConnection(-1, "kafka.example", 9092,
             () => CreateMetadataResponse((0, "broker-0", 9092)));
         await using var primaryPool = new ConnectionPool(
             "metadata-shared-hint-test",
@@ -2211,7 +2211,7 @@ public class MetadataManagerTests
 
         await manager.InitializeAsync(cancellationToken);
 
-        var shared = GetClusterIdentity(additionalPool).TryGetApiVersionsMaxVersion(0, out var maxVersion);
+        bool shared = GetClusterIdentity(additionalPool).TryGetApiVersionsMaxVersion(0, out short maxVersion);
         await Assert.That(shared).IsTrue();
         await Assert.That(maxVersion).IsEqualTo((short)3);
     }
@@ -2231,30 +2231,30 @@ public class MetadataManagerTests
         CancellationToken cancellationToken)
     {
         const int Initializing = 0, BootstrapUnavailable = 1, BrokerZeroMisrouted = 2;
-        var phase = Initializing;
-        var brokerZeroRequests = 0;
+        int phase = Initializing;
+        int brokerZeroRequests = 0;
 
         MetadataResponse ClusterMetadata()
         {
             return CreateMetadataResponse((0, "broker-0", 9092), (1, "broker-1", 9093));
         }
 
-        var bootstrap = CreateRespondingConnection(-1, "kafka.example", 9092, () =>
+        IKafkaConnection bootstrap = CreateRespondingConnection(-1, "kafka.example", 9092, () =>
             Volatile.Read(ref phase) == BootstrapUnavailable
                 ? throw new SocketException((int)SocketError.ConnectionReset)
                 : ClusterMetadata());
-        var brokerZero = CreateRespondingConnection(0, "broker-0", 9092, () =>
+        IKafkaConnection brokerZero = CreateRespondingConnection(0, "broker-0", 9092, () =>
         {
             Interlocked.Increment(ref brokerZeroRequests);
             return Volatile.Read(ref phase) == BrokerZeroMisrouted
                 ? new MetadataResponse { ErrorCode = ErrorCode.RebootstrapRequired, Brokers = [], Topics = [] }
                 : ClusterMetadata();
         });
-        var brokerOne = CreateRespondingConnection(1, "broker-1", 9093,
+        IKafkaConnection brokerOne = CreateRespondingConnection(1, "broker-1", 9093,
             () => throw new SocketException((int)SocketError.ConnectionRefused));
-        var firstAddress = CreateRespondingConnection(-1, "10.0.0.1", 9092,
+        IKafkaConnection firstAddress = CreateRespondingConnection(-1, "10.0.0.1", 9092,
             () => throw new SocketException((int)SocketError.ConnectionRefused));
-        var secondAddress = CreateRespondingConnection(-1, "10.0.0.2", 9092, ClusterMetadata);
+        IKafkaConnection secondAddress = CreateRespondingConnection(-1, "10.0.0.2", 9092, ClusterMetadata);
         await using var pool = new ConnectionPool(
             "metadata-rebootstrap-resolved-address-test",
             new ConnectionOptions(),
@@ -2288,7 +2288,7 @@ public class MetadataManagerTests
         // of the bootstrap server completes it.
         Volatile.Write(ref phase, BrokerZeroMisrouted);
         await manager.RefreshMetadataAsync(cancellationToken);
-        var requestsAfterRebootstrap = Volatile.Read(ref brokerZeroRequests);
+        int requestsAfterRebootstrap = Volatile.Read(ref brokerZeroRequests);
 
         await manager.RefreshMetadataAsync(cancellationToken);
 
@@ -2307,7 +2307,7 @@ public class MetadataManagerTests
             return CreateMetadataResponse((0, "broker-0", 9092));
         }
 
-        var secondAddress = CreateRespondingConnection(-1, "kafka.example", 9092, ClusterMetadata);
+        IKafkaConnection secondAddress = CreateRespondingConnection(-1, "kafka.example", 9092, ClusterMetadata);
         var resolver = new ClientDnsEndpointResolver(
             new FixedDnsLookup(IPAddress.Parse("10.0.0.1"), IPAddress.Parse("10.0.0.2")));
         var connectedHosts = new List<string>();
@@ -2324,8 +2324,8 @@ public class MetadataManagerTests
 
                 // Mirror KafkaConnection: connect to the first address in DNS order and make it
                 // the preference once TCP is accepted, then run the handshake against it.
-                var endpoints = await resolver.ResolveAsync(host, port, ClientDnsLookup.UseAllDnsIps, token);
-                var address = endpoints[0].Address;
+                IReadOnlyList<ClientDnsEndpoint> endpoints = await resolver.ResolveAsync(host, port, ClientDnsLookup.UseAllDnsIps, token);
+                IPAddress address = endpoints[0].Address;
                 resolver.MarkSuccessful(host, port, ClientDnsLookup.UseAllDnsIps, address);
                 if (address.Equals(IPAddress.Parse("10.0.0.1")))
                 {
@@ -2344,9 +2344,9 @@ public class MetadataManagerTests
                 DnsResolver = resolver
             });
 
-        var rebootstrapped = await manager.TryRebootstrapImmediateAsync(topics: null, cancellationToken);
+        bool rebootstrapped = await manager.TryRebootstrapImmediateAsync(topics: null, cancellationToken);
 
-        var preferred = await resolver.ResolveAsync(
+        IReadOnlyList<ClientDnsEndpoint> preferred = await resolver.ResolveAsync(
             "kafka.example", 9092, ClientDnsLookup.UseAllDnsIps, cancellationToken);
         await Assert.That(rebootstrapped).IsTrue();
         await Assert.That(connectedHosts).IsEquivalentTo(["kafka.example", "kafka.example"]);
@@ -2365,7 +2365,7 @@ public class MetadataManagerTests
             return CreateMetadataResponse((0, "broker-0", 9092));
         }
 
-        var healthy = CreateRespondingConnection(-1, "kafka.example", 9092, ClusterMetadata);
+        IKafkaConnection healthy = CreateRespondingConnection(-1, "kafka.example", 9092, ClusterMetadata);
         var resolver = new ClientDnsEndpointResolver(
             new RotatingDnsLookup(IPAddress.Parse("10.0.0.1"), IPAddress.Parse("10.0.0.2")));
         var connectedAddresses = new List<string>();
@@ -2376,8 +2376,8 @@ public class MetadataManagerTests
             connectionFactory: async (_, host, port, _, token) =>
             {
                 // Mirror KafkaConnection: connect to the first address in DNS order.
-                var endpoints = await resolver.ResolveAsync(host, port, ClientDnsLookup.UseAllDnsIps, token);
-                var address = endpoints[0].Address;
+                IReadOnlyList<ClientDnsEndpoint> endpoints = await resolver.ResolveAsync(host, port, ClientDnsLookup.UseAllDnsIps, token);
+                IPAddress address = endpoints[0].Address;
                 lock (connectedAddresses)
                 {
                     connectedAddresses.Add(address.ToString());
@@ -2401,7 +2401,7 @@ public class MetadataManagerTests
                 DnsResolver = resolver
             });
 
-        var rebootstrapped = await manager.TryRebootstrapImmediateAsync(topics: null, cancellationToken);
+        bool rebootstrapped = await manager.TryRebootstrapImmediateAsync(topics: null, cancellationToken);
 
         await Assert.That(rebootstrapped).IsTrue();
         await Assert.That(connectedAddresses).Contains("10.0.0.1");
@@ -2413,7 +2413,7 @@ public class MetadataManagerTests
 
         public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken)
         {
-            var offset = (Interlocked.Increment(ref _lookups) - 1) % addresses.Length;
+            int offset = (Interlocked.Increment(ref _lookups) - 1) % addresses.Length;
             return ValueTask.FromResult<IPAddress[]>([.. addresses[offset..], .. addresses[..offset]]);
         }
 
@@ -2461,7 +2461,7 @@ public class MetadataManagerTests
         int port,
         Func<MetadataResponse> metadataResponse)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.IsConnected.Returns(true);
         connection.BrokerId.Returns(brokerId);
         connection.Host.Returns(host);

@@ -20,15 +20,15 @@ public class ProduceAllCompletionTests
     {
         var completion = ProduceAllCompletion.Rent(3);
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             completion.Register(i, new ValueTask<RecordMetadata>(Metadata(i)));
         }
 
-        var results = await completion.WaitAsync();
+        RecordMetadata[] results = await completion.WaitAsync();
 
         await Assert.That(results.Length).IsEqualTo(3);
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await Assert.That(results[i].Offset).IsEqualTo(i);
         }
@@ -41,23 +41,23 @@ public class ProduceAllCompletionTests
         var completion = ProduceAllCompletion.Rent(3);
 
         var sources = new PooledValueTaskSource<RecordMetadata>[3];
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             sources[i] = pool.Rent();
             completion.Register(i, sources[i].Task);
         }
 
-        var aggregate = completion.WaitAsync();
+        ValueTask<RecordMetadata[]> aggregate = completion.WaitAsync();
 
         // Complete in reverse order
         sources[2].SetResult(Metadata(2));
         sources[1].SetResult(Metadata(1));
         sources[0].SetResult(Metadata(0));
 
-        var results = await aggregate;
+        RecordMetadata[] results = await aggregate;
 
         await Assert.That(results.Length).IsEqualTo(3);
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await Assert.That(results[i].Offset).IsEqualTo(i);
         }
@@ -69,22 +69,22 @@ public class ProduceAllCompletionTests
         var pool = new ValueTaskSourcePool<RecordMetadata>();
         var completion = ProduceAllCompletion.Rent(4);
 
-        var pendingA = pool.Rent();
-        var pendingB = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> pendingA = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> pendingB = pool.Rent();
 
         completion.Register(0, new ValueTask<RecordMetadata>(Metadata(0)));
         completion.Register(1, pendingA.Task);
         completion.Register(2, new ValueTask<RecordMetadata>(Metadata(2)));
         completion.Register(3, pendingB.Task);
 
-        var aggregate = completion.WaitAsync();
+        ValueTask<RecordMetadata[]> aggregate = completion.WaitAsync();
 
         pendingB.SetResult(Metadata(3));
         pendingA.SetResult(Metadata(1));
 
-        var results = await aggregate;
+        RecordMetadata[] results = await aggregate;
 
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             await Assert.That(results[i].Offset).IsEqualTo(i);
         }
@@ -97,20 +97,20 @@ public class ProduceAllCompletionTests
         var completion = ProduceAllCompletion.Rent(3);
 
         var sources = new PooledValueTaskSource<RecordMetadata>[3];
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             sources[i] = pool.Rent();
             completion.Register(i, sources[i].Task);
         }
 
-        var aggregate = completion.WaitAsync();
+        ValueTask<RecordMetadata[]> aggregate = completion.WaitAsync();
 
         // Later-index failure completes first; earlier index must still win.
         sources[2].SetException(new InvalidOperationException("index-2"));
         sources[1].SetException(new InvalidOperationException("index-1"));
         sources[0].SetResult(Metadata(0));
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await aggregate);
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await aggregate);
         await Assert.That(thrown!.Message).IsEqualTo("index-1");
     }
 
@@ -121,13 +121,13 @@ public class ProduceAllCompletionTests
         var completion = ProduceAllCompletion.Rent(3);
 
         var sources = new PooledValueTaskSource<RecordMetadata>[3];
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             sources[i] = pool.Rent();
             completion.Register(i, sources[i].Task);
         }
 
-        var aggregate = completion.WaitAsync();
+        ValueTask<RecordMetadata[]> aggregate = completion.WaitAsync();
 
         // A cancelled operation at a lower index must not mask a real delivery fault,
         // matching Task.WhenAll: any faulted child faults the aggregate.
@@ -135,7 +135,7 @@ public class ProduceAllCompletionTests
         sources[1].SetResult(Metadata(1));
         sources[2].SetException(new InvalidOperationException("delivery-failure"));
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await aggregate);
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await aggregate);
         await Assert.That(thrown!.Message).IsEqualTo("delivery-failure");
     }
 
@@ -149,7 +149,7 @@ public class ProduceAllCompletionTests
         completion.RecordFailure(0, new OperationCanceledException());
         completion.AbortRegistration(2);
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await completion.WaitAsync());
         await Assert.That(thrown!.Message).IsEqualTo("fault");
     }
@@ -160,12 +160,12 @@ public class ProduceAllCompletionTests
         var pool = new ValueTaskSourcePool<RecordMetadata>();
         var completion = ProduceAllCompletion.Rent(2);
 
-        var first = pool.Rent();
-        var second = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> first = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> second = pool.Rent();
         completion.Register(0, first.Task);
         completion.Register(1, second.Task);
 
-        var aggregate = completion.WaitAsync();
+        ValueTask<RecordMetadata[]> aggregate = completion.WaitAsync();
 
         first.SetException(new OperationCanceledException());
         second.SetException(new OperationCanceledException());
@@ -182,7 +182,7 @@ public class ProduceAllCompletionTests
         completion.RecordFailure(1, new ObjectDisposedException("producer"));
         completion.AbortRegistration(1);
 
-        var thrown = await Assert.ThrowsAsync<ObjectDisposedException>(
+        ObjectDisposedException? thrown = await Assert.ThrowsAsync<ObjectDisposedException>(
             async () => await completion.WaitAsync());
         await Assert.That(thrown).IsNotNull();
     }
@@ -193,19 +193,19 @@ public class ProduceAllCompletionTests
         // Simulates a sync produce throw at index 1 of 4: index 0 is still in flight,
         // indices 1-3 never register. The aggregate must wait for index 0, then fault.
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var inFlight = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> inFlight = pool.Rent();
 
         var completion = ProduceAllCompletion.Rent(4);
         completion.Register(0, inFlight.Task);
         completion.RecordFailure(1, new InvalidOperationException("sync-throw"));
         completion.AbortRegistration(3);
 
-        var aggregate = completion.WaitAsync();
+        ValueTask<RecordMetadata[]> aggregate = completion.WaitAsync();
         await Assert.That(aggregate.IsCompleted).IsFalse();
 
         inFlight.SetResult(Metadata(0));
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await aggregate);
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await aggregate);
         await Assert.That(thrown!.Message).IsEqualTo("sync-throw");
     }
 
@@ -214,14 +214,14 @@ public class ProduceAllCompletionTests
     {
         var first = ProduceAllCompletion.Rent(1);
         first.Register(0, new ValueTask<RecordMetadata>(Metadata(7)));
-        var firstResults = await first.WaitAsync();
+        RecordMetadata[] firstResults = await first.WaitAsync();
         await Assert.That(firstResults[0].Offset).IsEqualTo(7);
 
         // The pool should hand back the same reset instance; either way it must behave freshly.
         var second = ProduceAllCompletion.Rent(2);
         second.Register(0, new ValueTask<RecordMetadata>(Metadata(10)));
         second.Register(1, new ValueTask<RecordMetadata>(Metadata(11)));
-        var secondResults = await second.WaitAsync();
+        RecordMetadata[] secondResults = await second.WaitAsync();
 
         await Assert.That(secondResults.Length).IsEqualTo(2);
         await Assert.That(secondResults[0].Offset).IsEqualTo(10);
@@ -236,20 +236,20 @@ public class ProduceAllCompletionTests
         var completion = ProduceAllCompletion.Rent(count);
 
         var sources = new PooledValueTaskSource<RecordMetadata>[count];
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             sources[i] = pool.Rent();
             completion.Register(i, sources[i].Task);
         }
 
-        var aggregate = completion.WaitAsync();
+        ValueTask<RecordMetadata[]> aggregate = completion.WaitAsync();
 
         Parallel.For(0, count, i => sources[i].SetResult(Metadata(i)));
 
-        var results = await aggregate;
+        RecordMetadata[] results = await aggregate;
 
         await Assert.That(results.Length).IsEqualTo(count);
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             await Assert.That(results[i].Offset).IsEqualTo(i);
         }
@@ -261,18 +261,18 @@ public class ProduceAllCompletionTests
         // ProduceAllAsync rents per-message sources with RunContinuationsAsynchronously = false;
         // the harvest continuation must complete the aggregate synchronously on the acking thread.
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var source = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> source = pool.Rent();
         source.SetRunContinuationsAsynchronously(false);
 
         var completion = ProduceAllCompletion.Rent(1);
         completion.Register(0, source.Task);
-        var aggregate = completion.WaitAsync();
+        ValueTask<RecordMetadata[]> aggregate = completion.WaitAsync();
 
         source.SetResult(Metadata(1));
 
         // No other thread involved: the aggregate must already be completed.
         await Assert.That(aggregate.IsCompleted).IsTrue();
-        var results = await aggregate;
+        RecordMetadata[] results = await aggregate;
         await Assert.That(results[0].Offset).IsEqualTo(1);
     }
 }

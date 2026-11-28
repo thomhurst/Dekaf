@@ -18,7 +18,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ExecuteAsync_SubscribesToTopics()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => WaitForCancellation(callInfo.ArgAt<CancellationToken>(0)));
 
@@ -47,7 +47,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ExecuteAsync_WithRetryTopics_SubscribesToSourceAndRetryTopics()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => WaitForCancellation(callInfo.ArgAt<CancellationToken>(0)));
 
@@ -78,7 +78,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ExecuteAsync_ProcessesMessages()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(CreateResults(("topic-a", 0, 0), ("topic-a", 0, 1)));
 
@@ -101,7 +101,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ExecuteAsync_OnProcessError_CallsOnErrorAsync()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(CreateResults(("topic-a", 0, 0)));
 
@@ -127,10 +127,10 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_UnhandledFailure_RetryDispositionPreservesForRetry()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         var service = new FailingConsumerService(consumer, ["orders"],
             failureDisposition: MessageFailureDisposition.Retry);
-        var result = CreateResult("orders", partition: 1, offset: 42);
+        ConsumeResult<string, string> result = CreateResult("orders", partition: 1, offset: 42);
 
         InvalidOperationException? caught = null;
         try
@@ -146,7 +146,7 @@ public sealed partial class KafkaConsumerServiceTests
         await Assert.That(caught!.Message).IsEqualTo("Processing failed");
         await Assert.That(service.FailureContexts).Count().IsEqualTo(1);
 
-        var context = service.FailureContexts[0];
+        MessageFailureContext<string, string> context = service.FailureContexts[0];
         await Assert.That(context.Result.Topic).IsEqualTo("orders");
         await Assert.That(context.Result.Partition).IsEqualTo(1);
         await Assert.That(context.Result.Offset).IsEqualTo(42);
@@ -160,13 +160,13 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_UnhandledFailure_ExplicitDiscardContinues()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         ConfigureStrictManualOffsetStore(consumer);
         var service = new FailingConsumerService(
             consumer,
             ["orders"],
             failureDisposition: MessageFailureDisposition.Discard);
-        var result = CreateResult("orders", partition: 1, offset: 42);
+        ConsumeResult<string, string> result = CreateResult("orders", partition: 1, offset: 42);
 
         await ProcessWithRetriesAsync(
             service,
@@ -181,9 +181,9 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_DeadLetterRouted_StrictManualModeStoresOffset()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         ConfigureStrictManualOffsetStore(consumer);
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<RecordMetadata>(default(RecordMetadata)));
         var service = new FailingConsumerService(
@@ -191,7 +191,7 @@ public sealed partial class KafkaConsumerServiceTests
             ["orders"],
             deadLetterOptions: new DeadLetterOptions());
         SetDlqProducer(service, producer);
-        var result = CreateResult("orders", partition: 1, offset: 42);
+        ConsumeResult<string, string> result = CreateResult("orders", partition: 1, offset: 42);
 
         await ProcessWithRetriesAsync(service, result, CancellationToken.None);
 
@@ -201,9 +201,9 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_RetryTopicRouted_StrictManualModeStoresOffset()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         ConfigureStrictManualOffsetStore(consumer);
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<RecordMetadata>(default(RecordMetadata)));
         var service = new FailingConsumerService(
@@ -218,7 +218,7 @@ public sealed partial class KafkaConsumerServiceTests
                 }
             });
         SetDlqProducer(service, producer);
-        var result = CreateResult("orders", partition: 1, offset: 42);
+        ConsumeResult<string, string> result = CreateResult("orders", partition: 1, offset: 42);
 
         await ProcessWithRetriesAsync(service, result, CancellationToken.None);
 
@@ -228,8 +228,8 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_DeadLetterRoutingFails_RetryDispositionPreservesForRetry()
     {
-        var consumer = CreateConsumerSubstitute();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         var routingException = new InvalidOperationException("DLQ unavailable");
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException<RecordMetadata>(routingException));
@@ -257,7 +257,7 @@ public sealed partial class KafkaConsumerServiceTests
         await Assert.That(caught).IsSameReferenceAs(routingException);
         await Assert.That(service.FailureContexts).Count().IsEqualTo(1);
 
-        var context = service.FailureContexts[0];
+        MessageFailureContext<string, string> context = service.FailureContexts[0];
         await Assert.That(context.Stage).IsEqualTo(MessageFailureStage.DeadLetterRouting);
         await Assert.That(context.RoutingException).IsSameReferenceAs(routingException);
         await Assert.That(context.ProcessingException.Message).IsEqualTo("Processing failed");
@@ -266,8 +266,8 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_RetryTopicRoutingFails_RetryDispositionPreservesForRetry()
     {
-        var consumer = CreateConsumerSubstitute();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         var routingException = new InvalidOperationException("Retry topic unavailable");
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException<RecordMetadata>(routingException));
@@ -302,7 +302,7 @@ public sealed partial class KafkaConsumerServiceTests
         await Assert.That(caught).IsSameReferenceAs(routingException);
         await Assert.That(service.FailureContexts).Count().IsEqualTo(1);
 
-        var context = service.FailureContexts[0];
+        MessageFailureContext<string, string> context = service.FailureContexts[0];
         await Assert.That(context.Stage).IsEqualTo(MessageFailureStage.RetryTopicRouting);
         await Assert.That(context.RoutingException).IsSameReferenceAs(routingException);
         await Assert.That(context.ProcessingException.Message).IsEqualTo("Processing failed");
@@ -311,7 +311,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StartAsync_AtMostOnceProcessing_RejectsIncompatibleFailureRetry()
     {
-        var consumer = Substitute.For<
+        IKafkaConsumer<string, string> consumer = Substitute.For<
             IKafkaConsumer<string, string>,
             IConsumerOffsetStoreTimingConfiguration>();
         var configuration = (IConsumerOffsetStoreTimingConfiguration)consumer;
@@ -340,7 +340,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StartAsync_HiddenOffsetTiming_RejectsBeforeConsuming()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>>();
 
         await AssertHiddenOffsetTimingRejectedAsync(consumer);
     }
@@ -348,7 +348,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StartAsync_AutomaticCommitWithHiddenOffsetTiming_RejectsBeforeConsuming()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerCommitConfiguration>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerCommitConfiguration>();
         var configuration = (IConsumerCommitConfiguration)consumer;
         configuration.OffsetCommitMode.Returns(OffsetCommitMode.Auto);
         configuration.EnableAutoOffsetStore.Returns(true);
@@ -360,19 +360,19 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ExecuteAsync_RetryTopicMessageNotDue_PausesAndSeeksWithoutProcessing()
     {
-        var consumer = CreateConsumerSubstitute();
-        var positions = Substitute.For<IConsumerPositions>();
-        var partitions = Substitute.For<IConsumerPartitions>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IConsumerPositions positions = Substitute.For<IConsumerPositions>();
+        IConsumerPartitions partitions = Substitute.For<IConsumerPartitions>();
         consumer.Positions.Returns(positions);
         consumer.Partitions.Returns(partitions);
 
-        var source = CreateResult("orders", partition: 1, offset: 42);
-        var retryHeaders = RetryTopicHeaders.Build(
+        ConsumeResult<string, string> source = CreateResult("orders", partition: 1, offset: 42);
+        Headers retryHeaders = RetryTopicHeaders.Build(
             source,
             failureCount: 1,
             delay: TimeSpan.FromSeconds(5),
             dueAt: DateTimeOffset.UtcNow.AddMinutes(5));
-        var retryResult = CreateResult(
+        ConsumeResult<string, string> retryResult = CreateResult(
             "orders-retry-5s",
             partition: 3,
             offset: 99,
@@ -411,24 +411,24 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ExecuteAsync_RetryTopicMessageWithLaterOffset_RewindsToPendingRecord()
     {
-        var consumer = CreateConsumerSubstitute();
-        var positions = Substitute.For<IConsumerPositions>();
-        var partitions = Substitute.For<IConsumerPartitions>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IConsumerPositions positions = Substitute.For<IConsumerPositions>();
+        IConsumerPartitions partitions = Substitute.For<IConsumerPartitions>();
         consumer.Positions.Returns(positions);
         consumer.Partitions.Returns(partitions);
 
-        var source = CreateResult("orders", partition: 1, offset: 42);
-        var retryHeaders = RetryTopicHeaders.Build(
+        ConsumeResult<string, string> source = CreateResult("orders", partition: 1, offset: 42);
+        Headers retryHeaders = RetryTopicHeaders.Build(
             source,
             failureCount: 1,
             delay: TimeSpan.FromSeconds(5),
             dueAt: DateTimeOffset.UtcNow.AddMinutes(5));
-        var firstRetryResult = CreateResult(
+        ConsumeResult<string, string> firstRetryResult = CreateResult(
             "orders-retry-5s",
             partition: 3,
             offset: 99,
             headers: retryHeaders.ToList());
-        var secondRetryResult = CreateResult(
+        ConsumeResult<string, string> secondRetryResult = CreateResult(
             "orders-retry-5s",
             partition: 3,
             offset: 100,
@@ -477,7 +477,7 @@ public sealed partial class KafkaConsumerServiceTests
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        var waitTask = DelayUntilDueAsync(
+        Task waitTask = DelayUntilDueAsync(
             DateTimeOffset.UtcNow.AddDays(30),
             cts.Token);
 
@@ -487,18 +487,18 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_RetryTopicsExhausted_RoutesToDeadLetterEvenBelowMaxFailures()
     {
-        var consumer = CreateConsumerSubstitute();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<RecordMetadata>(default(RecordMetadata)));
 
-        var source = CreateResult("orders", partition: 1, offset: 42);
-        var retryHeaders = RetryTopicHeaders.Build(
+        ConsumeResult<string, string> source = CreateResult("orders", partition: 1, offset: 42);
+        Headers retryHeaders = RetryTopicHeaders.Build(
             source,
             failureCount: 1,
             delay: TimeSpan.FromSeconds(5),
             dueAt: DateTimeOffset.UtcNow.AddSeconds(-1));
-        var retryResult = CreateResult(
+        ConsumeResult<string, string> retryResult = CreateResult(
             "orders-retry-5s",
             partition: 3,
             offset: 99,
@@ -526,8 +526,8 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_RetryPolicy_UsesNextRetryTopicTierAfterLocalRetries()
     {
-        var consumer = CreateConsumerSubstitute();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<RecordMetadata>(default(RecordMetadata)));
 
@@ -562,12 +562,12 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_CustomDeadLetterPolicy_ControlsRoutingAndTopic()
     {
-        var consumer = CreateConsumerSubstitute();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<RecordMetadata>(default(RecordMetadata)));
 
-        var policy = Substitute.For<IDeadLetterPolicy<string, string>>();
+        IDeadLetterPolicy<string, string> policy = Substitute.For<IDeadLetterPolicy<string, string>>();
         policy.ShouldDeadLetter(Arg.Any<ConsumeResult<string, string>>(), Arg.Any<Exception>(), Arg.Any<int>())
             .Returns(true);
         policy.GetDeadLetterTopic("orders").Returns("poison-messages");
@@ -590,8 +590,8 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_FireAndForget_RoutesToDeadLetterViaFireAsync()
     {
-        var consumer = CreateConsumerSubstitute();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.FireAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>())
             .Returns(ValueTask.CompletedTask);
 
@@ -611,8 +611,8 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_ShutdownCancelsDlqWrite_PropagatesInsteadOfSwallowing()
     {
-        var consumer = CreateConsumerSubstitute();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         using var cts = new CancellationTokenSource();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -641,14 +641,14 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_ShutdownCancelsDlqWrite_SkipsDrainSoInDoubtRecordIsNotCommitted()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => YieldOneThenWait(
                 CreateResult("orders", partition: 1, offset: 42),
                 callInfo.ArgAt<CancellationToken>(0)));
 
         var dlqWriteStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => new ValueTask<RecordMetadata>(
                 BlockUntilCancelledAsync(dlqWriteStarted, callInfo.ArgAt<CancellationToken>(1))));
@@ -688,18 +688,18 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_DrainTimeoutCancelsDlqWrite_SkipsFinalCommit()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => WaitForCancellation(callInfo.ArgAt<CancellationToken>(0)));
 
-        var consumeOneCalls = 0;
+        int consumeOneCalls = 0;
         consumer.ConsumeOneAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
             .Returns(_ => Interlocked.Increment(ref consumeOneCalls) == 1
                 ? new ValueTask<ConsumeResult<string, string>?>(CreateResult("orders", partition: 1, offset: 42))
                 : new ValueTask<ConsumeResult<string, string>?>((ConsumeResult<string, string>?)null));
 
         var dlqWriteStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => new ValueTask<RecordMetadata>(
                 BlockUntilCancelledAsync(dlqWriteStarted, callInfo.ArgAt<CancellationToken>(1))));
@@ -728,7 +728,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_InDoubtRecordUnderManualCommitMode_StillCommitsStoredOffsets()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerCommitConfiguration>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerCommitConfiguration>();
         ((IConsumerCommitConfiguration)consumer).OffsetCommitMode.Returns(OffsetCommitMode.Manual);
         ((IConsumerCommitConfiguration)consumer).EnableAutoOffsetStore.Returns(false);
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
@@ -753,7 +753,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_InDoubtRecordUnderManualCommitWithAutoStore_SkipsFinalCommit()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerCommitConfiguration>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerCommitConfiguration>();
         ((IConsumerCommitConfiguration)consumer).OffsetCommitMode.Returns(OffsetCommitMode.Manual);
         ((IConsumerCommitConfiguration)consumer).EnableAutoOffsetStore.Returns(true);
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
@@ -775,7 +775,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_ProcessAsyncCancelledMidRecord_SkipsDrainAndFinalCommit()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => YieldOneThenWait(
                 CreateResult("orders", partition: 1, offset: 42),
@@ -798,7 +798,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_StopWaitExpiresWhileHandlerRuns_SkipsDrainAndFinalCommit()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => YieldOneThenWait(
                 CreateResult("orders", partition: 1, offset: 42),
@@ -828,7 +828,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_StopWaitExpiresUnderStrictManualMode_StillCommitsStoredOffsets()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerCommitConfiguration>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerCommitConfiguration>();
         ((IConsumerCommitConfiguration)consumer).OffsetCommitMode.Returns(OffsetCommitMode.Manual);
         ((IConsumerCommitConfiguration)consumer).EnableAutoOffsetStore.Returns(false);
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
@@ -858,14 +858,14 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task DisposeAsync_HandlerStillRunning_WaitsForLoopBeforeDisposingConsumer()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => YieldOneThenWait(
                 CreateResult("orders", partition: 1, offset: 42),
                 callInfo.ArgAt<CancellationToken>(0)));
 
         var service = new UncooperativeProcessConsumerService(consumer, ["orders"]);
-        var consumerDisposedWhileHandlerRan = false;
+        bool consumerDisposedWhileHandlerRan = false;
         consumer.DisposeAsync().Returns(_ =>
         {
             consumerDisposedWhileHandlerRan = !service.ReleaseProcessing.Task.IsCompleted;
@@ -876,7 +876,7 @@ public sealed partial class KafkaConsumerServiceTests
         await service.ProcessingStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await service.StopAsync(new CancellationToken(canceled: true));
 
-        var disposal = service.DisposeAsync().AsTask();
+        Task disposal = service.DisposeAsync().AsTask();
         await Assert.That(disposal.IsCompleted).IsFalse();
 
         service.ReleaseProcessing.TrySetResult();
@@ -890,7 +890,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task DisposeAsync_HandlerOutlivesShutdownTimeout_StillDisposesConsumer()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => YieldOneThenWait(
                 CreateResult("orders", partition: 1, offset: 42),
@@ -966,8 +966,8 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task Constructor_DeadLetterPolicyWithoutOptions_Throws()
     {
-        var consumer = CreateConsumerSubstitute();
-        var policy = Substitute.For<IDeadLetterPolicy<string, string>>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IDeadLetterPolicy<string, string> policy = Substitute.For<IDeadLetterPolicy<string, string>>();
 
         await Assert.That(() => new FailingConsumerService(
             consumer, ["orders"], deadLetterPolicy: policy)).Throws<ArgumentException>();
@@ -980,7 +980,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_CommitsOffsets()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => WaitForCancellation(callInfo.ArgAt<CancellationToken>(0)));
 
@@ -1000,7 +1000,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_CommitFails_DoesNotThrow()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => WaitForCancellation(callInfo.ArgAt<CancellationToken>(0)));
         consumer.CommitAsync(Arg.Any<CancellationToken>())
@@ -1014,7 +1014,7 @@ public sealed partial class KafkaConsumerServiceTests
         await WaitForSubscribeAsync(consumer);
 
         // StopAsync should not throw even if commit fails
-        var act = async () => await service.StopAsync(CancellationToken.None);
+        Func<Task> act = async () => await service.StopAsync(CancellationToken.None);
 
         await Assert.That(act).ThrowsNothing();
     }
@@ -1026,16 +1026,16 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_DrainOnShutdownTrue_DrainsBufferedMessages()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => WaitForCancellation(callInfo.ArgAt<CancellationToken>(0)));
 
         // Set up ConsumeOneAsync to return one message then null (buffer empty)
-        var callCount = 0;
+        int callCount = 0;
         consumer.ConsumeOneAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var count = Interlocked.Increment(ref callCount);
+                int count = Interlocked.Increment(ref callCount);
                 if (count <= 2)
                 {
                     return new ValueTask<ConsumeResult<string, string>?>(
@@ -1076,7 +1076,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_DrainOnShutdownFalse_SkipsDrain()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => WaitForCancellation(callInfo.ArgAt<CancellationToken>(0)));
 
@@ -1098,7 +1098,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_DrainOnShutdown_CommitsOffsetsAfterDrain()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => WaitForCancellation(callInfo.ArgAt<CancellationToken>(0)));
 
@@ -1124,7 +1124,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_DrainTimeoutElapsed_CompletesAndCommits()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => WaitForCancellation(callInfo.ArgAt<CancellationToken>(0)));
 
@@ -1163,8 +1163,8 @@ public sealed partial class KafkaConsumerServiceTests
 
         // StopAsync should complete within a reasonable time despite infinite messages
         using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var stopTask = service.StopAsync(CancellationToken.None);
-        var completedTask = await Task.WhenAny(stopTask, Task.Delay(Timeout.Infinite, timeoutCts.Token));
+        Task stopTask = service.StopAsync(CancellationToken.None);
+        Task completedTask = await Task.WhenAny(stopTask, Task.Delay(Timeout.Infinite, timeoutCts.Token));
 
         await Assert.That(completedTask).IsEqualTo(stopTask);
 
@@ -1206,12 +1206,12 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task DisposeAsync_AwaitsConsumerDisposal()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         var disposal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         consumer.DisposeAsync().Returns(_ => new ValueTask(disposal.Task));
         var service = new TestConsumerService(consumer, ["topic-a"]);
 
-        var disposeTask = service.DisposeAsync().AsTask();
+        Task disposeTask = service.DisposeAsync().AsTask();
         await Task.Yield();
 
         await Assert.That(disposeTask.IsCompleted).IsFalse();
@@ -1225,7 +1225,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task Dispose_InvokesConsumerDisposal()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         var service = new TestConsumerService(consumer, ["topic-a"]);
 
         service.Dispose();
@@ -1298,7 +1298,7 @@ public sealed partial class KafkaConsumerServiceTests
     private static async IAsyncEnumerable<ConsumeResult<string, string>> CreateResults(
         params (string Topic, int Partition, long Offset)[] items)
     {
-        foreach (var (topic, partition, offset) in items)
+        foreach ((string topic, int partition, long offset) in items)
         {
             yield return CreateResult(topic, partition, offset);
         }
@@ -1309,7 +1309,7 @@ public sealed partial class KafkaConsumerServiceTests
     private static async IAsyncEnumerable<ConsumeResult<string, string>> CreateResults(
         params ConsumeResult<string, string>[] items)
     {
-        foreach (var item in items)
+        foreach (ConsumeResult<string, string> item in items)
         {
             yield return item;
         }
@@ -1321,7 +1321,7 @@ public sealed partial class KafkaConsumerServiceTests
         TaskCompletionSource completion,
         params ConsumeResult<string, string>[] items)
     {
-        foreach (var item in items)
+        foreach (ConsumeResult<string, string> item in items)
         {
             yield return item;
         }
@@ -1334,7 +1334,7 @@ public sealed partial class KafkaConsumerServiceTests
         DateTimeOffset dueAt,
         CancellationToken cancellationToken)
     {
-        var method = typeof(Dekaf.Extensions.Hosting.KafkaConsumerService<string, string>).GetMethod(
+        MethodInfo method = typeof(Dekaf.Extensions.Hosting.KafkaConsumerService<string, string>).GetMethod(
             "DelayUntilDueAsync",
             BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new InvalidOperationException("DelayUntilDueAsync method not found.");
@@ -1347,7 +1347,7 @@ public sealed partial class KafkaConsumerServiceTests
         ConsumeResult<string, string> result,
         CancellationToken cancellationToken)
     {
-        var method = typeof(Dekaf.Extensions.Hosting.KafkaConsumerService<string, string>).GetMethod(
+        MethodInfo method = typeof(Dekaf.Extensions.Hosting.KafkaConsumerService<string, string>).GetMethod(
             "ProcessWithRetriesAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("ProcessWithRetriesAsync method not found.");
@@ -1357,7 +1357,7 @@ public sealed partial class KafkaConsumerServiceTests
 
     private static IKafkaConsumer<string, string> CreateConsumerSubstitute()
     {
-        var consumer = Substitute.For<
+        IKafkaConsumer<string, string> consumer = Substitute.For<
             IKafkaConsumer<string, string>,
             IConsumerOffsetStoreTimingConfiguration>();
         var configuration = (IConsumerOffsetStoreTimingConfiguration)consumer;
@@ -1446,7 +1446,7 @@ public sealed partial class KafkaConsumerServiceTests
         TestableKafkaConsumerService service,
         IKafkaProducer<byte[]?, byte[]?> producer)
     {
-        var field = typeof(Dekaf.Extensions.Hosting.KafkaConsumerService<string, string>).GetField(
+        FieldInfo field = typeof(Dekaf.Extensions.Hosting.KafkaConsumerService<string, string>).GetField(
             "_dlqProducer",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_dlqProducer field not found.");

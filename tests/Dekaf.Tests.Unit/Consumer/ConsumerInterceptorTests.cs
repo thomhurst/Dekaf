@@ -12,9 +12,9 @@ public sealed class ConsumerInterceptorTests
     {
         var interceptor = new ConsumeTrackingInterceptor();
 
-        var result = CreateTestConsumeResult("test-topic", 0, 42, "key", "value");
+        ConsumeResult<string, string> result = CreateTestConsumeResult("test-topic", 0, 42, "key", "value");
 
-        var modified = interceptor.OnConsume(result);
+        ConsumeResult<string, string> modified = interceptor.OnConsume(result);
 
         await Assert.That(interceptor.ConsumedResults).Count().IsEqualTo(1);
         await Assert.That(modified.Topic).IsEqualTo("test-topic");
@@ -29,7 +29,7 @@ public sealed class ConsumerInterceptorTests
         var interceptor2 = new OrderTrackingConsumerInterceptor("second", callOrder);
         var interceptor3 = new OrderTrackingConsumerInterceptor("third", callOrder);
 
-        var result = CreateTestConsumeResult("test-topic", 0, 0, "key", "value");
+        ConsumeResult<string, string> result = CreateTestConsumeResult("test-topic", 0, 0, "key", "value");
 
         // Simulate what the consumer does internally
         result = interceptor1.OnConsume(result);
@@ -48,7 +48,7 @@ public sealed class ConsumerInterceptorTests
         var throwingInterceptor = new ThrowingOnConsumeInterceptor();
         var trackingInterceptor = new ConsumeTrackingInterceptor();
 
-        var result = CreateTestConsumeResult("test-topic", 0, 0, "key", "value");
+        ConsumeResult<string, string> result = CreateTestConsumeResult("test-topic", 0, 0, "key", "value");
 
         // First interceptor throws - consumer catches
         ConsumeResult<string, string> current = result;
@@ -147,10 +147,10 @@ public sealed class ConsumerInterceptorTests
     {
         var interceptor = new NoOpConsumerInterceptor();
 
-        var originalBuilder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> originalBuilder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092");
 
-        var returnedBuilder = originalBuilder.AddInterceptor(interceptor);
+        ConsumerBuilder<string, string> returnedBuilder = originalBuilder.AddInterceptor(interceptor);
 
         await Assert.That(returnedBuilder).IsSameReferenceAs(originalBuilder);
     }
@@ -158,10 +158,10 @@ public sealed class ConsumerInterceptorTests
     [Test]
     public async Task AddInterceptor_ThrowsOnNull()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092");
 
-        var action = () => builder.AddInterceptor(null!);
+        Func<ConsumerBuilder<string, string>> action = () => builder.AddInterceptor(null!);
 
         await Assert.That(action).Throws<ArgumentNullException>();
     }
@@ -173,7 +173,7 @@ public sealed class ConsumerInterceptorTests
         var interceptor2 = new NoOpConsumerInterceptor();
         var interceptor3 = new NoOpConsumerInterceptor();
 
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .AddInterceptor(interceptor1)
             .AddInterceptor(interceptor2)

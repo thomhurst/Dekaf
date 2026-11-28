@@ -11,7 +11,7 @@ public sealed class LeaveGroupMessageTests
     {
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        var request = CreateRequest();
+        LeaveGroupRequest request = CreateRequest();
 
         request.Write(ref writer, version: 3);
 
@@ -38,7 +38,7 @@ public sealed class LeaveGroupMessageTests
     {
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        var request = CreateRequest();
+        LeaveGroupRequest request = CreateRequest();
 
         request.Write(ref writer, version: 5);
 
@@ -50,7 +50,7 @@ public sealed class LeaveGroupMessageTests
             groupId = reader.ReadCompactString();
             members = reader.ReadCompactArray(static (ref KafkaProtocolReader r) =>
             {
-                var member = (r.ReadCompactString(), r.ReadCompactString(), r.ReadCompactString());
+                (string?, string?, string?) member = (r.ReadCompactString(), r.ReadCompactString(), r.ReadCompactString());
                 r.SkipTaggedFields();
                 return member;
             });
@@ -158,7 +158,7 @@ public sealed class LeaveGroupMessageTests
     {
         writer.WriteInt32(12);
         writer.WriteInt16((short)ErrorCode.None);
-        var members = new[]
+        (string MemberId, string GroupInstanceId, ErrorCode ErrorCode)[] members = new[]
         {
             (MemberId: "", GroupInstanceId: "worker-a", ErrorCode: ErrorCode.None),
             (MemberId: "member-b", GroupInstanceId: "worker-b", ErrorCode: ErrorCode.UnknownMemberId)

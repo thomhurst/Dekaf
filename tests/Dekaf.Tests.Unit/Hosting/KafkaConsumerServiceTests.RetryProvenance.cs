@@ -18,10 +18,10 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task RetryProvenance_SourceRecordWithFutureDueTime_IsProcessedWithoutPostponing()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         await using var service = new TestConsumerService(consumer, ["orders"],
             deadLetterOptions: ProvenanceDeadLetterOptions());
-        var result = CreateResult("orders", partition: 1, offset: 42, headers: [
+        ConsumeResult<string, string> result = CreateResult("orders", partition: 1, offset: 42, headers: [
             StringHeader(RetryTopicHeaders.DueTimestampMsKey,
                 DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture))
         ]);
@@ -35,12 +35,12 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task RetryProvenance_RetryRecordWithFutureDueTime_IsPostponed()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         await using var service = new TestConsumerService(consumer, ["orders"],
             deadLetterOptions: ProvenanceDeadLetterOptions());
-        var headers = RetryTopicHeaders.Build(CreateResult("orders"), 1, ProvenanceDelays[0],
+        Headers headers = RetryTopicHeaders.Build(CreateResult("orders"), 1, ProvenanceDelays[0],
             DateTimeOffset.UtcNow.AddMinutes(5));
-        var result = CreateResult("orders-retry-5s", partition: 1, offset: 42, headers: headers.ToList());
+        ConsumeResult<string, string> result = CreateResult("orders-retry-5s", partition: 1, offset: 42, headers: headers.ToList());
 
         await ProcessWithRetriesAsync(service, result, CancellationToken.None);
 
@@ -50,9 +50,9 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task RetryProvenance_SourceRecordWithForgedSourceTopic_RoutesToItsOwnFirstRetryTier()
     {
-        var (service, sent) = CreateProvenanceService();
-        await using var _ = service;
-        var result = CreateResult("orders", partition: 1, offset: 42, headers: [
+        (FailingConsumerService service, List<ProducerMessage<byte[]?, byte[]?>> sent) = CreateProvenanceService();
+        await using FailingConsumerService _ = service;
+        ConsumeResult<string, string> result = CreateResult("orders", partition: 1, offset: 42, headers: [
             StringHeader("app", "kept"),
             StringHeader(RetryTopicHeaders.SourceTopicKey, "unrelated"),
             StringHeader(RetryTopicHeaders.SourcePartitionKey, "7"),
@@ -62,7 +62,7 @@ public sealed partial class KafkaConsumerServiceTests
         await ProcessWithRetriesAsync(service, result, CancellationToken.None);
 
         await Assert.That(sent).Count().IsEqualTo(1);
-        var message = sent[0];
+        ProducerMessage<byte[]?, byte[]?> message = sent[0];
         await Assert.That(message.Topic).IsEqualTo("orders-retry-5s");
         await Assert.That(message.Headers!.GetFirstAsString("app")).IsEqualTo("kept");
         await Assert.That(message.Headers!.GetFirstAsString(RetryTopicHeaders.SourceTopicKey)).IsEqualTo("orders");
@@ -75,9 +75,9 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task RetryProvenance_SourceRecordWithFailureCountBeyondTiers_StartsAtFirstRetryTier()
     {
-        var (service, sent) = CreateProvenanceService();
-        await using var _ = service;
-        var result = CreateResult("orders", partition: 1, offset: 42, headers: [
+        (FailingConsumerService service, List<ProducerMessage<byte[]?, byte[]?>> sent) = CreateProvenanceService();
+        await using FailingConsumerService _ = service;
+        ConsumeResult<string, string> result = CreateResult("orders", partition: 1, offset: 42, headers: [
             StringHeader(RetryTopicHeaders.FailureCountKey, "9")
         ]);
 
@@ -91,8 +91,8 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task RetryProvenance_RetryRecordWithForgedSourceTopic_UsesMappedSourceForNextTierAndDeadLetter()
     {
-        var (service, sent) = CreateProvenanceService();
-        await using var _ = service;
+        (FailingConsumerService service, List<ProducerMessage<byte[]?, byte[]?>> sent) = CreateProvenanceService();
+        await using FailingConsumerService _ = service;
         var firstTierHeaders = new List<Header>(RetryTopicHeaders.Build(CreateResult("orders", partition: 1, offset: 42), 1,
             ProvenanceDelays[0], DateTimeOffset.UtcNow.AddSeconds(-1)));
         ReplaceHeader(firstTierHeaders, RetryTopicHeaders.SourceTopicKey, "unrelated");
@@ -114,8 +114,8 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task RetryProvenance_LegitimateMultiTierRetries_AdvanceThroughEveryTierToDeadLetter()
     {
-        var (service, sent) = CreateProvenanceService();
-        await using var _ = service;
+        (FailingConsumerService service, List<ProducerMessage<byte[]?, byte[]?>> sent) = CreateProvenanceService();
+        await using FailingConsumerService _ = service;
 
         await ProcessWithRetriesAsync(service, CreateResult("orders", partition: 1, offset: 42), CancellationToken.None);
         await ProcessWithRetriesAsync(service, CreateResult(sent[0].Topic, 0, 10, AsDue(sent[0].Headers!)), CancellationToken.None);
@@ -136,7 +136,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task RetryProvenance_RetryTopicsDisabled_DeadLetterIgnoresForgedRetryHeaders()
     {
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         ProducerMessage<byte[]?, byte[]?>? sent = null;
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -146,7 +146,7 @@ public sealed partial class KafkaConsumerServiceTests
             });
         await using var service = new FailingConsumerService(CreateConsumerSubstitute(), ["orders"], new DeadLetterOptions());
         SetDlqProducer(service, producer);
-        var result = CreateResult("orders", partition: 1, offset: 42, headers: [
+        ConsumeResult<string, string> result = CreateResult("orders", partition: 1, offset: 42, headers: [
             StringHeader("app", "kept"),
             StringHeader(RetryTopicHeaders.SourceTopicKey, "unrelated"),
             StringHeader(RetryTopicHeaders.SourceOffsetKey, "700"),
@@ -168,9 +168,9 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task RetryProvenance_ExplicitSourceTopicNamedLikeRetryTopic_IsTreatedAsSource()
     {
-        var (service, sent) = CreateProvenanceService(["orders", "orders-retry-5s"]);
-        await using var _ = service;
-        var result = CreateResult("orders-retry-5s", partition: 1, offset: 42, headers: [
+        (FailingConsumerService service, List<ProducerMessage<byte[]?, byte[]?>> sent) = CreateProvenanceService(["orders", "orders-retry-5s"]);
+        await using FailingConsumerService _ = service;
+        ConsumeResult<string, string> result = CreateResult("orders-retry-5s", partition: 1, offset: 42, headers: [
             StringHeader(RetryTopicHeaders.SourceTopicKey, "orders"),
             StringHeader(RetryTopicHeaders.FailureCountKey, "1")
         ]);
@@ -194,7 +194,7 @@ public sealed partial class KafkaConsumerServiceTests
     private static (FailingConsumerService Service, List<ProducerMessage<byte[]?, byte[]?>> Sent) CreateProvenanceService(
         string[]? topics = null)
     {
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         var sent = new List<ProducerMessage<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -214,7 +214,7 @@ public sealed partial class KafkaConsumerServiceTests
 
     private static void ReplaceHeader(List<Header> headers, string key, string value)
     {
-        var index = headers.FindIndex(header => header.Key == key);
+        int index = headers.FindIndex(header => header.Key == key);
         headers[index] = StringHeader(key, value);
     }
 
@@ -229,8 +229,8 @@ public sealed partial class KafkaConsumerServiceTests
 
     private static int CountHeaders(IReadOnlyList<Header> headers, string key)
     {
-        var count = 0;
-        for (var index = 0; index < headers.Count; index++)
+        int count = 0;
+        for (int index = 0; index < headers.Count; index++)
         {
             if (headers[index].Key == key)
             {

@@ -8,9 +8,9 @@ public sealed class InMemoryStreamsGroupAssignorTests
     [Test]
     public async Task Join_SingleMemberGetsEveryTaskAndDistinctMemberIds()
     {
-        var cluster = CreateCluster();
-        await using var first = await JoinAsync(cluster, "streams-group");
-        await using var other = await JoinAsync(cluster, "other-group");
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using InMemoryStreamsGroupMember first = await JoinAsync(cluster, "streams-group");
+        await using InMemoryStreamsGroupMember other = await JoinAsync(cluster, "other-group");
 
         await Assert.That(Tasks(first)).IsEquivalentTo(["sub-0:0", "sub-0:1", "sub-0:2", "sub-0:3"]);
         await Assert.That(Tasks(other)).IsEquivalentTo(["sub-0:0", "sub-0:1", "sub-0:2", "sub-0:3"]);
@@ -20,13 +20,13 @@ public sealed class InMemoryStreamsGroupAssignorTests
     [Test]
     public async Task Join_SecondMemberSplitsActiveTasks()
     {
-        var cluster = CreateCluster();
-        await using var first = await JoinAsync(cluster, "streams-group");
-        var firstEpoch = first.Snapshot.MemberEpoch;
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using InMemoryStreamsGroupMember first = await JoinAsync(cluster, "streams-group");
+        int firstEpoch = first.Snapshot.MemberEpoch;
 
         await using var second = new InMemoryStreamsGroupMember(cluster, Options("streams-group"));
         await second.InitializeAsync();
-        var joinResult = await second.JoinAsync(new StreamsGroupMemberUpdate { Topology = CreateTopology() });
+        StreamsGroupHeartbeatResult joinResult = await second.JoinAsync(new StreamsGroupMemberUpdate { Topology = CreateTopology() });
 
         await Assert.That(second.Snapshot.MemberId).IsNotEqualTo(first.Snapshot.MemberId);
         await Assert.That(Tasks(first)).IsEquivalentTo(["sub-0:0", "sub-0:2"]);
@@ -34,8 +34,8 @@ public sealed class InMemoryStreamsGroupAssignorTests
         await Assert.That(joinResult.ActiveTasks![0].Partitions).IsEquivalentTo([1, 3]);
         await Assert.That(first.Snapshot.MemberEpoch).IsGreaterThan(firstEpoch);
 
-        var firstHeartbeat = await first.UpdateAsync(new StreamsGroupMemberUpdate());
-        var repeatHeartbeat = await first.UpdateAsync(new StreamsGroupMemberUpdate());
+        StreamsGroupHeartbeatResult firstHeartbeat = await first.UpdateAsync(new StreamsGroupMemberUpdate());
+        StreamsGroupHeartbeatResult repeatHeartbeat = await first.UpdateAsync(new StreamsGroupMemberUpdate());
         await Assert.That(firstHeartbeat.ActiveTasks![0].Partitions).IsEquivalentTo([0, 2]);
         await Assert.That(repeatHeartbeat.ActiveTasks).IsNull();
     }
@@ -43,10 +43,10 @@ public sealed class InMemoryStreamsGroupAssignorTests
     [Test]
     public async Task Leave_MovesTasksToRemainingMembers()
     {
-        var cluster = CreateCluster();
-        await using var first = await JoinAsync(cluster, "streams-group");
-        var second = await JoinAsync(cluster, "streams-group");
-        await using var third = await JoinAsync(cluster, "streams-group");
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using InMemoryStreamsGroupMember first = await JoinAsync(cluster, "streams-group");
+        InMemoryStreamsGroupMember second = await JoinAsync(cluster, "streams-group");
+        await using InMemoryStreamsGroupMember third = await JoinAsync(cluster, "streams-group");
         await Assert.That(Tasks(second)).IsEquivalentTo(["sub-0:1"]);
 
         await second.CloseAsync();
@@ -54,7 +54,7 @@ public sealed class InMemoryStreamsGroupAssignorTests
         await Assert.That(second.Snapshot.IsJoined).IsFalse();
         await Assert.That(Tasks(first)).IsEquivalentTo(["sub-0:0", "sub-0:2"]);
         await Assert.That(Tasks(third)).IsEquivalentTo(["sub-0:1", "sub-0:3"]);
-        var heartbeat = await third.ReportTaskOffsetsAsync(new StreamsGroupTaskOffsetReport
+        StreamsGroupHeartbeatResult heartbeat = await third.ReportTaskOffsetsAsync(new StreamsGroupTaskOffsetReport
         {
             TaskOffsets = [],
             TaskEndOffsets = []
@@ -65,15 +65,15 @@ public sealed class InMemoryStreamsGroupAssignorTests
     [Test]
     public async Task StaticMember_KeepsTasksWhileAwayAndReclaimsThemOnRejoin()
     {
-        var cluster = CreateCluster();
-        await using var first = await JoinAsync(cluster, "streams-group");
-        var staticMember = await JoinAsync(cluster, "streams-group", instanceId: "static-a");
-        var memberId = staticMember.Snapshot.MemberId;
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using InMemoryStreamsGroupMember first = await JoinAsync(cluster, "streams-group");
+        InMemoryStreamsGroupMember staticMember = await JoinAsync(cluster, "streams-group", instanceId: "static-a");
+        string? memberId = staticMember.Snapshot.MemberId;
 
         await staticMember.CloseAsync();
         await Assert.That(Tasks(first)).IsEquivalentTo(["sub-0:0", "sub-0:2"]);
 
-        await using var replacement = await JoinAsync(cluster, "streams-group", instanceId: "static-a");
+        await using InMemoryStreamsGroupMember replacement = await JoinAsync(cluster, "streams-group", instanceId: "static-a");
         await Assert.That(replacement.Snapshot.MemberId).IsEqualTo(memberId);
         await Assert.That(Tasks(replacement)).IsEquivalentTo(["sub-0:1", "sub-0:3"]);
         await Assert.That(Tasks(first)).IsEquivalentTo(["sub-0:0", "sub-0:2"]);
@@ -82,10 +82,10 @@ public sealed class InMemoryStreamsGroupAssignorTests
     [Test]
     public async Task StaticMember_ClosedMemberKeepsItsPlaceWhenAnotherMemberLeaves()
     {
-        var cluster = CreateCluster();
-        await using var first = await JoinAsync(cluster, "streams-group");
-        var staticMember = await JoinAsync(cluster, "streams-group", instanceId: "static-a");
-        var third = await JoinAsync(cluster, "streams-group");
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using InMemoryStreamsGroupMember first = await JoinAsync(cluster, "streams-group");
+        InMemoryStreamsGroupMember staticMember = await JoinAsync(cluster, "streams-group", instanceId: "static-a");
+        InMemoryStreamsGroupMember third = await JoinAsync(cluster, "streams-group");
         await Assert.That(Tasks(staticMember)).IsEquivalentTo(["sub-0:1"]);
 
         await staticMember.CloseAsync();
@@ -98,14 +98,14 @@ public sealed class InMemoryStreamsGroupAssignorTests
     [Test]
     public async Task StaticMember_ReplacementMovesNoTasksAfterMembershipChangedWhileAway()
     {
-        var cluster = CreateCluster();
-        await using var first = await JoinAsync(cluster, "streams-group");
-        var staticMember = await JoinAsync(cluster, "streams-group", instanceId: "static-a");
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using InMemoryStreamsGroupMember first = await JoinAsync(cluster, "streams-group");
+        InMemoryStreamsGroupMember staticMember = await JoinAsync(cluster, "streams-group", instanceId: "static-a");
         await staticMember.CloseAsync();
-        await using var third = await JoinAsync(cluster, "streams-group");
+        await using InMemoryStreamsGroupMember third = await JoinAsync(cluster, "streams-group");
         await Assert.That(Tasks(staticMember)).IsEquivalentTo(["sub-0:1"]);
 
-        await using var replacement = await JoinAsync(cluster, "streams-group", instanceId: "static-a");
+        await using InMemoryStreamsGroupMember replacement = await JoinAsync(cluster, "streams-group", instanceId: "static-a");
         await replacement.UpdateAsync(new StreamsGroupMemberUpdate());
 
         await Assert.That(Tasks(replacement)).IsEquivalentTo(["sub-0:1"]);
@@ -116,9 +116,9 @@ public sealed class InMemoryStreamsGroupAssignorTests
     [Test]
     public async Task DynamicMember_RemainInGroupCloseReleasesItsTasks()
     {
-        var cluster = CreateCluster();
-        await using var first = await JoinAsync(cluster, "streams-group");
-        var second = await JoinAsync(cluster, "streams-group");
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using InMemoryStreamsGroupMember first = await JoinAsync(cluster, "streams-group");
+        InMemoryStreamsGroupMember second = await JoinAsync(cluster, "streams-group");
 
         await second.CloseAsync(new StreamsGroupCloseOptions
         {
@@ -135,7 +135,7 @@ public sealed class InMemoryStreamsGroupAssignorTests
     [Test]
     public async Task Join_RoundRobinContinuesAcrossSubtopologiesAndUsesLargestSourcePartitionCount()
     {
-        var cluster = CreateCluster();
+        InMemoryKafkaCluster cluster = CreateCluster();
         cluster.CreateTopic("wide", partitionCount: 3);
         var topology = new StreamsGroupTopology
         {
@@ -167,11 +167,11 @@ public sealed class InMemoryStreamsGroupAssignorTests
     [Test]
     public async Task Heartbeat_ReassignsAfterSourcePartitionsGrow()
     {
-        var cluster = CreateCluster();
-        await using var member = await JoinAsync(cluster, "streams-group");
+        InMemoryKafkaCluster cluster = CreateCluster();
+        await using InMemoryStreamsGroupMember member = await JoinAsync(cluster, "streams-group");
 
         cluster.CreatePartitions("input", 5);
-        var heartbeat = await member.UpdateAsync(new StreamsGroupMemberUpdate());
+        StreamsGroupHeartbeatResult heartbeat = await member.UpdateAsync(new StreamsGroupMemberUpdate());
 
         await Assert.That(heartbeat.ActiveTasks![0].Partitions).IsEquivalentTo([0, 1, 2, 3, 4]);
     }
@@ -179,7 +179,7 @@ public sealed class InMemoryStreamsGroupAssignorTests
     [Test]
     public async Task Join_IgnoresCallerReportedTasks()
     {
-        var cluster = CreateCluster();
+        InMemoryKafkaCluster cluster = CreateCluster();
         await using var member = new InMemoryStreamsGroupMember(cluster, Options("streams-group"));
         await member.InitializeAsync();
         await member.JoinAsync(new StreamsGroupMemberUpdate
@@ -199,17 +199,17 @@ public sealed class InMemoryStreamsGroupAssignorTests
     [Test]
     public async Task AssignmentListener_SeesTasksMovedByAnotherMembersJoinAndLeave()
     {
-        var cluster = CreateCluster();
+        InMemoryKafkaCluster cluster = CreateCluster();
         var listener = new RecordingListener();
         var first = new InMemoryStreamsGroupMember(
             cluster,
             new StreamsGroupMemberOptions { GroupId = "streams-group", AssignmentListener = listener });
-        await using var _ = first;
+        await using InMemoryStreamsGroupMember _ = first;
         await first.InitializeAsync();
         await first.JoinAsync(new StreamsGroupMemberUpdate { Topology = CreateTopology() });
         await Assert.That(await listener.NextAsync()).IsEqualTo("assigned sub-0:0,1,2,3");
 
-        var second = await JoinAsync(cluster, "streams-group");
+        InMemoryStreamsGroupMember second = await JoinAsync(cluster, "streams-group");
         await Assert.That(await listener.NextAsync()).IsEqualTo("revoked sub-0:1,3");
 
         await second.CloseAsync();
@@ -252,14 +252,14 @@ public sealed class InMemoryStreamsGroupAssignorTests
         using var cts = new CancellationTokenSource();
         try
         {
-            var close = member.CloseAsync(cts.Token).AsTask();
+            Task close = member.CloseAsync(cts.Token).AsTask();
             await Assert.That(close.IsCompleted).IsFalse();
 
             cts.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => close.WaitAsync(TimeSpan.FromSeconds(30)));
 
             // A repeated close still waits for the callback, and finishes once it returns.
-            var secondClose = member.CloseAsync().AsTask();
+            Task secondClose = member.CloseAsync().AsTask();
             await Assert.That(secondClose.IsCompleted).IsFalse();
             release.SetResult();
             await secondClose.WaitAsync(TimeSpan.FromSeconds(30));
@@ -317,7 +317,7 @@ public sealed class InMemoryStreamsGroupAssignorTests
 
         private ValueTask Record(string kind, StreamsGroupAssignment tasks)
         {
-            var parts = tasks.ActiveTasks.Select(static set => $"{set.SubtopologyId}:{string.Join(',', set.Partitions)}");
+            IEnumerable<string> parts = tasks.ActiveTasks.Select(static set => $"{set.SubtopologyId}:{string.Join(',', set.Partitions)}");
             _events.Writer.TryWrite($"{kind} {string.Join(' ', parts)}");
             return ValueTask.CompletedTask;
         }
@@ -349,9 +349,9 @@ public sealed class InMemoryStreamsGroupAssignorTests
     private static string[] Tasks(InMemoryStreamsGroupMember member)
     {
         var tasks = new List<string>();
-        foreach (var taskSet in member.Snapshot.Assignment.ActiveTasks)
+        foreach (StreamsGroupTaskSet taskSet in member.Snapshot.Assignment.ActiveTasks)
         {
-            foreach (var partition in taskSet.Partitions)
+            foreach (int partition in taskSet.Partitions)
             {
                 tasks.Add($"{taskSet.SubtopologyId}:{partition}");
             }

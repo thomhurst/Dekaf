@@ -21,7 +21,7 @@ public sealed class OutboxRelayResilienceTests
         var publisher = new ConcurrentSendPublisher { AttemptsToAwait = 6 };
         publisher.Reject(1);
 
-        using var relay = CreateRelay(store, publisher, FastOptions());
+        using OutboxRelayService relay = CreateRelay(store, publisher, FastOptions());
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -29,7 +29,7 @@ public sealed class OutboxRelayResilienceTests
             // one does, so rows 2..5 reach Kafka on the first attempt although none is marked.
             await publisher.AttemptsReached.Task.WaitAsync(SignalTimeout);
 
-            for (var id = 2L; id <= 5; id++)
+            for (long id = 2L; id <= 5; id++)
             {
                 await Assert.That(publisher.Deliveries(id)).IsEqualTo(1);
             }
@@ -48,7 +48,7 @@ public sealed class OutboxRelayResilienceTests
 
         // One batch of duplicates for the poison row, however long it was stuck.
         await Assert.That(publisher.Deliveries(1)).IsEqualTo(1);
-        for (var id = 2L; id <= 5; id++)
+        for (long id = 2L; id <= 5; id++)
         {
             await Assert.That(publisher.Deliveries(id)).IsEqualTo(2);
         }
@@ -64,7 +64,7 @@ public sealed class OutboxRelayResilienceTests
         var publisher = new ConcurrentSendPublisher { AttemptsToAwait = 4 };
         publisher.Reject(1);
 
-        using var relay = CreateRelay(store, publisher, FastOptions(bucketCount: 2));
+        using OutboxRelayService relay = CreateRelay(store, publisher, FastOptions(bucketCount: 2));
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -104,7 +104,7 @@ public sealed class OutboxRelayResilienceTests
             RelayId = "test-relay"
         };
 
-        using var relay = CreateRelay(store, publisher, options, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, options, time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -175,8 +175,8 @@ public sealed class OutboxRelayResilienceTests
     public async Task PoisonRowAsTheOnlyWork_CommitsBehindItDoNotRunACyclePerCommit()
     {
         // The clock never moves, so every cycle after the first is one a commit started.
-        var metricsName = "poison-commits-" + Guid.NewGuid().ToString("N");
-        var cycles = 0;
+        string metricsName = "poison-commits-" + Guid.NewGuid().ToString("N");
+        int cycles = 0;
         using var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, meterListener) =>
         {
@@ -187,7 +187,7 @@ public sealed class OutboxRelayResilienceTests
         };
         listener.SetMeasurementEventCallback<double>((_, _, tags, _) =>
         {
-            foreach (var tag in tags)
+            foreach (KeyValuePair<string, object?> tag in tags)
             {
                 if (Equals(tag.Value, metricsName))
                 {
@@ -220,12 +220,12 @@ public sealed class OutboxRelayResilienceTests
         try
         {
             await time.WaitForTimerAsync(options.ErrorBackoff);
-            var cyclesBefore = Volatile.Read(ref cycles);
+            int cyclesBefore = Volatile.Read(ref cycles);
 
             // Writers keep committing behind the poison row. Its bucket is still backing off,
             // so each commit brings the relay nothing to do: it goes back to waiting for the
             // retry instead of running a cycle that skips the bucket again.
-            for (var commit = 0; commit < 20; commit++)
+            for (int commit = 0; commit < 20; commit++)
             {
                 store.Enqueue(Row(100 + commit, bucket: 0));
                 notifier.NotifyCommitted(new HashSet<int> { 0 });
@@ -275,7 +275,7 @@ public sealed class OutboxRelayResilienceTests
             RelayId = "test-relay"
         };
 
-        using var relay = CreateRelay(store, publisher, options, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, options, time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -326,7 +326,7 @@ public sealed class OutboxRelayResilienceTests
             RelayId = "test-relay"
         };
 
-        using var relay = CreateRelay(store, publisher, options, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, options, time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -382,7 +382,7 @@ public sealed class OutboxRelayResilienceTests
             RelayId = "test-relay"
         };
 
-        using var relay = CreateRelay(store, publisher, options, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, options, time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -414,14 +414,14 @@ public sealed class OutboxRelayResilienceTests
             LeaseRenewInterval = TimeSpan.FromSeconds(10)
         };
 
-        using var relay = CreateRelay(store, new ConcurrentSendPublisher(), options, time);
+        using OutboxRelayService relay = CreateRelay(store, new ConcurrentSendPublisher(), options, time);
         await relay.StartAsync(CancellationToken.None);
         await time.LimitReached.Task.WaitAsync(SignalTimeout);
         await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
 
-        var delays = time.Delays.Take(failures).ToArray();
+        TimeSpan[] delays = time.Delays.Take(failures).ToArray();
         await Assert.That(delays[0]).IsEqualTo(options.ErrorBackoff);
-        for (var index = 0; index < delays.Length; index++)
+        for (int index = 0; index < delays.Length; index++)
         {
             var ceiling = TimeSpan.FromTicks(Math.Min(
                 options.LeaseRenewInterval.Ticks, options.ErrorBackoff.Ticks << Math.Min(index, 20)));
@@ -457,14 +457,14 @@ public sealed class OutboxRelayResilienceTests
             LeaseDuration = TimeSpan.FromSeconds(30)
         };
 
-        using var relay = CreateRelay(store, new ConcurrentSendPublisher(), options, time);
+        using OutboxRelayService relay = CreateRelay(store, new ConcurrentSendPublisher(), options, time);
         await relay.StartAsync(CancellationToken.None);
         await time.LimitReached.Task.WaitAsync(SignalTimeout);
         await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
 
-        var renewals = store.LeaseCallTimestamps.ToArray();
+        long[] renewals = store.LeaseCallTimestamps.ToArray();
         await Assert.That(renewals.Length).IsGreaterThan(2);
-        for (var index = 1; index < renewals.Length; index++)
+        for (int index = 1; index < renewals.Length; index++)
         {
             await Assert.That(time.GetElapsedTime(renewals[index - 1], renewals[index]))
                 .IsLessThan(options.LeaseDuration);
@@ -489,12 +489,12 @@ public sealed class OutboxRelayResilienceTests
             PollInterval = TimeSpan.FromMilliseconds(1500)
         };
 
-        using var relay = CreateRelay(store, new ConcurrentSendPublisher(), options, time);
+        using OutboxRelayService relay = CreateRelay(store, new ConcurrentSendPublisher(), options, time);
         await relay.StartAsync(CancellationToken.None);
         await time.LimitReached.Task.WaitAsync(SignalTimeout);
         await relay.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
 
-        var delays = time.Delays;
+        IReadOnlyList<TimeSpan> delays = time.Delays;
         await Assert.That(delays[3]).IsEqualTo(options.PollInterval);
         await Assert.That(delays[4]).IsEqualTo(options.ErrorBackoff);
     }
@@ -505,7 +505,7 @@ public sealed class OutboxRelayResilienceTests
         var time = new ManualTimeProvider();
         var store = new RenewableStore(time) { ThrowingRenewals = 1 };
         var publisher = new PausedPublisher();
-        using var relay = CreateRenewingRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRenewingRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -536,7 +536,7 @@ public sealed class OutboxRelayResilienceTests
         var time = new ManualTimeProvider();
         var store = new RenewableStore(time) { ThrowingRenewals = 1 };
         var publisher = new PausedPublisher();
-        using var relay = CreateRenewingRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRenewingRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -569,12 +569,12 @@ public sealed class OutboxRelayResilienceTests
         try
         {
             // A relay that a notifier could stop has already faulted by the time it would wait.
-            var waited = notifier.Waited.Task;
+            Task waited = notifier.Waited.Task;
             await Assert.That(await Task.WhenAny(waited, relay.ExecuteTask!).WaitAsync(SignalTimeout))
                 .IsSameReferenceAs(waited);
             store.Enqueue(Row(1));
 
-            var drained = store.WaitForEmptyAsync(SignalTimeout);
+            Task drained = store.WaitForEmptyAsync(SignalTimeout);
             await Assert.That(await Task.WhenAny(drained, relay.ExecuteTask!)).IsSameReferenceAs(drained);
             await drained;
             await Assert.That(notifier.OwnershipCalls).IsGreaterThanOrEqualTo(1);
@@ -775,7 +775,7 @@ public sealed class OutboxRelayResilienceTests
         {
             lock (_lock)
             {
-                foreach (var list in _rows.Values)
+                foreach (List<OutboxMessage> list in _rows.Values)
                 {
                     list.RemoveAll(row => row.Id == id);
                 }
@@ -786,9 +786,9 @@ public sealed class OutboxRelayResilienceTests
         {
             lock (_lock)
             {
-                foreach (var row in rows)
+                foreach (OutboxMessage row in rows)
                 {
-                    if (!_rows.TryGetValue(row.Bucket, out var list))
+                    if (!_rows.TryGetValue(row.Bucket, out List<OutboxMessage>? list))
                     {
                         _rows[row.Bucket] = list = [];
                     }
@@ -808,7 +808,7 @@ public sealed class OutboxRelayResilienceTests
             var waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_lock)
             {
-                if (!_rows.TryGetValue(bucket, out var list) || list.Count == 0)
+                if (!_rows.TryGetValue(bucket, out List<OutboxMessage>? list) || list.Count == 0)
                 {
                     return Task.CompletedTask;
                 }
@@ -836,7 +836,7 @@ public sealed class OutboxRelayResilienceTests
             IReadOnlyList<int> buckets, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
-            var call = Interlocked.Increment(ref _probeCalls);
+            int call = Interlocked.Increment(ref _probeCalls);
             if (ProbeAlwaysFails || FailingProbes.Contains(call))
             {
                 throw new InvalidOperationException("Simulated throttled probe.");
@@ -844,7 +844,7 @@ public sealed class OutboxRelayResilienceTests
 
             lock (_lock)
             {
-                return [.. buckets.Where(bucket => _rows.TryGetValue(bucket, out var list) && list.Count > 0)];
+                return [.. buckets.Where(bucket => _rows.TryGetValue(bucket, out List<OutboxMessage>? list) && list.Count > 0)];
             }
         }
 
@@ -854,7 +854,7 @@ public sealed class OutboxRelayResilienceTests
             await Task.Yield();
             lock (_lock)
             {
-                if (!_rows.TryGetValue(bucket, out var list) || list.Count == 0)
+                if (!_rows.TryGetValue(bucket, out List<OutboxMessage>? list) || list.Count == 0)
                 {
                     return [];
                 }
@@ -870,14 +870,14 @@ public sealed class OutboxRelayResilienceTests
             await Task.Yield();
             lock (_lock)
             {
-                var list = _rows[bucket];
-                foreach (var message in publishedMessages)
+                List<OutboxMessage> list = _rows[bucket];
+                foreach (OutboxMessage message in publishedMessages)
                 {
                     MarkedIds.Enqueue(message.Id);
                     list.RemoveAll(row => row.Id == message.Id);
                 }
 
-                for (var index = _bucketWaiters.Count - 1; index >= 0; index--)
+                for (int index = _bucketWaiters.Count - 1; index >= 0; index--)
                 {
                     if (_bucketWaiters[index].Bucket == bucket && list.Count == 0)
                     {
@@ -942,9 +942,9 @@ public sealed class OutboxRelayResilienceTests
             CancellationToken cancellationToken = default)
         {
             await Task.Yield();
-            var acked = 0;
+            int acked = 0;
             Exception? firstError = null;
-            for (var index = 0; index < messages.Count; index++)
+            for (int index = 0; index < messages.Count; index++)
             {
                 BeforePublish?.Invoke(messages[index].Id);
                 if (_rejected.ContainsKey(messages[index].Id))
@@ -1041,7 +1041,7 @@ public sealed class OutboxRelayResilienceTests
         public ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets,
             CancellationToken cancellationToken = default)
         {
-            var throws = Interlocked.Increment(ref _renewals) <= ThrowingRenewals;
+            bool throws = Interlocked.Increment(ref _renewals) <= ThrowingRenewals;
             RenewalAttempted.TrySetResult();
             return throws
                 ? ValueTask.FromException<bool>(new InvalidOperationException("Simulated throttled renewal."))

@@ -18,7 +18,7 @@ public sealed class SubjectNameStrategyTests
     public async Task TopicNameStrategy_Value_ReturnsTopicDashValue()
     {
         var strategy = new TopicNameStrategy();
-        var result = strategy.GetSubjectName("my-topic", "com.example.MyRecord", isKey: false);
+        string result = strategy.GetSubjectName("my-topic", "com.example.MyRecord", isKey: false);
         await Assert.That(result).IsEqualTo("my-topic-value");
     }
 
@@ -26,7 +26,7 @@ public sealed class SubjectNameStrategyTests
     public async Task TopicNameStrategy_Key_ReturnsTopicDashKey()
     {
         var strategy = new TopicNameStrategy();
-        var result = strategy.GetSubjectName("my-topic", "com.example.MyRecord", isKey: true);
+        string result = strategy.GetSubjectName("my-topic", "com.example.MyRecord", isKey: true);
         await Assert.That(result).IsEqualTo("my-topic-key");
     }
 
@@ -34,8 +34,8 @@ public sealed class SubjectNameStrategyTests
     public async Task TopicNameStrategy_IgnoresRecordType()
     {
         var strategy = new TopicNameStrategy();
-        var resultWithRecord = strategy.GetSubjectName("orders", "com.example.Order", isKey: false);
-        var resultWithNull = strategy.GetSubjectName("orders", null, isKey: false);
+        string resultWithRecord = strategy.GetSubjectName("orders", "com.example.Order", isKey: false);
+        string resultWithNull = strategy.GetSubjectName("orders", null, isKey: false);
         await Assert.That(resultWithRecord).IsEqualTo("orders-value");
         await Assert.That(resultWithNull).IsEqualTo("orders-value");
     }
@@ -46,7 +46,7 @@ public sealed class SubjectNameStrategyTests
     public async Task RecordNameStrategy_ReturnsRecordTypeName()
     {
         var strategy = new RecordNameStrategy();
-        var result = strategy.GetSubjectName("my-topic", "com.example.MyRecord", isKey: false);
+        string result = strategy.GetSubjectName("my-topic", "com.example.MyRecord", isKey: false);
         await Assert.That(result).IsEqualTo("com.example.MyRecord");
     }
 
@@ -54,8 +54,8 @@ public sealed class SubjectNameStrategyTests
     public async Task RecordNameStrategy_IgnoresTopic()
     {
         var strategy = new RecordNameStrategy();
-        var result1 = strategy.GetSubjectName("topic-a", "com.example.MyRecord", isKey: false);
-        var result2 = strategy.GetSubjectName("topic-b", "com.example.MyRecord", isKey: true);
+        string result1 = strategy.GetSubjectName("topic-a", "com.example.MyRecord", isKey: false);
+        string result2 = strategy.GetSubjectName("topic-b", "com.example.MyRecord", isKey: true);
         await Assert.That(result1).IsEqualTo("com.example.MyRecord");
         await Assert.That(result2).IsEqualTo("com.example.MyRecord");
     }
@@ -84,7 +84,7 @@ public sealed class SubjectNameStrategyTests
     public async Task TopicRecordNameStrategy_Value_ReturnsTopicDashRecordType()
     {
         var strategy = new TopicRecordNameStrategy();
-        var result = strategy.GetSubjectName("my-topic", "com.example.MyRecord", isKey: false);
+        string result = strategy.GetSubjectName("my-topic", "com.example.MyRecord", isKey: false);
         await Assert.That(result).IsEqualTo("my-topic-com.example.MyRecord");
     }
 
@@ -92,7 +92,7 @@ public sealed class SubjectNameStrategyTests
     public async Task TopicRecordNameStrategy_Key_ReturnsTopicDashRecordType()
     {
         var strategy = new TopicRecordNameStrategy();
-        var result = strategy.GetSubjectName("my-topic", "com.example.MyRecord", isKey: true);
+        string result = strategy.GetSubjectName("my-topic", "com.example.MyRecord", isKey: true);
         await Assert.That(result).IsEqualTo("my-topic-com.example.MyRecord");
     }
 
@@ -119,21 +119,21 @@ public sealed class SubjectNameStrategyTests
     [Test]
     public async Task SubjectNameStrategies_Topic_IsTopicNameStrategy()
     {
-        var strategy = SubjectNameStrategies.Topic;
+        ISubjectNameStrategy strategy = SubjectNameStrategies.Topic;
         await Assert.That(strategy).IsTypeOf<TopicNameStrategy>();
     }
 
     [Test]
     public async Task SubjectNameStrategies_Record_IsRecordNameStrategy()
     {
-        var strategy = SubjectNameStrategies.Record;
+        ISubjectNameStrategy strategy = SubjectNameStrategies.Record;
         await Assert.That(strategy).IsTypeOf<RecordNameStrategy>();
     }
 
     [Test]
     public async Task SubjectNameStrategies_TopicRecord_IsTopicRecordNameStrategy()
     {
-        var strategy = SubjectNameStrategies.TopicRecord;
+        ISubjectNameStrategy strategy = SubjectNameStrategies.TopicRecord;
         await Assert.That(strategy).IsTypeOf<TopicRecordNameStrategy>();
     }
 
@@ -143,7 +143,7 @@ public sealed class SubjectNameStrategyTests
     public async Task CustomStrategy_IsUsedBySchemaRegistrySerializer()
     {
         var customStrategy = new PrefixedSubjectNameStrategy("staging");
-        var result = customStrategy.GetSubjectName("orders", "com.example.Order", isKey: false);
+        string result = customStrategy.GetSubjectName("orders", "com.example.Order", isKey: false);
         await Assert.That(result).IsEqualTo("staging.orders-value");
     }
 
@@ -151,8 +151,8 @@ public sealed class SubjectNameStrategyTests
     public async Task CustomStrategy_HandlesIsKeyCorrectly()
     {
         var customStrategy = new PrefixedSubjectNameStrategy("prod");
-        var keyResult = customStrategy.GetSubjectName("events", "com.example.Event", isKey: true);
-        var valueResult = customStrategy.GetSubjectName("events", "com.example.Event", isKey: false);
+        string keyResult = customStrategy.GetSubjectName("events", "com.example.Event", isKey: true);
+        string valueResult = customStrategy.GetSubjectName("events", "com.example.Event", isKey: false);
         await Assert.That(keyResult).IsEqualTo("prod.events-key");
         await Assert.That(valueResult).IsEqualTo("prod.events-value");
     }
@@ -194,7 +194,7 @@ public sealed class SubjectNameStrategyTests
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
         var config = new AvroSerializerConfig { MaxCachedSchemas = maxCachedSchemas };
-        var create = () => new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry, config);
+        Func<AvroSchemaRegistrySerializer<GenericRecord>> create = () => new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry, config);
 
         await Assert.That(create).Throws<ArgumentOutOfRangeException>();
     }
@@ -343,12 +343,12 @@ public sealed class SubjectNameStrategyTests
         record.Add("name", "test");
 
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext("my-topic");
+        SerializationContext context = CreateContext("my-topic");
 
         // Act
         serializer.Serialize(record, ref buffer, context);
 
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("test.SimpleRecord");
     }
 
@@ -369,12 +369,12 @@ public sealed class SubjectNameStrategyTests
         record.Add("name", "test");
 
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext("my-topic");
+        SerializationContext context = CreateContext("my-topic");
 
         // Act
         serializer.Serialize(record, ref buffer, context);
 
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("my-topic-test.SimpleRecord");
     }
 
@@ -397,7 +397,7 @@ public sealed class SubjectNameStrategyTests
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize(record, ref buffer, CreateContext("my-topic"));
 
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("test.SimpleRecord-value");
     }
 
@@ -423,12 +423,12 @@ public sealed class SubjectNameStrategyTests
 
         var firstBuffer = new ArrayBufferWriter<byte>();
         var secondBuffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext("shared-topic");
+        SerializationContext context = CreateContext("shared-topic");
         serializer.Serialize(firstRecord, ref firstBuffer, context);
         serializer.Serialize(secondRecord, ref secondBuffer, context);
 
-        var firstId = BinaryPrimitives.ReadInt32BigEndian(firstBuffer.WrittenSpan.Slice(1, 4));
-        var secondId = BinaryPrimitives.ReadInt32BigEndian(secondBuffer.WrittenSpan.Slice(1, 4));
+        int firstId = BinaryPrimitives.ReadInt32BigEndian(firstBuffer.WrittenSpan.Slice(1, 4));
+        int secondId = BinaryPrimitives.ReadInt32BigEndian(secondBuffer.WrittenSpan.Slice(1, 4));
         await Assert.That(secondId).IsNotEqualTo(firstId);
     }
 
@@ -448,11 +448,11 @@ public sealed class SubjectNameStrategyTests
         var secondRecord = new GenericRecord(secondSchema);
         secondRecord.Add("id", 2);
 
-        var context = CreateContext("shared-topic");
-        var firstId = await serializer.WarmupAsync(context.Topic, firstRecord);
-        var secondId = await serializer.WarmupAsync(context.Topic, secondRecord);
+        SerializationContext context = CreateContext("shared-topic");
+        int firstId = await serializer.WarmupAsync(context.Topic, firstRecord);
+        int secondId = await serializer.WarmupAsync(context.Topic, secondRecord);
         await Assert.That(secondId).IsNotEqualTo(firstId);
-        var mismatches = 0;
+        int mismatches = 0;
         using var start = new Barrier(2);
 
         Task RunAsync(GenericRecord record, int expectedId)
@@ -461,11 +461,11 @@ public sealed class SubjectNameStrategyTests
                 {
                     var buffer = new ArrayBufferWriter<byte>();
                     start.SignalAndWait();
-                    for (var i = 0; i < 10_000; i++)
+                    for (int i = 0; i < 10_000; i++)
                     {
                         buffer.ResetWrittenCount();
                         serializer.Serialize(record, ref buffer, context);
-                        var actualId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
+                        int actualId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
                         if (actualId != expectedId)
                         {
                             Interlocked.Increment(ref mismatches);
@@ -486,8 +486,8 @@ public sealed class SubjectNameStrategyTests
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry);
-        var context = CreateContext("shared-topic");
-        var stableRecord = CreateEquivalentRecord(0);
+        SerializationContext context = CreateContext("shared-topic");
+        GenericRecord stableRecord = CreateEquivalentRecord(0);
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize(stableRecord, ref buffer, context);
         buffer.ResetWrittenCount();
@@ -508,19 +508,19 @@ public sealed class SubjectNameStrategyTests
         // still shows up in every round.
         var prepareRecords = new GenericRecord[EquivalentCallsPerRound];
         var equivalentRecords = new GenericRecord[EquivalentCallsPerRound];
-        var minPrepareAllocated = long.MaxValue;
-        var minStableAllocated = long.MaxValue;
-        var minEquivalentAllocated = long.MaxValue;
-        for (var round = 0; round < AllocationMeasurementRounds; round++)
+        long minPrepareAllocated = long.MaxValue;
+        long minStableAllocated = long.MaxValue;
+        long minEquivalentAllocated = long.MaxValue;
+        for (int round = 0; round < AllocationMeasurementRounds; round++)
         {
-            for (var i = 0; i < EquivalentCallsPerRound; i++)
+            for (int i = 0; i < EquivalentCallsPerRound; i++)
             {
                 prepareRecords[i] = CreateEquivalentRecord(i);
                 equivalentRecords[i] = CreateEquivalentRecord(i);
             }
 
-            var prepareBefore = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < prepareRecords.Length; i++)
+            long prepareBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < prepareRecords.Length; i++)
             {
                 serializer.PrepareAsync(prepareRecords[i], context).GetAwaiter().GetResult();
             }
@@ -529,8 +529,8 @@ public sealed class SubjectNameStrategyTests
                 minPrepareAllocated,
                 GC.GetAllocatedBytesForCurrentThread() - prepareBefore);
 
-            var stableBefore = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < EquivalentCallsPerRound; i++)
+            long stableBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < EquivalentCallsPerRound; i++)
             {
                 buffer.ResetWrittenCount();
                 serializer.Serialize(stableRecord, ref buffer, context);
@@ -540,8 +540,8 @@ public sealed class SubjectNameStrategyTests
                 minStableAllocated,
                 GC.GetAllocatedBytesForCurrentThread() - stableBefore);
 
-            var equivalentBefore = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < equivalentRecords.Length; i++)
+            long equivalentBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < equivalentRecords.Length; i++)
             {
                 buffer.ResetWrittenCount();
                 serializer.Serialize(equivalentRecords[i], ref buffer, context);
@@ -577,10 +577,10 @@ public sealed class SubjectNameStrategyTests
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry);
-        var context = CreateContext("recursive-topic");
+        SerializationContext context = CreateContext("recursive-topic");
         var buffer = new ArrayBufferWriter<byte>();
 
-        for (var i = 0; i < 2; i++)
+        for (int i = 0; i < 2; i++)
         {
             var schema = (Avro.RecordSchema)AvroSchema.Parse(RecursiveRecordSchema);
             var record = new GenericRecord(schema);
@@ -602,14 +602,14 @@ public sealed class SubjectNameStrategyTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         var config = new AvroSerializerConfig { MaxCachedSchemas = maxCachedSchemas };
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry, config);
-        var context = CreateContext("bounded-topic");
+        SerializationContext context = CreateContext("bounded-topic");
         var buffer = new ArrayBufferWriter<byte>();
         GenericRecord? firstRecord = null;
         GenericRecord? overflowRecord = null;
-        var firstSchemaId = 0;
-        var overflowSchemaId = 0;
+        int firstSchemaId = 0;
+        int overflowSchemaId = 0;
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             var schema = (Avro.RecordSchema)AvroSchema.Parse(
                 $$"""
@@ -626,7 +626,7 @@ public sealed class SubjectNameStrategyTests
 
             buffer.ResetWrittenCount();
             serializer.Serialize(record, ref buffer, context);
-            var schemaId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
+            int schemaId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
             if (i == 0)
             {
                 firstSchemaId = schemaId;
@@ -665,7 +665,7 @@ public sealed class SubjectNameStrategyTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         var config = new AvroSerializerConfig { MaxCachedSchemas = 1 };
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry, config);
-        var context = CreateContext("equivalent-overflow-topic");
+        SerializationContext context = CreateContext("equivalent-overflow-topic");
         var buffer = new ArrayBufferWriter<byte>();
         var retainedSchema = (Avro.RecordSchema)AvroSchema.Parse(SimpleRecordSchema);
         var retainedRecord = new GenericRecord(retainedSchema);
@@ -673,7 +673,7 @@ public sealed class SubjectNameStrategyTests
         retainedRecord.Add("name", "retained");
         serializer.Serialize(retainedRecord, ref buffer, context);
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             var schema = (Avro.RecordSchema)AvroSchema.Parse(
                 """
@@ -702,11 +702,11 @@ public sealed class SubjectNameStrategyTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         var config = new AvroSerializerConfig { MaxCachedSchemas = 1 };
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry, config);
-        var context = CreateContext("matched-overflow-topic");
+        SerializationContext context = CreateContext("matched-overflow-topic");
         var buffer = new ArrayBufferWriter<byte>();
-        var retained = RuntimeGenericRecord.Create("RetainedMatchedOverflowRecord", 0);
-        var original = RuntimeGenericRecord.Create("MatchedOverflowRecord", 1);
-        var matched = RuntimeGenericRecord.Create("MatchedOverflowRecord", 2);
+        GenericRecord retained = RuntimeGenericRecord.Create("RetainedMatchedOverflowRecord", 0);
+        GenericRecord original = RuntimeGenericRecord.Create("MatchedOverflowRecord", 1);
+        GenericRecord matched = RuntimeGenericRecord.Create("MatchedOverflowRecord", 2);
 
         serializer.Serialize(retained, ref buffer, context);
         buffer.ResetWrittenCount();
@@ -714,7 +714,7 @@ public sealed class SubjectNameStrategyTests
         buffer.ResetWrittenCount();
         serializer.Serialize(matched, ref buffer, context);
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             buffer.ResetWrittenCount();
             serializer.Serialize(RuntimeGenericRecord.Create($"MatchedOverflowEviction{i}", i), ref buffer, context);
@@ -732,12 +732,12 @@ public sealed class SubjectNameStrategyTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         var config = new AvroSerializerConfig { MaxCachedSchemas = 1 };
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry, config);
-        var context = CreateContext("intermediate-overflow-topic");
+        SerializationContext context = CreateContext("intermediate-overflow-topic");
         var buffer = new ArrayBufferWriter<byte>();
-        var retained = RuntimeGenericRecord.Create("RetainedIntermediateOverflowRecord", 0);
-        var first = RuntimeGenericRecord.Create("IntermediateOverflowRecord", 1);
-        var intermediate = RuntimeGenericRecord.Create("IntermediateOverflowRecord", 2);
-        var last = RuntimeGenericRecord.Create("IntermediateOverflowRecord", 3);
+        GenericRecord retained = RuntimeGenericRecord.Create("RetainedIntermediateOverflowRecord", 0);
+        GenericRecord first = RuntimeGenericRecord.Create("IntermediateOverflowRecord", 1);
+        GenericRecord intermediate = RuntimeGenericRecord.Create("IntermediateOverflowRecord", 2);
+        GenericRecord last = RuntimeGenericRecord.Create("IntermediateOverflowRecord", 3);
 
         serializer.Serialize(retained, ref buffer, context);
         buffer.ResetWrittenCount();
@@ -747,16 +747,16 @@ public sealed class SubjectNameStrategyTests
         buffer.ResetWrittenCount();
         serializer.Serialize(last, ref buffer, context);
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             buffer.ResetWrittenCount();
             serializer.Serialize(RuntimeGenericRecord.Create($"IntermediateOverflowEviction{i}", i), ref buffer, context);
         }
 
         buffer.ResetWrittenCount();
-        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         serializer.Serialize(intermediate, ref buffer, context);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(schemaRegistry.GetOrRegisterSchemaCallCount).IsEqualTo(5);
@@ -768,20 +768,20 @@ public sealed class SubjectNameStrategyTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         var config = new AvroSerializerConfig { MaxCachedSchemas = 1 };
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry, config);
-        var context = CreateContext("alternating-equivalent-overflow-topic");
+        SerializationContext context = CreateContext("alternating-equivalent-overflow-topic");
         var buffer = new ArrayBufferWriter<byte>();
-        var retainedRecord = RuntimeGenericRecord.Create("RetainedOverflowRecord", 0);
+        GenericRecord retainedRecord = RuntimeGenericRecord.Create("RetainedOverflowRecord", 0);
         serializer.Serialize(retainedRecord, ref buffer, context);
 
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
-            var recordName = (i % 3) switch
+            string recordName = (i % 3) switch
             {
                 0 => "RotatingOverflowA",
                 1 => "RotatingOverflowB",
                 _ => "RotatingOverflowC"
             };
-            var record = RuntimeGenericRecord.Create(recordName, i);
+            GenericRecord record = RuntimeGenericRecord.Create(recordName, i);
             buffer.ResetWrittenCount();
             serializer.Serialize(record, ref buffer, context);
         }
@@ -799,18 +799,18 @@ public sealed class SubjectNameStrategyTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         var config = new AvroSerializerConfig { MaxCachedSchemas = 1 };
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry, config);
-        var retained = RuntimeGenericRecord.Create("RetainedSchemaIdRecord", 0);
-        var overflow = RuntimeGenericRecord.Create("OverflowSchemaIdRecord", 1);
+        GenericRecord retained = RuntimeGenericRecord.Create("RetainedSchemaIdRecord", 0);
+        GenericRecord overflow = RuntimeGenericRecord.Create("OverflowSchemaIdRecord", 1);
         await serializer.WarmupAsync("overflow-single-flight", retained);
 
         schemaRegistry.BlockNextGetOrRegisterSchema();
-        var first = serializer.WarmupAsync("overflow-single-flight", overflow);
+        Task<int> first = serializer.WarmupAsync("overflow-single-flight", overflow);
         await schemaRegistry.WaitForBlockedGetOrRegisterSchemaAsync();
-        var second = serializer.WarmupAsync("overflow-single-flight", overflow);
+        Task<int> second = serializer.WarmupAsync("overflow-single-flight", overflow);
 
         await Assert.That(schemaRegistry.GetOrRegisterSchemaCallCount).IsEqualTo(2);
         schemaRegistry.ReleaseBlockedGetOrRegisterSchema();
-        var schemaIds = await Task.WhenAll(first, second);
+        int[] schemaIds = await Task.WhenAll(first, second);
 
         await Assert.That(schemaIds[0]).IsEqualTo(schemaIds[1]);
         await Assert.That(schemaRegistry.GetOrRegisterSchemaCallCount).IsEqualTo(2);
@@ -821,9 +821,9 @@ public sealed class SubjectNameStrategyTests
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry);
-        var recordReference = SerializeTransientRecord(serializer, CreateContext("retention-topic"));
+        WeakReference<GenericRecord> recordReference = SerializeTransientRecord(serializer, CreateContext("retention-topic"));
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             ForceFullCollection();
         }
@@ -837,24 +837,24 @@ public sealed class SubjectNameStrategyTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         var config = new AvroSerializerConfig { MaxCachedSchemas = 1 };
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry, config);
-        var context = CreateContext("weak-overflow-topic");
+        SerializationContext context = CreateContext("weak-overflow-topic");
         var retainedSchema = (Avro.RecordSchema)AvroSchema.Parse(SimpleRecordSchema);
         var retainedRecord = new GenericRecord(retainedSchema);
         retainedRecord.Add("id", 1);
         retainedRecord.Add("name", "retained");
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize(retainedRecord, ref buffer, context);
-        var overflowReferences = SerializeTransientOverflowRecord(serializer, context);
+        (WeakReference<GenericRecord> Record, WeakReference<AvroSchema> Schema) overflowReferences = SerializeTransientOverflowRecord(serializer, context);
 
         buffer.ResetWrittenCount();
         serializer.Serialize(retainedRecord, ref buffer, context);
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             buffer.ResetWrittenCount();
             serializer.Serialize(RuntimeGenericRecord.Create($"OverflowEvictionRecord{i}", i), ref buffer, context);
         }
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             ForceFullCollection();
         }
@@ -920,7 +920,7 @@ public sealed class SubjectNameStrategyTests
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize("value", ref buffer, CreateContext("my-topic"));
 
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("com.example.JsonRecord");
     }
 
@@ -937,7 +937,7 @@ public sealed class SubjectNameStrategyTests
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize("value", ref buffer, CreateContext("my-topic", isKey: true));
 
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("my-topic-com.example.JsonRecord-key");
     }
 
@@ -955,8 +955,8 @@ public sealed class SubjectNameStrategyTests
             schemaRegistry,
             static (value, writer) =>
             {
-                var span = writer.GetSpan(value.Length);
-                for (var i = 0; i < value.Length; i++)
+                Span<byte> span = writer.GetSpan(value.Length);
+                for (int i = 0; i < value.Length; i++)
                 {
                     span[i] = (byte)value[i];
                 }
@@ -973,7 +973,7 @@ public sealed class SubjectNameStrategyTests
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize("value", ref buffer, CreateContext("my-topic"));
 
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("test.SimpleRecord");
         await Assert.That(requestedSubjects).Count().IsEqualTo(2);
         await Assert.That(requestedSubjects).IsEquivalentTo(["System.String", "test.SimpleRecord"]);
@@ -983,7 +983,7 @@ public sealed class SubjectNameStrategyTests
     public async Task GenericSerializer_SubjectIndependentSchemaFactory_ResolvesSchemaOnce()
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
-        var calls = 0;
+        int calls = 0;
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -1003,7 +1003,7 @@ public sealed class SubjectNameStrategyTests
         serializer.Serialize("value", ref buffer, CreateContext("my-topic"));
 
         await Assert.That(calls).IsEqualTo(1);
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("test.SimpleRecord");
     }
 
@@ -1030,14 +1030,14 @@ public sealed class SubjectNameStrategyTests
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize("value", ref buffer, CreateContext("my-topic", isKey: true));
 
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("test.SimpleRecord-key");
     }
 
     [Test]
     public async Task UnknownEnumStrategy_PreservesTopicNameFallback()
     {
-        var subject = SubjectNameResolver.GetSubjectName(
+        string subject = SubjectNameResolver.GetSubjectName(
             (SubjectNameStrategy)int.MaxValue,
             "my-topic",
             "com.example.Record",
@@ -1056,7 +1056,7 @@ public sealed class SubjectNameStrategyTests
             SchemaString = "true"
         };
 
-        var recordName = SubjectNameResolver.GetRecordName(schema, "com.example.Record");
+        string recordName = SubjectNameResolver.GetRecordName(schema, "com.example.Record");
 
         await Assert.That(recordName).IsEqualTo("com.example.Record");
     }
@@ -1078,13 +1078,13 @@ public sealed class SubjectNameStrategyTests
         record.Add("name", "test");
 
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext("my-topic");
+        SerializationContext context = CreateContext("my-topic");
 
         // Act
         serializer.Serialize(record, ref buffer, context);
 
         // Assert - custom strategy adds "staging." prefix
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("staging.my-topic-value");
     }
 
@@ -1106,13 +1106,13 @@ public sealed class SubjectNameStrategyTests
         record.Add("name", "test");
 
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext("my-topic");
+        SerializationContext context = CreateContext("my-topic");
 
         // Act
         serializer.Serialize(record, ref buffer, context);
 
         // Assert - custom strategy should win over enum
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("override.my-topic-value");
     }
 
@@ -1132,7 +1132,7 @@ public sealed class SubjectNameStrategyTests
 
         public string GetSubjectName(string topic, string? recordType, bool isKey)
         {
-            var suffix = isKey ? "key" : "value";
+            string suffix = isKey ? "key" : "value";
             return $"{_prefix}.{topic}-{suffix}";
         }
     }

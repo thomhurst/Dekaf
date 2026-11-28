@@ -41,9 +41,9 @@ public class ShouldFlushTests
 
     private static object CreateBatch()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var tp = new TopicPartition("test-topic", 0);
-        var ctor = PartitionBatchType.GetConstructor(
+        ConstructorInfo ctor = PartitionBatchType.GetConstructor(
             BindingFlags.Instance | BindingFlags.Public,
             new[] { typeof(TopicPartition), typeof(ProducerOptions) })!;
         return ctor.Invoke(new object[] { tp, options });
@@ -66,8 +66,8 @@ public class ShouldFlushTests
 
     private static long SetCreatedAtMillisecondsAgo(object batch, double millisecondsAgo)
     {
-        var now = Stopwatch.GetTimestamp();
-        var ticksAgo = (long)(millisecondsAgo * Stopwatch.Frequency / 1000.0);
+        long now = Stopwatch.GetTimestamp();
+        long ticksAgo = (long)(millisecondsAgo * Stopwatch.Frequency / 1000.0);
         CreatedStopwatchTimestampField.SetValue(batch, now - ticksAgo);
         return now;
     }
@@ -77,26 +77,26 @@ public class ShouldFlushTests
     [Test]
     public async Task LingerMs0_WithCompletionSources_FlushesImmediately()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 1);
-        var now = SetCreatedAtMillisecondsAgo(batch, 0); // Age = 0ms
+        long now = SetCreatedAtMillisecondsAgo(batch, 0); // Age = 0ms
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 0);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 0);
         await Assert.That(result).IsTrue();
     }
 
     [Test]
     public async Task LingerMs0_NoCompletionSources_FlushesImmediately()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 0);
-        var now = SetCreatedAtMillisecondsAgo(batch, 0); // Age = 0ms
+        long now = SetCreatedAtMillisecondsAgo(batch, 0); // Age = 0ms
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 0);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 0);
         await Assert.That(result).IsTrue();
     }
 
@@ -109,13 +109,13 @@ public class ShouldFlushTests
         double ageMilliseconds,
         bool expected)
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 1);
-        var now = SetCreatedAtMillisecondsAgo(batch, ageMilliseconds);
+        long now = SetCreatedAtMillisecondsAgo(batch, ageMilliseconds);
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 1);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 1);
         await Assert.That(result).IsEqualTo(expected);
     }
 
@@ -124,39 +124,39 @@ public class ShouldFlushTests
     [Test]
     public async Task LingerMs5_WithCompletionSources_Age0ms_DoesNotFlush()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 1);
-        var now = SetCreatedAtMillisecondsAgo(batch, 0); // Age = 0ms, short linger = 2ms
+        long now = SetCreatedAtMillisecondsAgo(batch, 0); // Age = 0ms, short linger = 2ms
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 5);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 5);
         await Assert.That(result).IsFalse();
     }
 
     [Test]
     public async Task LingerMs5_WithCompletionSources_Age19ms_DoesNotFlush()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 1);
-        var now = SetCreatedAtMillisecondsAgo(batch, 1.9); // Age = 1.9ms < 2ms short linger
+        long now = SetCreatedAtMillisecondsAgo(batch, 1.9); // Age = 1.9ms < 2ms short linger
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 5);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 5);
         await Assert.That(result).IsFalse();
     }
 
     [Test]
     public async Task LingerMs5_WithCompletionSources_Age2ms_Flushes()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 1);
-        var now = SetCreatedAtMillisecondsAgo(batch, 2.0); // Age = 2ms = capped short linger
+        long now = SetCreatedAtMillisecondsAgo(batch, 2.0); // Age = 2ms = capped short linger
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 5);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 5);
         await Assert.That(result).IsTrue();
     }
 
@@ -165,26 +165,26 @@ public class ShouldFlushTests
     [Test]
     public async Task LingerMs20_WithCompletionSources_Age19ms_DoesNotFlush()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 1);
-        var now = SetCreatedAtMillisecondsAgo(batch, 1.9); // Age = 1.9ms < 2ms short linger
+        long now = SetCreatedAtMillisecondsAgo(batch, 1.9); // Age = 1.9ms < 2ms short linger
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 20);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 20);
         await Assert.That(result).IsFalse();
     }
 
     [Test]
     public async Task LingerMs20_WithCompletionSources_Age2ms_Flushes()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 1);
-        var now = SetCreatedAtMillisecondsAgo(batch, 2.0); // Age = 2ms = capped short linger
+        long now = SetCreatedAtMillisecondsAgo(batch, 2.0); // Age = 2ms = capped short linger
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 20);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 20);
         await Assert.That(result).IsTrue();
     }
 
@@ -193,26 +193,26 @@ public class ShouldFlushTests
     [Test]
     public async Task LingerMs5_NoCompletionSources_Age4ms_DoesNotFlush()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 0);
-        var now = SetCreatedAtMillisecondsAgo(batch, 4.0); // Age = 4ms < 5ms linger
+        long now = SetCreatedAtMillisecondsAgo(batch, 4.0); // Age = 4ms < 5ms linger
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 5);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 5);
         await Assert.That(result).IsFalse();
     }
 
     [Test]
     public async Task LingerMs5_NoCompletionSources_Age5ms_Flushes()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 0);
-        var now = SetCreatedAtMillisecondsAgo(batch, 5.0); // Age = 5ms = full linger
+        long now = SetCreatedAtMillisecondsAgo(batch, 5.0); // Age = 5ms = full linger
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 5);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 5);
         await Assert.That(result).IsTrue();
     }
 
@@ -221,13 +221,13 @@ public class ShouldFlushTests
     [Test]
     public async Task EmptyBatch_NeverFlushes()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 0);
         SetCompletionSourceCount(batch, 1);
-        var now = SetCreatedAtMillisecondsAgo(batch, 100.0); // Very old, but empty
+        long now = SetCreatedAtMillisecondsAgo(batch, 100.0); // Very old, but empty
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 5);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 5);
         await Assert.That(result).IsFalse();
     }
 
@@ -236,26 +236,26 @@ public class ShouldFlushTests
     [Test]
     public async Task LingerMs100_WithCompletionSources_Age19ms_DoesNotFlush()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 1);
-        var now = SetCreatedAtMillisecondsAgo(batch, 1.9); // Age = 1.9ms < 2ms short linger
+        long now = SetCreatedAtMillisecondsAgo(batch, 1.9); // Age = 1.9ms < 2ms short linger
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 100);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 100);
         await Assert.That(result).IsFalse();
     }
 
     [Test]
     public async Task LingerMs100_WithCompletionSources_Age2ms_Flushes()
     {
-        var batch = CreateBatch();
+        object batch = CreateBatch();
 
         SetRecordCount(batch, 1);
         SetCompletionSourceCount(batch, 1);
-        var now = SetCreatedAtMillisecondsAgo(batch, 2.0); // Age = 2ms = capped short linger
+        long now = SetCreatedAtMillisecondsAgo(batch, 2.0); // Age = 2ms = capped short linger
 
-        var result = InvokeShouldFlush(batch, now, lingerMs: 100);
+        bool result = InvokeShouldFlush(batch, now, lingerMs: 100);
         await Assert.That(result).IsTrue();
     }
 
@@ -273,7 +273,7 @@ public class ShouldFlushTests
         int currentBatchSize,
         bool expected)
     {
-        var result = RecordAccumulator.ShouldDeferPartialBatchSeal(
+        bool result = RecordAccumulator.ShouldDeferPartialBatchSeal(
             isMuted,
             serializeBatchesPerPartition,
             hasPipelineBatch,

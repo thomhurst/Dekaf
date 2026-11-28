@@ -10,22 +10,22 @@ public sealed class ConsumerBackgroundLoopStartTests
     [Test]
     public async Task StartAutoCommitAsync_ConcurrentCalls_InstallSingleLoop()
     {
-        await using var consumer = CreateConsumer();
-        var consumerType = typeof(KafkaConsumer<string, string>);
-        var startAutoCommit = consumerType.GetMethod(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
+        Type consumerType = typeof(KafkaConsumer<string, string>);
+        MethodInfo startAutoCommit = consumerType.GetMethod(
             "StartAutoCommitAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var taskField = consumerType.GetField(
+        FieldInfo taskField = consumerType.GetField(
             "_autoCommitTask",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var ctsField = consumerType.GetField(
+        FieldInfo ctsField = consumerType.GetField(
             "_autoCommitCts",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
 
         var seenTasks = new ConcurrentDictionary<Task, byte>();
         var seenCts = new ConcurrentDictionary<CancellationTokenSource, byte>();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var callers = Enumerable.Range(0, 128)
+        Task[] callers = Enumerable.Range(0, 128)
             .Select(_ => Task.Run(async () =>
             {
                 await start.Task.ConfigureAwait(false);
@@ -53,22 +53,22 @@ public sealed class ConsumerBackgroundLoopStartTests
     [Test]
     public async Task StartPrefetch_ConcurrentCalls_InstallSingleLoop()
     {
-        await using var consumer = CreateConsumer();
-        var consumerType = typeof(KafkaConsumer<string, string>);
-        var startPrefetch = consumerType.GetMethod(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
+        Type consumerType = typeof(KafkaConsumer<string, string>);
+        MethodInfo startPrefetch = consumerType.GetMethod(
             "StartPrefetch",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var taskField = consumerType.GetField(
+        FieldInfo taskField = consumerType.GetField(
             "_prefetchTask",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var ctsField = consumerType.GetField(
+        FieldInfo ctsField = consumerType.GetField(
             "_prefetchCts",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
 
         var seenTasks = new ConcurrentDictionary<Task, byte>();
         var seenCts = new ConcurrentDictionary<CancellationTokenSource, byte>();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var callers = Enumerable.Range(0, 128)
+        Task[] callers = Enumerable.Range(0, 128)
             .Select(_ => Task.Run(async () =>
             {
                 await start.Task.ConfigureAwait(false);
@@ -96,7 +96,7 @@ public sealed class ConsumerBackgroundLoopStartTests
     [Test]
     public async Task CloseAsync_SnapshotsLoopStartedAfterCloseFlag()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
 
         await VerifyTeardownSnapshotsLoopStartedAfterFlagAsync(
             consumer,
@@ -107,7 +107,7 @@ public sealed class ConsumerBackgroundLoopStartTests
     [Test]
     public async Task DisposeAsync_SnapshotsLoopStartedAfterDisposeFlag()
     {
-        var consumer = CreateConsumer();
+        KafkaConsumer<string, string> consumer = CreateConsumer();
 
         try
         {
@@ -127,12 +127,12 @@ public sealed class ConsumerBackgroundLoopStartTests
         Func<KafkaConsumer<string, string>, Task> teardown,
         string flagFieldName)
     {
-        var consumerType = typeof(KafkaConsumer<string, string>);
-        var flagField = consumerType.GetField(flagFieldName, BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var autoCommitLock = consumerType.GetField(
+        Type consumerType = typeof(KafkaConsumer<string, string>);
+        FieldInfo flagField = consumerType.GetField(flagFieldName, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        object autoCommitLock = consumerType.GetField(
             "_autoCommitStartLock",
             BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(consumer)!;
-        var prefetchLock = consumerType.GetField(
+        object prefetchLock = consumerType.GetField(
             "_prefetchStartLock",
             BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(consumer)!;
         var autoCommitLoop = new InstalledLoop(

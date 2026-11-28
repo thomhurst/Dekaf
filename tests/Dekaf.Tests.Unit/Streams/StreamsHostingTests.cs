@@ -25,8 +25,8 @@ public sealed class StreamsHostingTests
                 .ToTopic("payments-out", Serializers.String, Serializers.String),
             static streams => streams.WithBootstrapServers("localhost:9092").WithThreads(2));
 
-        await using var provider = services.BuildServiceProvider();
-        var applications = provider.GetServices<KafkaStreams>().ToArray();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        KafkaStreams[] applications = provider.GetServices<KafkaStreams>().ToArray();
         await Assert.That(applications.Length).IsEqualTo(2);
         await Assert.That(applications.All(static application => application.State == KafkaStreamsState.Created)).IsTrue();
         await Assert.That(provider.GetServices<IHostedService>().Count()).IsEqualTo(1);
@@ -37,7 +37,7 @@ public sealed class StreamsHostingTests
     {
         var builder = new StreamsBuilder("app");
         builder.Stream("in", Serializers.String, Serializers.String).ToTopic("out", Serializers.String, Serializers.String);
-        var topology = builder.Build();
+        Topology topology = builder.Build();
 
         await Assert.That(() => KafkaStreams.Create(topology).Build()).Throws<InvalidOperationException>();
         await Assert.That(() => KafkaStreams.Create(topology).WithThreads(0)).Throws<ArgumentOutOfRangeException>();
@@ -46,7 +46,7 @@ public sealed class StreamsHostingTests
         await Assert.That(() => KafkaStreams.Create(topology).WithPersistentState("state", null!)).Throws<ArgumentNullException>();
         await Assert.That(() => KafkaStreams.Create(null!)).Throws<ArgumentNullException>();
 
-        var streams = KafkaStreams.Create(topology)
+        KafkaStreams streams = KafkaStreams.Create(topology)
             .WithBootstrapServers("localhost:9092")
             .WithProcessingGuarantee(ProcessingGuarantee.AtLeastOnce)
             .WithInstanceId("instance-1")
@@ -58,7 +58,7 @@ public sealed class StreamsHostingTests
     public async Task HostedService_StopsTheOtherApplicationsAndReportsTheFailure()
     {
         var failure = new TaskCompletionSource();
-        var healthyStopped = false;
+        bool healthyStopped = false;
 
         async Task Healthy(CancellationToken stop)
         {
@@ -72,7 +72,7 @@ public sealed class StreamsHostingTests
             }
         }
 
-        var run = KafkaStreamsHostedService.RunAllAsync([Healthy, _ => failure.Task], CancellationToken.None);
+        Task run = KafkaStreamsHostedService.RunAllAsync([Healthy, _ => failure.Task], CancellationToken.None);
         await Assert.That(run.IsCompleted).IsFalse();
 
         failure.SetException(new StreamsException("failed"));
@@ -81,7 +81,7 @@ public sealed class StreamsHostingTests
 
         // A normal host shutdown stops everything without an error.
         using var shutdown = new CancellationTokenSource();
-        var stopping = KafkaStreamsHostedService.RunAllAsync([Healthy, Healthy], shutdown.Token);
+        Task stopping = KafkaStreamsHostedService.RunAllAsync([Healthy, Healthy], shutdown.Token);
         await shutdown.CancelAsync();
         await stopping;
     }

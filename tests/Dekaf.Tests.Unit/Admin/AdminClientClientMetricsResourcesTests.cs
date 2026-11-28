@@ -14,7 +14,7 @@ public sealed class AdminClientClientMetricsResourcesTests
     [Test]
     public async Task ListClientMetricsResourcesAsync_MapsResponseToResult()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(maxApiVersion: 1);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(maxApiVersion: 1);
 
         connection.SendAsync<ListClientMetricsResourcesRequest, ListClientMetricsResourcesResponse>(
                 Arg.Any<ListClientMetricsResourcesRequest>(),
@@ -30,7 +30,7 @@ public sealed class AdminClientClientMetricsResourcesTests
                 ]
             }));
 
-        var result = await admin.ListClientMetricsResourcesAsync();
+        IReadOnlyList<ClientMetricsResourceListing> result = await admin.ListClientMetricsResourcesAsync();
 
         await Assert.That(result.Select(static resource => resource.Name))
             .IsEquivalentTo(["prod", "analytics"]);
@@ -44,7 +44,7 @@ public sealed class AdminClientClientMetricsResourcesTests
     [Test]
     public async Task ListConfigResourcesAsync_MapsTypedResourcesAndFilters()
     {
-        var (admin, connection) = CreateAdminWithMockConnection(maxApiVersion: 1);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection(maxApiVersion: 1);
 
         connection.SendAsync<ListConfigResourcesRequest, ListConfigResourcesResponse>(
                 Arg.Any<ListConfigResourcesRequest>(),
@@ -60,7 +60,7 @@ public sealed class AdminClientClientMetricsResourcesTests
                 ]
             }));
 
-        var result = await admin.ListConfigResourcesAsync(new ListConfigResourcesOptions
+        IReadOnlyList<ConfigResourceListing> result = await admin.ListConfigResourcesAsync(new ListConfigResourcesOptions
         {
             ResourceTypes = [ConfigResourceType.Topic, ConfigResourceType.ClientMetrics]
         });
@@ -85,9 +85,9 @@ public sealed class AdminClientClientMetricsResourcesTests
     [Test]
     public async Task ListConfigResourcesAsync_V0Broker_ThrowsBrokerVersionException()
     {
-        var (admin, _) = CreateAdminWithMockConnection(maxApiVersion: 0);
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithMockConnection(maxApiVersion: 0);
 
-        var exception = await Assert.ThrowsAsync<BrokerVersionException>(async () =>
+        BrokerVersionException? exception = await Assert.ThrowsAsync<BrokerVersionException>(async () =>
             await admin.ListConfigResourcesAsync());
 
         await Assert.That(exception).IsNotNull();
@@ -96,7 +96,7 @@ public sealed class AdminClientClientMetricsResourcesTests
     [Test]
     public async Task ListClientMetricsResourcesAsync_TopLevelError_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
 
         connection.SendAsync<ListClientMetricsResourcesRequest, ListClientMetricsResourcesResponse>(
                 Arg.Any<ListClientMetricsResourcesRequest>(),
@@ -107,7 +107,7 @@ public sealed class AdminClientClientMetricsResourcesTests
                 ErrorCode = ErrorCode.ClusterAuthorizationFailed
             }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.ListClientMetricsResourcesAsync());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
@@ -122,7 +122,7 @@ public sealed class AdminClientClientMetricsResourcesTests
                 ? new ListClientMetricsResourcesResponse { ErrorCode = ErrorCode.None }
                 : throw new NotSupportedException()
         };
-        var (admin, _) = CreateAdminWithMockConnection(connection);
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithMockConnection(connection);
         var retirableConnection = (IRetirableKafkaConnection)connection;
 
         await admin.ListClientMetricsResourcesAsync();
@@ -135,7 +135,7 @@ public sealed class AdminClientClientMetricsResourcesTests
         IKafkaConnection? suppliedConnection = null,
         short maxApiVersion = 0)
     {
-        var connection = suppliedConnection ?? Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = suppliedConnection ?? Substitute.For<IKafkaConnection>();
         if (suppliedConnection is null)
         {
             connection.BrokerId.Returns(1);
@@ -144,7 +144,7 @@ public sealed class AdminClientClientMetricsResourcesTests
             connection.IsConnected.Returns(true);
         }
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())

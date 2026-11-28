@@ -9,7 +9,7 @@ public class HeaderRecordStructTests
     [Test]
     public async Task Constructor_ByteArray_SetsKeyAndValue()
     {
-        var value = "hello"u8.ToArray();
+        byte[] value = "hello"u8.ToArray();
         var header = new Header("key", value);
         await Assert.That(header.Key).IsEqualTo("key");
         await Assert.That(header.GetValueAsString()).IsEqualTo("hello");
@@ -26,7 +26,7 @@ public class HeaderRecordStructTests
     [Test]
     public async Task Constructor_ReadOnlyMemory_SetsValue()
     {
-        var data = "hello"u8.ToArray();
+        byte[] data = "hello"u8.ToArray();
         var memory = new ReadOnlyMemory<byte>(data);
         var header = new Header("key", memory);
         await Assert.That(header.Key).IsEqualTo("key");
@@ -58,9 +58,9 @@ public class HeaderRecordStructTests
     [Test]
     public async Task GetValueAsArray_NonNull_ReturnsBytes()
     {
-        var data = new byte[] { 1, 2, 3 };
+        byte[] data = new byte[] { 1, 2, 3 };
         var header = new Header("key", data);
-        var result = header.GetValueAsArray();
+        byte[]? result = header.GetValueAsArray();
         await Assert.That(result).IsNotNull();
         await Assert.That(result!).IsEquivalentTo(data);
     }
@@ -69,7 +69,7 @@ public class HeaderRecordStructTests
     public async Task GetValueAsArray_Null_ReturnsNull()
     {
         var header = new Header("key", (byte[]?)null);
-        var result = header.GetValueAsArray();
+        byte[]? result = header.GetValueAsArray();
         await Assert.That(result).IsNull();
     }
 
@@ -77,27 +77,27 @@ public class HeaderRecordStructTests
     public async Task GetValueAsString_NonNull_ReturnsUtf8String()
     {
         var header = new Header("key", "hello world"u8.ToArray());
-        var result = header.GetValueAsString();
+        string? result = header.GetValueAsString();
         await Assert.That(result).IsEqualTo("hello world");
     }
 
     [Test]
     public async Task GetValueAsString_ReadOnlyMemorySlice_ReturnsSlice()
     {
-        var bytes = "xxhello worldyy"u8.ToArray();
+        byte[] bytes = "xxhello worldyy"u8.ToArray();
         var header = new Header("key", bytes.AsMemory(2, 11));
-        var result = header.GetValueAsString();
+        string? result = header.GetValueAsString();
         await Assert.That(result).IsEqualTo("hello world");
     }
 
     [Test]
     public async Task GetValueAsString_MemoryManagerSlice_ReturnsSlice()
     {
-        var bytes = "xxhéllo 世界yy"u8.ToArray();
+        byte[] bytes = "xxhéllo 世界yy"u8.ToArray();
         using var manager = new NonArrayMemoryManager(bytes);
         var header = new Header("key", manager.Memory.Slice(2, bytes.Length - 4));
 
-        var result = header.GetValueAsString();
+        string? result = header.GetValueAsString();
 
         await Assert.That(result).IsEqualTo("héllo 世界");
     }
@@ -108,7 +108,7 @@ public class HeaderRecordStructTests
         using var manager = new NonArrayMemoryManager([]);
         var header = new Header("key", manager.Memory);
 
-        var result = header.GetValueAsString();
+        string? result = header.GetValueAsString();
 
         await Assert.That(result).IsEmpty();
     }
@@ -117,7 +117,7 @@ public class HeaderRecordStructTests
     public async Task GetValueAsString_Null_ReturnsNull()
     {
         var header = new Header("key", (byte[]?)null);
-        var result = header.GetValueAsString();
+        string? result = header.GetValueAsString();
         await Assert.That(result).IsNull();
     }
 
@@ -125,7 +125,7 @@ public class HeaderRecordStructTests
     public async Task ToString_WithValue_ReturnsKeyEqualsValue()
     {
         var header = new Header("key", "value"u8.ToArray());
-        var result = header.ToString();
+        string result = header.ToString();
         await Assert.That(result).IsEqualTo("key=value");
     }
 
@@ -133,14 +133,14 @@ public class HeaderRecordStructTests
     public async Task ToString_WithNullValue_ReturnsKeyEqualsNull()
     {
         var header = new Header("key", (byte[]?)null);
-        var result = header.ToString();
+        string result = header.ToString();
         await Assert.That(result).IsEqualTo("key=(null)");
     }
 
     [Test]
     public async Task Equality_SameKeyAndValue_AreEqual()
     {
-        var data = "value"u8.ToArray();
+        byte[] data = "value"u8.ToArray();
         var header1 = new Header("key", data);
         var header2 = new Header("key", data);
         await Assert.That(header1).IsEqualTo(header2);
@@ -149,7 +149,7 @@ public class HeaderRecordStructTests
     [Test]
     public async Task Equality_DifferentKey_AreNotEqual()
     {
-        var data = "value"u8.ToArray();
+        byte[] data = "value"u8.ToArray();
         var header1 = new Header("key1", data);
         var header2 = new Header("key2", data);
         await Assert.That(header1).IsNotEqualTo(header2);
@@ -158,8 +158,8 @@ public class HeaderRecordStructTests
     [Test]
     public async Task Write_LongUtf8Key_RoundTrips()
     {
-        var key = new string('x', 140) + "-é";
-        var parsed = RoundTrip(new Header(key, "value"u8.ToArray()));
+        string key = new string('x', 140) + "-é";
+        Header parsed = RoundTrip(new Header(key, "value"u8.ToArray()));
 
         await Assert.That(parsed.Key).IsEqualTo(key);
         await Assert.That(parsed.GetValueAsString()).IsEqualTo("value");
@@ -168,10 +168,10 @@ public class HeaderRecordStructTests
     [Test]
     public async Task Read_RepeatedKeyBytes_ReusesCachedString()
     {
-        var key = "trace-id-" + Guid.NewGuid().ToString("N");
+        string key = "trace-id-" + Guid.NewGuid().ToString("N");
 
-        var first = RoundTrip(new Header(key, "one"u8.ToArray()));
-        var second = RoundTrip(new Header(key, "two"u8.ToArray()));
+        Header first = RoundTrip(new Header(key, "one"u8.ToArray()));
+        Header second = RoundTrip(new Header(key, "two"u8.ToArray()));
 
         await Assert.That(second.Key).IsSameReferenceAs(first.Key);
     }

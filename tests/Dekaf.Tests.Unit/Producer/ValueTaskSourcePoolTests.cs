@@ -11,7 +11,7 @@ public class ValueTaskSourcePoolTests
     {
         var pool = new ValueTaskSourcePool<int>();
 
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         await Assert.That(source).IsNotNull();
     }
@@ -21,10 +21,10 @@ public class ValueTaskSourcePoolTests
     {
         var pool = new ValueTaskSourcePool<int>();
 
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         source.SetResult(42);
 
-        var result = await source.Task.ConfigureAwait(false);
+        int result = await source.Task.ConfigureAwait(false);
         await Assert.That(result).IsEqualTo(42);
     }
 
@@ -33,7 +33,7 @@ public class ValueTaskSourcePoolTests
     {
         var pool = new ValueTaskSourcePool<int>();
 
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         var expectedException = new InvalidOperationException("Test exception");
         source.SetException(expectedException);
 
@@ -46,12 +46,12 @@ public class ValueTaskSourcePoolTests
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 10);
 
         // Rent, complete, and await
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         source.SetResult(42);
         await source.Task.ConfigureAwait(false);
 
         // A second rent returns the same instance, proving the first source auto-returned.
-        var reused = pool.Rent();
+        PooledValueTaskSource<int> reused = pool.Rent();
         await Assert.That(reused).IsSameReferenceAs(source);
         reused.SetResult(43);
         await reused.Task.ConfigureAwait(false);
@@ -64,12 +64,12 @@ public class ValueTaskSourcePoolTests
         var results = new List<int>();
 
         // First use
-        var source1 = pool.Rent();
+        PooledValueTaskSource<int> source1 = pool.Rent();
         source1.SetResult(1);
         results.Add(await source1.Task.ConfigureAwait(false));
 
         // Second use - should get the same instance back from pool
-        var source2 = pool.Rent();
+        PooledValueTaskSource<int> source2 = pool.Rent();
         source2.SetResult(2);
         results.Add(await source2.Task.ConfigureAwait(false));
 
@@ -88,8 +88,8 @@ public class ValueTaskSourcePoolTests
 
         for (int i = 0; i < 10; i++)
         {
-            var source = pool.Rent();
-            var value = $"test-{i}";
+            PooledValueTaskSource<string> source = pool.Rent();
+            string value = $"test-{i}";
             source.SetResult(value);
             results.Add(await source.Task.ConfigureAwait(false));
         }
@@ -106,14 +106,14 @@ public class ValueTaskSourcePoolTests
     {
         var pool = new ValueTaskSourcePool<int>();
 
-        var source = pool.Rent();
-        var first = source.TrySetResult(42);
-        var second = source.TrySetResult(43);
+        PooledValueTaskSource<int> source = pool.Rent();
+        bool first = source.TrySetResult(42);
+        bool second = source.TrySetResult(43);
 
         await Assert.That(first).IsTrue();
         await Assert.That(second).IsFalse();
 
-        var result = await source.Task.ConfigureAwait(false);
+        int result = await source.Task.ConfigureAwait(false);
         await Assert.That(result).IsEqualTo(42);
     }
 
@@ -122,9 +122,9 @@ public class ValueTaskSourcePoolTests
     {
         var pool = new ValueTaskSourcePool<int>();
 
-        var source = pool.Rent();
-        var first = source.TrySetResult(42);
-        var second = source.TrySetException(new InvalidOperationException("Should fail"));
+        PooledValueTaskSource<int> source = pool.Rent();
+        bool first = source.TrySetResult(42);
+        bool second = source.TrySetException(new InvalidOperationException("Should fail"));
 
         await Assert.That(first).IsTrue();
         await Assert.That(second).IsFalse();
@@ -135,9 +135,9 @@ public class ValueTaskSourcePoolTests
     {
         var pool = new ValueTaskSourcePool<int>();
 
-        var source = pool.Rent();
-        var first = source.TrySetResult(42);
-        var second = source.TrySetCanceled(CancellationToken.None);
+        PooledValueTaskSource<int> source = pool.Rent();
+        bool first = source.TrySetResult(42);
+        bool second = source.TrySetCanceled(CancellationToken.None);
 
         await Assert.That(first).IsTrue();
         await Assert.That(second).IsFalse();
@@ -148,15 +148,15 @@ public class ValueTaskSourcePoolTests
     {
         var pool = new ValueTaskSourcePool<int>();
         var tasks = new List<Task>();
-        var completedCount = 0;
+        int completedCount = 0;
 
         // Simulate concurrent rent/return operations
         for (int i = 0; i < 100; i++)
         {
-            var localI = i;
+            int localI = i;
             var task = Task.Run(async () =>
             {
-                var source = pool.Rent();
+                PooledValueTaskSource<int> source = pool.Rent();
                 source.SetResult(localI);
                 await source.Task.ConfigureAwait(false);
                 Interlocked.Increment(ref completedCount);
@@ -183,7 +183,7 @@ public class ValueTaskSourcePoolTests
         }
 
         // Complete and await all - they will try to return to pool
-        foreach (var source in sources)
+        foreach (PooledValueTaskSource<int> source in sources)
         {
             source.SetResult(1);
             await source.Task.ConfigureAwait(false);
@@ -193,10 +193,10 @@ public class ValueTaskSourcePoolTests
             sources,
             ReferenceEqualityComparer.Instance);
         var secondRent = new List<PooledValueTaskSource<int>>(sources.Count);
-        var reusedCount = 0;
-        for (var i = 0; i < sources.Count; i++)
+        int reusedCount = 0;
+        for (int i = 0; i < sources.Count; i++)
         {
-            var rented = pool.Rent();
+            PooledValueTaskSource<int> rented = pool.Rent();
             secondRent.Add(rented);
             if (originalSources.Contains(rented))
             {
@@ -205,7 +205,7 @@ public class ValueTaskSourcePoolTests
         }
 
         await Assert.That(reusedCount).IsEqualTo(maxSize);
-        foreach (var source in secondRent)
+        foreach (PooledValueTaskSource<int> source in secondRent)
         {
             source.SetResult(2);
             await source.Task.ConfigureAwait(false);
@@ -223,7 +223,7 @@ public class ValueTaskSourcePoolTests
     [Test]
     public async Task FallbackMaxPoolSize_Is4096()
     {
-        var fallbackSize = ValueTaskSourcePool.FallbackMaxPoolSize;
+        int fallbackSize = ValueTaskSourcePool.FallbackMaxPoolSize;
         await Assert.That(fallbackSize).IsEqualTo(4096);
     }
 
@@ -231,11 +231,11 @@ public class ValueTaskSourcePoolTests
     public async Task CalculatePoolSize_ScalesWithBufferMemoryAndBatchSize()
     {
         // 64 MB buffer / 1 MB batch = 64 batches * 1024 msgs/batch = 65536, clamped to max
-        var poolSize = ValueTaskSourcePool.CalculatePoolSize(67108864UL, 1048576);
+        int poolSize = ValueTaskSourcePool.CalculatePoolSize(67108864UL, 1048576);
         await Assert.That(poolSize).IsEqualTo(ValueTaskSourcePool.MaxAutoPoolSize);
 
         // 2 MB buffer / 1 MB batch = 2 batches * 1024 msgs/batch = 2048
-        var poolSize2 = ValueTaskSourcePool.CalculatePoolSize(2097152UL, 1048576);
+        int poolSize2 = ValueTaskSourcePool.CalculatePoolSize(2097152UL, 1048576);
         await Assert.That(poolSize2).IsEqualTo(2048);
     }
 
@@ -243,7 +243,7 @@ public class ValueTaskSourcePoolTests
     public async Task CalculatePoolSize_ClampsToMinimum()
     {
         // 256 KB buffer / 1 MB batch = 0 batches * 1024 = 0, should clamp to MinAutoPoolSize
-        var poolSize = ValueTaskSourcePool.CalculatePoolSize(262144UL, 1048576);
+        int poolSize = ValueTaskSourcePool.CalculatePoolSize(262144UL, 1048576);
         await Assert.That(poolSize).IsEqualTo(ValueTaskSourcePool.MinAutoPoolSize);
     }
 
@@ -251,14 +251,14 @@ public class ValueTaskSourcePoolTests
     public async Task CalculatePoolSize_ClampsToMaximum()
     {
         // 100 GB buffer / 16 KB batch = ~6.5M batches, should clamp to MaxAutoPoolSize
-        var poolSize = ValueTaskSourcePool.CalculatePoolSize(107374182400UL, 16384);
+        int poolSize = ValueTaskSourcePool.CalculatePoolSize(107374182400UL, 16384);
         await Assert.That(poolSize).IsEqualTo(ValueTaskSourcePool.MaxAutoPoolSize);
     }
 
     [Test]
     public async Task CalculatePoolSize_ThrowsForZeroBatchSize()
     {
-        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+        ArgumentOutOfRangeException exception = Assert.Throws<ArgumentOutOfRangeException>(
             () => ValueTaskSourcePool.CalculatePoolSize(1073741824UL, 0));
 
         await Assert.That(exception).IsNotNull();
@@ -267,7 +267,7 @@ public class ValueTaskSourcePoolTests
     [Test]
     public async Task CalculatePoolSize_ThrowsForNegativeBatchSize()
     {
-        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+        ArgumentOutOfRangeException exception = Assert.Throws<ArgumentOutOfRangeException>(
             () => ValueTaskSourcePool.CalculatePoolSize(1073741824UL, -1));
 
         await Assert.That(exception).IsNotNull();
@@ -277,7 +277,7 @@ public class ValueTaskSourcePoolTests
     public async Task CalculatePoolSize_SingleBatchBuffer_Returns1024()
     {
         // 1 MB buffer / 1 MB batch = 1 batch * 1024 msgs = 1024 (above MinAutoPoolSize, no clamping)
-        var poolSize = ValueTaskSourcePool.CalculatePoolSize(1048576UL, 1048576);
+        int poolSize = ValueTaskSourcePool.CalculatePoolSize(1048576UL, 1048576);
         await Assert.That(poolSize).IsEqualTo(1024);
     }
 
@@ -287,7 +287,7 @@ public class ValueTaskSourcePoolTests
         var pool = new ValueTaskSourcePool<int>();
         await pool.DisposeAsync().ConfigureAwait(false);
 
-        var exception = Assert.Throws<ObjectDisposedException>(() => pool.Rent());
+        ObjectDisposedException exception = Assert.Throws<ObjectDisposedException>(() => pool.Rent());
 
         await Assert.That(exception).IsNotNull();
     }
@@ -298,7 +298,7 @@ public class ValueTaskSourcePoolTests
         var pool = new ValueTaskSourcePool<int>();
 
         // Add items to pool
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         source.SetResult(42);
         await source.Task.ConfigureAwait(false);
 
@@ -310,12 +310,12 @@ public class ValueTaskSourcePoolTests
     [Test]
     public async Task Constructor_ThrowsForInvalidMaxSize()
     {
-        var exception1 = Assert.Throws<ArgumentOutOfRangeException>(
+        ArgumentOutOfRangeException exception1 = Assert.Throws<ArgumentOutOfRangeException>(
             () => _ = new ValueTaskSourcePool<int>(maxPoolSize: 0));
 
         await Assert.That(exception1).IsNotNull();
 
-        var exception2 = Assert.Throws<ArgumentOutOfRangeException>(
+        ArgumentOutOfRangeException exception2 = Assert.Throws<ArgumentOutOfRangeException>(
             () => _ = new ValueTaskSourcePool<int>(maxPoolSize: -1));
 
         await Assert.That(exception2).IsNotNull();
@@ -325,7 +325,7 @@ public class ValueTaskSourcePoolTests
     public async Task Return_AfterDispose_IsSilent()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         // Dispose the pool
         await pool.DisposeAsync().ConfigureAwait(false);
@@ -340,7 +340,7 @@ public class ValueTaskSourcePoolTests
     {
         // Stress test with many concurrent operations
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 50);
-        var completedCount = 0;
+        int completedCount = 0;
         const int operationCount = 1000;
         const int threadCount = 20;
 
@@ -351,7 +351,7 @@ public class ValueTaskSourcePoolTests
             {
                 for (int i = 0; i < operationCount / threadCount; i++)
                 {
-                    var source = pool.Rent();
+                    PooledValueTaskSource<int> source = pool.Rent();
                     source.SetResult(i);
                     await source.Task.ConfigureAwait(false);
                     Interlocked.Increment(ref completedCount);
@@ -369,11 +369,11 @@ public class ValueTaskSourcePoolTests
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
         PooledValueTaskSource<int>? firstSource = null;
-        var reuseCount = 0;
+        int reuseCount = 0;
 
         for (int i = 0; i < 10; i++)
         {
-            var source = pool.Rent();
+            PooledValueTaskSource<int> source = pool.Rent();
 
             if (firstSource == null)
             {
@@ -439,7 +439,7 @@ public class ValueTaskSourcePoolTests
         AppContext.SetSwitch(ValueTaskSourcePool.TrackRetainedCountSwitchName, true);
         try
         {
-            var count = await RunDiagnosticsScenarioInIsolatedContextAsync().ConfigureAwait(false);
+            int count = await RunDiagnosticsScenarioInIsolatedContextAsync().ConfigureAwait(false);
             await Assert.That(count).IsEqualTo(1);
         }
         finally
@@ -458,7 +458,7 @@ public class ValueTaskSourcePoolTests
         var tasks = new List<Task>();
 
         // Concurrent workers exercise the shared storage.
-        for (var t = 0; t < workerCount; t++)
+        for (int t = 0; t < workerCount; t++)
         {
             tasks.Add(Task.Run(async () =>
             {
@@ -466,9 +466,9 @@ public class ValueTaskSourcePoolTests
 
                 for (int i = 0; i < 100; i++)
                 {
-                    var source = pool.Rent();
+                    PooledValueTaskSource<int> source = pool.Rent();
                     source.SetResult(i);
-                    var result = await source.Task.ConfigureAwait(false);
+                    int result = await source.Task.ConfigureAwait(false);
                     await Assert.That(result).IsEqualTo(i);
                 }
             }));
@@ -477,23 +477,23 @@ public class ValueTaskSourcePoolTests
         await Task.WhenAll(tasks).ConfigureAwait(false);
 
         // Pool remains usable after concurrent rent/return operations.
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         source.SetResult(42);
         await Assert.That(await source.Task.ConfigureAwait(false)).IsEqualTo(42);
     }
 
     private static async Task<int> RunDiagnosticsScenarioInIsolatedContextAsync()
     {
-        var assemblyPath = typeof(ValueTaskSourcePool).Assembly.Location;
+        string assemblyPath = typeof(ValueTaskSourcePool).Assembly.Location;
         var loadContext = new IsolatedLoadContext(assemblyPath);
         try
         {
-            var assembly = loadContext.LoadFromAssemblyPath(assemblyPath);
-            var openPoolType = assembly.GetType("Dekaf.Producer.ValueTaskSourcePool`1", throwOnError: true)!;
-            var poolType = openPoolType.MakeGenericType(typeof(int));
-            var pool = Activator.CreateInstance(poolType, 10)!;
-            var source = poolType.GetMethod(nameof(ValueTaskSourcePool<int>.Rent))!.Invoke(pool, null)!;
-            var sourceType = source.GetType();
+            Assembly assembly = loadContext.LoadFromAssemblyPath(assemblyPath);
+            Type openPoolType = assembly.GetType("Dekaf.Producer.ValueTaskSourcePool`1", throwOnError: true)!;
+            Type poolType = openPoolType.MakeGenericType(typeof(int));
+            object pool = Activator.CreateInstance(poolType, 10)!;
+            object source = poolType.GetMethod(nameof(ValueTaskSourcePool<int>.Rent))!.Invoke(pool, null)!;
+            Type sourceType = source.GetType();
 
             sourceType.GetMethod(nameof(PooledValueTaskSource<int>.SetResult))!.Invoke(source, [42]);
             var task = (ValueTask<int>)sourceType
@@ -501,7 +501,7 @@ public class ValueTaskSourcePoolTests
                 .GetValue(source)!;
             await task.ConfigureAwait(false);
 
-            var count = (int)poolType
+            int count = (int)poolType
                 .GetProperty(nameof(ValueTaskSourcePool<int>.ApproximateCount))!
                 .GetValue(pool)!;
             var disposeTask = (ValueTask)poolType
@@ -522,7 +522,7 @@ public class ValueTaskSourcePoolTests
 
         protected override Assembly? Load(AssemblyName assemblyName)
         {
-            var path = _resolver.ResolveAssemblyToPath(assemblyName);
+            string? path = _resolver.ResolveAssemblyToPath(assemblyName);
             return path is null ? null : LoadFromAssemblyPath(path);
         }
     }

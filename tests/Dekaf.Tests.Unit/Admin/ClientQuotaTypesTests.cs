@@ -7,10 +7,10 @@ public sealed class ClientQuotaTypesTests
     [Test]
     public async Task ClientQuotaEntityType_HasCorrectValues()
     {
-        var unknown = (int)ClientQuotaEntityType.Unknown;
-        var user = (int)ClientQuotaEntityType.User;
-        var clientId = (int)ClientQuotaEntityType.ClientId;
-        var ip = (int)ClientQuotaEntityType.Ip;
+        int unknown = (int)ClientQuotaEntityType.Unknown;
+        int user = (int)ClientQuotaEntityType.User;
+        int clientId = (int)ClientQuotaEntityType.ClientId;
+        int ip = (int)ClientQuotaEntityType.Ip;
 
         await Assert.That(unknown).IsEqualTo(0);
         await Assert.That(user).IsEqualTo(1);
@@ -21,9 +21,9 @@ public sealed class ClientQuotaTypesTests
     [Test]
     public async Task ClientQuotaMatchType_HasCorrectValues()
     {
-        var exact = (sbyte)ClientQuotaMatchType.Exact;
-        var defaultMatch = (sbyte)ClientQuotaMatchType.Default;
-        var anySpecified = (sbyte)ClientQuotaMatchType.AnySpecified;
+        sbyte exact = (sbyte)ClientQuotaMatchType.Exact;
+        sbyte defaultMatch = (sbyte)ClientQuotaMatchType.Default;
+        sbyte anySpecified = (sbyte)ClientQuotaMatchType.AnySpecified;
 
         await Assert.That(exact).IsEqualTo((sbyte)0);
         await Assert.That(defaultMatch).IsEqualTo((sbyte)1);
@@ -98,11 +98,11 @@ public sealed class ClientQuotaTypesTests
         _ = first.Equals(different);
         _ = first.GetHashCode();
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        var equal = first.Equals(second);
-        var unequal = first.Equals(different);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        bool equal = first.Equals(second);
+        bool unequal = first.Equals(different);
         _ = first.GetHashCode();
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(equal).IsTrue();
         await Assert.That(unequal).IsFalse();

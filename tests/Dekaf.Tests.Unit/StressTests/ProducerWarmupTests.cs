@@ -10,11 +10,11 @@ public sealed class ProducerWarmupTests
     [Test]
     public async Task Warmup_DeliveryErrorsFailCycleAndDoNotLeakIntoMeasurement()
     {
-        var topic = "warmup-errors-" + Guid.NewGuid().ToString("N");
+        string topic = "warmup-errors-" + Guid.NewGuid().ToString("N");
         var tags = new TagList { { DekafDiagnostics.MessagingDestinationName, topic } };
         var measurement = new ThroughputTracker();
         ThroughputTracker? warmup = null;
-        var cycles = 0;
+        int cycles = 0;
 
         await Assert.That(async () => await ProducerWarmup.RunAsync(60, (duration, throughput, _) =>
         {
@@ -41,8 +41,8 @@ public sealed class ProducerWarmupTests
     [Test]
     public async Task Warmup_AccumulatesCyclesAndMessagesWithoutCountingDrainTimeAsWorkload()
     {
-        var runs = 0;
-        var snapshot = await ProducerWarmup.RunAsync(60, RunAsync, CancellationToken.None);
+        int runs = 0;
+        ProducerWarmupSnapshot snapshot = await ProducerWarmup.RunAsync(60, RunAsync, CancellationToken.None);
         await Assert.That(snapshot.WorkloadSeconds).IsEqualTo(60);
         await Assert.That(snapshot.ElapsedSeconds).IsEqualTo(660);
         await Assert.That(snapshot.CompletedMessages).IsEqualTo(60);
@@ -68,7 +68,7 @@ public sealed class ProducerWarmupTests
     [Test]
     public async Task Warmup_RejectsShortOrFailedCycle()
     {
-        foreach (var cycle in new[] { Cycle(1), Cycle(10, errors: 1) })
+        foreach (ProducerWorkloadResult cycle in new[] { Cycle(1), Cycle(10, errors: 1) })
         {
             await Assert.That(async () => await ProducerWarmup.RunAsync(60,
                 (_, _, _) => Task.FromResult(cycle), CancellationToken.None)).Throws<InvalidOperationException>();
@@ -79,7 +79,7 @@ public sealed class ProducerWarmupTests
     public async Task Warmup_CancellationDoesNotStartAnotherCycle()
     {
         using var cancellation = new CancellationTokenSource();
-        var runs = 0;
+        int runs = 0;
         await Assert.That(async () => await ProducerWarmup.RunAsync(60,
             (duration, _, _) =>
             {
@@ -97,7 +97,7 @@ public sealed class ProducerWarmupTests
         var latency = new LatencyTracker();
         latency.BeginDeliverySample();
         latency.BeginDeliverySample();
-        var drained = latency.WaitForDeliverySamplesAsync();
+        Task drained = latency.WaitForDeliverySamplesAsync();
         latency.CompleteDeliverySample();
         await Assert.That(drained.IsCompleted).IsFalse();
         latency.CompleteDeliverySample();

@@ -44,7 +44,7 @@ public sealed class TransactionResponseArrayBoundsTests
         writer.WriteUnsignedVarInt(0);
         writer.WriteUnsignedVarInt(HostilePayloadLength + 1);
         WriteHostileCompactArray(ref writer);
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), splitAt: 11);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), splitAt: 11);
 
         await AssertMinimumSizeRejected(() => ReadFetchResponse(sequence));
     }
@@ -271,7 +271,7 @@ public sealed class TransactionResponseArrayBoundsTests
 
     private static async Task AssertMinimumSizeRejected(Action read)
     {
-        var exception = Assert.Throws<MalformedProtocolDataException>(read);
+        MalformedProtocolDataException exception = Assert.Throws<MalformedProtocolDataException>(read);
         await Assert.That(exception.Message)
             .IsEqualTo(
                 $"Invalid protocol data: claimed length {HostileElementCount} exceeds remaining data {HostilePayloadLength}");
@@ -279,7 +279,7 @@ public sealed class TransactionResponseArrayBoundsTests
 
     private static async Task AssertMaximumRejected(Action read, int count, int maxCount)
     {
-        var exception = Assert.Throws<MalformedProtocolDataException>(read);
+        MalformedProtocolDataException exception = Assert.Throws<MalformedProtocolDataException>(read);
         await Assert.That(exception.Message)
             .IsEqualTo($"Invalid protocol data: claimed element count {count} exceeds maximum {maxCount}");
     }

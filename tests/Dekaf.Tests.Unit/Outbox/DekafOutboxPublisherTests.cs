@@ -38,10 +38,10 @@ public class DekafOutboxPublisherTests
     [Test]
     public async Task Publish_EmptyBatch_ReturnsZeroWithoutProducing()
     {
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
 
-        var result = await publisher.PublishAsync([], HeaderName);
+        OutboxPublishResult result = await publisher.PublishAsync([], HeaderName);
 
         await Assert.That(result.AckedCount).IsEqualTo(0);
         await Assert.That(result.FirstError).IsNull();
@@ -53,7 +53,7 @@ public class DekafOutboxPublisherTests
     public async Task Publish_StampsMessageIdHeaderAndPreservesExistingHeaders()
     {
         var captured = new List<ProducerMessage<byte[]?, byte[]?>>();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
@@ -62,26 +62,26 @@ public class DekafOutboxPublisherTests
             });
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
 
-        var existingHeaders = OutboxHeaderCodec.Encode(new Headers().Add("trace", "abc"));
-        var row = Row(1, existingHeaders);
-        var result = await publisher.PublishAsync([row], HeaderName);
+        byte[]? existingHeaders = OutboxHeaderCodec.Encode(new Headers().Add("trace", "abc"));
+        OutboxMessage row = Row(1, existingHeaders);
+        OutboxPublishResult result = await publisher.PublishAsync([row], HeaderName);
 
         await Assert.That(result.AckedCount).IsEqualTo(1);
         await Assert.That(result.FirstError).IsNull();
         await Assert.That(captured.Count).IsEqualTo(1);
 
-        var message = captured[0];
+        ProducerMessage<byte[]?, byte[]?> message = captured[0];
         await Assert.That(message.Topic).IsEqualTo("topic");
         await Assert.That(message.Key).IsEquivalentTo(row.Key!);
         await Assert.That(message.Value).IsEquivalentTo(row.Value!);
         // Publish time, not enqueue time: an old CreateTime can land past topic retention.
         await Assert.That(message.Timestamp).IsNull();
 
-        var headers = message.Headers!;
+        Headers headers = message.Headers!;
         await Assert.That(headers.Count).IsEqualTo(2);
         await Assert.That(headers[0].Key).IsEqualTo("trace");
         await Assert.That(headers[1].Key).IsEqualTo(HeaderName);
-        var stampedId = System.Text.Encoding.UTF8.GetString(headers[1].Value.Span);
+        string stampedId = System.Text.Encoding.UTF8.GetString(headers[1].Value.Span);
         await Assert.That(stampedId).IsEqualTo(row.MessageId.ToString("D"));
     }
 
@@ -89,7 +89,7 @@ public class DekafOutboxPublisherTests
     public async Task Publish_FirstRecordFails_AcksNothingEvenWhenLaterRecordsSucceed()
     {
         var failure = new InvalidOperationException("broker rejected");
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(
                 _ => ValueTask.FromException<RecordMetadata>(failure),
@@ -97,7 +97,7 @@ public class DekafOutboxPublisherTests
                 _ => new ValueTask<RecordMetadata>(Metadata));
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
 
-        var result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName);
+        OutboxPublishResult result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName);
 
         await Assert.That(result.AckedCount).IsEqualTo(0);
         await Assert.That(result.FirstError).IsEqualTo(failure);
@@ -107,7 +107,7 @@ public class DekafOutboxPublisherTests
     public async Task Publish_MiddleRecordFails_AcksOnlyContiguousPrefix()
     {
         var failure = new InvalidOperationException("broker rejected");
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(
                 _ => new ValueTask<RecordMetadata>(Metadata),
@@ -115,7 +115,7 @@ public class DekafOutboxPublisherTests
                 _ => new ValueTask<RecordMetadata>(Metadata));
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
 
-        var result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName);
+        OutboxPublishResult result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName);
 
         await Assert.That(result.AckedCount).IsEqualTo(1);
         await Assert.That(result.FirstError).IsEqualTo(failure);
@@ -125,7 +125,7 @@ public class DekafOutboxPublisherTests
     public async Task Publish_CallerSuppliedReservedHeader_IsReplacedByStampedId()
     {
         var captured = new List<ProducerMessage<byte[]?, byte[]?>>();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
@@ -136,13 +136,13 @@ public class DekafOutboxPublisherTests
 
         // A colliding caller header must not shadow the stamped id: consumers read the
         // first header with this name for dedup.
-        var collidingHeaders = OutboxHeaderCodec.Encode(new Headers()
+        byte[]? collidingHeaders = OutboxHeaderCodec.Encode(new Headers()
             .Add(HeaderName, "spoofed")
             .Add("trace", "abc"));
-        var row = Row(1, collidingHeaders);
+        OutboxMessage row = Row(1, collidingHeaders);
         await publisher.PublishAsync([row], HeaderName);
 
-        var headers = captured[0].Headers!;
+        Headers headers = captured[0].Headers!;
         var stamped = headers.GetAll(HeaderName).Select(h => h.GetValueAsString()).ToList();
 
         await Assert.That(stamped.Count).IsEqualTo(1);
@@ -154,7 +154,7 @@ public class DekafOutboxPublisherTests
     public async Task Publish_CancelledDuringShutdown_StopsPrefixWithoutRecordingError()
     {
         using var cts = new CancellationTokenSource();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(
                 _ => new ValueTask<RecordMetadata>(Metadata),
@@ -166,7 +166,7 @@ public class DekafOutboxPublisherTests
                 _ => new ValueTask<RecordMetadata>(Metadata));
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
 
-        var result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName, cts.Token);
+        OutboxPublishResult result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName, cts.Token);
 
         // Shutdown is not a broker failure (no misleading error), but the acked prefix must
         // still stop at the cancelled record so no later row is marked past it.
@@ -178,14 +178,14 @@ public class DekafOutboxPublisherTests
     public async Task Publish_SynchronousProduceThrow_StillAwaitsAlreadyStartedTasks()
     {
         var failure = new ObjectDisposedException("producer");
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(
                 _ => new ValueTask<RecordMetadata>(Metadata),
                 _ => throw failure);
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
 
-        var result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName);
+        OutboxPublishResult result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName);
 
         // The first record's ack still counts, the sync throw is surfaced, and no produce
         // was attempted past the failure.
@@ -198,16 +198,16 @@ public class DekafOutboxPublisherTests
     [Test]
     public async Task Publish_CorruptHeaderBlob_StillAwaitsAlreadyStartedTasks()
     {
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<RecordMetadata>(Metadata));
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
 
         // Row 2 carries an unreadable persisted header blob (unknown format version).
-        var corrupt = OutboxHeaderCodec.Encode(new Headers().Add("a", "b"))!;
+        byte[] corrupt = OutboxHeaderCodec.Encode(new Headers().Add("a", "b"))!;
         corrupt[0] = 99;
 
-        var result = await publisher.PublishAsync([Row(1), Row(2, corrupt), Row(3)], HeaderName);
+        OutboxPublishResult result = await publisher.PublishAsync([Row(1), Row(2, corrupt), Row(3)], HeaderName);
 
         await Assert.That(result.AckedCount).IsEqualTo(1);
         await Assert.That(result.FirstError).IsNotNull();
@@ -219,12 +219,12 @@ public class DekafOutboxPublisherTests
     [Test]
     public async Task Publish_AllSucceed_AcksEverything()
     {
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<RecordMetadata>(Metadata));
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
 
-        var result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName);
+        OutboxPublishResult result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName);
 
         await Assert.That(result.AckedCount).IsEqualTo(3);
         await Assert.That(result.FirstError).IsNull();

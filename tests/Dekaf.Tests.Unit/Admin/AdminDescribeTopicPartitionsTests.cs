@@ -22,7 +22,7 @@ public sealed class AdminDescribeTopicPartitionsTests
                 PartitionIndex = 6
             }));
 
-        var page = await context.Client.DescribeTopicPartitionsPageAsync(
+        DescribeTopicPartitionsPage page = await context.Client.DescribeTopicPartitionsPageAsync(
             ["topic-a"],
             new DescribeTopicPartitionsPageOptions
             {
@@ -34,7 +34,7 @@ public sealed class AdminDescribeTopicPartitionsTests
                 }
             });
 
-        var request = context.SingleRequest<DescribeTopicPartitionsRequest>();
+        DescribeTopicPartitionsRequest request = context.SingleRequest<DescribeTopicPartitionsRequest>();
         await Assert.That(request.ResponsePartitionLimit).IsEqualTo(1);
         await Assert.That(request.Cursor).IsNotNull();
         await Assert.That(request.Cursor!.TopicName).IsEqualTo("topic-a");
@@ -61,14 +61,14 @@ public sealed class AdminDescribeTopicPartitionsTests
             partitionIndex: 1,
             nextCursor: null));
 
-        var result = await context.Client.DescribeTopicPartitionsAsync(
+        IReadOnlyDictionary<string, TopicDescription> result = await context.Client.DescribeTopicPartitionsAsync(
             ["topic-a"],
             new DescribeTopicPartitionsOptions
             {
                 ResponsePartitionLimit = 1
             });
 
-        var requests = context.RequestsOfType<DescribeTopicPartitionsRequest>();
+        IReadOnlyList<DescribeTopicPartitionsRequest> requests = context.RequestsOfType<DescribeTopicPartitionsRequest>();
         await Assert.That(requests.Count).IsEqualTo(2);
         await Assert.That(requests[0].Cursor).IsNull();
         await Assert.That(requests[1].Cursor).IsNotNull();
@@ -181,9 +181,9 @@ public sealed class AdminDescribeTopicPartitionsTests
             NextCursor = null
         });
 
-        var page = await context.Client.DescribeTopicPartitionsPageAsync(["topic-a"]);
-        var topic = page.Topics["topic-a"];
-        var partition = topic.Partitions[0];
+        DescribeTopicPartitionsPage page = await context.Client.DescribeTopicPartitionsPageAsync(["topic-a"]);
+        TopicDescription topic = page.Topics["topic-a"];
+        PartitionInfo partition = topic.Partitions[0];
 
         await Assert.That(page.ThrottleTimeMs).IsEqualTo(3);
         await Assert.That(topic.IsInternal).IsTrue();
@@ -262,9 +262,9 @@ public sealed class AdminDescribeTopicPartitionsTests
                     Arg.Any<CancellationToken>())
                 .Returns(callInfo =>
                 {
-                    var request = callInfo.ArgAt<DescribeTopicPartitionsRequest>(0);
+                    DescribeTopicPartitionsRequest request = callInfo.ArgAt<DescribeTopicPartitionsRequest>(0);
                     _requests.Add(request);
-                    if (!_responses.TryDequeue(out var response))
+                    if (!_responses.TryDequeue(out DescribeTopicPartitionsResponse? response))
                     {
                         throw new InvalidOperationException($"No queued response for {nameof(DescribeTopicPartitionsRequest)}.");
                     }

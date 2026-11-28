@@ -12,7 +12,7 @@ public class OAuthBearerAuthenticatorTests
     [Test]
     public async Task MechanismName_ReturnsOAuthBearer()
     {
-        var token = CreateValidToken();
+        OAuthBearerToken token = CreateValidToken();
         var authenticator = new OAuthBearerAuthenticator(token);
 
         await Assert.That(authenticator.MechanismName).IsEqualTo("OAUTHBEARER");
@@ -29,14 +29,14 @@ public class OAuthBearerAuthenticatorTests
         };
         var authenticator = new OAuthBearerAuthenticator(token);
 
-        var response = authenticator.GetInitialResponse();
-        var responseStr = Encoding.UTF8.GetString(response);
+        byte[] response = authenticator.GetInitialResponse();
+        string responseStr = Encoding.UTF8.GetString(response);
 
         // Per RFC 7628 the initial client response is:
         //   gs2-header kvsep auth=Bearer <token> kvsep kvsep
         // i.e. the auth kvpair carries its own trailing kvsep and a final kvsep closes the list,
         // so the message ends with a double SOH.
-        var expected = $"n,,{Soh}auth=Bearer test-jwt-token{Soh}{Soh}";
+        string expected = $"n,,{Soh}auth=Bearer test-jwt-token{Soh}{Soh}";
         await Assert.That(responseStr).IsEqualTo(expected);
     }
 
@@ -56,8 +56,8 @@ public class OAuthBearerAuthenticatorTests
         };
         var authenticator = new OAuthBearerAuthenticator(token);
 
-        var response = authenticator.GetInitialResponse();
-        var responseStr = Encoding.UTF8.GetString(response);
+        byte[] response = authenticator.GetInitialResponse();
+        string responseStr = Encoding.UTF8.GetString(response);
 
         // Each kvpair (including extensions) is terminated by SOH, then a final SOH closes the list.
         await Assert.That(responseStr).Contains($"auth=Bearer test-jwt-token{Soh}");
@@ -69,7 +69,7 @@ public class OAuthBearerAuthenticatorTests
     [Test]
     public async Task GetInitialResponse_DoesNotCompleteUntilServerResponds()
     {
-        var token = CreateValidToken();
+        OAuthBearerToken token = CreateValidToken();
         var authenticator = new OAuthBearerAuthenticator(token);
 
         await Assert.That(authenticator.IsComplete).IsFalse();
@@ -104,11 +104,11 @@ public class OAuthBearerAuthenticatorTests
     [Test]
     public async Task EvaluateChallenge_WithEmptyChallenge_ReturnsNullAndCompletesAuthentication()
     {
-        var token = CreateValidToken();
+        OAuthBearerToken token = CreateValidToken();
         var authenticator = new OAuthBearerAuthenticator(token);
         _ = authenticator.GetInitialResponse();
 
-        var result = authenticator.EvaluateChallenge([]);
+        byte[]? result = authenticator.EvaluateChallenge([]);
 
         await Assert.That(result).IsNull();
         await Assert.That(authenticator.IsComplete).IsTrue();
@@ -121,11 +121,11 @@ public class OAuthBearerAuthenticatorTests
     [Arguments("\t \r\n")]
     public async Task EvaluateChallenge_WithJsonError_ThrowsAuthenticationException(string prefix)
     {
-        var token = CreateValidToken();
+        OAuthBearerToken token = CreateValidToken();
         var authenticator = new OAuthBearerAuthenticator(token);
         _ = authenticator.GetInitialResponse();
 
-        var errorChallenge = Encoding.UTF8.GetBytes(prefix + "{\"status\":\"invalid_token\",\"scope\":\"required_scope\"}");
+        byte[] errorChallenge = Encoding.UTF8.GetBytes(prefix + "{\"status\":\"invalid_token\",\"scope\":\"required_scope\"}");
 
         await Assert.That(() => authenticator.EvaluateChallenge(errorChallenge))
             .Throws<AuthenticationException>()
@@ -178,10 +178,10 @@ public class OAuthBearerAuthenticatorTests
     [Test]
     public async Task GetTokenAsync_WithStaticToken_ReturnsSameToken()
     {
-        var token = CreateValidToken();
+        OAuthBearerToken token = CreateValidToken();
         var authenticator = new OAuthBearerAuthenticator(token);
 
-        var result = await authenticator.GetTokenAsync();
+        OAuthBearerToken result = await authenticator.GetTokenAsync();
 
         await Assert.That(ReferenceEquals(result, token)).IsTrue();
     }
@@ -189,15 +189,15 @@ public class OAuthBearerAuthenticatorTests
     [Test]
     public async Task GetTokenAsync_WithTokenProvider_InvokesProvider()
     {
-        var token = CreateValidToken();
-        var providerCalled = false;
+        OAuthBearerToken token = CreateValidToken();
+        bool providerCalled = false;
         var authenticator = new OAuthBearerAuthenticator(ct =>
         {
             providerCalled = true;
             return new ValueTask<OAuthBearerToken>(token);
         });
 
-        var result = await authenticator.GetTokenAsync();
+        OAuthBearerToken result = await authenticator.GetTokenAsync();
 
         await Assert.That(providerCalled).IsTrue();
         await Assert.That(ReferenceEquals(result, token)).IsTrue();
@@ -206,7 +206,7 @@ public class OAuthBearerAuthenticatorTests
     [Test]
     public async Task GetInitialResponse_WithTokenProvider_WithoutCallingGetTokenAsync_ThrowsInvalidOperationException()
     {
-        var token = CreateValidToken();
+        OAuthBearerToken token = CreateValidToken();
         var authenticator = new OAuthBearerAuthenticator(_ => new ValueTask<OAuthBearerToken>(token));
 
         await Assert.That(() => authenticator.GetInitialResponse())

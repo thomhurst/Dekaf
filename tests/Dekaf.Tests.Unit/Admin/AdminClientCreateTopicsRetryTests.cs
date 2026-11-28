@@ -19,9 +19,9 @@ public sealed class AdminClientCreateTopicsRetryTests
     [Test]
     public async Task CreateTopicsAsync_TopicAlreadyExistsOnRetry_TreatedAsSuccess()
     {
-        var (admin, connection, _) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection, MetadataManager _) = CreateAdminWithMockConnection();
 
-        var createCalls = 0;
+        int createCalls = 0;
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
                 Arg.Any<CreateTopicsRequest>(),
                 Arg.Any<short>(),
@@ -57,9 +57,9 @@ public sealed class AdminClientCreateTopicsRetryTests
     [Test]
     public async Task CreateTopicsAsync_ValidateOnly_TopicAlreadyExistsOnRetry_Throws()
     {
-        var (admin, connection, _) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection, MetadataManager _) = CreateAdminWithMockConnection();
 
-        var createCalls = 0;
+        int createCalls = 0;
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
                 Arg.Any<CreateTopicsRequest>(),
                 Arg.Any<short>(),
@@ -87,7 +87,7 @@ public sealed class AdminClientCreateTopicsRetryTests
 
         // Validate-only never mutates cluster state, so AlreadyExists on a retry is a
         // genuine conflict and must surface.
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.CreateTopicsAsync(
                 [new NewTopic { Name = TopicName, NumPartitions = 1 }],
                 new CreateTopicsOptions { ValidateOnly = true }));
@@ -98,8 +98,8 @@ public sealed class AdminClientCreateTopicsRetryTests
     [Test]
     public async Task CreateTopicsAsync_TopicAlreadyExistsAfterNonAmbiguousRetry_Throws()
     {
-        var (admin, connection, _) = CreateAdminWithMockConnection();
-        var createCalls = 0;
+        (AdminClient admin, IKafkaConnection connection, MetadataManager _) = CreateAdminWithMockConnection();
+        int createCalls = 0;
 
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
                 Arg.Any<CreateTopicsRequest>(),
@@ -119,7 +119,7 @@ public sealed class AdminClientCreateTopicsRetryTests
                 ]
             }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.CreateTopicsAsync([new NewTopic { Name = TopicName, NumPartitions = 1 }]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
@@ -129,7 +129,7 @@ public sealed class AdminClientCreateTopicsRetryTests
     [Test]
     public async Task CreateTopicsAsync_TopicAlreadyExistsOnFirstAttempt_Throws()
     {
-        var (admin, connection, _) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection, MetadataManager _) = CreateAdminWithMockConnection();
 
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
                 Arg.Any<CreateTopicsRequest>(),
@@ -148,7 +148,7 @@ public sealed class AdminClientCreateTopicsRetryTests
                 ]
             }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.CreateTopicsAsync([new NewTopic { Name = TopicName, NumPartitions = 1 }]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
@@ -159,11 +159,11 @@ public sealed class AdminClientCreateTopicsRetryTests
     [Arguments(true)]
     public async Task CreateTopicsAsync_NoController_RefreshesUntilControllerIsElected(bool detailed)
     {
-        var (admin, connection, metadata) = CreateAdminWithMockConnection();
-        await using var ownedAdmin = admin;
+        (AdminClient admin, IKafkaConnection connection, MetadataManager metadata) = CreateAdminWithMockConnection();
+        await using AdminClient ownedAdmin = admin;
         metadata.Metadata.Update(CreateMetadataResponse(controllerId: -1));
-        var refreshes = 0;
-        var refreshesWhenSent = 0;
+        int refreshes = 0;
+        int refreshesWhenSent = 0;
         connection.SendAsync<MetadataRequest, MetadataResponse>(
                 Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(CreateMetadataResponse(
@@ -181,7 +181,7 @@ public sealed class AdminClientCreateTopicsRetryTests
 
         if (detailed)
         {
-            var results = await admin.CreateTopicsDetailedAsync([new NewTopic { Name = TopicName, NumPartitions = 1 }]);
+            IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync([new NewTopic { Name = TopicName, NumPartitions = 1 }]);
             await Assert.That(results[TopicName].IsSuccess).IsTrue();
         }
         else
@@ -200,10 +200,10 @@ public sealed class AdminClientCreateTopicsRetryTests
     [Arguments(true)]
     public async Task CreateTopicsAsync_NoControllerUntilDeadline_ThrowsKafkaTimeoutWithoutSending(bool detailed)
     {
-        var (admin, connection, metadata) = CreateAdminWithMockConnection();
-        await using var ownedAdmin = admin;
+        (AdminClient admin, IKafkaConnection connection, MetadataManager metadata) = CreateAdminWithMockConnection();
+        await using AdminClient ownedAdmin = admin;
         metadata.Metadata.Update(CreateMetadataResponse(controllerId: -1));
-        var refreshes = 0;
+        int refreshes = 0;
         connection.SendAsync<MetadataRequest, MetadataResponse>(
                 Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ++refreshes < 5
@@ -213,7 +213,7 @@ public sealed class AdminClientCreateTopicsRetryTests
         KafkaTimeoutException? exception;
         if (detailed)
         {
-            var results = await admin.CreateTopicsDetailedAsync([new NewTopic { Name = TopicName, NumPartitions = 1 }],
+            IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync([new NewTopic { Name = TopicName, NumPartitions = 1 }],
                 new CreateTopicsOptions { TimeoutMs = 1000 });
             await Assert.That(results[TopicName].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
             exception = results[TopicName].Exception as KafkaTimeoutException;
@@ -239,8 +239,8 @@ public sealed class AdminClientCreateTopicsRetryTests
     [Test]
     public async Task CreateTopicsAsync_NoController_CallerCancellationStopsRecovery()
     {
-        var (admin, connection, metadata) = CreateAdminWithMockConnection();
-        await using var ownedAdmin = admin;
+        (AdminClient admin, IKafkaConnection connection, MetadataManager metadata) = CreateAdminWithMockConnection();
+        await using AdminClient ownedAdmin = admin;
         using var cancellation = new CancellationTokenSource();
         metadata.Metadata.Update(CreateMetadataResponse(controllerId: -1));
         var recoveryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -252,7 +252,7 @@ public sealed class AdminClientCreateTopicsRetryTests
                 return WaitForCancellationAsync(call.ArgAt<CancellationToken>(2));
             });
 
-        var pending = admin.CreateTopicsAsync([new NewTopic { Name = TopicName, NumPartitions = 1 }],
+        Task pending = admin.CreateTopicsAsync([new NewTopic { Name = TopicName, NumPartitions = 1 }],
             cancellationToken: cancellation.Token).AsTask();
         try
         {
@@ -263,7 +263,7 @@ public sealed class AdminClientCreateTopicsRetryTests
             cancellation.Cancel();
         }
 
-        var exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await pending);
+        OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await pending);
         await Assert.That(exception!.CancellationToken).IsEqualTo(cancellation.Token);
         await connection.DidNotReceive().SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
             Arg.Any<CreateTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
@@ -277,13 +277,13 @@ public sealed class AdminClientCreateTopicsRetryTests
 
     private static (AdminClient Admin, IKafkaConnection Connection, MetadataManager Metadata) CreateAdminWithMockConnection()
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())

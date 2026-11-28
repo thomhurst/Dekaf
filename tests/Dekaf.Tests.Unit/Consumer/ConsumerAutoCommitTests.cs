@@ -21,14 +21,14 @@ public class ConsumerAutoCommitTests
             Serializers.String,
             Serializers.String);
 
-        var consumerType = typeof(KafkaConsumer<string, string>);
-        var startAutoCommit = consumerType.GetMethod(
+        Type consumerType = typeof(KafkaConsumer<string, string>);
+        MethodInfo startAutoCommit = consumerType.GetMethod(
             "StartAutoCommitAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var taskField = consumerType.GetField(
+        FieldInfo taskField = consumerType.GetField(
             "_autoCommitTask",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var ctsField = consumerType.GetField(
+        FieldInfo ctsField = consumerType.GetField(
             "_autoCommitCts",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
 

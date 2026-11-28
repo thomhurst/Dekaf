@@ -19,7 +19,7 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task WrapAndUnwrap_UseRsaOaep256()
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         byte[]? plaintext = null;
         byte[]? ciphertext = null;
         client.WrapKeyAsync(
@@ -41,8 +41,8 @@ public class AzureKeyVaultKmsProviderTests
         var factory = new RecordingFactory(_ => client);
         var provider = new AzureKeyVaultKmsProvider(factory);
 
-        var encrypted = await provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, CreateKeyReference());
-        var decrypted = await provider.UnwrapKeyAsync(encrypted, CreateKeyReference());
+        byte[] encrypted = await provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, CreateKeyReference());
+        byte[] decrypted = await provider.UnwrapKeyAsync(encrypted, CreateKeyReference());
 
         await Assert.That(encrypted).IsEquivalentTo(new byte[] { 4, 5, 6 });
         await Assert.That(decrypted).IsEquivalentTo(new byte[] { 1, 2, 3 });
@@ -66,7 +66,7 @@ public class AzureKeyVaultKmsProviderTests
     [Arguments(AzureKeyVaultKmsProvider.ConfluentKeyUriPrefix, AzureKeyVaultKmsProvider.ConfluentType)]
     public async Task ProviderKeyPrefix_IsStripped(string prefix, string type)
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         client.WrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(CryptographyModelFactory.WrapResult(
                 keyId: VersionedKeyUri,
@@ -83,13 +83,13 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task SaveVersion_EmbedsVersionAndTargetsItDuringUnwrap()
     {
-        var versionlessClient = CreateClient(KeyUri);
+        CryptographyClient versionlessClient = CreateClient(KeyUri);
         versionlessClient.WrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(CryptographyModelFactory.WrapResult(
                 keyId: VersionedKeyUri,
                 key: [4, 5, 6],
                 algorithm: KeyWrapAlgorithm.RsaOaep256));
-        var versionedClient = CreateClient(VersionedKeyUri);
+        CryptographyClient versionedClient = CreateClient(VersionedKeyUri);
         versionedClient.UnwrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(CryptographyModelFactory.UnwrapResult(
                 keyId: VersionedKeyUri,
@@ -98,12 +98,12 @@ public class AzureKeyVaultKmsProviderTests
         var factory = new RecordingFactory(uri =>
             uri.AbsoluteUri == new Uri(VersionedKeyUri).AbsoluteUri ? versionedClient : versionlessClient);
         var provider = new AzureKeyVaultKmsProvider(factory);
-        var keyReference = CreateKeyReference(saveVersion: true);
+        SchemaRegistryKmsKeyReference keyReference = CreateKeyReference(saveVersion: true);
 
-        var encrypted = await provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, keyReference);
-        var decrypted = await provider.UnwrapKeyAsync(encrypted, keyReference);
+        byte[] encrypted = await provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, keyReference);
+        byte[] decrypted = await provider.UnwrapKeyAsync(encrypted, keyReference);
 
-        var expectedHeader = Encoding.ASCII.GetBytes($"azure:v1:{KeyVersion}:");
+        byte[] expectedHeader = Encoding.ASCII.GetBytes($"azure:v1:{KeyVersion}:");
         await Assert.That(encrypted.AsSpan(0, expectedHeader.Length).ToArray()).IsEquivalentTo(expectedHeader);
         await Assert.That(encrypted.AsSpan(expectedHeader.Length).ToArray()).IsEquivalentTo(new byte[] { 4, 5, 6 });
         await Assert.That(decrypted).IsEquivalentTo(new byte[] { 1, 2, 3 });
@@ -114,12 +114,12 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task WrongKey_IsReportedWithoutProviderResponse()
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         client.UnwrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<UnwrapResult>(new RequestFailedException(404, "wrong key: sensitive")));
         var provider = new AzureKeyVaultKmsProvider(new RecordingFactory(_ => client));
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.UnwrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).IsEqualTo("Azure Key Vault unwrap failed.");
@@ -129,13 +129,13 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task AuthorizationFailure_IsReportedWithoutProviderResponse()
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         var denied = new RequestFailedException(403, "authorization: sensitive");
         client.WrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<WrapResult>(denied));
         var provider = new AzureKeyVaultKmsProvider(new RecordingFactory(_ => client));
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).IsEqualTo("Azure Key Vault wrap failed.");
@@ -149,7 +149,7 @@ public class AzureKeyVaultKmsProviderTests
     [Arguments(true)]
     public async Task AzureSdkCancellation_WithoutCallerCancellation_IsSanitized(bool unwrap)
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         var cancellation = new OperationCanceledException("internal timeout: sensitive");
         client.WrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<WrapResult>(cancellation));
@@ -157,12 +157,12 @@ public class AzureKeyVaultKmsProviderTests
             .Returns(_ => Task.FromException<UnwrapResult>(cancellation));
         var factory = new RecordingFactory(_ => client);
         var provider = new AzureKeyVaultKmsProvider(factory);
-        var material = unwrap
+        byte[] material = unwrap
             ? Encoding.ASCII.GetBytes($"azure:v1:{KeyVersion}:wrapped")
             : new byte[] { 1 };
         SchemaRegistryKmsException? exception = null;
 
-        for (var pass = 0; pass < 2; pass++)
+        for (int pass = 0; pass < 2; pass++)
         {
             exception = unwrap
                 ? await Assert.ThrowsAsync<SchemaRegistryKmsException>(
@@ -189,11 +189,11 @@ public class AzureKeyVaultKmsProviderTests
             throw new OperationCanceledException(cancellation.Token);
         });
         var provider = new AzureKeyVaultKmsProvider(factory);
-        var material = unwrap
+        byte[] material = unwrap
             ? Encoding.ASCII.GetBytes($"azure:v1:{KeyVersion}:wrapped")
             : new byte[] { 1 };
 
-        var exception = unwrap
+        OperationCanceledException? exception = unwrap
             ? await Assert.ThrowsAsync<OperationCanceledException>(
                 () => provider.UnwrapKeyAsync(material, CreateKeyReference(), cancellation.Token).AsTask())
             : await Assert.ThrowsAsync<OperationCanceledException>(
@@ -206,12 +206,12 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task MalformedVersionHeader_IsRejectedBeforeAzureCall()
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         var factory = new RecordingFactory(_ => client);
         var provider = new AzureKeyVaultKmsProvider(factory);
-        var malformed = Encoding.ASCII.GetBytes("azure:v1:short");
+        byte[] malformed = Encoding.ASCII.GetBytes("azure:v1:short");
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.UnwrapKeyAsync(malformed, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).Contains("invalid version header");
@@ -222,12 +222,12 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task MalformedCiphertext_IsReportedWithoutProviderResponse()
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         client.UnwrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<UnwrapResult>(new RequestFailedException(400, "ciphertext: sensitive")));
         var provider = new AzureKeyVaultKmsProvider(new RecordingFactory(_ => client));
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.UnwrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).IsEqualTo("Azure Key Vault unwrap failed.");
@@ -237,18 +237,18 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task PermanentEmbeddedVersionFailures_AreNotRetained()
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         client.UnwrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<UnwrapResult>(new RequestFailedException(400, "invalid ciphertext")));
         var factory = new RecordingFactory(_ => client);
         var provider = new AzureKeyVaultKmsProvider(factory);
 
-        for (var pass = 0; pass < 2; pass++)
+        for (int pass = 0; pass < 2; pass++)
         {
-            for (var index = 0; index < 32; index++)
+            for (int index = 0; index < 32; index++)
             {
-                var version = index.ToString("x32");
-                var ciphertext = Encoding.ASCII.GetBytes($"azure:v1:{version}:wrapped");
+                string version = index.ToString("x32");
+                byte[] ciphertext = Encoding.ASCII.GetBytes($"azure:v1:{version}:wrapped");
 
                 await Assert.That(async () => await provider.UnwrapKeyAsync(ciphertext, CreateKeyReference()))
                     .Throws<SchemaRegistryKmsException>();
@@ -265,14 +265,14 @@ public class AzureKeyVaultKmsProviderTests
     [Arguments(503)]
     public async Task TransientEmbeddedVersionFailures_RetainClient(int status)
     {
-        var client = CreateClient(VersionedKeyUri);
+        CryptographyClient client = CreateClient(VersionedKeyUri);
         client.UnwrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<UnwrapResult>(new RequestFailedException(status, "transient")));
         var factory = new RecordingFactory(_ => client);
         var provider = new AzureKeyVaultKmsProvider(factory);
-        var ciphertext = Encoding.ASCII.GetBytes($"azure:v1:{KeyVersion}:wrapped");
+        byte[] ciphertext = Encoding.ASCII.GetBytes($"azure:v1:{KeyVersion}:wrapped");
 
-        for (var pass = 0; pass < 2; pass++)
+        for (int pass = 0; pass < 2; pass++)
         {
             await Assert.That(async () => await provider.UnwrapKeyAsync(ciphertext, CreateKeyReference()))
                 .Throws<SchemaRegistryKmsException>();
@@ -284,16 +284,16 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task TransientEmbeddedVersionFailures_KeepClientCacheBounded()
     {
-        var client = CreateClient(VersionedKeyUri);
+        CryptographyClient client = CreateClient(VersionedKeyUri);
         client.UnwrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<UnwrapResult>(new RequestFailedException(503, "Unavailable")));
         var factory = new RecordingFactory(_ => client);
         var provider = new AzureKeyVaultKmsProvider(factory);
 
-        for (var index = 0; index < 1_024; index++)
+        for (int index = 0; index < 1_024; index++)
         {
-            var version = index.ToString("x32");
-            var ciphertext = Encoding.ASCII.GetBytes($"azure:v1:{version}:wrapped");
+            string version = index.ToString("x32");
+            byte[] ciphertext = Encoding.ASCII.GetBytes($"azure:v1:{version}:wrapped");
             await Assert.That(async () => await provider.UnwrapKeyAsync(ciphertext, CreateKeyReference()))
                 .Throws<SchemaRegistryKmsException>();
         }
@@ -306,14 +306,14 @@ public class AzureKeyVaultKmsProviderTests
     public async Task SameVersionAcrossKeys_RetainsBothEmbeddedVersionClients()
     {
         const string otherKeyUri = "https://orders.vault.azure.net/keys/kek";
-        var client = CreateClient(VersionedKeyUri);
+        CryptographyClient client = CreateClient(VersionedKeyUri);
         client.UnwrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<UnwrapResult>(new RequestFailedException(503, "Unavailable")));
         var factory = new RecordingFactory(_ => client);
         var provider = new AzureKeyVaultKmsProvider(factory);
-        var ciphertext = Encoding.ASCII.GetBytes($"azure:v1:{KeyVersion}:wrapped");
+        byte[] ciphertext = Encoding.ASCII.GetBytes($"azure:v1:{KeyVersion}:wrapped");
 
-        for (var pass = 0; pass < 2; pass++)
+        for (int pass = 0; pass < 2; pass++)
         {
             await Assert.That(async () => await provider.UnwrapKeyAsync(ciphertext, CreateKeyReference()))
                 .Throws<SchemaRegistryKmsException>();
@@ -329,17 +329,17 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task CancelledEmbeddedVersion_RetainsClient()
     {
-        var client = CreateClient(VersionedKeyUri);
+        CryptographyClient client = CreateClient(VersionedKeyUri);
         client.UnwrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(call => WaitForUnwrapCancellationAsync(call.Arg<CancellationToken>()));
         var factory = new RecordingFactory(_ => client);
         var provider = new AzureKeyVaultKmsProvider(factory);
-        var ciphertext = Encoding.ASCII.GetBytes($"azure:v1:{KeyVersion}:wrapped");
+        byte[] ciphertext = Encoding.ASCII.GetBytes($"azure:v1:{KeyVersion}:wrapped");
 
-        for (var pass = 0; pass < 2; pass++)
+        for (int pass = 0; pass < 2; pass++)
         {
             using var cancellation = new CancellationTokenSource();
-            var operation = provider.UnwrapKeyAsync(ciphertext, CreateKeyReference(), cancellation.Token).AsTask();
+            Task<byte[]> operation = provider.UnwrapKeyAsync(ciphertext, CreateKeyReference(), cancellation.Token).AsTask();
 
             cancellation.Cancel();
 
@@ -352,12 +352,12 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task Cancellation_IsPropagatedToInFlightAzureCall()
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         client.WrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(call => WaitForCancellationAsync(call.Arg<CancellationToken>()));
         var provider = new AzureKeyVaultKmsProvider(new RecordingFactory(_ => client));
         using var cancellation = new CancellationTokenSource();
-        var operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(), cancellation.Token).AsTask();
+        Task<byte[]> operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(), cancellation.Token).AsTask();
 
         cancellation.Cancel();
 
@@ -369,7 +369,7 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task WrapKey_FactoryFailure_IsRetried()
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         client.WrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(CryptographyModelFactory.WrapResult(
                 keyId: VersionedKeyUri,
@@ -381,7 +381,7 @@ public class AzureKeyVaultKmsProviderTests
 
         await Assert.That(async () => await provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()))
             .Throws<InvalidOperationException>();
-        var encrypted = await provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference());
+        byte[] encrypted = await provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference());
 
         await Assert.That(encrypted).IsEquivalentTo(new byte[] { 4, 5, 6 });
         await Assert.That(factory.CreateCount).IsEqualTo(2);
@@ -390,7 +390,7 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task VersionlessUnwrap_FactoryFailure_IsRetried()
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         client.UnwrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(CryptographyModelFactory.UnwrapResult(
                 keyId: VersionedKeyUri,
@@ -402,7 +402,7 @@ public class AzureKeyVaultKmsProviderTests
 
         await Assert.That(async () => await provider.UnwrapKeyAsync(new byte[] { 4, 5, 6 }, CreateKeyReference()))
             .Throws<SchemaRegistryKmsException>();
-        var plaintext = await provider.UnwrapKeyAsync(new byte[] { 4, 5, 6 }, CreateKeyReference());
+        byte[] plaintext = await provider.UnwrapKeyAsync(new byte[] { 4, 5, 6 }, CreateKeyReference());
 
         await Assert.That(plaintext).IsEquivalentTo(new byte[] { 1, 2, 3 });
         await Assert.That(factory.CreateCount).IsEqualTo(2);
@@ -411,19 +411,19 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task SharedProvider_CreatesOneClientPerKey()
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         client.WrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(call => EchoAfterYieldAsync(call.Arg<byte[]>()));
         var factory = new RecordingFactory(_ => client);
         var provider = new AzureKeyVaultKmsProvider(factory);
 
-        var operations = Enumerable.Range(1, 32)
+        Task<byte[]>[] operations = Enumerable.Range(1, 32)
             .Select(value => provider.WrapKeyAsync(new byte[] { (byte)value }, CreateKeyReference()).AsTask())
             .ToArray();
-        var results = await Task.WhenAll(operations);
+        byte[][] results = await Task.WhenAll(operations);
 
         await Assert.That(factory.CreateCount).IsEqualTo(1);
-        for (var index = 0; index < results.Length; index++)
+        for (int index = 0; index < results.Length; index++)
         {
             await Assert.That(results[index]).IsEquivalentTo(new byte[] { (byte)(index + 1) });
         }
@@ -432,19 +432,19 @@ public class AzureKeyVaultKmsProviderTests
     [Test]
     public async Task SharedProvider_ConcurrentDistinctKeys_KeepsClientCacheBounded()
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         client.WrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(CryptographyModelFactory.WrapResult(
                 keyId: VersionedKeyUri,
                 key: [4, 5, 6],
                 algorithm: KeyWrapAlgorithm.RsaOaep256));
         var factory = new RecordingFactory(_ => client);
-        var maximumClientCount = 0;
+        int maximumClientCount = 0;
         var provider = new AzureKeyVaultKmsProvider(
             factory,
             AzureKeyVaultKmsProvider.DefaultType,
             count => maximumClientCount = Math.Max(maximumClientCount, count));
-        var operations = Enumerable.Range(0, 256)
+        Task<byte[]>[] operations = Enumerable.Range(0, 256)
             .Select(index => Task.Run(() => provider.WrapKeyAsync(
                 new byte[] { 1 },
                 CreateKeyReference($"https://vault{index}.vault.azure.net/keys/kek")).AsTask()))
@@ -467,7 +467,7 @@ public class AzureKeyVaultKmsProviderTests
     {
         var factory = new RecordingFactory(_ => CreateClient(KeyUri));
         var provider = new AzureKeyVaultKmsProvider(factory);
-        var reference = CreateKeyReference(keyUri);
+        SchemaRegistryKmsKeyReference reference = CreateKeyReference(keyUri);
 
         await Assert.That(async () => await provider.WrapKeyAsync(new byte[] { 1 }, reference))
             .Throws<SchemaRegistryKmsException>();
@@ -484,7 +484,7 @@ public class AzureKeyVaultKmsProviderTests
     [Arguments("https://payments.managedhsm.usgovcloudapi.net/keys/kek")]
     public async Task SupportedAzureVaultAuthority_IsAccepted(string keyUri)
     {
-        var client = CreateClient(KeyUri);
+        CryptographyClient client = CreateClient(KeyUri);
         client.WrapKeyAsync(Arg.Any<KeyWrapAlgorithm>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
             .Returns(CryptographyModelFactory.WrapResult(
                 keyId: VersionedKeyUri,
@@ -501,7 +501,7 @@ public class AzureKeyVaultKmsProviderTests
 
     private static CryptographyClient CreateClient(string keyUri)
     {
-        var credential = Substitute.For<TokenCredential>();
+        TokenCredential credential = Substitute.For<TokenCredential>();
         return Substitute.For<CryptographyClient>(new Uri(keyUri), credential);
     }
 

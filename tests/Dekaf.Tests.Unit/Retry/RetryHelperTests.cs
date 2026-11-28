@@ -15,7 +15,7 @@ public sealed class RetryHelperTests
     public async Task FailureClassification_PreservesBrokerAndRequestPolicies(
         string scenario, Func<Exception> createFailure, bool retryBroker, bool retryRequest)
     {
-        var failure = createFailure();
+        Exception failure = createFailure();
         await Assert.That(RetryHelper.IsRetriableBrokerFailure(failure)).IsEqualTo(retryBroker);
         await Assert.That(RetryHelper.IsRetriableRequestFailure(failure)).IsEqualTo(retryRequest);
     }
@@ -51,10 +51,10 @@ public sealed class RetryHelperTests
     [Test]
     public async Task MetadataRefreshUnavailable_RetriesOriginalOperation()
     {
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
 
-        var result = await RetryHelper.WithRetryAsync(
+        int result = await RetryHelper.WithRetryAsync(
             () => Interlocked.Increment(ref attempts) == 1
                 ? ValueTask.FromException<int>(CreateRequestTimeout())
                 : ValueTask.FromResult(42),
@@ -71,10 +71,10 @@ public sealed class RetryHelperTests
     [Test]
     public async Task MetadataRefreshUnavailable_PreservesFinalKafkaFailure()
     {
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await RetryHelper.WithRetryAsync<int>(
                 () =>
                 {
@@ -94,10 +94,10 @@ public sealed class RetryHelperTests
     [Test]
     public async Task TransportFailure_RetriesOriginalOperation()
     {
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
 
-        var result = await RetryHelper.WithRetryAsync(
+        int result = await RetryHelper.WithRetryAsync(
             () => Interlocked.Increment(ref attempts) == 1
                 ? ValueTask.FromException<int>(new IOException("connection reset"))
                 : ValueTask.FromResult(42),
@@ -114,10 +114,10 @@ public sealed class RetryHelperTests
     [Test]
     public async Task DnsResolutionFailure_RetriesOriginalOperation()
     {
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
 
-        var result = await RetryHelper.WithRetryAsync(
+        int result = await RetryHelper.WithRetryAsync(
             () => Interlocked.Increment(ref attempts) == 1
                 ? ValueTask.FromException<int>(new DnsResolutionException(
                     "broker",
@@ -153,11 +153,11 @@ public sealed class RetryHelperTests
     {
         // The operation's own token was cancelled while the retry loop's token stays live; the
         // transport cause it carries must not turn the cancellation into a retry.
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
-        var retries = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
+        int retries = 0;
 
-        var exception = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await RetryHelper.WithRetryAsync(
                 () =>
                 {
@@ -184,9 +184,9 @@ public sealed class RetryHelperTests
     [Test]
     public async Task CancellationDuringBackoff_StopsRetrying()
     {
-        await using var metadataManager = CreateUnavailableMetadataManager();
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
         using var cancellation = new CancellationTokenSource();
-        var attempts = 0;
+        int attempts = 0;
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await RetryHelper.WithRetryAsync(
@@ -214,10 +214,10 @@ public sealed class RetryHelperTests
     {
         // A killed broker stays in cluster metadata for seconds; the count-bounded mode burns its
         // three retries inside that window and surfaces the raw SocketException.
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
 
-        var result = await RetryHelper.WithRetryAsync(
+        int result = await RetryHelper.WithRetryAsync(
             () => Interlocked.Increment(ref attempts) <= 10
                 ? ValueTask.FromException<int>(new SocketException((int)SocketError.ConnectionRefused))
                 : ValueTask.FromResult(42),
@@ -235,8 +235,8 @@ public sealed class RetryHelperTests
     public async Task CountMode_TransportFailuresBeyondMaxRetries_StillSurfaceTheRawFailure()
     {
         // The count-bounded mode is unchanged: AdminClient retries are not idempotent.
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
 
         await Assert.ThrowsAsync<SocketException>(async () =>
             await RetryHelper.WithRetryAsync<int>(
@@ -256,10 +256,10 @@ public sealed class RetryHelperTests
     [Test]
     public async Task DeadlineMode_BudgetExhausted_ThrowsTypedTimeoutWithTheTransportCause()
     {
-        await using var metadataManager = CreateUnavailableMetadataManager();
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
         var failure = new SocketException((int)SocketError.ConnectionRefused);
 
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await RetryHelper.WithRetryAsync<int>(
                 () => ValueTask.FromException<int>(failure),
                 metadataManager,
@@ -278,11 +278,11 @@ public sealed class RetryHelperTests
     {
         // NETWORK_EXCEPTION is a transport failure reported as a Kafka error. Retried until the
         // budget, it must end as the API timeout like a socket failure, not escape as itself.
-        await using var metadataManager = CreateUnavailableMetadataManager();
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
         var failure = new KafkaException(
             ErrorCode.NetworkException, "Connection closed by the broker (EOF).", isRetriable: true);
 
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await RetryHelper.WithRetryAsync<int>(
                 () => ValueTask.FromException<int>(failure),
                 metadataManager,
@@ -298,12 +298,12 @@ public sealed class RetryHelperTests
     [Test]
     public async Task DeadlineMode_TokenIsTheDeadline_CancellationCarriesTheTransportCause()
     {
-        await using var metadataManager = CreateUnavailableMetadataManager();
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
         using var operationDeadline = new CancellationTokenSource();
         var failure = new IOException("connection reset");
-        var attempts = 0;
+        int attempts = 0;
 
-        var exception = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await RetryHelper.WithRetryAsync<int>(
                 () =>
                 {
@@ -329,10 +329,10 @@ public sealed class RetryHelperTests
     {
         // A retriable error a live broker answered with says nothing about an outage; its typed
         // failure must reach the caller after the usual retries, not after the whole deadline.
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await RetryHelper.WithRetryAsync<int>(
                 () =>
                 {
@@ -358,11 +358,11 @@ public sealed class RetryHelperTests
     {
         // A fresh broker's group coordinator can answer NOT_COORDINATOR while it loads its
         // offsets partition for longer than the broker-answered retry count allows (#4037).
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
-        var recoveries = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
+        int recoveries = 0;
 
-        var result = await RetryHelper.WithRetryAsync(
+        int result = await RetryHelper.WithRetryAsync(
             () => Interlocked.Increment(ref attempts) <= 10
                 ? ValueTask.FromException<int>(new GroupException(errorCode, "coordinator loading"))
                 : ValueTask.FromResult(42),
@@ -385,10 +385,10 @@ public sealed class RetryHelperTests
     [Test]
     public async Task DeadlineMode_CoordinatorErrorWithoutOptIn_KeepsTheCountBound()
     {
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await RetryHelper.WithRetryAsync<int>(
                 () =>
                 {
@@ -411,10 +411,10 @@ public sealed class RetryHelperTests
         // The broker answered: its typed error stays the final failure, not a timeout.
         // No attempt-count bound here: a slow worker can spend the wall-clock budget in few
         // attempts. The success test above proves that retries pass MaxRetries.
-        await using var metadataManager = CreateUnavailableMetadataManager();
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
         var failure = new GroupException(ErrorCode.NotCoordinator, "still loading");
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await RetryHelper.WithRetryAsync<int>(
                 () => ValueTask.FromException<int>(failure),
                 metadataManager,
@@ -432,10 +432,10 @@ public sealed class RetryHelperTests
         // NETWORK_EXCEPTION is the connection's own report that the peer went away before a
         // response arrived. It carries an error code, but no broker answered: it must ride the
         // deadline like a socket failure, not stop at the count bound.
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
 
-        var result = await RetryHelper.WithRetryAsync(
+        int result = await RetryHelper.WithRetryAsync(
             () => Interlocked.Increment(ref attempts) <= 10
                 ? ValueTask.FromException<int>(new KafkaException(
                     ErrorCode.NetworkException, "Connection closed by remote peer (EOF)", isRetriable: true))
@@ -455,10 +455,10 @@ public sealed class RetryHelperTests
     public async Task CountMode_PeerClosedConnection_IsRetried()
     {
         // The count-bounded mode follows IsRetriable, so the typed failure is retried there too.
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
 
-        var result = await RetryHelper.WithRetryAsync(
+        int result = await RetryHelper.WithRetryAsync(
             () => Interlocked.Increment(ref attempts) == 1
                 ? ValueTask.FromException<int>(new KafkaException(
                     ErrorCode.NetworkException, "Connection closed by remote peer (EOF)", isRetriable: true))
@@ -477,11 +477,11 @@ public sealed class RetryHelperTests
     {
         // Re-discovering a coordinator through stale metadata fails the same way the request
         // did. In count mode that failure escaped the retry loop on the spot.
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
-        var recoveries = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
+        int recoveries = 0;
 
-        var result = await RetryHelper.WithRetryAsync(
+        int result = await RetryHelper.WithRetryAsync(
             () => Interlocked.Increment(ref attempts) == 1
                 ? ValueTask.FromException<int>(new IOException("connection reset"))
                 : ValueTask.FromResult(42),
@@ -507,11 +507,11 @@ public sealed class RetryHelperTests
     {
         // No token stands behind the budget here, as for an offset lookup: a recovery that
         // outlasts it must end the call, not hand over to a backoff and one more request.
-        await using var metadataManager = CreateUnavailableMetadataManager();
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
         var failure = new SocketException((int)SocketError.ConnectionRefused);
-        var attempts = 0;
+        int attempts = 0;
 
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await RetryHelper.WithRetryAsync(
                 () => Interlocked.Increment(ref attempts) == 1
                     ? ValueTask.FromException<int>(failure)
@@ -530,11 +530,11 @@ public sealed class RetryHelperTests
     [Test]
     public async Task DeadlineMode_RetiredConnection_RetriedOnlyWhileTheOwnerIsAlive()
     {
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
-        var ownerDisposed = false;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
+        bool ownerDisposed = false;
 
-        var result = await RetryHelper.WithRetryAsync(
+        int result = await RetryHelper.WithRetryAsync(
             () => Interlocked.Increment(ref attempts) == 1
                 ? ValueTask.FromException<int>(new ObjectDisposedException("KafkaConnection"))
                 : ValueTask.FromResult(42),
@@ -560,8 +560,8 @@ public sealed class RetryHelperTests
     [Test]
     public async Task DeadlineMode_FatalFailure_PropagatesWithoutRetry()
     {
-        await using var metadataManager = CreateUnavailableMetadataManager();
-        var attempts = 0;
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
+        int attempts = 0;
 
         await Assert.ThrowsAsync<AuthenticationException>(async () =>
             await RetryHelper.WithRetryAsync<int>(
@@ -585,9 +585,9 @@ public sealed class RetryHelperTests
     {
         // Consumer commits and offset fetches run in deadline mode on every call, so the success
         // path must not build the recovery closure (or any other delegate) up front.
-        await using var metadataManager = CreateUnavailableMetadataManager();
+        await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
 
-        var allocated = MeasureDeadlineSuccessPath(metadataManager);
+        long allocated = MeasureDeadlineSuccessPath(metadataManager);
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -601,8 +601,8 @@ public sealed class RetryHelperTests
         var deadline = new RetryDeadline("TestOperation", TimeSpan.FromSeconds(30));
 
         RunOnce();
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 100; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
         {
             RunOnce();
         }
@@ -611,7 +611,7 @@ public sealed class RetryHelperTests
 
         void RunOnce()
         {
-            var voidCall = RetryHelper.WithRetryAsync(
+            ValueTask voidCall = RetryHelper.WithRetryAsync(
                 voidOperation,
                 metadataManager,
                 CancellationToken.None,
@@ -625,7 +625,7 @@ public sealed class RetryHelperTests
 
             voidCall.GetAwaiter().GetResult();
 
-            var resultCall = RetryHelper.WithRetryAsync(
+            ValueTask<int> resultCall = RetryHelper.WithRetryAsync(
                 resultOperation,
                 metadataManager,
                 CancellationToken.None,
@@ -643,7 +643,7 @@ public sealed class RetryHelperTests
 
     private static MetadataManager CreateUnavailableMetadataManager()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         connectionPool.GetConnectionAsync(
                 Arg.Any<string>(),
                 Arg.Any<int>(),

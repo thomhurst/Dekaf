@@ -13,7 +13,7 @@ public sealed class DynamoDbOutboxSchemaTests
     {
         long[] sequences = [1, 9, 10, 99, 100, 1_000_000, long.MaxValue];
 
-        var sortKeys = sequences.Select(DynamoDbOutboxSchema.MessageSortKey).ToArray();
+        string[] sortKeys = sequences.Select(DynamoDbOutboxSchema.MessageSortKey).ToArray();
 
         // DynamoDB compares sort keys as strings; without padding "10" sorts before "9".
         await Assert.That(sortKeys.SequenceEqual(sortKeys.Order(StringComparer.Ordinal))).IsTrue();
@@ -48,8 +48,8 @@ public sealed class DynamoDbOutboxSchemaTests
             CreatedAtUtc = new DateTimeOffset(2026, 9, 1, 10, 0, 0, TimeSpan.FromHours(2))
         };
 
-        var item = schema.ToItem(message, sequence: 42, bucketCount: 8);
-        var read = schema.FromItem(5, item);
+        Dictionary<string, AttributeValue> item = schema.ToItem(message, sequence: 42, bucketCount: 8);
+        OutboxMessage read = schema.FromItem(5, item);
 
         await Assert.That(item["PK"].S).IsEqualTo("OUTBOX#MESSAGES#5");
         await Assert.That(item["SK"].S).IsEqualTo("0000000000000000042");
@@ -76,8 +76,8 @@ public sealed class DynamoDbOutboxSchemaTests
             CreatedAtUtc = DateTimeOffset.UtcNow
         };
 
-        var item = schema.ToItem(message, 1, 8);
-        var read = schema.FromItem(0, item);
+        Dictionary<string, AttributeValue> item = schema.ToItem(message, 1, 8);
+        OutboxMessage read = schema.FromItem(0, item);
 
         await Assert.That(item.ContainsKey("Key") || item.ContainsKey("Value") || item.ContainsKey("Headers")
             || item.ContainsKey("Partition")).IsFalse();
@@ -91,8 +91,8 @@ public sealed class DynamoDbOutboxSchemaTests
     public async Task ForeignItemInAMessagePartition_IsReportedWithItsLocation()
     {
         var schema = new DynamoDbOutboxSchema(Options);
-        var notASequence = schema.ItemKey("OUTBOX#MESSAGES#2", "not-a-number");
-        var noTopic = schema.MessageKey(2, 7);
+        Dictionary<string, AttributeValue> notASequence = schema.ItemKey("OUTBOX#MESSAGES#2", "not-a-number");
+        Dictionary<string, AttributeValue> noTopic = schema.MessageKey(2, 7);
         noTopic["MessageId"] = new AttributeValue { S = Guid.NewGuid().ToString() };
         noTopic["CreatedAtUtc"] = DynamoDbOutboxSchema.Number(1);
 
@@ -140,7 +140,7 @@ public sealed class DynamoDbOutboxSchemaTests
     [Test]
     public async Task TableDefinition_IsTwoStringKeysOnDemand()
     {
-        var request = DynamoDbOutboxTable.CreateTableRequest(
+        CreateTableRequest request = DynamoDbOutboxTable.CreateTableRequest(
             new DynamoDbOutboxOptions { TableName = "outbox", PartitionKeyAttributeName = "pk", SortKeyAttributeName = "sk" });
 
         await Assert.That(request.TableName).IsEqualTo("outbox");

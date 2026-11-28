@@ -19,7 +19,7 @@ public sealed class TransactionOffsetCommitTests
     [Test]
     public async Task TV2_WithV6_UsesTopicIdAndConsumerMembership()
     {
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 6,
             topicId: TopicId);
@@ -36,7 +36,7 @@ public sealed class TransactionOffsetCommitTests
             groupMetadata,
             CancellationToken.None);
 
-        var request = harness.Connection.CommitRequests.Single();
+        TxnOffsetCommitRequest request = harness.Connection.CommitRequests.Single();
         await Assert.That(request.GenerationIdOrMemberEpoch).IsEqualTo(7);
         await Assert.That(request.MemberId).IsEqualTo("member-1");
         await Assert.That(request.GroupInstanceId).IsEqualTo("instance-1");
@@ -56,14 +56,14 @@ public sealed class TransactionOffsetCommitTests
     [Test]
     public async Task TV2_WithV6ButUnavailableTopicId_FallsBackToV5()
     {
-        await using var harness = CreateHarness(transactionVersion: 2, txnOffsetCommitMaxVersion: 6);
+        await using Harness harness = CreateHarness(transactionVersion: 2, txnOffsetCommitMaxVersion: 6);
 
         await harness.Producer.SendOffsetsToTransactionInternalAsync(
             [new TopicPartitionOffset("orders", 0, 42)],
             "group-1",
             CancellationToken.None);
 
-        var request = harness.Connection.CommitRequests.Single();
+        TxnOffsetCommitRequest request = harness.Connection.CommitRequests.Single();
         await Assert.That(request.Topics.Single().Name).IsEqualTo("orders");
         await Assert.That(request.Topics.Single().TopicId).IsEqualTo(Guid.Empty);
         await Assert.That(harness.Connection.Requests
@@ -81,7 +81,7 @@ public sealed class TransactionOffsetCommitTests
     public async Task TV2_V6UnknownTopicId_RefreshesMetadataAndRetries()
     {
         var outcomes = new Queue<object>([ErrorCode.UnknownTopicId, ErrorCode.None]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 6,
             commitOutcomes: outcomes,
@@ -103,13 +103,13 @@ public sealed class TransactionOffsetCommitTests
     public async Task TV2_V6MembershipError_IsAbortable(ErrorCode errorCode)
     {
         var outcomes = new Queue<object>([errorCode]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 6,
             commitOutcomes: outcomes,
             topicId: TopicId);
 
-        var exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
+        AbortableTransactionException? exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
                 [new TopicPartitionOffset("orders", 0, 42)],
                 "group-1",
                 CancellationToken.None).AsTask())
@@ -131,7 +131,7 @@ public sealed class TransactionOffsetCommitTests
         ErrorCode errorCode)
     {
         var outcomes = new Queue<object>([errorCode]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion,
             txnOffsetCommitMaxVersion,
             commitOutcomes: outcomes);
@@ -145,8 +145,8 @@ public sealed class TransactionOffsetCommitTests
         };
         TopicPartitionOffset[] offsets = [new TopicPartitionOffset("orders", 0, 42)];
 
-        var failed = harness.Producer.BeginTransaction();
-        var exception = await Assert.That(() => failed.SendOffsetsToTransactionAsync(offsets, groupMetadata).AsTask())
+        ITransaction<string, string> failed = harness.Producer.BeginTransaction();
+        AbortableTransactionException? exception = await Assert.That(() => failed.SendOffsetsToTransactionAsync(offsets, groupMetadata).AsTask())
             .Throws<AbortableTransactionException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(errorCode);
         await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.AbortableError);
@@ -155,7 +155,7 @@ public sealed class TransactionOffsetCommitTests
         await failed.AbortAsync();
         await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.Ready);
 
-        var next = harness.Producer.BeginTransaction();
+        ITransaction<string, string> next = harness.Producer.BeginTransaction();
         await next.SendOffsetsToTransactionAsync(offsets, groupMetadata);
         await next.CommitAsync();
 
@@ -175,12 +175,12 @@ public sealed class TransactionOffsetCommitTests
         ErrorCode secondPartitionError)
     {
         var outcomes = new Queue<object>([new[] { firstPartitionError, secondPartitionError }]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             commitOutcomes: outcomes);
 
-        var exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
+        AbortableTransactionException? exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
                 [new TopicPartitionOffset("orders", 0, 42), new TopicPartitionOffset("orders", 1, 43)],
                 "group-1",
                 CancellationToken.None).AsTask())
@@ -195,12 +195,12 @@ public sealed class TransactionOffsetCommitTests
     public async Task MixedPartitionErrors_FatalOutranksAbortable()
     {
         var outcomes = new Queue<object>([new[] { ErrorCode.IllegalGeneration, ErrorCode.ProducerFenced }]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             commitOutcomes: outcomes);
 
-        var exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
+        FatalTransactionException? exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
                 [new TopicPartitionOffset("orders", 0, 42), new TopicPartitionOffset("orders", 1, 43)],
                 "group-1",
                 CancellationToken.None).AsTask())
@@ -222,13 +222,13 @@ public sealed class TransactionOffsetCommitTests
         // A topic whose ID no longer maps is retriable on its own, but it must not discard a
         // fatal or abortable error that another topic in the same response reports.
         var outcomes = new Queue<object>([new UnrequestedTopicOutcome(partitionError, mismatchFirst)]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 6,
             commitOutcomes: outcomes,
             topicId: TopicId);
 
-        var exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
+        TransactionException? exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
                 [new TopicPartitionOffset("orders", 0, 42)],
                 "group-1",
                 CancellationToken.None).AsTask())
@@ -246,7 +246,7 @@ public sealed class TransactionOffsetCommitTests
     public async Task TV2_V6TopicMismatch_WithoutTerminalError_RefreshesMetadataAndRetries()
     {
         var outcomes = new Queue<object>([new UnrequestedTopicOutcome(ErrorCode.None, MismatchFirst: false)]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 6,
             commitOutcomes: outcomes,
@@ -265,7 +265,7 @@ public sealed class TransactionOffsetCommitTests
     [Test]
     public async Task TV2_WithV5_SkipsAddOffsetsAndUsesV5()
     {
-        await using var harness = CreateHarness(transactionVersion: 2, txnOffsetCommitMaxVersion: 5);
+        await using Harness harness = CreateHarness(transactionVersion: 2, txnOffsetCommitMaxVersion: 5);
 
         await harness.Producer.SendOffsetsToTransactionInternalAsync(
             [new TopicPartitionOffset("orders", 0, 42)],
@@ -285,7 +285,7 @@ public sealed class TransactionOffsetCommitTests
     [Test]
     public async Task TV1_WithV5Capability_RetainsAddOffsetsAndCapsAtV4()
     {
-        await using var harness = CreateHarness(transactionVersion: 1, txnOffsetCommitMaxVersion: 5);
+        await using Harness harness = CreateHarness(transactionVersion: 1, txnOffsetCommitMaxVersion: 5);
 
         await harness.Producer.SendOffsetsToTransactionInternalAsync(
             [new TopicPartitionOffset("orders", 0, 42)],
@@ -306,7 +306,7 @@ public sealed class TransactionOffsetCommitTests
     [Test]
     public async Task TV2_WithoutV5_FallsBackToAddOffsetsAndV4()
     {
-        await using var harness = CreateHarness(transactionVersion: 2, txnOffsetCommitMaxVersion: 4);
+        await using Harness harness = CreateHarness(transactionVersion: 2, txnOffsetCommitMaxVersion: 4);
 
         await harness.Producer.SendOffsetsToTransactionInternalAsync(
             [new TopicPartitionOffset("orders", 0, 42)],
@@ -328,11 +328,11 @@ public sealed class TransactionOffsetCommitTests
     public async Task TV2_LostCommitResponse_RetriesV5WithoutReenumeratingOffsets()
     {
         var outcomes = new Queue<object>([new IOException("response lost"), ErrorCode.None]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             commitOutcomes: outcomes);
-        var enumerationCount = 0;
+        int enumerationCount = 0;
 
         IEnumerable<TopicPartitionOffset> SingleUseOffsets()
         {
@@ -367,7 +367,7 @@ public sealed class TransactionOffsetCommitTests
     public async Task TV2_NotCoordinator_RefreshesOnlyGroupCoordinator()
     {
         var outcomes = new Queue<object>([ErrorCode.NotCoordinator, ErrorCode.None]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             commitOutcomes: outcomes);
@@ -377,7 +377,7 @@ public sealed class TransactionOffsetCommitTests
             "group-1",
             CancellationToken.None);
 
-        var coordinatorKeys = harness.Connection.Requests
+        string[] coordinatorKeys = harness.Connection.Requests
             .Where(static request => request.ApiKey == ApiKey.FindCoordinator)
             .Select(static request => request.CoordinatorKey!)
             .ToArray();
@@ -396,7 +396,7 @@ public sealed class TransactionOffsetCommitTests
             ErrorCode.CoordinatorLoadInProgress,
             ErrorCode.None
         ]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             commitOutcomes: outcomes);
@@ -418,7 +418,7 @@ public sealed class TransactionOffsetCommitTests
             new IOException("coordinator connection lost"),
             new IOException("coordinator connection lost")
         ]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             commitOutcomes: outcomes,
@@ -426,7 +426,7 @@ public sealed class TransactionOffsetCommitTests
             transactionClock: transactionClock,
             commitFailureAdvanceMs: 30_000);
 
-        var exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
+        KafkaTimeoutException? exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
                 [new TopicPartitionOffset("orders", 0, 42)],
                 "group-1",
                 CancellationToken.None).AsTask())
@@ -441,7 +441,7 @@ public sealed class TransactionOffsetCommitTests
     [Test]
     public async Task TV2_GroupCoordinatorLookupTransportFailure_RetriesWithinDeadline()
     {
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             findCoordinatorFailures: new Queue<Exception>([new IOException("group coordinator connection lost")]));
@@ -460,7 +460,7 @@ public sealed class TransactionOffsetCommitTests
     public async Task TV2_PersistentGroupCoordinatorLookupTransportFailure_IsPreservedAsTimeoutCause()
     {
         var transactionClock = new FakeTransactionClock();
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             findCoordinatorFailures: new Queue<Exception>(
@@ -473,7 +473,7 @@ public sealed class TransactionOffsetCommitTests
             transactionClock: transactionClock,
             transportFailureAdvanceMs: 30_000);
 
-        var exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
+        KafkaTimeoutException? exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
                 [new TopicPartitionOffset("orders", 0, 42)],
                 "group-1",
                 CancellationToken.None).AsTask())
@@ -489,7 +489,7 @@ public sealed class TransactionOffsetCommitTests
     [Test]
     public async Task TV1_AddOffsetsTransportFailure_RediscoversTransactionCoordinatorAndRetries()
     {
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 1,
             txnOffsetCommitMaxVersion: 4,
             addOffsetsFailures: new Queue<Exception>([new SocketException((int)SocketError.ConnectionReset)]));
@@ -518,7 +518,7 @@ public sealed class TransactionOffsetCommitTests
     {
         // An error response names node -1 with an empty host; registering it would leave the
         // pool with a broker it can never connect to.
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             coordinatorErrorResponsesBeforeSuccess: 1);
@@ -539,7 +539,7 @@ public sealed class TransactionOffsetCommitTests
         // The refresh between retries only helps the next attempt find the topic. When it fails
         // for a reason no filter classifies, the commit's own typed outcome must stay the result.
         var outcomes = new Queue<object>([ErrorCode.UnknownTopicOrPartition, ErrorCode.None]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             commitOutcomes: outcomes,
@@ -558,7 +558,7 @@ public sealed class TransactionOffsetCommitTests
     [Test]
     public async Task TV2_EmptyCoordinatorResponse_RetriesWithinDeadline()
     {
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             emptyCoordinatorResponsesBeforeSuccess: 1);
@@ -576,7 +576,7 @@ public sealed class TransactionOffsetCommitTests
     [Test]
     public async Task TV2_EmptyBrokerMetadata_RefreshesAndRetriesWithinDeadline()
     {
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             startWithEmptyBrokerMetadata: true);
@@ -595,12 +595,12 @@ public sealed class TransactionOffsetCommitTests
     public async Task TV2_TransactionAbortable_UsesKip890Classification()
     {
         var outcomes = new Queue<object>([ErrorCode.TransactionAbortable]);
-        await using var harness = CreateHarness(
+        await using Harness harness = CreateHarness(
             transactionVersion: 2,
             txnOffsetCommitMaxVersion: 5,
             commitOutcomes: outcomes);
 
-        var exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
+        AbortableTransactionException? exception = await Assert.That(() => harness.Producer.SendOffsetsToTransactionInternalAsync(
                 [new TopicPartitionOffset("orders", 0, 42)],
                 "group-1",
                 CancellationToken.None).AsTask())
@@ -837,12 +837,12 @@ public sealed class TransactionOffsetCommitTests
                     cancellationToken);
             }
 
-            if (request is FindCoordinatorRequest && TryTakeTransportFailure(findCoordinatorFailures, out var findCoordinatorFailure))
+            if (request is FindCoordinatorRequest && TryTakeTransportFailure(findCoordinatorFailures, out Exception findCoordinatorFailure))
             {
                 return ValueTask.FromException<TResponse>(findCoordinatorFailure);
             }
 
-            if (request is AddOffsetsToTxnRequest && TryTakeTransportFailure(addOffsetsFailures, out var addOffsetsFailure))
+            if (request is AddOffsetsToTxnRequest && TryTakeTransportFailure(addOffsetsFailures, out Exception addOffsetsFailure))
             {
                 return ValueTask.FromException<TResponse>(addOffsetsFailure);
             }
@@ -884,7 +884,7 @@ public sealed class TransactionOffsetCommitTests
 
         private FindCoordinatorResponse CreateFindCoordinatorResponse(FindCoordinatorRequest request)
         {
-            var requestNumber = Interlocked.Increment(ref _findCoordinatorRequests);
+            int requestNumber = Interlocked.Increment(ref _findCoordinatorRequests);
             if (requestNumber <= coordinatorErrorResponsesBeforeSuccess)
             {
                 // The shape a broker answers with when it cannot name a coordinator yet.
@@ -925,7 +925,7 @@ public sealed class TransactionOffsetCommitTests
         private TxnOffsetCommitResponse CreateCommitResponse(TxnOffsetCommitRequest request)
         {
             CommitRequests.Add(request);
-            var outcome = commitOutcomes is { Count: > 0 }
+            object outcome = commitOutcomes is { Count: > 0 }
                 ? commitOutcomes.Dequeue()
                 : ErrorCode.None;
             if (outcome is Exception exception)
@@ -937,7 +937,7 @@ public sealed class TransactionOffsetCommitTests
             // One error code for every partition, or one per partition in request order.
             var partitionErrors = outcome as ErrorCode[];
             var unrequestedTopic = outcome as UnrequestedTopicOutcome?;
-            var partitionNumber = 0;
+            int partitionNumber = 0;
             var topics = request.Topics.Select(topic => new TxnOffsetCommitResponseTopic
             {
                 Name = topic.Name,

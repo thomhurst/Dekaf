@@ -12,7 +12,7 @@ public class KafkaProtocolReaderTests
     {
         var reader = new KafkaProtocolReader(new byte[] { 1, 2, 3, 4, 5 });
         _ = reader.ReadInt8();
-        var rejected = false;
+        bool rejected = false;
         try
         {
             _ = reader.ReadContiguousMemorySlice(length);
@@ -22,8 +22,8 @@ public class KafkaProtocolReaderTests
             rejected = true;
         }
 
-        var consumed = reader.Consumed;
-        var next = reader.ReadInt8();
+        long consumed = reader.Consumed;
+        sbyte next = reader.ReadInt8();
 
         await Assert.That(rejected).IsTrue();
         await Assert.That(consumed).IsEqualTo(1);
@@ -44,7 +44,7 @@ public class KafkaProtocolReaderTests
     public async Task ReadMemorySlice_PreservesBorrowingAndCursor(int inputKind, bool contiguous)
     {
         byte[] data = [1, 2, 3, 4, 5];
-        var reader = inputKind switch
+        KafkaProtocolReader reader = inputKind switch
         {
             0 => new KafkaProtocolReader(data.AsMemory()),
             1 => new KafkaProtocolReader(data.AsSpan()),
@@ -53,11 +53,11 @@ public class KafkaProtocolReaderTests
             _ => new KafkaProtocolReader(SequenceTestHelpers.CreateMultiSegmentSequence(data, splitAt: 4))
         };
         _ = reader.ReadInt8();
-        var empty = contiguous ? reader.ReadContiguousMemorySlice(0) : reader.ReadMemorySlice(0);
-        var afterEmpty = reader.Consumed;
-        var slice = contiguous ? reader.ReadContiguousMemorySlice(3) : reader.ReadMemorySlice(3);
-        var afterSlice = reader.Consumed;
-        var remainingByte = reader.ReadInt8();
+        ReadOnlyMemory<byte> empty = contiguous ? reader.ReadContiguousMemorySlice(0) : reader.ReadMemorySlice(0);
+        long afterEmpty = reader.Consumed;
+        ReadOnlyMemory<byte> slice = contiguous ? reader.ReadContiguousMemorySlice(3) : reader.ReadMemorySlice(3);
+        long afterSlice = reader.Consumed;
+        sbyte remainingByte = reader.ReadInt8();
         data[1] = 9;
 
         await Assert.That(empty.IsEmpty).IsTrue();
@@ -72,10 +72,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadInt16_ReadsBigEndian()
     {
-        var data = new byte[] { 0x01, 0x02 };
+        byte[] data = new byte[] { 0x01, 0x02 };
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadInt16();
+        short result = reader.ReadInt16();
 
         await Assert.That(result).IsEqualTo((short)0x0102);
     }
@@ -83,10 +83,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadInt32_ReadsBigEndian()
     {
-        var data = new byte[] { 0x01, 0x02, 0x03, 0x04 };
+        byte[] data = new byte[] { 0x01, 0x02, 0x03, 0x04 };
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadInt32();
+        int result = reader.ReadInt32();
 
         await Assert.That(result).IsEqualTo(0x01020304);
     }
@@ -94,10 +94,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadInt64_ReadsBigEndian()
     {
-        var data = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08 };
+        byte[] data = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08 };
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadInt64();
+        long result = reader.ReadInt64();
 
         await Assert.That(result).IsEqualTo(0x0102030405060708);
     }
@@ -105,10 +105,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadVarInt_ReadsZero()
     {
-        var data = new byte[] { 0x00 };
+        byte[] data = new byte[] { 0x00 };
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadVarInt();
+        int result = reader.ReadVarInt();
 
         await Assert.That(result).IsEqualTo(0);
     }
@@ -116,10 +116,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadVarInt_ReadsPositiveNumber()
     {
-        var data = new byte[] { 0x02 }; // ZigZag encoded 1
+        byte[] data = new byte[] { 0x02 }; // ZigZag encoded 1
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadVarInt();
+        int result = reader.ReadVarInt();
 
         await Assert.That(result).IsEqualTo(1);
     }
@@ -127,10 +127,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadVarInt_ReadsNegativeNumber()
     {
-        var data = new byte[] { 0x01 }; // ZigZag encoded -1
+        byte[] data = new byte[] { 0x01 }; // ZigZag encoded -1
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadVarInt();
+        int result = reader.ReadVarInt();
 
         await Assert.That(result).IsEqualTo(-1);
     }
@@ -138,10 +138,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadVarInt_ReadsLargeNumber()
     {
-        var data = new byte[] { 0x80, 0x01 }; // ZigZag encoded 64
+        byte[] data = new byte[] { 0x80, 0x01 }; // ZigZag encoded 64
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadVarInt();
+        int result = reader.ReadVarInt();
 
         await Assert.That(result).IsEqualTo(64);
     }
@@ -149,10 +149,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadString_ReadsNullString()
     {
-        var data = new byte[] { 0xFF, 0xFF }; // -1 length
+        byte[] data = new byte[] { 0xFF, 0xFF }; // -1 length
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadString();
+        string? result = reader.ReadString();
 
         await Assert.That(result).IsNull();
     }
@@ -160,10 +160,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadString_ReadsEmptyString()
     {
-        var data = new byte[] { 0x00, 0x00 }; // 0 length
+        byte[] data = new byte[] { 0x00, 0x00 }; // 0 length
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadString();
+        string? result = reader.ReadString();
 
         await Assert.That(result).IsEqualTo(string.Empty);
     }
@@ -171,10 +171,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadString_ReadsUtf8String()
     {
-        var data = new byte[] { 0x00, 0x04, (byte)'t', (byte)'e', (byte)'s', (byte)'t' };
+        byte[] data = new byte[] { 0x00, 0x04, (byte)'t', (byte)'e', (byte)'s', (byte)'t' };
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadString();
+        string? result = reader.ReadString();
 
         await Assert.That(result).IsEqualTo("test");
     }
@@ -182,10 +182,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadCompactString_ReadsUtf8String()
     {
-        var data = new byte[] { 0x05, (byte)'t', (byte)'e', (byte)'s', (byte)'t' }; // length + 1 = 5
+        byte[] data = new byte[] { 0x05, (byte)'t', (byte)'e', (byte)'s', (byte)'t' }; // length + 1 = 5
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadCompactString();
+        string? result = reader.ReadCompactString();
 
         await Assert.That(result).IsEqualTo("test");
     }
@@ -193,9 +193,9 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadBytes_ClaimedLengthExceedsRemaining_ThrowsMalformedProtocolDataException()
     {
-        var data = new byte[] { 0x7F, 0xFF, 0xFF, 0xFF };
+        byte[] data = new byte[] { 0x7F, 0xFF, 0xFF, 0xFF };
 
-        var exception = ReadThrowsMalformed(data, static (ref KafkaProtocolReader reader) => reader.ReadBytes());
+        MalformedProtocolDataException exception = ReadThrowsMalformed(data, static (ref KafkaProtocolReader reader) => reader.ReadBytes());
 
         await Assert.That(exception.Message).Contains("claimed length");
     }
@@ -203,10 +203,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadBytes_MultiSegmentClaimedLengthExceedsRemaining_ThrowsMalformedProtocolDataException()
     {
-        var data = new byte[] { 0x00, 0x00, 0x00, 0x05, 0x01, 0x02 };
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(data, splitAt: 2);
+        byte[] data = new byte[] { 0x00, 0x00, 0x00, 0x05, 0x01, 0x02 };
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(data, splitAt: 2);
 
-        var exception = ReadThrowsMalformed(sequence, static (ref KafkaProtocolReader reader) => reader.ReadBytes());
+        MalformedProtocolDataException exception = ReadThrowsMalformed(sequence, static (ref KafkaProtocolReader reader) => reader.ReadBytes());
 
         await Assert.That(exception.Message).Contains("claimed length");
     }
@@ -214,9 +214,9 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadRawBytes_ClaimedLengthExceedsRemaining_ThrowsMalformedProtocolDataException()
     {
-        var data = Array.Empty<byte>();
+        byte[] data = Array.Empty<byte>();
 
-        var exception = ReadThrowsMalformed(data, static (ref KafkaProtocolReader reader) => reader.ReadRawBytes(int.MaxValue));
+        MalformedProtocolDataException exception = ReadThrowsMalformed(data, static (ref KafkaProtocolReader reader) => reader.ReadRawBytes(int.MaxValue));
 
         await Assert.That(exception.Message).Contains("claimed length");
     }
@@ -224,9 +224,9 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadMemorySlice_MultiSegmentClaimedLengthExceedsRemaining_ThrowsMalformedProtocolDataException()
     {
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(new byte[] { 0x01, 0x02 }, splitAt: 1);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(new byte[] { 0x01, 0x02 }, splitAt: 1);
 
-        var exception = ReadThrowsMalformed(sequence, static (ref KafkaProtocolReader reader) => reader.ReadMemorySlice(3));
+        MalformedProtocolDataException exception = ReadThrowsMalformed(sequence, static (ref KafkaProtocolReader reader) => reader.ReadMemorySlice(3));
 
         await Assert.That(exception.Message).Contains("claimed length");
     }
@@ -234,9 +234,9 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadCompactArray_ClaimedLengthExceedsRemaining_ThrowsMalformedProtocolDataException()
     {
-        var data = new byte[] { 0x04 };
+        byte[] data = new byte[] { 0x04 };
 
-        var exception = ReadThrowsMalformed(
+        MalformedProtocolDataException exception = ReadThrowsMalformed(
             data,
             static (ref KafkaProtocolReader reader) => reader.ReadCompactArray(static (ref KafkaProtocolReader r) => r.ReadInt8()));
 
@@ -246,9 +246,9 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadNullableArray_ClaimedLengthExceedsRemaining_ThrowsMalformedProtocolDataException()
     {
-        var data = new byte[] { 0x7F, 0xFF, 0xFF, 0xFF };
+        byte[] data = new byte[] { 0x7F, 0xFF, 0xFF, 0xFF };
 
-        var exception = ReadThrowsMalformed(
+        MalformedProtocolDataException exception = ReadThrowsMalformed(
             data,
             static (ref KafkaProtocolReader reader) =>
                 reader.ReadNullableArray(static (ref KafkaProtocolReader r) => r.ReadInt8()));
@@ -259,9 +259,9 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadString_ClaimedLengthExceedsRemaining_ThrowsMalformedProtocolDataException()
     {
-        var data = new byte[] { 0x00, 0x05, (byte)'a', (byte)'b' };
+        byte[] data = new byte[] { 0x00, 0x05, (byte)'a', (byte)'b' };
 
-        var exception = ReadThrowsMalformed(data, static (ref KafkaProtocolReader reader) => reader.ReadString());
+        MalformedProtocolDataException exception = ReadThrowsMalformed(data, static (ref KafkaProtocolReader reader) => reader.ReadString());
 
         await Assert.That(exception.Message).Contains("claimed length");
     }
@@ -269,10 +269,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadBoolean_ReadsTrue()
     {
-        var data = new byte[] { 0x01 };
+        byte[] data = new byte[] { 0x01 };
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadBoolean();
+        bool result = reader.ReadBoolean();
 
         await Assert.That(result).IsTrue();
     }
@@ -280,10 +280,10 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task ReadBoolean_ReadsFalse()
     {
-        var data = new byte[] { 0x00 };
+        byte[] data = new byte[] { 0x00 };
         var reader = new KafkaProtocolReader(data);
 
-        var result = reader.ReadBoolean();
+        bool result = reader.ReadBoolean();
 
         await Assert.That(result).IsFalse();
     }
@@ -291,7 +291,7 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task Consumed_TracksConsumedBytes()
     {
-        var data = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 };
+        byte[] data = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 };
         var reader = new KafkaProtocolReader(data);
 
         _ = reader.ReadInt32();
@@ -302,7 +302,7 @@ public class KafkaProtocolReaderTests
     [Test]
     public async Task Remaining_TracksRemainingBytes()
     {
-        var data = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 };
+        byte[] data = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 };
         var reader = new KafkaProtocolReader(data);
 
         _ = reader.ReadInt32();

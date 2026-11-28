@@ -49,10 +49,10 @@ public sealed class PendingAppendDrainWakeupTests
                 var run = Stopwatch.StartNew();
                 while (stall is null && run.Elapsed < RunFor)
                 {
-                    var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                    for (var i = 0; i < HandoffsPerRound; i++)
+                    long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    for (int i = 0; i < HandoffsPerRound; i++)
                     {
-                        var completion = pool.Rent();
+                        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                         handoffs[i] = completion.Task;
                         accumulator.EnqueueAppend(
                             Topic, i % Partitions, ts, PooledMemory.Null, PooledMemory.Null,
@@ -61,11 +61,11 @@ public sealed class PendingAppendDrainWakeupTests
 
                     // The flush covers every handoff, so it completes only once the worker
                     // appended each one; a stranded pending append holds it until max.block.ms.
-                    var flush = accumulator.FlushAsync(CancellationToken.None);
+                    ValueTask flush = accumulator.FlushAsync(CancellationToken.None);
                     var wait = Stopwatch.StartNew();
                     while (!flush.IsCompleted)
                     {
-                        if (accumulator.TryDrainPublishedBatch(out var batch))
+                        if (accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
                         {
                             batch.CompleteSend(nextOffset, DateTimeOffset.UnixEpoch);
                             nextOffset += batch.RecordCount;
@@ -86,7 +86,7 @@ public sealed class PendingAppendDrainWakeupTests
                     }
 
                     flush.GetAwaiter().GetResult();
-                    for (var i = 0; i < HandoffsPerRound; i++)
+                    for (int i = 0; i < HandoffsPerRound; i++)
                     {
                         handoffs[i].GetAwaiter().GetResult();
                     }

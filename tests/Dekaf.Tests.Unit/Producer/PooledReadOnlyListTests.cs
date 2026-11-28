@@ -9,13 +9,13 @@ public class PooledReadOnlyListTests
     [Test]
     public async Task Rent_EnumerableBeyondInlineCapacity_PreservesCountAndOrder()
     {
-        var count = 0;
-        var preservesOrder = true;
+        int count = 0;
+        bool preservesOrder = true;
 
         {
             using var messages = PooledReadOnlyList<int>.Rent(Enumerate(MultipleItemCount));
             count = messages.Count;
-            for (var i = 0; i < messages.Count; i++)
+            for (int i = 0; i < messages.Count; i++)
             {
                 preservesOrder &= messages[i] == i;
             }
@@ -28,13 +28,13 @@ public class PooledReadOnlyListTests
     [Test]
     public async Task Rent_Queue_PreservesCountAndOrder()
     {
-        var count = 0;
-        var preservesOrder = true;
+        int count = 0;
+        bool preservesOrder = true;
 
         {
             using var messages = PooledReadOnlyList<int>.Rent(new Queue<int>(Enumerable.Range(0, MultipleItemCount)));
             count = messages.Count;
-            for (var i = 0; i < messages.Count; i++)
+            for (int i = 0; i < messages.Count; i++)
             {
                 preservesOrder &= messages[i] == i;
             }
@@ -47,14 +47,14 @@ public class PooledReadOnlyListTests
     [Test]
     public async Task Rent_Stack_PreservesCountAndOrder()
     {
-        var count = 0;
-        var preservesOrder = true;
+        int count = 0;
+        bool preservesOrder = true;
 
         {
             var stack = new Stack<int>(Enumerable.Range(0, MultipleItemCount).Reverse());
             using var messages = PooledReadOnlyList<int>.Rent(stack);
             count = messages.Count;
-            for (var i = 0; i < messages.Count; i++)
+            for (int i = 0; i < messages.Count; i++)
             {
                 preservesOrder &= messages[i] == i;
             }
@@ -68,14 +68,14 @@ public class PooledReadOnlyListTests
     public async Task Rent_HashSetMultiple_PreservesCountAndOrder()
     {
         var source = new HashSet<int>(Enumerable.Range(0, MultipleItemCount));
-        var expected = source.ToArray();
-        var count = 0;
-        var preservesOrder = true;
+        int[] expected = source.ToArray();
+        int count = 0;
+        bool preservesOrder = true;
 
         {
             using var messages = PooledReadOnlyList<int>.Rent(source);
             count = messages.Count;
-            for (var i = 0; i < messages.Count; i++)
+            for (int i = 0; i < messages.Count; i++)
             {
                 preservesOrder &= messages[i] == expected[i];
             }
@@ -88,14 +88,14 @@ public class PooledReadOnlyListTests
     [Test]
     public async Task Rent_Collection_PreservesCountAndOrder()
     {
-        var count = 0;
-        var preservesOrder = true;
+        int count = 0;
+        bool preservesOrder = true;
 
         {
             var linkedList = new LinkedList<int>(Enumerable.Range(0, MultipleItemCount));
             using var messages = PooledReadOnlyList<int>.Rent(linkedList);
             count = messages.Count;
-            for (var i = 0; i < messages.Count; i++)
+            for (int i = 0; i < messages.Count; i++)
             {
                 preservesOrder &= messages[i] == i;
             }
@@ -109,11 +109,11 @@ public class PooledReadOnlyListTests
     public async Task Rent_ArbitraryCollection_PreservesEnumerationOrder()
     {
         var source = new ReverseCopyCollection(Enumerable.Range(0, MultipleItemCount));
-        var preservesOrder = true;
+        bool preservesOrder = true;
 
         {
             using var messages = PooledReadOnlyList<int>.Rent(source);
-            for (var i = 0; i < messages.Count; i++)
+            for (int i = 0; i < messages.Count; i++)
             {
                 preservesOrder &= messages[i] == i;
             }
@@ -126,7 +126,7 @@ public class PooledReadOnlyListTests
     [Test]
     public async Task Rent_SortedSetSingleton_PreservesValue()
     {
-        var value = 0;
+        int value = 0;
 
         {
             using var messages = PooledReadOnlyList<int>.Rent(new SortedSet<int> { 42 });
@@ -139,14 +139,14 @@ public class PooledReadOnlyListTests
     [Test]
     public async Task Rent_SortedSetMultiple_PreservesCountAndOrder()
     {
-        var count = 0;
-        var preservesOrder = true;
+        int count = 0;
+        bool preservesOrder = true;
 
         {
             var source = new SortedSet<int>(Enumerable.Range(0, MultipleItemCount).Reverse());
             using var messages = PooledReadOnlyList<int>.Rent(source);
             count = messages.Count;
-            for (var i = 0; i < messages.Count; i++)
+            for (int i = 0; i < messages.Count; i++)
             {
                 preservesOrder &= messages[i] == i;
             }
@@ -182,7 +182,7 @@ public class PooledReadOnlyListTests
 
     private static IEnumerable<int> Enumerate(int count)
     {
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             yield return i;
         }
@@ -214,7 +214,7 @@ public class PooledReadOnlyListTests
         public void CopyTo(int[] array, int arrayIndex)
         {
             CopyToCalled = true;
-            for (var i = 0; i < _items.Count; i++)
+            for (int i = 0; i < _items.Count; i++)
             {
                 array[arrayIndex + i] = _items[_items.Count - i - 1];
             }

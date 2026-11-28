@@ -14,7 +14,7 @@ public sealed class RetiredConnectionDisposerTests
         using var cancellationSource = new CancellationTokenSource();
         cancellationSource.Cancel();
 
-        var exception = await Assert.That(async () =>
+        OperationCanceledException? exception = await Assert.That(async () =>
                 await RetiredConnectionDisposer.DrainAndDisposeAsync(
                     connection,
                     cancellationSource.Token))
@@ -36,7 +36,7 @@ public sealed class RetiredConnectionDisposerTests
             DisposalStarted = disposalStarted,
         };
 
-        var drain = RetiredConnectionDisposer.DrainAndDisposeAsync(connection, CancellationToken.None).AsTask();
+        Task drain = RetiredConnectionDisposer.DrainAndDisposeAsync(connection, CancellationToken.None).AsTask();
 
         // A second nonzero read proves the disposer polled again instead of disposing.
         // Disposal also ends the wait, so a disposer that skips the drain fails instead of hanging.
@@ -65,7 +65,7 @@ public sealed class RetiredConnectionDisposerTests
             ActiveOperationCountProvider = activeCount.Read,
         };
 
-        var drain = RetiredConnectionDisposer.DrainAndDisposeAsync(connection, CancellationToken.None).AsTask();
+        Task drain = RetiredConnectionDisposer.DrainAndDisposeAsync(connection, CancellationToken.None).AsTask();
 
         // A second nonzero read proves the disposer polled again instead of disposing.
         // Disposal also ends the wait, so a disposer that skips the drain fails instead of hanging.
@@ -111,7 +111,7 @@ public sealed class RetiredConnectionDisposerTests
 
         public int Read()
         {
-            var value = Value;
+            int value = Value;
             if (value > 0 && Interlocked.Increment(ref _nonZeroReads) == 2)
             {
                 SecondNonZeroRead.TrySetResult();

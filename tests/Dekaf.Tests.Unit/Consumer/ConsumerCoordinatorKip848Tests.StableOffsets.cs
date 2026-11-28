@@ -18,12 +18,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetFetch, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
 
         const int unstableResponses = RetryHelper.MaxRetries + 3;
-        var requests = 0;
-        var requireStable = true;
+        int requests = 0;
+        bool requireStable = true;
         _connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -38,7 +38,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             });
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var offsets = await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 0)], timeout.Token);
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 0)], timeout.Token);
 
         await Assert.That(Volatile.Read(ref requests)).IsEqualTo(unstableResponses + 1);
         await Assert.That(requireStable).IsTrue();
@@ -51,8 +51,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetFetch, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener, requestTimeoutMs: 200);
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener, requestTimeoutMs: 200);
 
         _connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
@@ -60,7 +60,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(OffsetFetchResponseFor(ErrorCode.UnstableOffsetCommit)));
 
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 0)], CancellationToken.None));
 
         await Assert.That(exception!.InnerException).IsTypeOf<GroupException>();
@@ -73,12 +73,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetFetch, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener, requestTimeoutMs: 200);
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener, requestTimeoutMs: 200);
 
         // The first fetch reports a pending transaction; the next pass is still running at the
         // deadline, so the timeout cannot take its cause from the unstable-offset wait.
-        var requests = 0;
+        int requests = 0;
         _connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -87,7 +87,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 ? ValueTask.FromResult(OffsetFetchResponseFor(ErrorCode.UnstableOffsetCommit))
                 : NeverAnswersAsync(call.Arg<CancellationToken>()));
 
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 0)], CancellationToken.None));
 
         await Assert.That(exception!.InnerException).IsTypeOf<GroupException>();

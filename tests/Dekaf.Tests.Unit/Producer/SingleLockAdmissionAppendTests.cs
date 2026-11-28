@@ -61,7 +61,7 @@ public sealed class SingleLockAdmissionAppendTests
 
     private static async ValueTask SealAllAsync(RecordAccumulator accumulator)
     {
-        var method = typeof(RecordAccumulator).GetMethod(
+        MethodInfo method = typeof(RecordAccumulator).GetMethod(
             "SealBatchesAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         await (ValueTask)method.Invoke(accumulator, [true, CancellationToken.None])!;
@@ -70,7 +70,7 @@ public sealed class SingleLockAdmissionAppendTests
     private static List<ReadyBatch> DrainAll(RecordAccumulator accumulator)
     {
         var batches = new List<ReadyBatch>();
-        while (accumulator.TryDrainPublishedBatch(out var batch))
+        while (accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
         {
             batches.Add(batch);
         }
@@ -85,8 +85,8 @@ public sealed class SingleLockAdmissionAppendTests
 
     private static void RetireAll(RecordAccumulator accumulator, IEnumerable<ReadyBatch> batches)
     {
-        var offset = 0;
-        foreach (var batch in batches)
+        int offset = 0;
+        foreach (ReadyBatch batch in batches)
         {
             LeakGateHarness.RetireBatch(accumulator, batch, offset++);
         }
@@ -97,19 +97,19 @@ public sealed class SingleLockAdmissionAppendTests
     {
         // BatchSize below the 64 KB quantum cap: one lease per batch covers every record in it.
         const int batchSize = 4_096;
-        var accumulator = CreateAccumulator(CreateOptions(capOverride: 1_000_000, batchSize));
-        var value = new byte[100];
+        RecordAccumulator accumulator = CreateAccumulator(CreateOptions(capOverride: 1_000_000, batchSize));
+        byte[] value = new byte[100];
 
         try
         {
-            var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
 
             // First record creates the batch on the two-phase path and takes the batch lease.
             await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
             await Assert.That(budget.UnackedBytes).IsEqualTo(batchSize);
 
             // Later records commit on the single-lock path from local credit: no new lease.
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
                 await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
             }
@@ -117,7 +117,7 @@ public sealed class SingleLockAdmissionAppendTests
             await Assert.That(budget.UnackedBytes).IsEqualTo(batchSize);
 
             await SealAllAsync(accumulator);
-            var batches = DrainAll(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
             await Assert.That(batches.Count).IsEqualTo(1);
             await Assert.That(CountRecords(batches)).IsEqualTo(11);
 
@@ -142,25 +142,25 @@ public sealed class SingleLockAdmissionAppendTests
         // single-lock path must reserve the next quantum itself.
         const int batchSize = 128 * 1024;
         const int quantum = 64 * 1024;
-        var accumulator = CreateAccumulator(CreateOptions(capOverride: 100_000_000, batchSize));
-        var value = new byte[1_000];
+        RecordAccumulator accumulator = CreateAccumulator(CreateOptions(capOverride: 100_000_000, batchSize));
+        byte[] value = new byte[1_000];
 
         try
         {
-            var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
 
-            for (var i = 0; i < 100; i++)
+            for (int i = 0; i < 100; i++)
             {
                 await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
             }
 
             // ~100 KB of records: the first lease (64 KB) ran out and exactly one more was taken.
             await Assert.That(budget.UnackedBytes).IsEqualTo(2L * quantum);
-            await Assert.That(accumulator.TryGetBatch(Topic, 0, out var batch)).IsTrue();
+            await Assert.That(accumulator.TryGetBatch(Topic, 0, out PartitionBatch? batch)).IsTrue();
             await Assert.That(batch!.RecordCount).IsEqualTo(100);
 
             await SealAllAsync(accumulator);
-            var batches = DrainAll(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
             await Assert.That(CountRecords(batches)).IsEqualTo(100);
             await Assert.That(budget.UnackedBytes).IsEqualTo(batches.Sum(static b => (long)b.DataSize));
 
@@ -186,20 +186,20 @@ public sealed class SingleLockAdmissionAppendTests
         const int threadCount = 8;
         const int appendsPerThread = 500;
         const int batchSize = 16 * 1024;
-        var accumulator = CreateAccumulator(CreateOptions(capOverride: 1_000_000_000, batchSize));
-        var value = Encoding.UTF8.GetBytes(new string('v', 200));
+        RecordAccumulator accumulator = CreateAccumulator(CreateOptions(capOverride: 1_000_000_000, batchSize));
+        byte[] value = Encoding.UTF8.GetBytes(new string('v', 200));
 
         try
         {
-            var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
-            var retired = 0L;
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            long retired = 0L;
             using var drainerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var drainer = Task.Run(() => RetireUntilCancelled(accumulator, drainerCts.Token, ref retired), CancellationToken.None);
 
-            var appended = 0;
-            var tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(async () =>
+            int appended = 0;
+            Task[] tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(async () =>
             {
-                for (var i = 0; i < appendsPerThread; i++)
+                for (int i = 0; i < appendsPerThread; i++)
                 {
                     if (await AppendSpansAsync(accumulator, value, partition: 0, cancellationToken))
                     {
@@ -230,13 +230,13 @@ public sealed class SingleLockAdmissionAppendTests
     /// <summary>Sender stand-in: retires every sealed batch the production way until cancelled.</summary>
     private static void RetireUntilCancelled(RecordAccumulator accumulator, CancellationToken cancellationToken, ref long retired)
     {
-        var offset = 0L;
+        long offset = 0L;
         var spinner = new SpinWait();
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (accumulator.TryDrainPublishedBatch(out var batch))
+            if (accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
             {
-                var recordCount = batch.RecordBatch.Records.Count;
+                int recordCount = batch.RecordBatch.Records.Count;
                 LeakGateHarness.RetireBatch(accumulator, batch, offset++);
                 Interlocked.Add(ref retired, recordCount);
                 spinner.Reset();
@@ -267,25 +267,25 @@ public sealed class SingleLockAdmissionAppendTests
         const int threadCount = 4;
         const int appendsPerThread = 400;
         const int batchSize = 8 * 1024;
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             capOverride: 1_000_000_000,
             batchSize,
             bufferMemory: 3UL * batchSize,
             lingerMs: 0);
-        var accumulator = CreateAccumulator(options);
-        var value = new byte[300];
+        RecordAccumulator accumulator = CreateAccumulator(options);
+        byte[] value = new byte[300];
 
         try
         {
-            var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
-            var retired = 0L;
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            long retired = 0L;
             using var drainerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var drainer = Task.Run(() => RetireUntilCancelled(accumulator, drainerCts.Token, ref retired), CancellationToken.None);
 
-            var appended = 0;
-            var tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(async () =>
+            int appended = 0;
+            Task[] tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(async () =>
             {
-                for (var i = 0; i < appendsPerThread; i++)
+                for (int i = 0; i < appendsPerThread; i++)
                 {
                     if (await AppendSpansAsync(accumulator, value, partition: 0, cancellationToken))
                     {
@@ -318,20 +318,20 @@ public sealed class SingleLockAdmissionAppendTests
     {
         // Cap of 1 byte: the first sealed batch puts the broker over budget.
         const int batchSize = 4_096;
-        var accumulator = CreateAccumulator(CreateOptions(capOverride: 1, batchSize));
+        RecordAccumulator accumulator = CreateAccumulator(CreateOptions(capOverride: 1, batchSize));
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var value = new byte[100];
+        byte[] value = new byte[100];
 
         try
         {
-            var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
             await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
             await SealAllAsync(accumulator);
             await Assert.That(budget.IsOverBudget()).IsTrue();
 
-            var blockEventsBefore = budget.AdmissionBlockEvents;
-            var completion = pool.Rent();
-            var admitted = accumulator.TryAppendFromSpansWithCompletion(
+            long blockEventsBefore = budget.AdmissionBlockEvents;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            bool admitted = accumulator.TryAppendFromSpansWithCompletion(
                 Topic, 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 keyData: default, keyIsNull: true, value, valueIsNull: false,
                 headers: null, headerCount: 0, completion);
@@ -341,7 +341,7 @@ public sealed class SingleLockAdmissionAppendTests
             pool.Return(completion);
 
             // Nothing was reserved by the refused attempt.
-            var sealedBatches = DrainAll(accumulator);
+            List<ReadyBatch> sealedBatches = DrainAll(accumulator);
             await Assert.That(accumulator.BufferedBytes)
                 .IsEqualTo(sealedBatches.Sum(static b => (long)b.DataSize));
 
@@ -362,24 +362,24 @@ public sealed class SingleLockAdmissionAppendTests
         CancellationToken cancellationToken)
     {
         const int batchSize = 4_096;
-        var accumulator = CreateAccumulator(CreateOptions(capOverride: 1, batchSize));
-        var value = new byte[100];
+        RecordAccumulator accumulator = CreateAccumulator(CreateOptions(capOverride: 1, batchSize));
+        byte[] value = new byte[100];
 
         try
         {
-            var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
             await Assert.That(await AppendSpansAsync(accumulator, value, partition: 0, cancellationToken)).IsTrue();
             await SealAllAsync(accumulator);
-            var charged = DrainAll(accumulator);
+            List<ReadyBatch> charged = DrainAll(accumulator);
             await Assert.That(charged.Count).IsEqualTo(1);
             await Assert.That(budget.IsOverBudget()).IsTrue();
 
             // Over budget: the fast path yields and the record queues behind admission.
-            var blocked = AppendSpansAsync(accumulator, value, partition: 0, cancellationToken);
+            ValueTask<bool> blocked = AppendSpansAsync(accumulator, value, partition: 0, cancellationToken);
             await Assert.That(blocked.IsCompleted).IsFalse();
 
             // A later fast-path record must not leapfrog the queued one.
-            var later = AppendSpansAsync(accumulator, value, partition: 0, cancellationToken);
+            ValueTask<bool> later = AppendSpansAsync(accumulator, value, partition: 0, cancellationToken);
             await Assert.That(later.IsCompleted).IsFalse();
 
             // Rotation while blocked: the current batch (if any) is sealed away, then the charged
@@ -391,7 +391,7 @@ public sealed class SingleLockAdmissionAppendTests
             await Assert.That(await later).IsTrue();
 
             await SealAllAsync(accumulator);
-            var landed = DrainAll(accumulator);
+            List<ReadyBatch> landed = DrainAll(accumulator);
             await Assert.That(CountRecords(landed)).IsEqualTo(2);
 
             RetireAll(accumulator, landed);

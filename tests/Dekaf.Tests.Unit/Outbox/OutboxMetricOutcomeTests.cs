@@ -13,20 +13,20 @@ public partial class OutboxMetricTests
     {
         using var capture = new MetricCapture("partial");
         var store = new MetricStore { Rows = [Row(1), Row(2), Row(3)] };
-        var first = true;
+        bool first = true;
         var publisher = new MetricPublisher
         {
             Handler = (messages, _) =>
             {
-                var result = first ? new OutboxPublishResult(1, new InvalidOperationException("publish failed"))
+                OutboxPublishResult result = first ? new OutboxPublishResult(1, new InvalidOperationException("publish failed"))
                     : new OutboxPublishResult(messages.Count, null);
                 first = false;
                 return new(result);
             }
         };
         var time = new FakeOutboxTimeProvider();
-        using var relay = Relay(store, publisher, "partial", time);
-        var cycle = BindCycle(relay);
+        using OutboxRelayService relay = Relay(store, publisher, "partial", time);
+        Func<CancellationToken, Task> cycle = BindCycle(relay);
         await cycle(default);
         // The rejected row's bucket backs off for ErrorBackoff before its retry.
         time.Advance(new OutboxRelayOptions().ErrorBackoff);
@@ -46,8 +46,8 @@ public partial class OutboxMetricTests
     {
         using var capture = new MetricCapture("duplicate");
         var store = new MetricStore { Rows = [Row(1), Row(2)], DeleteFailures = 1 };
-        using var relay = Relay(store, new MetricPublisher(), "duplicate");
-        var cycle = BindCycle(relay);
+        using OutboxRelayService relay = Relay(store, new MetricPublisher(), "duplicate");
+        Func<CancellationToken, Task> cycle = BindCycle(relay);
         await Assert.That(async () => await cycle(default)).Throws<InvalidOperationException>();
         await cycle(default);
         await Assert.That(capture.Counter("dekaf.outbox.publish.acknowledged")).IsEqualTo(4);
@@ -75,8 +75,8 @@ public partial class OutboxMetricTests
                 throw new InvalidOperationException("publish failed");
             }
         };
-        using var relay = Relay(new MetricStore { Rows = [Row(1)] }, publisher, "exception");
-        var cycle = BindCycle(relay);
+        using OutboxRelayService relay = Relay(new MetricStore { Rows = [Row(1)] }, publisher, "exception");
+        Func<CancellationToken, Task> cycle = BindCycle(relay);
         if (shutdown)
         {
             await Assert.That(async () => await cycle(cancellation.Token)).Throws<OperationCanceledException>();
@@ -102,7 +102,7 @@ public partial class OutboxMetricTests
             OnAcquire = () => time.Advance(TimeSpan.FromSeconds(61))
         };
         var publisher = new MetricPublisher();
-        using var relay = Relay(store, publisher, "expired", time);
+        using OutboxRelayService relay = Relay(store, publisher, "expired", time);
         await BindCycle(relay)(default);
         capture.Observe();
         await Assert.That(capture.Counter("dekaf.outbox.lease.expirations")).IsEqualTo(1);
@@ -115,10 +115,10 @@ public partial class OutboxMetricTests
     [Arguments(true)]
     public async Task RefreshCrossingExpiry_ReportsPreviousLeaseBeforeReplacingOwnership(bool retainsOwnership)
     {
-        var name = $"refresh-expired-{retainsOwnership}";
+        string name = $"refresh-expired-{retainsOwnership}";
         using var capture = new MetricCapture(name);
         var time = new FakeOutboxTimeProvider();
-        var acquisitions = 0;
+        int acquisitions = 0;
         var store = new MetricStore
         {
             OnAcquire = () =>
@@ -129,8 +129,8 @@ public partial class OutboxMetricTests
                 }
             }
         };
-        using var relay = Relay(store, new MetricPublisher(), name, time);
-        var cycle = BindCycle(relay);
+        using OutboxRelayService relay = Relay(store, new MetricPublisher(), name, time);
+        Func<CancellationToken, Task> cycle = BindCycle(relay);
         await cycle(default);
         time.Advance(TimeSpan.FromSeconds(20));
         store.Acquired = retainsOwnership ? [0] : [];
@@ -148,7 +148,7 @@ public partial class OutboxMetricTests
     {
         using var capture = new MetricCapture("fetch-expired");
         var time = new FakeOutboxTimeProvider();
-        var fetches = 0;
+        int fetches = 0;
         var store = new MetricStore
         {
             Rows = [Row(1)],
@@ -161,8 +161,8 @@ public partial class OutboxMetricTests
             }
         };
         var publisher = new MetricPublisher();
-        using var relay = Relay(store, publisher, "fetch-expired", time);
-        var cycle = BindCycle(relay);
+        using OutboxRelayService relay = Relay(store, publisher, "fetch-expired", time);
+        Func<CancellationToken, Task> cycle = BindCycle(relay);
 
         await cycle(default);
         capture.Observe();
@@ -186,8 +186,8 @@ public partial class OutboxMetricTests
         var completion = new TaskCompletionSource<OutboxPublishResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var store = new MetricStore { Rows = [Row(1), Row(2)] };
         var publisher = new MetricPublisher { Handler = (_, _) => new(completion.Task) };
-        using var relay = Relay(store, publisher, "pending-publish");
-        var cycle = BindCycle(relay)(default);
+        using OutboxRelayService relay = Relay(store, publisher, "pending-publish");
+        Task cycle = BindCycle(relay)(default);
         await Assert.That(cycle.IsCompleted).IsFalse();
         await Assert.That(capture.Samples("dekaf.outbox.cycle.duration")).IsEqualTo(0);
         if (fails)
@@ -213,7 +213,7 @@ public partial class OutboxMetricTests
     {
         using var capture = new MetricCapture("throwing") { ThrowOnMeasurement = true };
         var store = new MetricStore { Rows = [Row(1), Row(2)] };
-        using var relay = Relay(store, new MetricPublisher(), "throwing");
+        using OutboxRelayService relay = Relay(store, new MetricPublisher(), "throwing");
         await BindCycle(relay)(default);
         await Assert.That(store.Rows.Count).IsEqualTo(0);
     }
@@ -243,7 +243,7 @@ public partial class OutboxMetricTests
             }
         };
         var store = new MetricStore { Rows = [Row(1)] };
-        using var relay = Relay(store, new MetricPublisher(), "slow-listener", time);
+        using OutboxRelayService relay = Relay(store, new MetricPublisher(), "slow-listener", time);
 
         await BindCycle(relay)(default);
 
@@ -257,7 +257,7 @@ public partial class OutboxMetricTests
     [Arguments(true)]
     public async Task PendingPublisher_ReportsCompletionWhileLeaseRenewalIsStillBlocked(bool boundedPublish)
     {
-        var metricsName = $"blocked-renewal-{boundedPublish}";
+        string metricsName = $"blocked-renewal-{boundedPublish}";
         var observed = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var capture = new MetricCapture(metricsName)
         {
@@ -283,14 +283,14 @@ public partial class OutboxMetricTests
             LeaseRenewInterval = TimeSpan.FromSeconds(20),
             MaxPublishDuration = boundedPublish ? TimeSpan.FromSeconds(30) : null
         }, NullLogger<OutboxRelayService>.Instance, time);
-        var cycle = BindCycle(relay)(default);
+        Task cycle = BindCycle(relay)(default);
         try
         {
             await time.WaitForTimerAsync(TimeSpan.FromSeconds(20));
             time.Advance(TimeSpan.FromSeconds(20));
             await store.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             completion.SetResult(new OutboxPublishResult(1, null));
-            var duration = await observed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            double duration = await observed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await Assert.That(duration).IsEqualTo(20);
             await Assert.That(capture.Counter("dekaf.outbox.publish.acknowledged")).IsEqualTo(1);
             await Assert.That(cycle.IsCompleted).IsFalse();
@@ -318,8 +318,8 @@ public partial class OutboxMetricTests
     {
         using var capture = new MetricCapture("paused");
         var time = new FakeOutboxTimeProvider();
-        using var relay = Relay(new MetricStore(), new MetricPublisher(), "paused", time);
-        var cycle = BindCycle(relay);
+        using OutboxRelayService relay = Relay(new MetricStore(), new MetricPublisher(), "paused", time);
+        Func<CancellationToken, Task> cycle = BindCycle(relay);
         await cycle(default);
         time.Advance(TimeSpan.FromSeconds(61));
         await cycle(default);
@@ -395,7 +395,7 @@ public partial class OutboxMetricTests
 
     private static Func<CancellationToken, Task> BindCycle(OutboxRelayService relay)
     {
-        var method = typeof(OutboxRelayService).GetMethod("RunCycleAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo method = typeof(OutboxRelayService).GetMethod("RunCycleAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         return (Func<CancellationToken, Task>)typeof(OutboxMetricTests)
             .GetMethod(nameof(BindValueTaskCycle), BindingFlags.Static | BindingFlags.NonPublic)!
             .MakeGenericMethod(method.ReturnType.GenericTypeArguments[0])
@@ -404,7 +404,7 @@ public partial class OutboxMetricTests
 
     private static Func<CancellationToken, Task> BindValueTaskCycle<TResult>(OutboxRelayService relay, MethodInfo method)
     {
-        var cycle = method.CreateDelegate<Func<CancellationToken, ValueTask<TResult>>>(relay);
+        Func<CancellationToken, ValueTask<TResult>> cycle = method.CreateDelegate<Func<CancellationToken, ValueTask<TResult>>>(relay);
         return token => cycle(token).AsTask();
     }
 
@@ -612,7 +612,7 @@ public partial class OutboxMetricTests
         }
         internal double? Gauge(string name)
         {
-            return _gauges.TryGetValue(name, out var value) ? value : null;
+            return _gauges.TryGetValue(name, out double value) ? value : null;
         }
         internal void Observe()
         {

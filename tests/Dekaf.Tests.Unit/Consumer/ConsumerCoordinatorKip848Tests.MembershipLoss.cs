@@ -21,8 +21,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_RejoinAfterSessionExpiry_UnknownMember_FiresLostBeforeAssigned()
     {
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
-        await using var coordinator = await JoinThenLoseCoordinatorAsync(script, listener);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinThenLoseCoordinatorAsync(script, listener);
         calls.Clear();
 
         // The broker expired the member during the outage.
@@ -41,8 +41,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_RejoinAfterSessionExpiry_FencedEpoch_TreatsKeptPartitionsAsLost()
     {
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
-        await using var coordinator = await JoinThenLoseCoordinatorAsync(script, listener);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinThenLoseCoordinatorAsync(script, listener);
         calls.Clear();
 
         // The member still exists but its epoch moved on: the partitions were reassigned in the
@@ -55,7 +55,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         await Assert.That(string.Join(" | ", calls)).IsEqualTo("lost:test-topic-0,test-topic-1 | assigned:test-topic-0,test-topic-1");
 
-        var rejoin = script.Requests[^1];
+        ConsumerGroupHeartbeatRequest rejoin = script.Requests[^1];
         await Assert.That(rejoin.MemberEpoch).IsEqualTo(0);
         await Assert.That(rejoin.TopicPartitions).IsNotNull();
         await Assert.That(rejoin.TopicPartitions!.Count).IsEqualTo(0);
@@ -68,8 +68,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_FencedHeartbeat_ClearsAssignmentAndFiresLost(ErrorCode errorCode)
     {
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         calls.Clear();
 
         script.Respond = (_, _) => Error(errorCode);
@@ -85,8 +85,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
 
         var committedEpochs = new List<int>();
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
@@ -95,14 +95,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<OffsetCommitRequest>()!;
+                OffsetCommitRequest request = callInfo.Arg<OffsetCommitRequest>()!;
                 lock (committedEpochs)
                 {
                     committedEpochs.Add(request.GenerationIdOrMemberEpoch);
                 }
 
                 // Until the member rejoins, the coordinator knows it only at a newer epoch.
-                var errorCode = request.GenerationIdOrMemberEpoch <= 0
+                ErrorCode errorCode = request.GenerationIdOrMemberEpoch <= 0
                     ? ErrorCode.StaleMemberEpoch
                     : ErrorCode.None;
                 return ValueTask.FromResult(new OffsetCommitResponse
@@ -125,7 +125,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // refresh from a heartbeat loop that had already stopped.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var stopwatch = Stopwatch.StartNew();
-        var exception = await Assert.That(async () =>
+        GroupException? exception = await Assert.That(async () =>
                 await coordinator.CommitOffsetsAsync(
                     [new TopicPartitionOffset("test-topic", 0, 10)],
                     retryUntilApiTimeout: true,
@@ -156,11 +156,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
 
         var firstCommitAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var commitCount = 0;
+        int commitCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -190,7 +190,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             });
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var commit = coordinator.CommitOffsetsAsync(
+        Task commit = coordinator.CommitOffsetsAsync(
             [new TopicPartitionOffset("test-topic", 0, 10)],
             retryUntilApiTimeout: true,
             coordinator.MembershipVersion,
@@ -201,7 +201,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         script.Respond = (_, _) => Error(ErrorCode.FencedMemberEpoch);
         await RunHeartbeatLoopUntilItStopsAsync(coordinator);
 
-        var exception = await Assert.That(async () => await commit).Throws<GroupException>();
+        GroupException? exception = await Assert.That(async () => await commit).Throws<GroupException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
         await Assert.That(Volatile.Read(ref commitCount)).IsEqualTo(1);
     }
@@ -210,8 +210,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_FailedRejoin_StillFiresLost()
     {
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
-        await using var coordinator = await JoinThenLoseCoordinatorAsync(
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinThenLoseCoordinatorAsync(
             script,
             listener,
             rebalanceTimeoutMs: 300);
@@ -235,8 +235,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetFetch, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         calls.Clear();
         script.Reset();
         script.Respond = (_, _) => Joined("member-2", memberEpoch: 1, CreateAssignment(TestTopicId, 1));
@@ -257,14 +257,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         ConsumerCoordinator? coordinator = null;
         Exception? nestedFetchFailure = null;
-        var nestedFetchCompleted = false;
-        var listener = Substitute.For<IRebalanceListener>();
+        bool nestedFetchCompleted = false;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => FetchCommittedAsync(callInfo.Arg<CancellationToken>()));
 
         // A short request timeout bounds the fetch that would otherwise wait on the fetch lock.
         coordinator = await JoinAsync(script, listener, requestTimeoutMs: 2000);
-        await using var coordinatorLifetime = coordinator;
+        await using ConsumerCoordinator coordinatorLifetime = coordinator;
         script.Reset();
         script.Respond = (_, _) => Joined("member-2", memberEpoch: 1, CreateAssignment(TestTopicId, 1));
         SetupOffsetFetch(firstErrorCode: ErrorCode.UnknownMemberId);
@@ -296,13 +296,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetFetch, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
 
         // The fetch fails with a retriable coordinator error, and the first recovery (a
         // coordinator lookup) fails on every broker attempt, so recovery runs a second time.
         SetupOffsetFetch(firstErrorCode: ErrorCode.CoordinatorNotAvailable);
-        var lookupFailures = 0;
+        int lookupFailures = 0;
         _connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(),
@@ -335,7 +335,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_MaxPollExpiry_ReportsTheLossAfterAQueuedAssignment()
     {
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
         SetupFindCoordinator();
         await using var coordinator = new ConsumerCoordinator(
             // A long interval keeps the heartbeat loop the join starts from waking at the max.poll
@@ -346,7 +346,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         // The join publishes [p0, p1] while another delivery holds the listener lock, and its
         // caller cancels: the assignment's callbacks stay queued.
-        var listenerLock = GetPrivateField<SemaphoreSlim>(coordinator, "_rebalanceListenerLock");
+        SemaphoreSlim listenerLock = GetPrivateField<SemaphoreSlim>(coordinator, "_rebalanceListenerLock");
         await listenerLock.WaitAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
@@ -367,9 +367,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             published.TrySetResult();
             return Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
         };
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
         await published.Task.WaitAsync(timeout.Token);
-        var coordinatorLock = GetPrivateField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim coordinatorLock = GetPrivateField<SemaphoreSlim>(coordinator, "_lock");
         await coordinatorLock.WaitAsync(timeout.Token);
         coordinatorLock.Release();
         caller.Cancel();
@@ -394,26 +394,26 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         var neverCompletes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var lostStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 lostStarted.TrySetResult();
                 return new ValueTask(neverCompletes.Task);
             });
-        var coordinator = await JoinAsync(script, listener, defaultApiTimeoutMs: 200);
+        ConsumerCoordinator coordinator = await JoinAsync(script, listener, defaultApiTimeoutMs: 200);
         typeof(ConsumerCoordinator)
             .GetMethod("FenceMembership", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(coordinator, [false]);
 
         try
         {
-            var dispose = coordinator.DisposeAsync().AsTask();
+            Task dispose = coordinator.DisposeAsync().AsTask();
 
             // The blocking listener is reached, and disposal still ends near its 200 ms API
             // timeout; 3 s leaves room for a loaded runner without hiding a hang.
             await lostStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
-            var completed = await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromSeconds(3)));
+            Task completed = await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromSeconds(3)));
             await Assert.That(completed).IsSameReferenceAs(dispose);
         }
         finally
@@ -427,9 +427,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
-        var commitCount = 0;
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
+        int commitCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -443,7 +443,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // The consumer reads the membership version and snapshots its stored offsets; before
         // the commit starts, the member is fenced, rejoins and synchronizes its assignment, which
         // lifts the commit fence.
-        var membershipVersion = coordinator.MembershipVersion;
+        int membershipVersion = coordinator.MembershipVersion;
         typeof(ConsumerCoordinator)
             .GetMethod("FenceMembership", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(coordinator, [false]);
@@ -452,7 +452,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await coordinator.StopHeartbeatAsync();
         await SynchronizeAssignmentAsync(coordinator);
 
-        var fenced = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
+        GroupException? fenced = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
                 [new TopicPartitionOffset("test-topic", 0, 10)],
                 retryUntilApiTimeout: false,
                 membershipVersion,
@@ -475,7 +475,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
         var committedIdentities = new List<string>();
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
@@ -483,7 +483,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<OffsetCommitRequest>()!;
+                OffsetCommitRequest request = callInfo.Arg<OffsetCommitRequest>()!;
                 lock (committedIdentities)
                 {
                     committedIdentities.Add($"{request.MemberId}@{request.GenerationIdOrMemberEpoch}");
@@ -495,9 +495,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // The consumer reads the membership version and snapshots its offsets; then the
         // coordinator dies: the heartbeat loop hands the member, still holding member-1 at epoch
         // 5 and its partitions, back to the foreground rejoin path.
-        await using var coordinator = await JoinAsync(script, listener, sessionTimeoutMs: 100);
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener, sessionTimeoutMs: 100);
         await SynchronizeAssignmentAsync(coordinator);
-        var membershipVersion = coordinator.MembershipVersion;
+        int membershipVersion = coordinator.MembershipVersion;
         script.Respond = (_, _) =>
             ValueTask.FromException<ConsumerGroupHeartbeatResponse>(new IOException("coordinator connection closed"));
         await RunHeartbeatLoopUntilItStopsAsync(coordinator);
@@ -548,8 +548,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        var commitCount = 0;
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        int commitCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -562,9 +562,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         // An unpinned commit (explicit offsets) reads the membership version and snapshots
         // offsets for partition 0; then the coordinator dies.
-        await using var coordinator = await JoinAsync(script, listener, sessionTimeoutMs: 100);
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener, sessionTimeoutMs: 100);
         await SynchronizeAssignmentAsync(coordinator);
-        var membershipVersion = coordinator.MembershipVersion;
+        int membershipVersion = coordinator.MembershipVersion;
         script.Respond = (_, _) =>
             ValueTask.FromException<ConsumerGroupHeartbeatResponse>(new IOException("coordinator connection closed"));
         await RunHeartbeatLoopUntilItStopsAsync(coordinator);
@@ -594,7 +594,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await Assert.That(rejoin.MemberEpoch).IsEqualTo(5);
         await Assert.That(coordinator.MembershipVersion).IsNotEqualTo(membershipVersion);
 
-        var exception = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
+        GroupException? exception = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
                 [new TopicPartitionOffset("test-topic", 0, 10)],
                 retryUntilApiTimeout: false,
                 membershipVersion,
@@ -609,8 +609,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        var commitCount = 0;
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        int commitCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -621,9 +621,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
-        await using var coordinator = await JoinAsync(script, listener);
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         await SynchronizeAssignmentAsync(coordinator);
-        var membershipVersion = coordinator.MembershipVersion;
+        int membershipVersion = coordinator.MembershipVersion;
         coordinator.RequestRejoin();
 
         // The broker answers the resumed join with a different member id: a new membership.
@@ -633,7 +633,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await SynchronizeAssignmentAsync(coordinator);
 
         await Assert.That(coordinator.MembershipVersion).IsNotEqualTo(membershipVersion);
-        var exception = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
+        GroupException? exception = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
                 [new TopicPartitionOffset("test-topic", 0, 10)],
                 retryUntilApiTimeout: false,
                 membershipVersion,
@@ -647,16 +647,16 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_FenceForARequestSentBeforeAResumedRejoin_IsDiscarded()
     {
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         await SynchronizeAssignmentAsync(coordinator);
 
         // A heartbeat request was built before a requested rejoin, which resumes the membership
         // at the same epoch; its fence arrives afterwards.
-        var joinStateVersion = (int)typeof(ConsumerCoordinator)
+        int joinStateVersion = (int)typeof(ConsumerCoordinator)
             .GetField("_joinStateVersion", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(coordinator)!;
-        var membershipVersion = coordinator.MembershipVersion;
+        int membershipVersion = coordinator.MembershipVersion;
         coordinator.RequestRejoin();
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -684,27 +684,27 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var first = Substitute.For<IRebalanceListener>();
+        IRebalanceListener first = Substitute.For<IRebalanceListener>();
         first.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 firstStarted.TrySetResult();
                 return new ValueTask(releaseFirst.Task);
             });
-        var secondCalls = 0;
-        var second = Substitute.For<IRebalanceListener>();
+        int secondCalls = 0;
+        IRebalanceListener second = Substitute.For<IRebalanceListener>();
         second.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 Interlocked.Increment(ref secondCalls);
                 return ValueTask.CompletedTask;
             });
-        var coordinator = await JoinAsync(
+        ConsumerCoordinator coordinator = await JoinAsync(
             script,
             first,
             defaultApiTimeoutMs: 200,
             additionalRebalanceListeners: [second]);
-        var listenerLock = GetPrivateField<SemaphoreSlim>(coordinator, "_rebalanceListenerLock");
+        SemaphoreSlim listenerLock = GetPrivateField<SemaphoreSlim>(coordinator, "_rebalanceListenerLock");
         typeof(ConsumerCoordinator)
             .GetMethod("FenceMembership", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(coordinator, [false]);
@@ -712,7 +712,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // Disposal gives up on the first listener, which ignores cancellation, after its API
         // timeout. That listener then returns.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var dispose = coordinator.DisposeAsync().AsTask();
+        Task dispose = coordinator.DisposeAsync().AsTask();
         await firstStarted.Task.WaitAsync(timeout.Token);
         await dispose.WaitAsync(timeout.Token);
         releaseFirst.SetResult();
@@ -727,10 +727,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task RevocationCommit_QueuedBehindAnInterruptedCallback_RunsOnTheNextDelivery()
     {
         var script = new HeartbeatScript(this);
-        var (recording, calls) = CreateRecordingListener();
+        (IRebalanceListener recording, List<string> calls) = CreateRecordingListener();
         var lostEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var interruptNextLost = 1;
-        var listener = Substitute.For<IRebalanceListener>();
+        int interruptNextLost = 1;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => Interlocked.Exchange(ref interruptNextLost, 0) == 1
                 ? WaitForCancellationAsync(callInfo.Arg<CancellationToken>())
@@ -769,7 +769,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // ahead of it, and the caller cancels while that earlier callback runs, before the
         // revocation is reached.
         coordinator.RequestRejoin();
-        var queuedEarlier = 0;
+        int queuedEarlier = 0;
         script.Respond = (_, _) =>
         {
             if (Interlocked.Exchange(ref queuedEarlier, 1) == 0)
@@ -781,7 +781,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         };
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
         await lostEntered.Task.WaitAsync(timeout.Token);
         caller.Cancel();
         await Assert.That(async () => await join).Throws<OperationCanceledException>();
@@ -805,11 +805,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_TaskStartedByAListener_DrainsLaterCallbacks()
     {
         var script = new HeartbeatScript(this);
-        var (recording, calls) = CreateRecordingListener();
+        (IRebalanceListener recording, List<string> calls) = CreateRecordingListener();
         ConsumerCoordinator? coordinator = null;
         var pollAfterCallback = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task? childPoll = null;
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
@@ -825,7 +825,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                     callInfo.Arg<CancellationToken>());
             });
         coordinator = await JoinAsync(script, listener);
-        await using var coordinatorLifetime = coordinator;
+        await using ConsumerCoordinator coordinatorLifetime = coordinator;
         calls.Clear();
 
         QueueLoss(coordinator, new TopicPartition("first-topic", 0));
@@ -845,7 +845,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         var script = new HeartbeatScript(this);
         var calls = new List<string>();
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsAssignedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -870,7 +870,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         // The join publishes [p0, p1] while another delivery holds the listener lock, and its
         // caller cancels: OnPartitionsAssigned stays queued.
-        var listenerLock = GetPrivateField<SemaphoreSlim>(coordinator, "_rebalanceListenerLock");
+        SemaphoreSlim listenerLock = GetPrivateField<SemaphoreSlim>(coordinator, "_rebalanceListenerLock");
         await listenerLock.WaitAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
@@ -891,9 +891,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             published.TrySetResult();
             return Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
         };
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
         await published.Task.WaitAsync(timeout.Token);
-        var coordinatorLock = GetPrivateField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim coordinatorLock = GetPrivateField<SemaphoreSlim>(coordinator, "_lock");
         await coordinatorLock.WaitAsync(timeout.Token);
         coordinatorLock.Release();
         caller.Cancel();
@@ -908,10 +908,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
     private static void QueueLoss(ConsumerCoordinator coordinator, TopicPartition partition)
     {
-        var entryType = typeof(ConsumerCoordinator).GetNestedType(
+        Type entryType = typeof(ConsumerCoordinator).GetNestedType(
             "PendingRebalanceCallback",
             BindingFlags.NonPublic)!;
-        var entry = Activator.CreateInstance(entryType, nonPublic: true)!;
+        object entry = Activator.CreateInstance(entryType, nonPublic: true)!;
         entryType.GetProperty("Lost")!.SetValue(entry, new List<TopicPartition> { partition });
         entryType.GetProperty("Assignment")!.SetValue(entry, new HashSet<TopicPartition>());
         typeof(ConsumerCoordinator)
@@ -923,9 +923,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task RevocationCommit_InterruptedByCancellation_IsRetriedByTheNextDelivery()
     {
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
         var commitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var interruptNextCommit = 1;
+        int interruptNextCommit = 1;
         var completedCommits = new List<string>();
         SetupFindCoordinator();
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
@@ -959,13 +959,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
         await commitStarted.Task.WaitAsync(timeout.Token);
         caller.Cancel();
         await Assert.That(async () => await join).Throws<OperationCanceledException>();
 
         // The assignment sync still waits for the commit, and the next delivery runs it.
-        var sync = coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(timeout.Token).AsTask();
+        Task<(IReadOnlySet<TopicPartition> Assignment, int Version, HashSet<TopicPartition>? Revocations, HashSet<TopicPartition> NewlyExpandedPartitions, Dictionary<TopicPartition, long>? RevocationSequences)> sync = coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(timeout.Token).AsTask();
         await Assert.That(sync.IsCompleted).IsFalse();
         await coordinator.InvokePendingRebalanceCallbacksUnlessCancelledAsync(timeout.Token);
         await sync.WaitAsync(timeout.Token);
@@ -978,17 +978,17 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_FenceDuringTheStablePollDrain_RejoinsInsteadOfCarryingOn()
     {
         var script = new HeartbeatScript(this);
-        var (recording, calls) = CreateRecordingListener();
+        (IRebalanceListener recording, List<string> calls) = CreateRecordingListener();
         ConsumerCoordinator? coordinator = null;
-        var fenceDuringCallback = 1;
-        var listener = Substitute.For<IRebalanceListener>();
+        int fenceDuringCallback = 1;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
                 // While the poll delivers a queued loss, the coordinator fences the member.
                 if (Interlocked.Exchange(ref fenceDuringCallback, 0) == 1)
                 {
-                    var coordinatorLock = GetPrivateField<SemaphoreSlim>(coordinator!, "_lock");
+                    SemaphoreSlim coordinatorLock = GetPrivateField<SemaphoreSlim>(coordinator!, "_lock");
                     coordinatorLock.Wait();
                     try
                     {
@@ -1011,7 +1011,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 callInfo.Arg<IEnumerable<TopicPartition>>()!,
                 callInfo.Arg<CancellationToken>()));
         coordinator = await JoinAsync(script, listener);
-        await using var coordinatorLifetime = coordinator;
+        await using ConsumerCoordinator coordinatorLifetime = coordinator;
         calls.Clear();
         QueueLoss(coordinator, new TopicPartition("other-topic", 0));
 
@@ -1035,12 +1035,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<OffsetCommitRequest>()!;
+                OffsetCommitRequest request = callInfo.Arg<OffsetCommitRequest>()!;
                 lock (committed)
                 {
-                    foreach (var topic in request.Topics)
+                    foreach (OffsetCommitRequestTopic topic in request.Topics)
                     {
-                        foreach (var partition in topic.Partitions)
+                        foreach (OffsetCommitRequestPartition partition in topic.Partitions)
                         {
                             committed.Add($"{topic.Name}-{partition.PartitionIndex}@{request.MemberId}");
                         }
@@ -1054,7 +1054,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // the membership version and snapshots the offsets of the assignment it sees.
         ConsumerCoordinator? coordinator = null;
         Task<(int Version, TopicPartition[] Snapshot)>? snapshot = null;
-        var snapshotDuringRejoin = 0;
+        int snapshotDuringRejoin = 0;
 
         void OnPartitionsRevoking(IReadOnlyList<TopicPartition> revoked)
         {
@@ -1065,7 +1065,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
             snapshot = Task.Run(() =>
             {
-                var version = coordinator!.MembershipVersion;
+                int version = coordinator!.MembershipVersion;
                 return (version, coordinator.Assignment.ToArray());
             });
 
@@ -1085,7 +1085,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             getConnectionCount: null,
             onPartitionsRevoked: null,
             onPartitionsRevoking: OnPartitionsRevoking);
-        await using var coordinatorLifetime = coordinator;
+        await using ConsumerCoordinator coordinatorLifetime = coordinator;
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
 
@@ -1098,7 +1098,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token);
         await coordinator.StopHeartbeatAsync();
 
-        var (version, partitions) = await snapshot!.WaitAsync(timeout.Token);
+        (int version, TopicPartition[] partitions) = await snapshot!.WaitAsync(timeout.Token);
         try
         {
             await coordinator.CommitOffsetsAsync(
@@ -1122,7 +1122,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var commitCount = 0;
+        int commitCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -1136,7 +1136,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // The revoking hook, which the join's publication runs, starts a commit.
         ConsumerCoordinator? coordinator = null;
         Task? hookCommit = null;
-        var commitFromHook = 0;
+        int commitFromHook = 0;
 
         void OnPartitionsRevoking(IReadOnlyList<TopicPartition> revoked)
         {
@@ -1158,7 +1158,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             getConnectionCount: null,
             onPartitionsRevoked: null,
             onPartitionsRevoking: OnPartitionsRevoking);
-        await using var coordinatorLifetime = coordinator;
+        await using ConsumerCoordinator coordinatorLifetime = coordinator;
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
 
@@ -1174,7 +1174,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // The join completes, and the hook's commit is rejected as one from the previous
         // membership instead of waiting for the publication it is running inside.
         await join.WaitAsync(TimeSpan.FromSeconds(10));
-        var rejected = await Assert.That(async () => await hookCommit!.WaitAsync(TimeSpan.FromSeconds(10)))
+        GroupException? rejected = await Assert.That(async () => await hookCommit!.WaitAsync(TimeSpan.FromSeconds(10)))
             .Throws<GroupException>();
         await Assert.That(rejected!.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
         await Assert.That(Volatile.Read(ref commitCount)).IsEqualTo(0);
@@ -1184,11 +1184,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_LostListenerThatRejoins_GetsAClearErrorInsteadOfADeadlock()
     {
         var script = new HeartbeatScript(this);
-        var (recording, calls) = CreateRecordingListener();
+        (IRebalanceListener recording, List<string> calls) = CreateRecordingListener();
         ConsumerCoordinator? coordinator = null;
         Exception? nestedFailure = null;
-        var rejoinFromCallback = 1;
-        var listener = Substitute.For<IRebalanceListener>();
+        int rejoinFromCallback = 1;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => LostAsync(callInfo.Arg<IEnumerable<TopicPartition>>()!, callInfo.Arg<CancellationToken>()));
         listener.OnPartitionsAssignedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
@@ -1196,7 +1196,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 callInfo.Arg<IEnumerable<TopicPartition>>()!,
                 callInfo.Arg<CancellationToken>()));
         coordinator = await JoinAsync(script, listener);
-        await using var coordinatorLifetime = coordinator;
+        await using ConsumerCoordinator coordinatorLifetime = coordinator;
         calls.Clear();
 
         // The member is fenced. Its OnPartitionsLost listener tries to rejoin from inside the
@@ -1236,7 +1236,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var commitCount = 0;
+        int commitCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -1260,7 +1260,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         typeof(ConsumerCoordinator)
             .GetMethod("FenceMembership", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(coordinator, [false]);
-        var fenced = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
+        GroupException? fenced = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
                 [new TopicPartitionOffset("test-topic", 0, 10)],
                 CancellationToken.None))
             .Throws<GroupException>();
@@ -1281,7 +1281,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         var assignedEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseAssigned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsAssignedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -1297,7 +1297,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             _metadataManager);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token).AsTask();
         await assignedEntered.Task.WaitAsync(timeout.Token);
 
         // Close gives up waiting for the join and stops the heartbeat; then the listener returns
@@ -1307,7 +1307,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         releaseAssigned.SetResult();
         await join.WaitAsync(timeout.Token);
 
-        var heartbeatTask = GetPrivateField<Task?>(coordinator, "_heartbeatTask");
+        Task? heartbeatTask = GetPrivateField<Task?>(coordinator, "_heartbeatTask");
         await Assert.That(heartbeatTask is null).IsTrue();
     }
 
@@ -1316,8 +1316,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetFetch, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         calls.Clear();
 
         // The coordinator answers UNKNOWN_MEMBER_ID, and the caller cancels before the fence
@@ -1360,10 +1360,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_LostCallbackCancelledBeforeTheRejoin_IsDeliveredBeforeTheAssignment()
     {
         var script = new HeartbeatScript(this);
-        var (recording, calls) = CreateRecordingListener();
+        (IRebalanceListener recording, List<string> calls) = CreateRecordingListener();
         var lostEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var interruptNextLost = 1;
-        var listener = Substitute.For<IRebalanceListener>();
+        int interruptNextLost = 1;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => Interlocked.Exchange(ref interruptNextLost, 0) == 1
                 ? WaitForCancellationAsync(callInfo.Arg<CancellationToken>())
@@ -1374,7 +1374,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             .Returns(callInfo => recording.OnPartitionsAssignedAsync(
                 callInfo.Arg<IEnumerable<TopicPartition>>()!,
                 callInfo.Arg<CancellationToken>()));
-        await using var coordinator = await JoinAsync(script, listener);
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         calls.Clear();
 
         // A fenced member rejoins. The loss is reported before the join publishes anything, and
@@ -1385,7 +1385,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
         await lostEntered.Task.WaitAsync(timeout.Token);
         caller.Cancel();
         await Assert.That(async () => await join).Throws<OperationCanceledException>();
@@ -1408,18 +1408,18 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_AssignedCallbackCancelledAfterTheJoin_IsResumedByTheNextPoll()
     {
         var script = new HeartbeatScript(this);
-        var (recording, calls) = CreateRecordingListener();
+        (IRebalanceListener recording, List<string> calls) = CreateRecordingListener();
         var assignedEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var interruptNextAssigned = 0;
-        var firstAssignedCount = 0;
-        var first = Substitute.For<IRebalanceListener>();
+        int interruptNextAssigned = 0;
+        int firstAssignedCount = 0;
+        IRebalanceListener first = Substitute.For<IRebalanceListener>();
         first.OnPartitionsAssignedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 Interlocked.Increment(ref firstAssignedCount);
                 return ValueTask.CompletedTask;
             });
-        var second = Substitute.For<IRebalanceListener>();
+        IRebalanceListener second = Substitute.For<IRebalanceListener>();
         second.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => recording.OnPartitionsLostAsync(
                 callInfo.Arg<IEnumerable<TopicPartition>>()!,
@@ -1430,7 +1430,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 : recording.OnPartitionsAssignedAsync(
                     callInfo.Arg<IEnumerable<TopicPartition>>()!,
                     callInfo.Arg<CancellationToken>()));
-        await using var coordinator = await JoinAsync(script, first, additionalRebalanceListeners: [second]);
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, first, additionalRebalanceListeners: [second]);
         calls.Clear();
         Interlocked.Exchange(ref firstAssignedCount, 0);
 
@@ -1443,7 +1443,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
         await assignedEntered.Task.WaitAsync(timeout.Token);
         caller.Cancel();
         await Assert.That(async () => await join).Throws<OperationCanceledException>();
@@ -1469,14 +1469,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         var calls = new List<string>();
         var assignedEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var interruptNextAssigned = 0;
+        int interruptNextAssigned = 0;
         ConsumerCoordinator? observed = null;
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsAssignedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => Interlocked.Exchange(ref interruptNextAssigned, 0) == 1
                 ? WaitForCancellationAsync(callInfo.Arg<CancellationToken>())
                 : RecordAssigned(callInfo.Arg<IEnumerable<TopicPartition>>()!));
-        await using var coordinator = await JoinAsync(script, listener);
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         observed = coordinator;
         lock (calls)
         {
@@ -1492,7 +1492,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
         await assignedEntered.Task.WaitAsync(timeout.Token);
         caller.Cancel();
         await Assert.That(async () => await join).Throws<OperationCanceledException>();
@@ -1515,7 +1515,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         ValueTask RecordAssigned(IEnumerable<TopicPartition> partitions)
         {
-            var owned = observed?.Assignment ?? (IEnumerable<TopicPartition>)[];
+            IEnumerable<TopicPartition> owned = observed?.Assignment ?? (IEnumerable<TopicPartition>)[];
             lock (calls)
             {
                 calls.Add($"assigned:{Names(partitions)} owned:{Names(owned)}");
@@ -1537,8 +1537,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetFetch, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         calls.Clear();
         script.Reset();
 
@@ -1574,7 +1574,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var staleLoopStop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
-        var staleLoop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, staleLoopStop.Token);
+        Task staleLoop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, staleLoopStop.Token);
         await staleHeartbeatSent.Task.WaitAsync(timeout.Token);
 
         await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 1)], timeout.Token);
@@ -1598,15 +1598,15 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_FenceForAMembershipThatJoinedWhileTheHeartbeatLeasedItsConnection_IsApplied()
     {
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         calls.Clear();
 
         // The heartbeat loop reaches its connection lease under member-1; the member is fenced
         // and rejoins as member-2 before the lease completes.
         var leaseReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseLease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var holdNextLease = 1;
+        int holdNextLease = 1;
         _connectionPool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ => Interlocked.Exchange(ref holdNextLease, 0) == 1
                 ? HoldLeaseAsync()
@@ -1615,7 +1615,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var loopStop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
-        var loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopStop.Token);
+        Task loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopStop.Token);
         await leaseReached.Task.WaitAsync(timeout.Token);
 
         typeof(ConsumerCoordinator)
@@ -1656,18 +1656,18 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_LostCallbackRetry_DoesNotRepeatListenersThatCompleted()
     {
         var script = new HeartbeatScript(this);
-        var (recording, calls) = CreateRecordingListener();
+        (IRebalanceListener recording, List<string> calls) = CreateRecordingListener();
         var lostEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var interruptNextLost = 1;
-        var firstLostCount = 0;
-        var first = Substitute.For<IRebalanceListener>();
+        int interruptNextLost = 1;
+        int firstLostCount = 0;
+        IRebalanceListener first = Substitute.For<IRebalanceListener>();
         first.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 Interlocked.Increment(ref firstLostCount);
                 return ValueTask.CompletedTask;
             });
-        var second = Substitute.For<IRebalanceListener>();
+        IRebalanceListener second = Substitute.For<IRebalanceListener>();
         second.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => Interlocked.Exchange(ref interruptNextLost, 0) == 1
                 ? WaitForCancellationAsync(callInfo.Arg<CancellationToken>())
@@ -1678,7 +1678,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             .Returns(callInfo => recording.OnPartitionsAssignedAsync(
                 callInfo.Arg<IEnumerable<TopicPartition>>()!,
                 callInfo.Arg<CancellationToken>()));
-        await using var coordinator = await JoinAsync(script, first, additionalRebalanceListeners: [second]);
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, first, additionalRebalanceListeners: [second]);
         calls.Clear();
 
         // The first listener completes OnPartitionsLost; the heartbeat stop interrupts the second.
@@ -1686,7 +1686,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var loopStop = new CancellationTokenSource();
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
-        var loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopStop.Token);
+        Task loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopStop.Token);
         await lostEntered.Task.WaitAsync(timeout.Token);
         loopStop.Cancel();
         await loop.WaitAsync(timeout.Token);
@@ -1712,16 +1712,16 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         var lostEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var lostCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => WaitForCancellationAsync(callInfo.Arg<CancellationToken>()));
-        await using var coordinator = await JoinAsync(script, listener);
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
 
         script.Respond = (_, _) => Error(ErrorCode.FencedMemberEpoch);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var loopStop = new CancellationTokenSource();
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
-        var loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopStop.Token);
+        Task loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopStop.Token);
         await lostEntered.Task.WaitAsync(timeout.Token);
 
         loopStop.Cancel();
@@ -1749,10 +1749,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_LostCallbackInterruptedByHeartbeatStop_IsReportedBeforeTheRejoinAssignment()
     {
         var script = new HeartbeatScript(this);
-        var (recording, calls) = CreateRecordingListener();
+        (IRebalanceListener recording, List<string> calls) = CreateRecordingListener();
         var lostEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var interruptNextLost = 1;
-        var listener = Substitute.For<IRebalanceListener>();
+        int interruptNextLost = 1;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => Interlocked.Exchange(ref interruptNextLost, 0) == 1
                 ? WaitForCancellationAsync(callInfo.Arg<CancellationToken>())
@@ -1763,14 +1763,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             .Returns(callInfo => recording.OnPartitionsAssignedAsync(
                 callInfo.Arg<IEnumerable<TopicPartition>>()!,
                 callInfo.Arg<CancellationToken>()));
-        await using var coordinator = await JoinAsync(script, listener);
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         calls.Clear();
 
         script.Respond = (_, _) => Error(ErrorCode.FencedMemberEpoch);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var loopStop = new CancellationTokenSource();
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
-        var loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopStop.Token);
+        Task loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopStop.Token);
         await lostEntered.Task.WaitAsync(timeout.Token);
         loopStop.Cancel();
         await loop.WaitAsync(timeout.Token);
@@ -1794,10 +1794,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         calls.Clear();
-        var commitCount = 0;
+        int commitCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -1810,7 +1810,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         // The fence arrives while another operation holds the state lock, and the heartbeat is
         // stopped before the loop can take it.
-        var coordinatorLock = GetPrivateField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim coordinatorLock = GetPrivateField<SemaphoreSlim>(coordinator, "_lock");
         var fenceReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         script.Respond = (_, _) =>
         {
@@ -1821,7 +1821,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var loopStop = new CancellationTokenSource();
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
-        var loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopStop.Token);
+        Task loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopStop.Token);
         await fenceReceived.Task.WaitAsync(timeout.Token);
         loopStop.Cancel();
         coordinatorLock.Release();
@@ -1829,7 +1829,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
         await Assert.That(coordinator.Assignment.Count).IsEqualTo(0);
-        var fenced = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
+        GroupException? fenced = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
                 [new TopicPartitionOffset("test-topic", 0, 10)],
                 retryUntilApiTimeout: true,
                 coordinator.MembershipVersion,
@@ -1848,8 +1848,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         var committedEpochs = new List<int>();
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
@@ -1868,7 +1868,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // The commit has its offsets but waits for the commit lock while the member is fenced,
         // rejoins and resynchronizes its assignment.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var commitLock = GetPrivateField<SemaphoreSlim>(coordinator, "_commitLock");
+        SemaphoreSlim commitLock = GetPrivateField<SemaphoreSlim>(coordinator, "_commitLock");
         await commitLock.WaitAsync(timeout.Token);
         Task commit;
         try
@@ -1891,7 +1891,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         }
 
         // Its offsets were taken under the lost membership; epoch 6 must not carry them.
-        var exception = await Assert.That(async () => await commit).Throws<GroupException>();
+        GroupException? exception = await Assert.That(async () => await commit).Throws<GroupException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
         await Assert.That(exception.IsRetriable).IsFalse();
         await Assert.That(committedEpochs.Count).IsEqualTo(0);
@@ -1902,7 +1902,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var commitCount = 0;
+        int commitCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -1918,13 +1918,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // the new member id and epoch are already written, the join has not yet returned.
         var commitLeaseReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseCommitLease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var holdNextLease = 0;
+        int holdNextLease = 0;
         _connectionPool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ => Interlocked.Exchange(ref holdNextLease, 0) == 1
                 ? HoldLeaseAsync()
                 : ValueTask.FromResult(_connection));
         Task? commit = null;
-        var commitDuringRejoin = 0;
+        int commitDuringRejoin = 0;
 
         void OnPartitionsRevoking(IReadOnlyList<TopicPartition> revoked)
         {
@@ -1961,7 +1961,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             getConnectionCount: null,
             onPartitionsRevoked: null,
             onPartitionsRevoking: OnPartitionsRevoking);
-        await using var coordinatorLifetime = coordinator;
+        await using ConsumerCoordinator coordinatorLifetime = coordinator;
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
 
@@ -1979,7 +1979,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token);
 
         await Assert.That(coordinator.MemberId).IsEqualTo("member-2");
-        var failure = await Assert.That(async () => await commit.WaitAsync(timeout.Token)).Throws<GroupException>();
+        GroupException? failure = await Assert.That(async () => await commit.WaitAsync(timeout.Token)).Throws<GroupException>();
         await Assert.That(failure!.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
         await Assert.That(Volatile.Read(ref commitCount)).IsEqualTo(0);
     }
@@ -1989,9 +1989,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
-        var commitCount = 0;
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
+        int commitCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -2005,13 +2005,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // A commit under member-1 is held at its connection lease while the coordinator is lost.
         var commitLeaseReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseCommitLease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var holdNextLease = 1;
+        int holdNextLease = 1;
         _connectionPool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ => Interlocked.Exchange(ref holdNextLease, 0) == 1
                 ? HoldLeaseAsync()
                 : ValueTask.FromResult(_connection));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var commit = coordinator.CommitOffsetsAsync(
+        Task commit = coordinator.CommitOffsetsAsync(
             [new TopicPartitionOffset("test-topic", 0, 10)],
             CancellationToken.None).AsTask();
         await commitLeaseReached.Task.WaitAsync(timeout.Token);
@@ -2056,17 +2056,17 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_LostCallbackInterruptedByDisposal_IsDeliveredBeforeTheLocksAreDisposed()
     {
         var script = new HeartbeatScript(this);
-        var (recording, calls) = CreateRecordingListener();
+        (IRebalanceListener recording, List<string> calls) = CreateRecordingListener();
         var lostEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var interruptNextLost = 1;
-        var listener = Substitute.For<IRebalanceListener>();
+        int interruptNextLost = 1;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => Interlocked.Exchange(ref interruptNextLost, 0) == 1
                 ? WaitForCancellationAsync(callInfo.Arg<CancellationToken>())
                 : recording.OnPartitionsLostAsync(
                     callInfo.Arg<IEnumerable<TopicPartition>>()!,
                     callInfo.Arg<CancellationToken>()));
-        var coordinator = await JoinAsync(script, listener);
+        ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         calls.Clear();
 
         // The coordinator's own heartbeat is fenced, and disposal stops it while
@@ -2096,7 +2096,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         var calls = new List<string>();
         TopicPartition[] scopeAssignment = [];
-        var listener = Substitute.For<IConsumerAwareRebalanceListener>();
+        IConsumerAwareRebalanceListener listener = Substitute.For<IConsumerAwareRebalanceListener>();
         listener.OnPartitionsLostAsync(
                 Arg.Any<IRebalanceConsumer>(),
                 Arg.Any<IEnumerable<TopicPartition>>(),
@@ -2107,7 +2107,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 Arg.Any<IEnumerable<TopicPartition>>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo => Record("assigned", callInfo.Arg<IEnumerable<TopicPartition>>()!));
-        var consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
+        IKafkaConsumer<byte[], byte[]> consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
         SetupFindCoordinator();
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
@@ -2173,7 +2173,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         var calls = new List<string>();
         TopicPartition[] scopeAssignment = [];
-        var listener = Substitute.For<IConsumerAwareRebalanceListener>();
+        IConsumerAwareRebalanceListener listener = Substitute.For<IConsumerAwareRebalanceListener>();
         listener.OnPartitionsLostAsync(
                 Arg.Any<IRebalanceConsumer>(),
                 Arg.Any<IEnumerable<TopicPartition>>(),
@@ -2184,7 +2184,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 Arg.Any<IEnumerable<TopicPartition>>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo => Record("assigned", callInfo.Arg<IEnumerable<TopicPartition>>()!));
-        var consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
+        IKafkaConsumer<byte[], byte[]> consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
         SetupFindCoordinator();
         await using var coordinator = new ConsumerCoordinator(
@@ -2204,8 +2204,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         // The join publishes [p0, p1], then waits for the listener lock (another delivery holds
         // it). Meanwhile an OffsetFetch fences the member, and the join's caller cancels.
-        var listenerLock = GetPrivateField<SemaphoreSlim>(coordinator, "_rebalanceListenerLock");
-        var coordinatorLock = GetPrivateField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim listenerLock = GetPrivateField<SemaphoreSlim>(coordinator, "_rebalanceListenerLock");
+        SemaphoreSlim coordinatorLock = GetPrivateField<SemaphoreSlim>(coordinator, "_lock");
         await listenerLock.WaitAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
@@ -2215,7 +2215,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             published.TrySetResult();
             return Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
         };
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, caller.Token).AsTask();
         await published.Task.WaitAsync(timeout.Token);
 
         // The join holds the state lock until it has published and become Stable.
@@ -2266,8 +2266,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         var script = new HeartbeatScript(this);
         var calls = new List<string>();
         ConsumerCoordinator? coordinator = null;
-        var throwNextRevoked = 0;
-        var listener = Substitute.For<IRebalanceListener>();
+        int throwNextRevoked = 0;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => Record("lost", callInfo.Arg<IEnumerable<TopicPartition>>()!));
         listener.OnPartitionsAssignedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
@@ -2277,7 +2277,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 ? ValueTask.FromException(new OperationCanceledException("listener gave up"))
                 : Record("revoked", callInfo.Arg<IEnumerable<TopicPartition>>()!));
         coordinator = await JoinAsync(script, listener);
-        await using var coordinatorLifetime = coordinator;
+        await using ConsumerCoordinator coordinatorLifetime = coordinator;
         lock (calls)
         {
             calls.Clear();
@@ -2323,8 +2323,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         var committedEpochs = new List<int>();
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
@@ -2345,7 +2345,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         // Offsets consumed under the lost membership must not be committed: another member may
         // own the partition and have committed past them.
-        var fenced = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
+        GroupException? fenced = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
                 [new TopicPartitionOffset("test-topic", 0, 10)],
                 retryUntilApiTimeout: true,
                 coordinator.MembershipVersion,
@@ -2359,7 +2359,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // under the new epoch would send them.
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
-        var stillFenced = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
+        GroupException? stillFenced = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
                 [new TopicPartitionOffset("test-topic", 0, 10)],
                 retryUntilApiTimeout: true,
                 coordinator.MembershipVersion,
@@ -2367,7 +2367,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             .Throws<GroupException>();
         await Assert.That(stillFenced!.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
 
-        var sync = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
+        (IReadOnlySet<TopicPartition> Assignment, int Version, HashSet<TopicPartition>? Revocations, HashSet<TopicPartition> NewlyExpandedPartitions, Dictionary<TopicPartition, long>? RevocationSequences) sync = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
         await Assert.That(sync.Revocations).IsNotNull();
         coordinator.AcknowledgeAssignmentSync(sync.Version);
 
@@ -2387,12 +2387,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         // a failure the application has to handle by polling to rejoin.
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
         var script = new HeartbeatScript(this);
-        var (listener, _) = CreateRecordingListener();
-        await using var coordinator = await JoinThenLoseCoordinatorAsync(
+        (IRebalanceListener listener, List<string> _) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinThenLoseCoordinatorAsync(
             script,
             listener,
             defaultApiTimeoutMs: 5_000);
-        var commitRequestCount = 0;
+        int commitRequestCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -2420,7 +2420,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 });
             });
 
-        var exception = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
+        GroupException? exception = await Assert.That(async () => await coordinator.CommitOffsetsAsync(
                 [new TopicPartitionOffset("test-topic", 0, 10)],
                 retryUntilApiTimeout: true,
                 coordinator.MembershipVersion,
@@ -2438,8 +2438,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task MembershipLoss_LeaveWithAnUnreportedLoss_ReportsThePartitionsLost(bool forgetMember)
     {
         var script = new HeartbeatScript(this);
-        var (listener, calls) = CreateRecordingListener();
-        await using var coordinator = await JoinAsync(script, listener);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         calls.Clear();
 
         // A fence whose OnPartitionsLost has not run yet (for example the heartbeat stop
@@ -2463,7 +2463,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
     private void SetupOffsetFetch(ErrorCode firstErrorCode)
     {
-        var requestCount = 0;
+        int requestCount = 0;
         _connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -2493,7 +2493,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         SetupFindCoordinator();
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             rebalanceListener: listener,
             additionalRebalanceListeners: additionalRebalanceListeners,
             requestTimeoutMs: requestTimeoutMs,
@@ -2523,7 +2523,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         int rebalanceTimeoutMs = 30000,
         int defaultApiTimeoutMs = 60000)
     {
-        var coordinator = await JoinAsync(
+        ConsumerCoordinator coordinator = await JoinAsync(
             script,
             listener,
             sessionTimeoutMs: 100,
@@ -2541,7 +2541,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
     private static async Task SynchronizeAssignmentAsync(ConsumerCoordinator coordinator)
     {
-        var sync = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
+        (IReadOnlySet<TopicPartition> Assignment, int Version, HashSet<TopicPartition>? Revocations, HashSet<TopicPartition> NewlyExpandedPartitions, Dictionary<TopicPartition, long>? RevocationSequences) sync = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
         coordinator.AcknowledgeAssignmentSync(sync.Version);
     }
 
@@ -2555,7 +2555,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     private static (IRebalanceListener Listener, List<string> Calls) CreateRecordingListener()
     {
         var calls = new List<string>();
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => Record("lost", callInfo.Arg<IEnumerable<TopicPartition>>()!));
         listener.OnPartitionsRevokedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
@@ -2566,7 +2566,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         ValueTask Record(string callback, IEnumerable<TopicPartition> partitions)
         {
-            var names = partitions
+            IEnumerable<string> names = partitions
                 .OrderBy(static partition => partition.Partition)
                 .Select(static partition => $"{partition.Topic}-{partition.Partition}");
             lock (calls)
@@ -2620,7 +2620,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                     Arg.Any<CancellationToken>())
                 .Returns(callInfo =>
                 {
-                    var request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
+                    ConsumerGroupHeartbeatRequest request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
                     lock (Requests)
                     {
                         Requests.Add(request);

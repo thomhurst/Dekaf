@@ -16,7 +16,7 @@ public class BrokerSenderCreationTests
         using var startWorkers = new ManualResetEventSlim();
         using var creationEntered = new ManualResetEventSlim();
         using var releaseCreation = new ManualResetEventSlim();
-        var creationCount = 0;
+        int creationCount = 0;
         producer.BeforeBrokerSenderCreationForTest = () =>
         {
             Interlocked.Increment(ref creationCount);
@@ -24,14 +24,14 @@ public class BrokerSenderCreationTests
             releaseCreation.Wait();
         };
 
-        var method = typeof(KafkaProducer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaProducer<string, string>).GetMethod(
             "GetExistingOrCreateBrokerSender",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         var tasks = new Task<BrokerSender>[workerCount];
 
         try
         {
-            for (var i = 0; i < workerCount; i++)
+            for (int i = 0; i < workerCount; i++)
             {
                 tasks[i] = Task.Factory.StartNew(
                     () =>
@@ -50,10 +50,10 @@ public class BrokerSenderCreationTests
             await Assert.That(creationEntered.Wait(TimeSpan.FromSeconds(5))).IsTrue();
             releaseCreation.Set();
 
-            var senders = await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(5));
+            BrokerSender[] senders = await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(5));
 
             await Assert.That(creationCount).IsEqualTo(1);
-            for (var i = 1; i < senders.Length; i++)
+            for (int i = 1; i < senders.Length; i++)
             {
                 await Assert.That(senders[i]).IsSameReferenceAs(senders[0]);
             }

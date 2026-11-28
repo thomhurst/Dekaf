@@ -126,9 +126,9 @@ public sealed class StreamsGroupDescribeMessageTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (StreamsGroupDescribeResponse)StreamsGroupDescribeResponse.Read(ref reader, version: 0);
-        var group = response.Groups[0];
-        var topology = group.Topology!;
-        var member = group.Members[0];
+        StreamsGroupDescribeGroup group = response.Groups[0];
+        StreamsGroupDescribeTopology topology = group.Topology!;
+        StreamsGroupDescribeMember member = group.Members[0];
 
         await Assert.That(response.ThrottleTimeMs).IsEqualTo(10);
         await Assert.That(group.GroupId).IsEqualTo("streams-a");
@@ -220,8 +220,8 @@ public sealed class StreamsGroupDescribeMessageTests
             IncludeTopologyDescription = true
         };
 
-        var v0 = WriteRequest(request, version: 0);
-        var v1 = WriteRequest(request, version: 1);
+        byte[] v0 = WriteRequest(request, version: 0);
+        byte[] v1 = WriteRequest(request, version: 1);
 
         // GroupIds, IncludeAuthorizedOperations, [IncludeTopologyDescription (v1+)], tagged fields.
         await Assert.That(v0).IsEquivalentTo(new byte[] { 2, 2, (byte)'g', 0, 0 });
@@ -237,10 +237,10 @@ public sealed class StreamsGroupDescribeMessageTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (StreamsGroupDescribeResponse)StreamsGroupDescribeResponse.Read(ref reader, version: 1);
-        var available = response.Groups[0];
-        var description = available.TopologyDescription!;
-        var nodes = description.Subtopologies[0].Nodes;
-        var remaining = reader.Remaining;
+        StreamsGroupDescribeGroup available = response.Groups[0];
+        StreamsTopologyDescriptionData description = available.TopologyDescription!;
+        IReadOnlyList<StreamsTopologyDescriptionNodeData> nodes = description.Subtopologies[0].Nodes;
+        long remaining = reader.Remaining;
 
         await Assert.That(remaining).IsEqualTo(0);
         await Assert.That(available.AuthorizedOperations).IsEqualTo(8);
@@ -255,7 +255,7 @@ public sealed class StreamsGroupDescribeMessageTests
         await Assert.That(description.GlobalStores[0].Source.Name).IsEqualTo("global-source");
         await Assert.That(description.GlobalStores[0].Processor.Stores).IsEquivalentTo(["global-store"]);
 
-        var failed = response.Groups[1];
+        StreamsGroupDescribeGroup failed = response.Groups[1];
         await Assert.That(failed.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
         await Assert.That(failed.TopologyDescription).IsNull();
         await Assert.That(failed.TopologyDescriptionStatus).IsEqualTo((sbyte)0);
@@ -268,7 +268,7 @@ public sealed class StreamsGroupDescribeMessageTests
     [Arguments((sbyte)2)]
     public async Task Response_ReadV1_StatusWithoutDescription_DecodesNullDescription(sbyte status)
     {
-        var group = MinimalGroup("streams-a", status, description: null, assignorName: "sticky");
+        StreamsGroupDescribeGroup group = MinimalGroup("streams-a", status, description: null, assignorName: "sticky");
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
         group.Write(ref writer, version: 1);
@@ -284,14 +284,14 @@ public sealed class StreamsGroupDescribeMessageTests
     [Test]
     public async Task Response_WriteV0_OmitsV1Fields()
     {
-        var group = MinimalGroup("streams-a", 3, CreateDescription(), "sticky");
+        StreamsGroupDescribeGroup group = MinimalGroup("streams-a", 3, CreateDescription(), "sticky");
 
-        var v0 = WriteGroup(group, version: 0);
-        var v1 = WriteGroup(group, version: 1);
+        byte[] v0 = WriteGroup(group, version: 0);
+        byte[] v1 = WriteGroup(group, version: 1);
 
         var reader = new KafkaProtocolReader(v0);
         var decoded = StreamsGroupDescribeGroup.Read(ref reader, version: 0);
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(v1.Length).IsGreaterThan(v0.Length);
         await Assert.That(remaining).IsEqualTo(0);

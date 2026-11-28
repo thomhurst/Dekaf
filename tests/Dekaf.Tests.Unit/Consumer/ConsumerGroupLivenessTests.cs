@@ -8,10 +8,10 @@ public sealed class ConsumerGroupLivenessTests
     [Test]
     public async Task ManualAssignmentWithConfiguredGroup_DoesNotReportGroupParticipation()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.Assign(new TopicPartition("test-topic", 0));
 
-        var liveness = ((IConsumerGroupLiveness)consumer).GroupLiveness;
+        ConsumerGroupLiveness liveness = ((IConsumerGroupLiveness)consumer).GroupLiveness;
 
         await Assert.That(liveness.HasConsumerGroup).IsFalse();
         await Assert.That(liveness.IsJoined).IsFalse();
@@ -20,10 +20,10 @@ public sealed class ConsumerGroupLivenessTests
     [Test]
     public async Task SubscriptionWithConfiguredGroup_ReportsGroupParticipation()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.Subscribe("test-topic");
 
-        var liveness = ((IConsumerGroupLiveness)consumer).GroupLiveness;
+        ConsumerGroupLiveness liveness = ((IConsumerGroupLiveness)consumer).GroupLiveness;
 
         await Assert.That(liveness.HasConsumerGroup).IsTrue();
         await Assert.That(liveness.IsJoined).IsFalse();
@@ -32,10 +32,10 @@ public sealed class ConsumerGroupLivenessTests
     [Test]
     public async Task TopicFilterSubscriptionWithConfiguredGroup_ReportsGroupParticipation()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.Subscribe(static _ => true);
 
-        var liveness = ((IConsumerGroupLiveness)consumer).GroupLiveness;
+        ConsumerGroupLiveness liveness = ((IConsumerGroupLiveness)consumer).GroupLiveness;
 
         await Assert.That(liveness.HasConsumerGroup).IsTrue();
         await Assert.That(liveness.IsJoined).IsFalse();

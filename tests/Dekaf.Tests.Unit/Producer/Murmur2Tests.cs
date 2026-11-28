@@ -19,17 +19,17 @@ public class Murmur2Tests
     [Test]
     public async Task Hash_SameKey_AlwaysReturnsSameHash()
     {
-        var key = "consistent-key"u8;
-        var hash1 = Murmur2.Hash(key);
-        var hash2 = Murmur2.Hash(key);
+        ReadOnlySpan<byte> key = "consistent-key"u8;
+        uint hash1 = Murmur2.Hash(key);
+        uint hash2 = Murmur2.Hash(key);
         await Assert.That(hash1).IsEqualTo(hash2);
     }
 
     [Test]
     public async Task Hash_DifferentKeys_ProduceDifferentHashes()
     {
-        var hash1 = Murmur2.Hash("key1"u8);
-        var hash2 = Murmur2.Hash("key2"u8);
+        uint hash1 = Murmur2.Hash("key1"u8);
+        uint hash2 = Murmur2.Hash("key2"u8);
         // While collisions are possible, these particular keys should differ
         await Assert.That(hash1).IsNotEqualTo(hash2);
     }
@@ -41,49 +41,49 @@ public class Murmur2Tests
     [Test]
     public async Task Hash_SingleByte_ProducesNonZeroHash()
     {
-        var hash = Murmur2.Hash("a"u8);
+        uint hash = Murmur2.Hash("a"u8);
         await Assert.That(hash).IsNotEqualTo(0u);
     }
 
     [Test]
     public async Task Hash_TwoBytes_ProducesNonZeroHash()
     {
-        var hash = Murmur2.Hash("ab"u8);
+        uint hash = Murmur2.Hash("ab"u8);
         await Assert.That(hash).IsNotEqualTo(0u);
     }
 
     [Test]
     public async Task Hash_ThreeBytes_ProducesNonZeroHash()
     {
-        var hash = Murmur2.Hash("abc"u8);
+        uint hash = Murmur2.Hash("abc"u8);
         await Assert.That(hash).IsNotEqualTo(0u);
     }
 
     [Test]
     public async Task Hash_FourBytesAligned_ProducesNonZeroHash()
     {
-        var hash = Murmur2.Hash("abcd"u8);
+        uint hash = Murmur2.Hash("abcd"u8);
         await Assert.That(hash).IsNotEqualTo(0u);
     }
 
     [Test]
     public async Task Hash_FiveBytes_OneByteRemainder_ProducesNonZeroHash()
     {
-        var hash = Murmur2.Hash("abcde"u8);
+        uint hash = Murmur2.Hash("abcde"u8);
         await Assert.That(hash).IsNotEqualTo(0u);
     }
 
     [Test]
     public async Task Hash_SixBytes_TwoBytesRemainder_ProducesNonZeroHash()
     {
-        var hash = Murmur2.Hash("abcdef"u8);
+        uint hash = Murmur2.Hash("abcdef"u8);
         await Assert.That(hash).IsNotEqualTo(0u);
     }
 
     [Test]
     public async Task Hash_SevenBytes_ThreeBytesRemainder_ProducesNonZeroHash()
     {
-        var hash = Murmur2.Hash("abcdefg"u8);
+        uint hash = Murmur2.Hash("abcdefg"u8);
         await Assert.That(hash).IsNotEqualTo(0u);
     }
 
@@ -100,7 +100,7 @@ public class Murmur2Tests
     {
         // Java murmur2(new byte[0]) with seed 0x9747b28c produces seed ^ 0 = 0x9747b28c
         // After final mixing: specific known value
-        var hash = Murmur2.Hash(ReadOnlySpan<byte>.Empty);
+        uint hash = Murmur2.Hash(ReadOnlySpan<byte>.Empty);
         // Empty input should still produce a deterministic non-zero hash
         await Assert.That(hash).IsNotEqualTo(0u);
     }
@@ -109,17 +109,17 @@ public class Murmur2Tests
     public async Task Hash_KnownValue_Key1()
     {
         // Verify determinism - the exact value must be stable across runs
-        var hash1 = Murmur2.Hash("key1"u8);
-        var hash2 = Murmur2.Hash("key1"u8);
+        uint hash1 = Murmur2.Hash("key1"u8);
+        uint hash2 = Murmur2.Hash("key1"u8);
         await Assert.That(hash1).IsEqualTo(hash2);
     }
 
     [Test]
     public async Task Hash_JavaPartitionVectors_MatchExpectedHashes()
     {
-        foreach (var vector in JavaPartitionVectors)
+        foreach (JavaPartitionVector vector in JavaPartitionVectors)
         {
-            var key = Encoding.UTF8.GetBytes(vector.Key);
+            byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 
             await Assert.That(Murmur2.Hash(key)).IsEqualTo(vector.Hash);
         }
@@ -128,9 +128,9 @@ public class Murmur2Tests
     [Test]
     public async Task Partition_JavaPartitionVectors_MatchPositiveHashReduction()
     {
-        foreach (var vector in JavaPartitionVectors)
+        foreach (JavaPartitionVector vector in JavaPartitionVectors)
         {
-            var key = Encoding.UTF8.GetBytes(vector.Key);
+            byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 
             await Assert.That(Murmur2.Partition(key, vector.PartitionCount)).IsEqualTo(vector.ExpectedPartition);
         }
@@ -140,10 +140,10 @@ public class Murmur2Tests
     public async Task Hash_PartitionConsistency_SameKeyAlwaysMapsToSamePartition()
     {
         const int partitionCount = 10;
-        var key = Encoding.UTF8.GetBytes("user-123");
+        byte[] key = Encoding.UTF8.GetBytes("user-123");
 
-        var partition1 = Murmur2.Partition(key, partitionCount);
-        var partition2 = Murmur2.Partition(key, partitionCount);
+        int partition1 = Murmur2.Partition(key, partitionCount);
+        int partition2 = Murmur2.Partition(key, partitionCount);
 
         await Assert.That(partition1).IsEqualTo(partition2);
     }
@@ -156,10 +156,10 @@ public class Murmur2Tests
     public async Task DefaultPartitioner_WithKey_ReturnsSamePartitionConsistently()
     {
         var partitioner = new DefaultPartitioner();
-        var key = "my-key"u8;
+        ReadOnlySpan<byte> key = "my-key"u8;
 
-        var partition1 = partitioner.Partition("topic", key, false, 10);
-        var partition2 = partitioner.Partition("topic", key, false, 10);
+        int partition1 = partitioner.Partition("topic", key, false, 10);
+        int partition2 = partitioner.Partition("topic", key, false, 10);
 
         await Assert.That(partition1).IsEqualTo(partition2);
     }
@@ -169,8 +169,8 @@ public class Murmur2Tests
     {
         var partitioner = new DefaultPartitioner();
 
-        var partition1 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 10);
-        var partition2 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 10);
+        int partition1 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 10);
+        int partition2 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 10);
 
         await Assert.That(partition1).IsEqualTo(partition2);
     }
@@ -180,8 +180,8 @@ public class Murmur2Tests
     {
         var partitioner = new DefaultPartitioner();
 
-        var partition1 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, false, 10);
-        var partition2 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, false, 10);
+        int partition1 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, false, 10);
+        int partition2 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, false, 10);
 
         await Assert.That(partition1).IsEqualTo(partition2);
     }
@@ -191,9 +191,9 @@ public class Murmur2Tests
     {
         var partitioner = new DefaultPartitioner();
 
-        var partition1 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 100);
+        int partition1 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 100);
         partitioner.OnBatchComplete("topic", 100);
-        var partition2 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 100);
+        int partition2 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 100);
 
         await Assert.That(partition1).IsGreaterThanOrEqualTo(0);
         await Assert.That(partition2).IsGreaterThanOrEqualTo(0);
@@ -204,11 +204,11 @@ public class Murmur2Tests
     public async Task DefaultPartitioner_PartitionAlwaysInRange()
     {
         var partitioner = new DefaultPartitioner();
-        var keyBytes = "test-key"u8.ToArray();
+        byte[] keyBytes = "test-key"u8.ToArray();
 
-        for (var partitionCount = 1; partitionCount <= 100; partitionCount++)
+        for (int partitionCount = 1; partitionCount <= 100; partitionCount++)
         {
-            var partition = partitioner.Partition("topic", keyBytes, false, partitionCount);
+            int partition = partitioner.Partition("topic", keyBytes, false, partitionCount);
             await Assert.That(partition).IsGreaterThanOrEqualTo(0);
             await Assert.That(partition).IsLessThan(partitionCount);
         }
@@ -219,11 +219,11 @@ public class Murmur2Tests
     {
         var partitioner = new DefaultPartitioner();
 
-        foreach (var vector in JavaPartitionVectors)
+        foreach (JavaPartitionVector vector in JavaPartitionVectors)
         {
-            var key = Encoding.UTF8.GetBytes(vector.Key);
+            byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 
-            var partition = partitioner.Partition("topic", key, false, vector.PartitionCount);
+            int partition = partitioner.Partition("topic", key, false, vector.PartitionCount);
 
             await Assert.That(partition).IsEqualTo(vector.ExpectedPartition);
         }
@@ -239,9 +239,9 @@ public class Murmur2Tests
         var partitioner = new RoundRobinPartitioner();
         var partitions = new HashSet<int>();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
-            var partition = partitioner.Partition("topic", "key"u8, false, 3);
+            int partition = partitioner.Partition("topic", "key"u8, false, 3);
             partitions.Add(partition);
         }
 
@@ -255,8 +255,8 @@ public class Murmur2Tests
         var partitioner = new RoundRobinPartitioner();
 
         // Even with keys, round-robin should still cycle
-        var p1 = partitioner.Partition("topic", "key-a"u8, false, 100);
-        var p2 = partitioner.Partition("topic", "key-b"u8, false, 100);
+        int p1 = partitioner.Partition("topic", "key-a"u8, false, 100);
+        int p2 = partitioner.Partition("topic", "key-b"u8, false, 100);
 
         // Sequential calls should produce sequential partitions
         await Assert.That(p2).IsEqualTo((p1 + 1) % 100);
@@ -270,10 +270,10 @@ public class Murmur2Tests
     public async Task StickyPartitioner_WithKey_UsesHash()
     {
         var partitioner = new StickyPartitioner();
-        var key = "my-key"u8;
+        ReadOnlySpan<byte> key = "my-key"u8;
 
-        var partition1 = partitioner.Partition("topic", key, false, 10);
-        var partition2 = partitioner.Partition("topic", key, false, 10);
+        int partition1 = partitioner.Partition("topic", key, false, 10);
+        int partition2 = partitioner.Partition("topic", key, false, 10);
 
         await Assert.That(partition1).IsEqualTo(partition2);
     }
@@ -283,11 +283,11 @@ public class Murmur2Tests
     {
         var partitioner = new StickyPartitioner();
 
-        foreach (var vector in JavaPartitionVectors)
+        foreach (JavaPartitionVector vector in JavaPartitionVectors)
         {
-            var key = Encoding.UTF8.GetBytes(vector.Key);
+            byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 
-            var partition = partitioner.Partition("topic", key, false, vector.PartitionCount);
+            int partition = partitioner.Partition("topic", key, false, vector.PartitionCount);
 
             await Assert.That(partition).IsEqualTo(vector.ExpectedPartition);
         }
@@ -298,8 +298,8 @@ public class Murmur2Tests
     {
         var partitioner = new StickyPartitioner();
 
-        var partition1 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 10);
-        var partition2 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 10);
+        int partition1 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 10);
+        int partition2 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 10);
 
         // Sticky: should return same partition
         await Assert.That(partition1).IsEqualTo(partition2);
@@ -310,9 +310,9 @@ public class Murmur2Tests
     {
         var partitioner = new StickyPartitioner();
 
-        var partition1 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 100);
+        int partition1 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 100);
         partitioner.OnBatchComplete("topic", 100);
-        var partition2 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 100);
+        int partition2 = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, true, 100);
 
         // After batch complete, partition should change (with high probability for 100 partitions)
         // Note: There's a 1% chance they could be the same, but this is acceptable

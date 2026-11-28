@@ -17,7 +17,7 @@ public sealed partial class KafkaConsumerServiceTests
     {
         var consumer = new RebalanceTestConsumer();
         var registered = new TaskCompletionSource<IRebalanceListener>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var registration = Substitute.For<IDisposable>();
+        IDisposable registration = Substitute.For<IDisposable>();
         consumer.Register = listener =>
         {
             registered.TrySetResult(listener);
@@ -37,20 +37,20 @@ public sealed partial class KafkaConsumerServiceTests
         await service.StartAsync(stopping.Token);
         try
         {
-            var listener = await registered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            var headers = RetryTopicHeaders.Build(CreateResult("orders"), 1, TimeSpan.FromSeconds(1),
+            IRebalanceListener listener = await registered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            IReadOnlyList<Header> headers = RetryTopicHeaders.Build(CreateResult("orders"), 1, TimeSpan.FromSeconds(1),
                 DateTimeOffset.UtcNow.AddMinutes(5)).ToList();
             var revoked = new TopicPartition("orders-retry-1s", 0);
             var retained = new TopicPartition("orders-retry-1s", 1);
-            var result = CreateResult(revoked.Topic, revoked.Partition, 42, headers);
+            ConsumeResult<string, string> result = CreateResult(revoked.Topic, revoked.Partition, 42, headers);
             await ProcessWithRetriesAsync(service, result, stopping.Token);
             await ProcessWithRetriesAsync(service, CreateResult(retained.Topic, retained.Partition, 42, headers), stopping.Token);
 
-            var serviceType = typeof(Dekaf.Extensions.Hosting.KafkaConsumerService<string, string>);
+            Type serviceType = typeof(Dekaf.Extensions.Hosting.KafkaConsumerService<string, string>);
             var pending = (System.Collections.IDictionary)serviceType.GetField("_postponements",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(service)!;
-            var oldPostponement = pending[revoked]!;
-            var retainedPostponement = pending[retained]!;
+            object oldPostponement = pending[revoked]!;
+            object retainedPostponement = pending[retained]!;
             if (lost)
             {
                 await listener.OnPartitionsLostAsync([revoked], CancellationToken.None);
@@ -63,7 +63,7 @@ public sealed partial class KafkaConsumerServiceTests
             await listener.OnPartitionsAssignedAsync([revoked], CancellationToken.None);
             await ProcessWithRetriesAsync(service, result, stopping.Token);
 
-            var complete = serviceType.GetMethod("TryCompletePartitionPostponement",
+            System.Reflection.MethodInfo complete = serviceType.GetMethod("TryCompletePartitionPostponement",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             await Assert.That((bool)complete.Invoke(service, [revoked, oldPostponement])!).IsFalse();
             consumer.Partitions.DidNotReceive().Resume(Arg.Any<TopicPartition[]>());
@@ -104,10 +104,10 @@ public sealed partial class KafkaConsumerServiceTests
             _ => new byte[] { 0, 128, 255 }
         };
         ((IRawRecordAccessor)consumer).EnableRawRecordTracking();
-        var fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         consumer.GetType().GetField("_currentRawKey", fields)!.SetValue(consumer, bytes);
         consumer.GetType().GetField("_currentRawValue", fields)!.SetValue(consumer, bytes);
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         ProducerMessage<byte[]?, byte[]?>? sent = null;
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -152,7 +152,7 @@ public sealed partial class KafkaConsumerServiceTests
             {
                 RetryTopics = new RetryTopicOptions { Delays = [TimeSpan.FromSeconds(1)] }
             });
-        var result = CreateResult("orders-retry-1s", headers: [new Header(RetryTopicHeaders.DueTimestampMsKey, System.Text.Encoding.UTF8.GetBytes(timestamp))]);
+        ConsumeResult<string, string> result = CreateResult("orders-retry-1s", headers: [new Header(RetryTopicHeaders.DueTimestampMsKey, System.Text.Encoding.UTF8.GetBytes(timestamp))]);
 
         await ProcessWithRetriesAsync(service, result, CancellationToken.None);
 
@@ -162,7 +162,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task RetryFailureCount_AtMaximum_SaturatesWhenRoutedToDeadLetter()
     {
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         ProducerMessage<byte[]?, byte[]?>? sent = null;
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -176,7 +176,7 @@ public sealed partial class KafkaConsumerServiceTests
         });
         SetDlqProducer(service, producer);
         // Only a retry-topic record carries a failure count the service trusts.
-        var result = CreateResult("orders-retry-1s", headers: [new Header(RetryTopicHeaders.FailureCountKey, "2147483647"u8.ToArray())]);
+        ConsumeResult<string, string> result = CreateResult("orders-retry-1s", headers: [new Header(RetryTopicHeaders.FailureCountKey, "2147483647"u8.ToArray())]);
 
         await ProcessWithRetriesAsync(service, result, CancellationToken.None);
 
@@ -230,7 +230,7 @@ public sealed partial class KafkaConsumerServiceTests
             TopicPartitionOffset rewindTo,
             bool whileRevocationPending)
         {
-            var ownership = GetRecordOwnership(result);
+            RecordOwnership ownership = GetRecordOwnership(result);
             if (ownership == RecordOwnership.Ended
                 || ownership == RecordOwnership.RevocationPending && !whileRevocationPending)
             {

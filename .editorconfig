@@ -167,7 +167,3 @@ dotnet_diagnostic.IDE1006.severity = warning
 # Raise a rule back to warning once its violations are fixed.
 dotnet_diagnostic.IDE0055.severity = suggestion
 dotnet_diagnostic.IDE1006.severity = suggestion
-
-# Dekaf: tests/Dekaf.Tests.Unit does not yet follow IDE0008 (#4233); everything else does.
-[tests/Dekaf.Tests.Unit/**.cs]
-dotnet_diagnostic.IDE0008.severity = suggestion

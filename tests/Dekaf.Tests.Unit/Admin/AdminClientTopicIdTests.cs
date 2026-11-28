@@ -19,7 +19,7 @@ public sealed class AdminClientTopicIdTests
     {
         await using var context = new AdminTestContext();
 
-        var result = await context.Client.DescribeTopicsAsync(Array.Empty<Guid>());
+        IReadOnlyDictionary<Guid, TopicDescription> result = await context.Client.DescribeTopicsAsync(Array.Empty<Guid>());
 
         await Assert.That(result).IsEmpty();
         await Assert.That(context.MetadataRequests).IsEmpty();
@@ -32,9 +32,9 @@ public sealed class AdminClientTopicIdTests
         context.EnqueueMetadataResponse(MetadataResponseFor(
             Topic("orders", TopicId, ErrorCode.None)));
 
-        var result = await context.Client.DescribeTopicsAsync([TopicId, TopicId]);
+        IReadOnlyDictionary<Guid, TopicDescription> result = await context.Client.DescribeTopicsAsync([TopicId, TopicId]);
 
-        var request = context.MetadataRequests.Single();
+        MetadataRequest request = context.MetadataRequests.Single();
         await Assert.That(context.MetadataVersions.Single()).IsEqualTo((short)13);
         await Assert.That(request.AllowAutoTopicCreation).IsFalse();
         await Assert.That(request.Topics!.Count).IsEqualTo(1);
@@ -42,7 +42,7 @@ public sealed class AdminClientTopicIdTests
         await Assert.That(request.Topics[0].Name).IsNull();
         await Assert.That(result[TopicId].Name).IsEqualTo("orders");
         await Assert.That(result[TopicId].TopicId).IsEqualTo(TopicId);
-        var partition = result[TopicId].Partitions.Single();
+        PartitionInfo partition = result[TopicId].Partitions.Single();
         await Assert.That(partition.PartitionIndex).IsEqualTo(0);
         await Assert.That(partition.LeaderId).IsEqualTo(1);
         await Assert.That(partition.LeaderEpoch).IsEqualTo(3);
@@ -60,7 +60,7 @@ public sealed class AdminClientTopicIdTests
             Topic("orders", TopicId, ErrorCode.TopicAuthorizationFailed),
             Topic(string.Empty, UnknownTopicId, ErrorCode.UnknownTopicId)));
 
-        var result = await context.Client.DescribeTopicsAsync([TopicId, UnknownTopicId]);
+        IReadOnlyDictionary<Guid, TopicDescription> result = await context.Client.DescribeTopicsAsync([TopicId, UnknownTopicId]);
 
         await Assert.That(result.Count).IsEqualTo(2);
         await Assert.That(result[TopicId].Name).IsEqualTo("orders");
@@ -78,7 +78,7 @@ public sealed class AdminClientTopicIdTests
 
         await context.Client.DescribeTopicsAsync(["orders"]);
 
-        var request = context.MetadataRequests.Single();
+        MetadataRequest request = context.MetadataRequests.Single();
         await Assert.That(request.AllowAutoTopicCreation).IsTrue();
         await Assert.That(request.Topics!.Single().Name).IsEqualTo("orders");
     }
@@ -92,11 +92,11 @@ public sealed class AdminClientTopicIdTests
             Topic("bad name", Guid.Empty, ErrorCode.InvalidTopicException)));
         IAdminClient admin = context.Client;
 
-        var result = await admin.DescribeTopicsAsync(
+        IReadOnlyDictionary<string, TopicDescription> result = await admin.DescribeTopicsAsync(
             ["missing", "bad name"],
             new DescribeTopicsOptions { AllowAutoTopicCreation = false });
 
-        var request = context.MetadataRequests.Single();
+        MetadataRequest request = context.MetadataRequests.Single();
         await Assert.That(request.AllowAutoTopicCreation).IsFalse();
         await Assert.That(request.Topics!.Count).IsEqualTo(2);
         await Assert.That(request.Topics[0].Name).IsEqualTo("missing");
@@ -132,7 +132,7 @@ public sealed class AdminClientTopicIdTests
     [Test]
     public async Task DescribeTopicsAsync_ByNameWithOptions_UnsupportedClient_Throws()
     {
-        var admin = Substitute.For<IAdminClient>();
+        IAdminClient admin = Substitute.For<IAdminClient>();
 
         async Task Describe()
         {
@@ -182,7 +182,7 @@ public sealed class AdminClientTopicIdTests
             Topic("orders", TopicId, ErrorCode.None),
             Topic("__consumer_offsets", OtherTopicId, ErrorCode.None, isInternal: true));
 
-        var topics = await context.Client.ListTopicsAsync(passOptions ? new ListTopicsOptions() : null);
+        IReadOnlyList<TopicListing> topics = await context.Client.ListTopicsAsync(passOptions ? new ListTopicsOptions() : null);
 
         await Assert.That(topics.Select(topic => topic.Name)).IsEquivalentTo(["orders"]);
         await Assert.That(topics[0].TopicId).IsEqualTo(TopicId);
@@ -197,7 +197,7 @@ public sealed class AdminClientTopicIdTests
             Topic("orders", TopicId, ErrorCode.None),
             Topic("__consumer_offsets", OtherTopicId, ErrorCode.None, isInternal: true));
 
-        var topics = await context.Client.ListTopicsAsync(new ListTopicsOptions { ListInternal = true });
+        IReadOnlyList<TopicListing> topics = await context.Client.ListTopicsAsync(new ListTopicsOptions { ListInternal = true });
 
         await Assert.That(topics.Select(topic => topic.Name)).IsEquivalentTo(["orders", "__consumer_offsets"]);
         await Assert.That(topics.Single(topic => topic.Name == "__consumer_offsets").IsInternal).IsTrue();
@@ -224,7 +224,7 @@ public sealed class AdminClientTopicIdTests
             [TopicId, TopicId],
             new DeleteTopicsOptions { TimeoutMs = 12_345 });
 
-        var request = context.DeleteRequests.Single();
+        DeleteTopicsRequest request = context.DeleteRequests.Single();
         await Assert.That(context.DeleteVersions.Single()).IsEqualTo((short)6);
         await Assert.That(request.TimeoutMs).IsEqualTo(12_345);
         await Assert.That(request.TopicNames).IsNull();
@@ -241,7 +241,7 @@ public sealed class AdminClientTopicIdTests
             DeleteResult("orders", TopicId, ErrorCode.None),
             DeleteResult("missing", UnknownTopicId, ErrorCode.InvalidRequest, "cannot delete")));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await context.Client.DeleteTopicsAsync([TopicId, UnknownTopicId]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidRequest);
@@ -272,13 +272,13 @@ public sealed class AdminClientTopicIdTests
     public async Task DeleteTopicsAsync_UnknownId_RemainsAnErrorAcrossRetries()
     {
         await using var context = new AdminTestContext();
-        for (var attempt = 0; attempt <= 3; attempt++)
+        for (int attempt = 0; attempt <= 3; attempt++)
         {
             context.EnqueueDeleteResponse(DeleteResponse(
                 DeleteResult("missing", UnknownTopicId, ErrorCode.UnknownTopicId)));
         }
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await context.Client.DeleteTopicsAsync([UnknownTopicId]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
@@ -291,13 +291,13 @@ public sealed class AdminClientTopicIdTests
         await using var context = new AdminTestContext();
         context.EnqueueDeleteResponse(DeleteResponse(
             DeleteResult("missing", UnknownTopicId, ErrorCode.NotController)));
-        for (var attempt = 1; attempt <= 3; attempt++)
+        for (int attempt = 1; attempt <= 3; attempt++)
         {
             context.EnqueueDeleteResponse(DeleteResponse(
                 DeleteResult("missing", UnknownTopicId, ErrorCode.UnknownTopicId)));
         }
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await context.Client.DeleteTopicsAsync([UnknownTopicId]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
@@ -318,7 +318,7 @@ public sealed class AdminClientTopicIdTests
         context.EnqueueDeleteResponse(DeleteResponse(
             DeleteResult("missing", OtherTopicId, ErrorCode.UnknownTopicId)));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await context.Client.DeleteTopicsAsync([TopicId, OtherTopicId]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
@@ -337,7 +337,7 @@ public sealed class AdminClientTopicIdTests
             DeleteResult("pending", TopicId, ErrorCode.RequestTimedOut),
             DeleteResult("denied", OtherTopicId, ErrorCode.TopicAuthorizationFailed)));
 
-        var exception = await Assert.ThrowsAsync<AuthorizationException>(async () =>
+        AuthorizationException? exception = await Assert.ThrowsAsync<AuthorizationException>(async () =>
             await context.Client.DeleteTopicsAsync([TopicId, OtherTopicId]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
@@ -396,7 +396,7 @@ public sealed class AdminClientTopicIdTests
     [Test]
     public async Task TopicIdExtensions_CustomClientWithoutCapability_ThrowsNotSupportedException()
     {
-        var admin = Substitute.For<IAdminClient>();
+        IAdminClient admin = Substitute.For<IAdminClient>();
 
         async Task Describe()
         {
@@ -517,7 +517,7 @@ public sealed class AdminClientTopicIdTests
                 {
                     DeleteRequests.Add(callInfo.ArgAt<DeleteTopicsRequest>(0));
                     DeleteVersions.Add(callInfo.ArgAt<short>(1));
-                    if (!_deleteResponses.TryDequeue(out var response))
+                    if (!_deleteResponses.TryDequeue(out DeleteTopicsResponse? response))
                     {
                         throw new InvalidOperationException("No queued DeleteTopics response.");
                     }

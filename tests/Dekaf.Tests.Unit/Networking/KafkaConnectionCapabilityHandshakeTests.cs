@@ -20,24 +20,24 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var requestReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseResponse = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseServer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
-            var request = await ReadFrameAsync(stream, cancellationToken);
+            byte[] request = await ReadFrameAsync(stream, cancellationToken);
 
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(request)).IsEqualTo((short)ApiKey.ApiVersions);
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(request.AsSpan(2))).IsEqualTo((short)3);
 
-            var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+            int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
             requestReceived.SetResult();
             await releaseResponse.Task.WaitAsync(cancellationToken);
-            var response = BuildResponse(
+            byte[] response = BuildResponse(
                 correlationId,
                 ErrorCode.None,
                 new ApiVersion(ApiKey.Metadata, 9, 12),
@@ -47,7 +47,7 @@ public class KafkaConnectionCapabilityHandshakeTests
         });
 
         await using var connection = new KafkaConnection(1, "127.0.0.1", port);
-        var connectTask = connection.ConnectAsync(cancellationToken);
+        ValueTask connectTask = connection.ConnectAsync(cancellationToken);
         await requestReceived.Task.WaitAsync(cancellationToken);
 
         await Assert.That(connection.IsConnected).IsFalse();
@@ -57,7 +57,7 @@ public class KafkaConnectionCapabilityHandshakeTests
         releaseResponse.SetResult();
         await connectTask;
 
-        var capabilities = ((IKafkaCapabilityProvider)connection).Capabilities;
+        KafkaConnectionCapabilities capabilities = ((IKafkaCapabilityProvider)connection).Capabilities;
         await Assert.That(connection.IsConnected).IsTrue();
         await Assert.That(capabilities.NegotiateVersion(ApiKey.Metadata, 9, 13)).IsEqualTo((short)12);
         await Assert.That(capabilities.NegotiateVersion(ApiKey.Produce, 3, 13)).IsEqualTo((short)7);
@@ -72,21 +72,21 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var requestReceived = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
             _ = await ReadFrameAsync(stream, cancellationToken);
             requestReceived.SetResult();
 
-            var buffer = new byte[1];
+            byte[] buffer = new byte[1];
             try
             {
-                var bytesRead = await stream.ReadAsync(buffer, cancellationToken);
+                int bytesRead = await stream.ReadAsync(buffer, cancellationToken);
                 await Assert.That(bytesRead).IsEqualTo(0);
             }
             catch (IOException)
@@ -96,7 +96,7 @@ public class KafkaConnectionCapabilityHandshakeTests
         });
 
         var connection = new KafkaConnection(1, "127.0.0.1", port);
-        var connectTask = connection.ConnectAsync(cancellationToken).AsTask();
+        Task connectTask = connection.ConnectAsync(cancellationToken).AsTask();
         await requestReceived.Task.WaitAsync(cancellationToken);
 
         await connection.DisposeAsync();
@@ -128,21 +128,21 @@ public class KafkaConnectionCapabilityHandshakeTests
         CancellationToken cancellationToken)
     {
         // A known identity sends v5 first (KIP-1242); otherwise the broadly-compatible v3 probe.
-        var initialVersion = knownIdentity ? (short)5 : (short)3;
+        short initialVersion = knownIdentity ? (short)5 : (short)3;
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var releaseServer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
 
-            var initialRequest = await ReadFrameAsync(stream, cancellationToken);
+            byte[] initialRequest = await ReadFrameAsync(stream, cancellationToken);
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(initialRequest)).IsEqualTo((short)ApiKey.ApiVersions);
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(initialRequest.AsSpan(2))).IsEqualTo(initialVersion);
-            var initialCorrelationId = BinaryPrimitives.ReadInt32BigEndian(initialRequest.AsSpan(4));
+            int initialCorrelationId = BinaryPrimitives.ReadInt32BigEndian(initialRequest.AsSpan(4));
             await stream.WriteAsync(
                 BuildV0Response(
                     initialCorrelationId,
@@ -150,11 +150,11 @@ public class KafkaConnectionCapabilityHandshakeTests
                     new ApiVersion(ApiKey.ApiVersions, 0, brokerMaxVersion)),
                 cancellationToken);
 
-            var retryRequest = await ReadFrameAsync(stream, cancellationToken);
+            byte[] retryRequest = await ReadFrameAsync(stream, cancellationToken);
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(retryRequest)).IsEqualTo((short)ApiKey.ApiVersions);
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(retryRequest.AsSpan(2))).IsEqualTo(brokerMaxVersion);
-            var retryCorrelationId = BinaryPrimitives.ReadInt32BigEndian(retryRequest.AsSpan(4));
-            var versions = new[]
+            int retryCorrelationId = BinaryPrimitives.ReadInt32BigEndian(retryRequest.AsSpan(4));
+            ApiVersion[] versions = new[]
             {
                 new ApiVersion(ApiKey.ApiVersions, 0, brokerMaxVersion),
                 new ApiVersion(ApiKey.Metadata, 5, 12)
@@ -180,7 +180,7 @@ public class KafkaConnectionCapabilityHandshakeTests
         {
             await connection.ConnectAsync(cancellationToken);
 
-            var capabilities = ((IKafkaCapabilityProvider)connection).Capabilities;
+            KafkaConnectionCapabilities capabilities = ((IKafkaCapabilityProvider)connection).Capabilities;
             await Assert.That(connection.IsConnected).IsTrue();
             await Assert.That(capabilities.NegotiateVersion(ApiKey.ApiVersions, 0, 5)).IsEqualTo(brokerMaxVersion);
             await Assert.That(capabilities.NegotiateVersion(ApiKey.Metadata, 9, 13)).IsEqualTo((short)12);
@@ -204,14 +204,14 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
-            var request = await ReadFrameAsync(stream, cancellationToken);
-            var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+            byte[] request = await ReadFrameAsync(stream, cancellationToken);
+            int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
             await stream.WriteAsync(
                 BuildV0Response(
                     correlationId,
@@ -242,14 +242,14 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
-            var request = await ReadFrameAsync(stream, cancellationToken);
-            var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+            byte[] request = await ReadFrameAsync(stream, cancellationToken);
+            int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
             await stream.WriteAsync(
                 BuildV0Response(correlationId, ErrorCode.UnsupportedVersion),
                 cancellationToken);
@@ -277,15 +277,15 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
 
-            var initialRequest = await ReadFrameAsync(stream, cancellationToken);
-            var initialCorrelationId = BinaryPrimitives.ReadInt32BigEndian(initialRequest.AsSpan(4));
+            byte[] initialRequest = await ReadFrameAsync(stream, cancellationToken);
+            int initialCorrelationId = BinaryPrimitives.ReadInt32BigEndian(initialRequest.AsSpan(4));
             await stream.WriteAsync(
                 BuildV0Response(
                     initialCorrelationId,
@@ -293,9 +293,9 @@ public class KafkaConnectionCapabilityHandshakeTests
                     new ApiVersion(ApiKey.ApiVersions, 0, 2)),
                 cancellationToken);
 
-            var retryRequest = await ReadFrameAsync(stream, cancellationToken);
+            byte[] retryRequest = await ReadFrameAsync(stream, cancellationToken);
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(retryRequest.AsSpan(2))).IsEqualTo((short)2);
-            var retryCorrelationId = BinaryPrimitives.ReadInt32BigEndian(retryRequest.AsSpan(4));
+            int retryCorrelationId = BinaryPrimitives.ReadInt32BigEndian(retryRequest.AsSpan(4));
             await stream.WriteAsync(
                 BuildV0Response(
                     retryCorrelationId,
@@ -326,14 +326,14 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
-            var request = await ReadFrameAsync(stream, cancellationToken);
-            var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+            byte[] request = await ReadFrameAsync(stream, cancellationToken);
+            int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
             await stream.WriteAsync(
                 BuildResponse(correlationId, ErrorCode.InvalidRequest),
                 cancellationToken);
@@ -355,26 +355,26 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var releaseServer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var identity = new MetadataClusterIdentity();
         identity.Configure(enabled: true);
         identity.UpdateClusterId("cluster-a");
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
             // The identity goes out on the first request: no v3 discovery round trip.
-            var request = await ReadFrameAsync(stream, cancellationToken);
-            var (clusterId, nodeId) = ReadKip1242Identity(request);
+            byte[] request = await ReadFrameAsync(stream, cancellationToken);
+            (string? clusterId, int nodeId) = ReadKip1242Identity(request);
 
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(request)).IsEqualTo((short)ApiKey.ApiVersions);
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(request.AsSpan(2))).IsEqualTo((short)5);
             await Assert.That(clusterId).IsEqualTo("cluster-a");
             await Assert.That(nodeId).IsEqualTo(7);
 
-            var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+            int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
             await stream.WriteAsync(
                 BuildResponse(
                     correlationId,
@@ -431,25 +431,25 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var identity = CreateExpectedIdentity();
-        var versions = new[]
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        MetadataClusterIdentity identity = CreateExpectedIdentity();
+        ApiVersion[] versions = new[]
         {
             new ApiVersion(ApiKey.ApiVersions, 0, 4),
             new ApiVersion(ApiKey.Metadata, 9, 12)
         };
         var initialVersions = new List<short>();
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            for (var connectionIndex = 0; connectionIndex < 2; connectionIndex++)
+            for (int connectionIndex = 0; connectionIndex < 2; connectionIndex++)
             {
-                using var socket = await listener.AcceptSocketAsync(cancellationToken);
+                using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
                 await using var stream = new NetworkStream(socket, ownsSocket: false);
-                var request = await ReadFrameAsync(stream, cancellationToken);
-                var version = BinaryPrimitives.ReadInt16BigEndian(request.AsSpan(2));
+                byte[] request = await ReadFrameAsync(stream, cancellationToken);
+                short version = BinaryPrimitives.ReadInt16BigEndian(request.AsSpan(2));
                 initialVersions.Add(version);
-                var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+                int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
                 if (version == 5)
                 {
                     await stream.WriteAsync(
@@ -476,7 +476,7 @@ public class KafkaConnectionCapabilityHandshakeTests
             }
         });
 
-        for (var connectionIndex = 0; connectionIndex < 2; connectionIndex++)
+        for (int connectionIndex = 0; connectionIndex < 2; connectionIndex++)
         {
             var connection = new KafkaConnection(
                 7,
@@ -514,25 +514,25 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var identity = new MetadataClusterIdentity();
         identity.Configure(enabled: true);
-        var versions = new[]
+        ApiVersion[] versions = new[]
         {
             new ApiVersion(ApiKey.ApiVersions, 0, 3),
             new ApiVersion(ApiKey.Metadata, 9, 12)
         };
         var initialVersions = new List<short>();
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            for (var connectionIndex = 0; connectionIndex < 2; connectionIndex++)
+            for (int connectionIndex = 0; connectionIndex < 2; connectionIndex++)
             {
-                using var socket = await listener.AcceptSocketAsync(cancellationToken);
+                using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
                 await using var stream = new NetworkStream(socket, ownsSocket: false);
-                var request = await ReadFrameAsync(stream, cancellationToken);
+                byte[] request = await ReadFrameAsync(stream, cancellationToken);
                 initialVersions.Add(BinaryPrimitives.ReadInt16BigEndian(request.AsSpan(2)));
-                var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+                int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
                 await stream.WriteAsync(BuildResponse(correlationId, ErrorCode.None, versions), cancellationToken);
 
                 // Hold the socket until the client closes it.
@@ -599,15 +599,15 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
-            var request = await ReadFrameAsync(stream, cancellationToken);
+            byte[] request = await ReadFrameAsync(stream, cancellationToken);
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(request.AsSpan(2))).IsEqualTo((short)5);
-            var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+            int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
             await stream.WriteAsync(
                 BuildV0Response(
                     correlationId,
@@ -639,18 +639,18 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var identityRequestReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
             _ = await ReadFrameAsync(stream, cancellationToken);
             identityRequestReceived.TrySetResult();
             try
             {
-                var buffer = new byte[1];
+                byte[] buffer = new byte[1];
                 while (await stream.ReadAsync(buffer, cancellationToken) != 0)
                 {
                     // Drain until the client closes or aborts the socket.
@@ -674,9 +674,9 @@ public class KafkaConnectionCapabilityHandshakeTests
 
         try
         {
-            var connectionTask = connection.ConnectAsync(cancellationToken).AsTask();
+            Task connectionTask = connection.ConnectAsync(cancellationToken).AsTask();
             await identityRequestReceived.Task.WaitAsync(cancellationToken);
-            var exception = await Assert.That(async () => await connectionTask)
+            KafkaException? exception = await Assert.That(async () => await connectionTask)
                 .Throws<KafkaException>();
 
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
@@ -697,20 +697,20 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var releaseServer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var identity = new MetadataClusterIdentity();
         identity.Configure(enabled: true);
         identity.UpdateClusterId("cluster-a");
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
-            var request = await ReadFrameAsync(stream, cancellationToken);
+            byte[] request = await ReadFrameAsync(stream, cancellationToken);
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(request.AsSpan(2))).IsEqualTo((short)3);
 
-            var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+            int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
             await stream.WriteAsync(BuildResponse(correlationId, ErrorCode.None), cancellationToken);
             await releaseServer.Task.WaitAsync(cancellationToken);
         });
@@ -744,18 +744,18 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var identity = new MetadataClusterIdentity();
         identity.Configure(enabled: true);
         identity.UpdateClusterId("cluster-a");
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
-            var request = await ReadFrameAsync(stream, cancellationToken);
+            byte[] request = await ReadFrameAsync(stream, cancellationToken);
             await Assert.That(BinaryPrimitives.ReadInt16BigEndian(request.AsSpan(2))).IsEqualTo((short)5);
-            var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+            int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
             await stream.WriteAsync(
                 BuildResponse(correlationId, ErrorCode.RebootstrapRequired),
                 cancellationToken);
@@ -771,7 +771,7 @@ public class KafkaConnectionCapabilityHandshakeTests
             ResponseBufferPool.Default,
             metadataClusterIdentity: identity);
 
-        var exception = await Assert.That(async () => await connection.ConnectAsync(cancellationToken))
+        KafkaException? exception = await Assert.That(async () => await connection.ConnectAsync(cancellationToken))
             .Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RebootstrapRequired);
         await Assert.That(exception.IsRetriable).IsTrue();
@@ -791,22 +791,22 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         using var serverStarted = new ManualResetEventSlim();
         using var releaseServer = new ManualResetEventSlim();
 
-        var serverTask = Task.Factory.StartNew(
+        Task serverTask = Task.Factory.StartNew(
             () =>
             {
                 serverStarted.Set();
-                using var socket = listener.AcceptSocketAsync(cancellationToken)
+                using Socket socket = listener.AcceptSocketAsync(cancellationToken)
                     .AsTask().GetAwaiter().GetResult();
                 using var stream = new NetworkStream(socket, ownsSocket: false);
                 try
                 {
-                    var length = new byte[sizeof(int)];
+                    byte[] length = new byte[sizeof(int)];
                     stream.ReadExactly(length);
-                    var frame = new byte[BinaryPrimitives.ReadInt32BigEndian(length)];
+                    byte[] frame = new byte[BinaryPrimitives.ReadInt32BigEndian(length)];
                     stream.ReadExactly(frame);
                     releaseServer.Wait(cancellationToken);
                 }
@@ -829,7 +829,7 @@ public class KafkaConnectionCapabilityHandshakeTests
 
         try
         {
-            var exception = await Assert.That(async () => await connection.ConnectAsync(cancellationToken))
+            KafkaException? exception = await Assert.That(async () => await connection.ConnectAsync(cancellationToken))
                 .Throws<KafkaException>();
 
             await Assert.That(exception).IsNotNull();
@@ -851,11 +851,11 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var releaseFirstGeneration = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSecondGeneration = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
             await ServeFeatureGenerationAsync(
                 listener,
@@ -895,19 +895,19 @@ public class KafkaConnectionCapabilityHandshakeTests
                 FinalizedFeatures = [new FinalizedFeature("transaction.version", 0, 0)]
             }));
 
-        var firstConnection = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
-        var firstCapabilities = ((IKafkaCapabilityProvider)firstConnection).Capabilities;
+        IKafkaConnection firstConnection = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
+        KafkaConnectionCapabilities firstCapabilities = ((IKafkaCapabilityProvider)firstConnection).Capabilities;
         await Assert.That(firstCapabilities.NegotiateVersion(ApiKey.Produce, 3, 13)).IsEqualTo((short)7);
         await Assert.That(metadata.TryGetFinalizedFeatureVersion(
             "transaction.version",
-            out var firstFeatureVersion)).IsTrue();
+            out short firstFeatureVersion)).IsTrue();
         await Assert.That(firstFeatureVersion).IsEqualTo((short)1);
 
         releaseFirstGeneration.SetResult();
         await WaitUntilAsync(() => !firstConnection.IsConnected, cancellationToken);
 
-        var secondConnection = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
-        var secondCapabilities = ((IKafkaCapabilityProvider)secondConnection).Capabilities;
+        IKafkaConnection secondConnection = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
+        KafkaConnectionCapabilities secondCapabilities = ((IKafkaCapabilityProvider)secondConnection).Capabilities;
 
         await Assert.That(secondConnection).IsNotSameReferenceAs(firstConnection);
         await Assert.That(secondCapabilities.NegotiateVersion(ApiKey.Metadata, 9, 13)).IsEqualTo((short)13);
@@ -915,7 +915,7 @@ public class KafkaConnectionCapabilityHandshakeTests
             .Throws<BrokerVersionException>();
         await Assert.That(metadata.TryGetFinalizedFeatureVersion(
             "transaction.version",
-            out var secondFeatureVersion)).IsTrue();
+            out short secondFeatureVersion)).IsTrue();
         await Assert.That(secondFeatureVersion).IsEqualTo((short)2);
 
         Parallel.For(0, 10_000, _ =>
@@ -938,20 +938,20 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var releaseSuccessfulConnection = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var serverTask = StartServerEagerly(async () =>
+        Task serverTask = StartServerEagerly(async () =>
         {
-            using (var failedSocket = await listener.AcceptSocketAsync(cancellationToken))
+            using (Socket failedSocket = await listener.AcceptSocketAsync(cancellationToken))
             await using (var failedStream = new NetworkStream(failedSocket, ownsSocket: false))
             {
-                var request = await ReadFrameAsync(failedStream, cancellationToken);
-                var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+                byte[] request = await ReadFrameAsync(failedStream, cancellationToken);
+                int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
                 await failedStream.WriteAsync(
                     BuildResponse(correlationId, ErrorCode.InvalidRequest),
                     cancellationToken);
-                var successfulGenerationTask = ServeGenerationAsync(
+                Task successfulGenerationTask = ServeGenerationAsync(
                     listener,
                     releaseSuccessfulConnection.Task,
                     cancellationToken,
@@ -970,7 +970,7 @@ public class KafkaConnectionCapabilityHandshakeTests
             .Throws<InvalidOperationException>()
             .WithMessageContaining("ApiVersions failed");
 
-        var connection = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
+        IKafkaConnection connection = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
         await Assert.That(connection.IsConnected).IsTrue();
         await Assert.That(((IKafkaCapabilityProvider)connection).Capabilities.HasApi(ApiKey.Metadata)).IsTrue();
 
@@ -985,10 +985,10 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var requests = new ConcurrentQueue<ApiVersionsRequestRecord>();
-        var serverTask = ServeApiVersionsConnectionsAsync(listener, connectionCount: 2, requests, serverCts.Token);
+        Task serverTask = ServeApiVersionsConnectionsAsync(listener, connectionCount: 2, requests, serverCts.Token);
 
         await using var pool = new ConnectionPool(connectionOptions: new ConnectionOptions
         {
@@ -998,8 +998,8 @@ public class KafkaConnectionCapabilityHandshakeTests
         var identityPool = (IMetadataClusterIdentityPool)pool;
         identityPool.ConfigureMetadataClusterCheck(enabled: true);
 
-        var bootstrap = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
-        await Assert.That(KafkaConnectionLease.TryAcquire(bootstrap, out var bootstrapLease)).IsTrue();
+        IKafkaConnection bootstrap = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
+        await Assert.That(KafkaConnectionLease.TryAcquire(bootstrap, out KafkaConnectionLease bootstrapLease)).IsTrue();
 
         // Metadata from the bootstrap connection teaches the cluster ID and places broker 7 at
         // the bootstrap endpoint.
@@ -1028,7 +1028,7 @@ public class KafkaConnectionCapabilityHandshakeTests
         await serverCts.CancelAsync();
         await serverTask;
 
-        var records = requests.ToArray();
+        ApiVersionsRequestRecord[] records = requests.ToArray();
         await Assert.That(records.Any(static r => r.Connection == 0 && r.ClusterId is not null)).IsFalse();
         await Assert.That(records.Any(static r =>
             r.Connection == 1 && r.ClusterId == "cluster-a" && r.NodeId == 7)).IsTrue();
@@ -1045,10 +1045,10 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var requests = new ConcurrentQueue<ApiVersionsRequestRecord>();
-        var serverTask = ServeApiVersionsConnectionsAsync(listener, connectionCount: 1, requests, serverCts.Token);
+        Task serverTask = ServeApiVersionsConnectionsAsync(listener, connectionCount: 1, requests, serverCts.Token);
 
         await using var pool = new ConnectionPool(connectionOptions: new ConnectionOptions
         {
@@ -1058,11 +1058,11 @@ public class KafkaConnectionCapabilityHandshakeTests
         var identityPool = (IMetadataClusterIdentityPool)pool;
         identityPool.ConfigureMetadataClusterCheck(checkEnabled);
 
-        var bootstrap = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
+        IKafkaConnection bootstrap = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
         identityPool.UpdateMetadataClusterId(clusterId);
         pool.RegisterBroker(7, "127.0.0.1", port);
 
-        var broker = await pool.GetConnectionAsync(7, cancellationToken);
+        IKafkaConnection broker = await pool.GetConnectionAsync(7, cancellationToken);
 
         await Assert.That(broker).IsSameReferenceAs(bootstrap);
         await Assert.That(bootstrap.IsConnected).IsTrue();
@@ -1079,10 +1079,10 @@ public class KafkaConnectionCapabilityHandshakeTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var requests = new ConcurrentQueue<ApiVersionsRequestRecord>();
-        var serverTask = ServeApiVersionsConnectionsAsync(listener, connectionCount: 2, requests, serverCts.Token);
+        Task serverTask = ServeApiVersionsConnectionsAsync(listener, connectionCount: 2, requests, serverCts.Token);
 
         await using var pool = new ConnectionPool(connectionOptions: new ConnectionOptions
         {
@@ -1096,7 +1096,7 @@ public class KafkaConnectionCapabilityHandshakeTests
         pool.RegisterBroker(1, "127.0.0.1", port);
         pool.RegisterBroker(2, "127.0.0.1", port);
 
-        var broker1 = await pool.GetConnectionAsync(1, cancellationToken);
+        IKafkaConnection broker1 = await pool.GetConnectionAsync(1, cancellationToken);
 
         // Alternating lookups share the broker connection instead of retiring and reopening it.
         await Assert.That(await pool.GetConnectionAsync(2, cancellationToken)).IsSameReferenceAs(broker1);
@@ -1124,9 +1124,9 @@ public class KafkaConnectionCapabilityHandshakeTests
         var connections = new List<Task>(connectionCount);
         try
         {
-            for (var i = 0; i < connectionCount; i++)
+            for (int i = 0; i < connectionCount; i++)
             {
-                var socket = await listener.AcceptSocketAsync(cancellationToken);
+                Socket socket = await listener.AcceptSocketAsync(cancellationToken);
                 connections.Add(ServeConnectionAsync(socket, i));
             }
         }
@@ -1138,18 +1138,18 @@ public class KafkaConnectionCapabilityHandshakeTests
 
         async Task ServeConnectionAsync(Socket socket, int connection)
         {
-            using var ownedSocket = socket;
+            using Socket ownedSocket = socket;
             await using var stream = new NetworkStream(ownedSocket, ownsSocket: false);
             try
             {
                 while (true)
                 {
-                    var request = await ReadFrameAsync(stream, cancellationToken);
-                    var version = BinaryPrimitives.ReadInt16BigEndian(request.AsSpan(2));
-                    var (clusterId, nodeId) = version >= 5 ? ReadKip1242Identity(request) : (null, -1);
+                    byte[] request = await ReadFrameAsync(stream, cancellationToken);
+                    short version = BinaryPrimitives.ReadInt16BigEndian(request.AsSpan(2));
+                    (string? clusterId, int nodeId) = version >= 5 ? ReadKip1242Identity(request) : (null, -1);
                     requests.Enqueue(new ApiVersionsRequestRecord(connection, version, clusterId, nodeId));
 
-                    var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+                    int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
                     await stream.WriteAsync(
                         BuildResponse(correlationId, ErrorCode.None, new ApiVersion(ApiKey.ApiVersions, 0, 5)),
                         cancellationToken);
@@ -1168,10 +1168,10 @@ public class KafkaConnectionCapabilityHandshakeTests
         CancellationToken cancellationToken,
         params ApiVersion[] versions)
     {
-        using var socket = await listener.AcceptSocketAsync(cancellationToken);
+        using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
         await using var stream = new NetworkStream(socket, ownsSocket: false);
-        var request = await ReadFrameAsync(stream, cancellationToken);
-        var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+        byte[] request = await ReadFrameAsync(stream, cancellationToken);
+        int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
         await stream.WriteAsync(BuildResponse(correlationId, ErrorCode.None, versions), cancellationToken);
         await releaseConnection.WaitAsync(cancellationToken);
     }
@@ -1184,10 +1184,10 @@ public class KafkaConnectionCapabilityHandshakeTests
         IReadOnlyList<ApiVersion> versions,
         CancellationToken cancellationToken)
     {
-        using var socket = await listener.AcceptSocketAsync(cancellationToken);
+        using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
         await using var stream = new NetworkStream(socket, ownsSocket: false);
-        var request = await ReadFrameAsync(stream, cancellationToken);
-        var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+        byte[] request = await ReadFrameAsync(stream, cancellationToken);
+        int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
         await stream.WriteAsync(
             BuildFeatureResponse(
                 correlationId,
@@ -1219,9 +1219,9 @@ public class KafkaConnectionCapabilityHandshakeTests
         NetworkStream stream,
         CancellationToken cancellationToken)
     {
-        var length = new byte[sizeof(int)];
+        byte[] length = new byte[sizeof(int)];
         await stream.ReadExactlyAsync(length, cancellationToken);
-        var frame = new byte[BinaryPrimitives.ReadInt32BigEndian(length)];
+        byte[] frame = new byte[BinaryPrimitives.ReadInt32BigEndian(length)];
         await stream.ReadExactlyAsync(frame, cancellationToken);
         return frame;
     }
@@ -1268,7 +1268,7 @@ public class KafkaConnectionCapabilityHandshakeTests
         var writer = new KafkaProtocolWriter(body);
         writer.WriteInt16((short)errorCode);
         writer.WriteUnsignedVarInt(versions.Count + 1);
-        foreach (var version in versions)
+        foreach (ApiVersion version in versions)
         {
             writer.WriteInt16((short)version.ApiKey);
             writer.WriteInt16(version.MinVersion);
@@ -1301,7 +1301,7 @@ public class KafkaConnectionCapabilityHandshakeTests
             writer.WriteRawBytes(features.WrittenSpan);
         }
 
-        var frame = new byte[sizeof(int) + sizeof(int) + body.WrittenCount];
+        byte[] frame = new byte[sizeof(int) + sizeof(int) + body.WrittenCount];
         BinaryPrimitives.WriteInt32BigEndian(frame, frame.Length - sizeof(int));
         BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(sizeof(int)), correlationId);
         body.WrittenSpan.CopyTo(frame.AsSpan(sizeof(int) * 2));
@@ -1317,14 +1317,14 @@ public class KafkaConnectionCapabilityHandshakeTests
         var writer = new KafkaProtocolWriter(body);
         writer.WriteInt16((short)errorCode);
         writer.WriteInt32(versions.Length);
-        foreach (var version in versions)
+        foreach (ApiVersion version in versions)
         {
             writer.WriteInt16((short)version.ApiKey);
             writer.WriteInt16(version.MinVersion);
             writer.WriteInt16(version.MaxVersion);
         }
 
-        var frame = new byte[sizeof(int) + sizeof(int) + body.WrittenCount];
+        byte[] frame = new byte[sizeof(int) + sizeof(int) + body.WrittenCount];
         BinaryPrimitives.WriteInt32BigEndian(frame, frame.Length - sizeof(int));
         BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(sizeof(int)), correlationId);
         body.WrittenSpan.CopyTo(frame.AsSpan(sizeof(int) * 2));
@@ -1340,7 +1340,7 @@ public class KafkaConnectionCapabilityHandshakeTests
         var writer = new KafkaProtocolWriter(body);
         writer.WriteInt16((short)errorCode);
         writer.WriteInt32(versions.Length);
-        foreach (var version in versions)
+        foreach (ApiVersion version in versions)
         {
             writer.WriteInt16((short)version.ApiKey);
             writer.WriteInt16(version.MinVersion);
@@ -1348,7 +1348,7 @@ public class KafkaConnectionCapabilityHandshakeTests
         }
 
         writer.WriteInt32(0);
-        var frame = new byte[sizeof(int) + sizeof(int) + body.WrittenCount];
+        byte[] frame = new byte[sizeof(int) + sizeof(int) + body.WrittenCount];
         BinaryPrimitives.WriteInt32BigEndian(frame, frame.Length - sizeof(int));
         BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(sizeof(int)), correlationId);
         body.WrittenSpan.CopyTo(frame.AsSpan(sizeof(int) * 2));

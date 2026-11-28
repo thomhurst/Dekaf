@@ -14,8 +14,8 @@ public sealed class InMemoryClusterDiscoveryTests
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions { ClusterId = "discovery-test" });
         await using var admin = new InMemoryAdminClient(cluster);
         IAdminClient client = admin;
-        var snapshot = await client.DescribeClusterAsync(new DescribeClusterOptions { IncludeFencedBrokers = includeFenced });
-        var cached = await admin.DescribeClusterAsync(default);
+        ClusterDescriptionSnapshot snapshot = await client.DescribeClusterAsync(new DescribeClusterOptions { IncludeFencedBrokers = includeFenced });
+        ClusterDescription cached = await admin.DescribeClusterAsync(default);
 
         await Assert.That(snapshot.ClusterId).IsEqualTo("discovery-test");
         await Assert.That(snapshot.ControllerId).IsEqualTo(cached.ControllerId);
@@ -37,17 +37,17 @@ public sealed class InMemoryClusterDiscoveryTests
         IAdminClient client = admin;
         var failure = new InvalidOperationException("discovery failed");
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin), failure);
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => client.DescribeClusterAsync(new DescribeClusterOptions()).AsTask());
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() => client.DescribeClusterAsync(new DescribeClusterOptions()).AsTask());
         await Assert.That(actual).IsSameReferenceAs(failure);
 
-        var barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin));
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin));
         using var cancellation = new CancellationTokenSource();
-        var pending = client.DescribeClusterAsync(new DescribeClusterOptions(), cancellation.Token).AsTask();
+        Task<ClusterDescriptionSnapshot> pending = client.DescribeClusterAsync(new DescribeClusterOptions(), cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         cancellation.Cancel();
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
         barrier.Release();
-        var recovered = await client.DescribeClusterAsync(new DescribeClusterOptions());
+        ClusterDescriptionSnapshot recovered = await client.DescribeClusterAsync(new DescribeClusterOptions());
         await Assert.That(recovered.Nodes.Count).IsEqualTo(1);
     }
 

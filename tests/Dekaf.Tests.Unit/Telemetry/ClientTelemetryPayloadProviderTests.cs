@@ -29,14 +29,14 @@ public sealed class ClientTelemetryPayloadProviderTests
                     [new ClientTelemetryMetricAttribute("node_id", "3")])
             ]);
 
-        var payload = provider.Collect(Subscription(deltaTemporality: false), snapshot, terminating: false);
+        ReadOnlyMemory<byte> payload = provider.Collect(Subscription(deltaTemporality: false), snapshot, terminating: false);
 
-        var metrics = DecodeMetricsData(payload);
-        var counter = metrics.Single(m => m.Name == ClientTelemetryMetricNames.ProducerConnectionCreationTotal);
-        var gauge = metrics.Single(m => m.Name == ClientTelemetryMetricNames.ProducerNodeRequestLatencyAvg);
-        var sum = counter.Sum ?? throw new InvalidOperationException("Counter metric was not encoded as a sum.");
-        var counterPoint = sum.DataPoints.Single();
-        var gaugePoint = (gauge.Gauge ?? throw new InvalidOperationException("Gauge metric was not encoded as a gauge."))
+        IReadOnlyList<OtlpMetric> metrics = DecodeMetricsData(payload);
+        OtlpMetric counter = metrics.Single(m => m.Name == ClientTelemetryMetricNames.ProducerConnectionCreationTotal);
+        OtlpMetric gauge = metrics.Single(m => m.Name == ClientTelemetryMetricNames.ProducerNodeRequestLatencyAvg);
+        OtlpSum sum = counter.Sum ?? throw new InvalidOperationException("Counter metric was not encoded as a sum.");
+        OtlpNumberDataPoint counterPoint = sum.DataPoints.Single();
+        OtlpNumberDataPoint gaugePoint = (gauge.Gauge ?? throw new InvalidOperationException("Gauge metric was not encoded as a gauge."))
             .DataPoints.Single();
 
         await Assert.That(counter.Gauge).IsNull();
@@ -68,9 +68,9 @@ public sealed class ClientTelemetryPayloadProviderTests
                     [])
             ]);
 
-        var first = DecodeMetricsData(provider.Collect(Subscription(deltaTemporality: true), snapshot, terminating: false))
+        OtlpSum first = DecodeMetricsData(provider.Collect(Subscription(deltaTemporality: true), snapshot, terminating: false))
             .Single().Sum ?? throw new InvalidOperationException("First counter metric was not encoded as a sum.");
-        var second = DecodeMetricsData(provider.Collect(Subscription(deltaTemporality: true), snapshot, terminating: false))
+        OtlpSum second = DecodeMetricsData(provider.Collect(Subscription(deltaTemporality: true), snapshot, terminating: false))
             .Single().Sum ?? throw new InvalidOperationException("Second counter metric was not encoded as a sum.");
 
         await Assert.That(first.Temporality).IsEqualTo(1);
@@ -96,7 +96,7 @@ public sealed class ClientTelemetryPayloadProviderTests
                     [])
             ]);
 
-        var payload = provider.Collect(
+        ReadOnlyMemory<byte> payload = provider.Collect(
             Subscription(deltaTemporality: false, compressionType: (sbyte)CompressionType.Gzip),
             snapshot,
             terminating: false);
@@ -104,7 +104,7 @@ public sealed class ClientTelemetryPayloadProviderTests
         var decompressed = new ArrayBufferWriter<byte>();
         compressionCodecs.GetCodec(CompressionType.Gzip)
             .Decompress(new ReadOnlySequence<byte>(payload), decompressed);
-        var metric = DecodeMetricsData(decompressed.WrittenMemory).Single();
+        OtlpMetric metric = DecodeMetricsData(decompressed.WrittenMemory).Single();
 
         await Assert.That(payload.Length).IsGreaterThan(0);
         await Assert.That(payload.Span[0]).IsEqualTo((byte)0x1f);
@@ -131,7 +131,7 @@ public sealed class ClientTelemetryPayloadProviderTests
     {
         var metrics = new List<OtlpMetric>();
         var reader = new ProtoReader(payload);
-        while (reader.TryReadField(out var fieldNumber, out var wireType))
+        while (reader.TryReadField(out int fieldNumber, out int wireType))
         {
             if (fieldNumber == 1 && wireType == ProtoReader.WireLengthDelimited)
             {
@@ -149,7 +149,7 @@ public sealed class ClientTelemetryPayloadProviderTests
     private static void ReadResourceMetrics(ReadOnlyMemory<byte> payload, List<OtlpMetric> metrics)
     {
         var reader = new ProtoReader(payload);
-        while (reader.TryReadField(out var fieldNumber, out var wireType))
+        while (reader.TryReadField(out int fieldNumber, out int wireType))
         {
             if (fieldNumber == 2 && wireType == ProtoReader.WireLengthDelimited)
             {
@@ -165,7 +165,7 @@ public sealed class ClientTelemetryPayloadProviderTests
     private static void ReadScopeMetrics(ReadOnlyMemory<byte> payload, List<OtlpMetric> metrics)
     {
         var reader = new ProtoReader(payload);
-        while (reader.TryReadField(out var fieldNumber, out var wireType))
+        while (reader.TryReadField(out int fieldNumber, out int wireType))
         {
             if (fieldNumber == 2 && wireType == ProtoReader.WireLengthDelimited)
             {
@@ -180,12 +180,12 @@ public sealed class ClientTelemetryPayloadProviderTests
 
     private static OtlpMetric ReadMetric(ReadOnlyMemory<byte> payload)
     {
-        var name = string.Empty;
+        string name = string.Empty;
         OtlpGauge? gauge = null;
         OtlpSum? sum = null;
         var reader = new ProtoReader(payload);
 
-        while (reader.TryReadField(out var fieldNumber, out var wireType))
+        while (reader.TryReadField(out int fieldNumber, out int wireType))
         {
             if (fieldNumber == 1 && wireType == ProtoReader.WireLengthDelimited)
             {
@@ -212,7 +212,7 @@ public sealed class ClientTelemetryPayloadProviderTests
     {
         var dataPoints = new List<OtlpNumberDataPoint>();
         var reader = new ProtoReader(payload);
-        while (reader.TryReadField(out var fieldNumber, out var wireType))
+        while (reader.TryReadField(out int fieldNumber, out int wireType))
         {
             if (fieldNumber == 1 && wireType == ProtoReader.WireLengthDelimited)
             {
@@ -230,10 +230,10 @@ public sealed class ClientTelemetryPayloadProviderTests
     private static OtlpSum ReadSum(ReadOnlyMemory<byte> payload)
     {
         var dataPoints = new List<OtlpNumberDataPoint>();
-        var temporality = 0;
-        var isMonotonic = false;
+        int temporality = 0;
+        bool isMonotonic = false;
         var reader = new ProtoReader(payload);
-        while (reader.TryReadField(out var fieldNumber, out var wireType))
+        while (reader.TryReadField(out int fieldNumber, out int wireType))
         {
             if (fieldNumber == 1 && wireType == ProtoReader.WireLengthDelimited)
             {
@@ -264,7 +264,7 @@ public sealed class ClientTelemetryPayloadProviderTests
         double value = 0;
         var reader = new ProtoReader(payload);
 
-        while (reader.TryReadField(out var fieldNumber, out var wireType))
+        while (reader.TryReadField(out int fieldNumber, out int wireType))
         {
             if (fieldNumber == 2 && wireType == ProtoReader.WireFixed64)
             {
@@ -280,7 +280,7 @@ public sealed class ClientTelemetryPayloadProviderTests
             }
             else if (fieldNumber == 7 && wireType == ProtoReader.WireLengthDelimited)
             {
-                var attribute = ReadKeyValue(reader.ReadLengthDelimited());
+                KeyValuePair<string, string> attribute = ReadKeyValue(reader.ReadLengthDelimited());
                 attributes[attribute.Key] = attribute.Value;
             }
             else
@@ -294,11 +294,11 @@ public sealed class ClientTelemetryPayloadProviderTests
 
     private static KeyValuePair<string, string> ReadKeyValue(ReadOnlyMemory<byte> payload)
     {
-        var key = string.Empty;
-        var value = string.Empty;
+        string key = string.Empty;
+        string value = string.Empty;
         var reader = new ProtoReader(payload);
 
-        while (reader.TryReadField(out var fieldNumber, out var wireType))
+        while (reader.TryReadField(out int fieldNumber, out int wireType))
         {
             if (fieldNumber == 1 && wireType == ProtoReader.WireLengthDelimited)
             {
@@ -320,7 +320,7 @@ public sealed class ClientTelemetryPayloadProviderTests
     private static string ReadAnyValue(ReadOnlyMemory<byte> payload)
     {
         var reader = new ProtoReader(payload);
-        while (reader.TryReadField(out var fieldNumber, out var wireType))
+        while (reader.TryReadField(out int fieldNumber, out int wireType))
         {
             if (fieldNumber == 1 && wireType == ProtoReader.WireLengthDelimited)
             {
@@ -360,7 +360,7 @@ public sealed class ClientTelemetryPayloadProviderTests
 
         public long Next()
         {
-            var index = Interlocked.Increment(ref _index) - 1;
+            int index = Interlocked.Increment(ref _index) - 1;
             return _values[Math.Min(index, _values.Length - 1)];
         }
     }
@@ -388,7 +388,7 @@ public sealed class ClientTelemetryPayloadProviderTests
                 return false;
             }
 
-            var tag = ReadVarint();
+            ulong tag = ReadVarint();
             if (tag == 0)
             {
                 fieldNumber = 0;
@@ -403,9 +403,9 @@ public sealed class ClientTelemetryPayloadProviderTests
 
         public ReadOnlyMemory<byte> ReadLengthDelimited()
         {
-            var length = checked((int)ReadVarint());
+            int length = checked((int)ReadVarint());
             EnsureAvailable(length);
-            var value = _data.Slice(_position, length);
+            ReadOnlyMemory<byte> value = _data.Slice(_position, length);
             _position += length;
             return value;
         }
@@ -418,7 +418,7 @@ public sealed class ClientTelemetryPayloadProviderTests
         public ulong ReadFixed64()
         {
             EnsureAvailable(sizeof(ulong));
-            var value = BinaryPrimitives.ReadUInt64LittleEndian(_data.Span.Slice(_position, sizeof(ulong)));
+            ulong value = BinaryPrimitives.ReadUInt64LittleEndian(_data.Span.Slice(_position, sizeof(ulong)));
             _position += sizeof(ulong);
             return value;
         }
@@ -431,11 +431,11 @@ public sealed class ClientTelemetryPayloadProviderTests
         public ulong ReadVarint()
         {
             ulong value = 0;
-            var shift = 0;
+            int shift = 0;
             while (shift < 64)
             {
                 EnsureAvailable(1);
-                var next = _data.Span[_position++];
+                byte next = _data.Span[_position++];
                 value |= (ulong)(next & 0x7f) << shift;
                 if ((next & 0x80) == 0)
                 {
@@ -460,7 +460,7 @@ public sealed class ClientTelemetryPayloadProviderTests
                     _position += sizeof(ulong);
                     break;
                 case WireLengthDelimited:
-                    var length = checked((int)ReadVarint());
+                    int length = checked((int)ReadVarint());
                     EnsureAvailable(length);
                     _position += length;
                     break;

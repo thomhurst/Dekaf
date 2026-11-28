@@ -22,14 +22,14 @@ public sealed class AdminClientScramCredentialsTests
                 new() { Mechanism = (byte)ScramMechanism.ScramSha512, Iterations = 8192 }
             ]
         };
-        var missing = MissingUser();
-        var admin = CreateAdmin(new DescribeUserScramCredentialsResponse
+        DescribeUserScramCredentialsResult missing = MissingUser();
+        AdminClient admin = CreateAdmin(new DescribeUserScramCredentialsResponse
         {
             Results = missingFirst ? [missing, existing] : [existing, missing]
         });
-        await using var client = admin;
+        await using AdminClient client = admin;
 
-        var result = await admin.DescribeUserScramCredentialsAsync(["alice", "missing"]);
+        IReadOnlyDictionary<string, IReadOnlyList<ScramCredentialInfo>> result = await admin.DescribeUserScramCredentialsAsync(["alice", "missing"]);
 
         await Assert.That(result.Count).IsEqualTo(1);
         await Assert.That(result).ContainsKey("alice");
@@ -43,10 +43,10 @@ public sealed class AdminClientScramCredentialsTests
     [Test]
     public async Task DescribeUserScramCredentialsAsync_OnlyMissingUser_ReturnsEmptyDictionary()
     {
-        var admin = CreateAdmin(new DescribeUserScramCredentialsResponse { Results = [MissingUser()] });
-        await using var client = admin;
+        AdminClient admin = CreateAdmin(new DescribeUserScramCredentialsResponse { Results = [MissingUser()] });
+        await using AdminClient client = admin;
 
-        var result = await admin.DescribeUserScramCredentialsAsync(["missing"]);
+        IReadOnlyDictionary<string, IReadOnlyList<ScramCredentialInfo>> result = await admin.DescribeUserScramCredentialsAsync(["missing"]);
 
         await Assert.That(result).IsEmpty();
     }
@@ -54,7 +54,7 @@ public sealed class AdminClientScramCredentialsTests
     [Test]
     public async Task DescribeUserScramCredentialsAsync_OtherUserError_StillThrows()
     {
-        var admin = CreateAdmin(new DescribeUserScramCredentialsResponse
+        AdminClient admin = CreateAdmin(new DescribeUserScramCredentialsResponse
         {
             Results =
             [
@@ -68,9 +68,9 @@ public sealed class AdminClientScramCredentialsTests
                 }
             ]
         });
-        await using var client = admin;
+        await using AdminClient client = admin;
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(
             () => admin.DescribeUserScramCredentialsAsync(["missing", "denied"]).AsTask());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
@@ -81,14 +81,14 @@ public sealed class AdminClientScramCredentialsTests
     [Arguments(ErrorCode.ClusterAuthorizationFailed)]
     public async Task DescribeUserScramCredentialsAsync_TopLevelError_StillThrows(ErrorCode errorCode)
     {
-        var admin = CreateAdmin(new DescribeUserScramCredentialsResponse
+        AdminClient admin = CreateAdmin(new DescribeUserScramCredentialsResponse
         {
             ErrorCode = errorCode,
             Results = []
         });
-        await using var client = admin;
+        await using AdminClient client = admin;
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(
             () => admin.DescribeUserScramCredentialsAsync(["missing"]).AsTask());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(errorCode);
@@ -107,7 +107,7 @@ public sealed class AdminClientScramCredentialsTests
 
     private static AdminClient CreateAdmin(DescribeUserScramCredentialsResponse response)
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.DescribeUserScramCredentials);
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.DescribeUserScramCredentials);
         connection.SendAsync<DescribeUserScramCredentialsRequest, DescribeUserScramCredentialsResponse>(
                 Arg.Any<DescribeUserScramCredentialsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(response));

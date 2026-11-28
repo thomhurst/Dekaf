@@ -29,18 +29,18 @@ public sealed class GlobalInterceptorOrderingTests
         services.AddSingleton(callOrder);
         services.AddSingleton(new InterceptorName("global"));
 
-        var sp = services.BuildServiceProvider();
-        var producer = sp.GetRequiredService<IKafkaProducer<string, string>>();
+        ServiceProvider sp = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = sp.GetRequiredService<IKafkaProducer<string, string>>();
 
         // Get the interceptors from the producer via reflection to invoke them directly
-        var interceptors = GetProducerInterceptors<string, string>(producer);
+        IProducerInterceptor<string, string>[]? interceptors = GetProducerInterceptors<string, string>(producer);
 
         await Assert.That(interceptors).IsNotNull();
         await Assert.That(interceptors!).Count().IsEqualTo(2);
 
         // Simulate interceptor invocation (same order as the producer pipeline)
         var message = new ProducerMessage<string, string> { Topic = "test", Key = "key", Value = "value" };
-        foreach (var interceptor in interceptors!)
+        foreach (IProducerInterceptor<string, string> interceptor in interceptors!)
         {
             message = interceptor.OnSend(message);
         }
@@ -67,16 +67,16 @@ public sealed class GlobalInterceptorOrderingTests
             });
         });
 
-        var sp = services.BuildServiceProvider();
-        var producer = sp.GetRequiredService<IKafkaProducer<string, string>>();
+        ServiceProvider sp = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = sp.GetRequiredService<IKafkaProducer<string, string>>();
 
-        var interceptors = GetProducerInterceptors<string, string>(producer);
+        IProducerInterceptor<string, string>[]? interceptors = GetProducerInterceptors<string, string>(producer);
 
         await Assert.That(interceptors).IsNotNull();
         await Assert.That(interceptors!).Count().IsEqualTo(2);
 
         var message = new ProducerMessage<string, string> { Topic = "test", Key = "key", Value = "value" };
-        foreach (var interceptor in interceptors!)
+        foreach (IProducerInterceptor<string, string> interceptor in interceptors!)
         {
             message = interceptor.OnSend(message);
         }
@@ -103,16 +103,16 @@ public sealed class GlobalInterceptorOrderingTests
         services.AddSingleton(new InterceptorName("global-1"));
         services.AddSingleton(new SecondInterceptorName("global-2"));
 
-        var sp = services.BuildServiceProvider();
-        var producer = sp.GetRequiredService<IKafkaProducer<string, string>>();
+        ServiceProvider sp = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = sp.GetRequiredService<IKafkaProducer<string, string>>();
 
-        var interceptors = GetProducerInterceptors<string, string>(producer);
+        IProducerInterceptor<string, string>[]? interceptors = GetProducerInterceptors<string, string>(producer);
 
         await Assert.That(interceptors).IsNotNull();
         await Assert.That(interceptors!).Count().IsEqualTo(2);
 
         var message = new ProducerMessage<string, string> { Topic = "test", Key = "key", Value = "value" };
-        foreach (var interceptor in interceptors!)
+        foreach (IProducerInterceptor<string, string> interceptor in interceptors!)
         {
             message = interceptor.OnSend(message);
         }
@@ -142,16 +142,16 @@ public sealed class GlobalInterceptorOrderingTests
         services.AddSingleton(callOrder);
         services.AddSingleton(new InterceptorName("global"));
 
-        var sp = services.BuildServiceProvider();
-        var producer = sp.GetRequiredService<IKafkaProducer<string, string>>();
+        ServiceProvider sp = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = sp.GetRequiredService<IKafkaProducer<string, string>>();
 
-        var interceptors = GetProducerInterceptors<string, string>(producer);
+        IProducerInterceptor<string, string>[]? interceptors = GetProducerInterceptors<string, string>(producer);
 
         await Assert.That(interceptors).IsNotNull();
         await Assert.That(interceptors!).Count().IsEqualTo(3);
 
         var message = new ProducerMessage<string, string> { Topic = "test", Key = "key", Value = "value" };
-        foreach (var interceptor in interceptors!)
+        foreach (IProducerInterceptor<string, string> interceptor in interceptors!)
         {
             message = interceptor.OnSend(message);
         }
@@ -168,10 +168,10 @@ public sealed class GlobalInterceptorOrderingTests
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddProducer<string, string>(p => p.WithBootstrapServers("localhost:9092")));
 
-        var sp = services.BuildServiceProvider();
-        var producer = sp.GetRequiredService<IKafkaProducer<string, string>>();
+        ServiceProvider sp = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = sp.GetRequiredService<IKafkaProducer<string, string>>();
 
-        var interceptors = GetProducerInterceptors<string, string>(producer);
+        IProducerInterceptor<string, string>[]? interceptors = GetProducerInterceptors<string, string>(producer);
         await Assert.That(interceptors).IsNull();
     }
 
@@ -199,17 +199,17 @@ public sealed class GlobalInterceptorOrderingTests
         services.AddSingleton(callOrder);
         services.AddSingleton(new InterceptorName("global"));
 
-        var sp = services.BuildServiceProvider();
-        var consumer = sp.GetRequiredService<IKafkaConsumer<string, string>>();
+        ServiceProvider sp = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = sp.GetRequiredService<IKafkaConsumer<string, string>>();
 
-        var interceptors = GetConsumerInterceptors<string, string>(consumer);
+        IConsumerInterceptor<string, string>[]? interceptors = GetConsumerInterceptors<string, string>(consumer);
 
         await Assert.That(interceptors).IsNotNull();
         await Assert.That(interceptors!).Count().IsEqualTo(2);
 
         // Simulate interceptor invocation
         var result = default(ConsumeResult<string, string>);
-        foreach (var interceptor in interceptors!)
+        foreach (IConsumerInterceptor<string, string> interceptor in interceptors!)
         {
             result = interceptor.OnConsume(result);
         }
@@ -237,16 +237,16 @@ public sealed class GlobalInterceptorOrderingTests
             });
         });
 
-        var sp = services.BuildServiceProvider();
-        var consumer = sp.GetRequiredService<IKafkaConsumer<string, string>>();
+        ServiceProvider sp = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = sp.GetRequiredService<IKafkaConsumer<string, string>>();
 
-        var interceptors = GetConsumerInterceptors<string, string>(consumer);
+        IConsumerInterceptor<string, string>[]? interceptors = GetConsumerInterceptors<string, string>(consumer);
 
         await Assert.That(interceptors).IsNotNull();
         await Assert.That(interceptors!).Count().IsEqualTo(2);
 
         var result = default(ConsumeResult<string, string>);
-        foreach (var interceptor in interceptors!)
+        foreach (IConsumerInterceptor<string, string> interceptor in interceptors!)
         {
             result = interceptor.OnConsume(result);
         }
@@ -277,16 +277,16 @@ public sealed class GlobalInterceptorOrderingTests
         services.AddSingleton(new InterceptorName("global-1"));
         services.AddSingleton(new SecondInterceptorName("global-2"));
 
-        var sp = services.BuildServiceProvider();
-        var consumer = sp.GetRequiredService<IKafkaConsumer<string, string>>();
+        ServiceProvider sp = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = sp.GetRequiredService<IKafkaConsumer<string, string>>();
 
-        var interceptors = GetConsumerInterceptors<string, string>(consumer);
+        IConsumerInterceptor<string, string>[]? interceptors = GetConsumerInterceptors<string, string>(consumer);
 
         await Assert.That(interceptors).IsNotNull();
         await Assert.That(interceptors!).Count().IsEqualTo(2);
 
         var result = default(ConsumeResult<string, string>);
-        foreach (var interceptor in interceptors!)
+        foreach (IConsumerInterceptor<string, string> interceptor in interceptors!)
         {
             result = interceptor.OnConsume(result);
         }
@@ -303,7 +303,7 @@ public sealed class GlobalInterceptorOrderingTests
     private static IProducerInterceptor<TKey, TValue>[]? GetProducerInterceptors<TKey, TValue>(
         IKafkaProducer<TKey, TValue> producer)
     {
-        var field = producer.GetType().GetField("_interceptors",
+        System.Reflection.FieldInfo? field = producer.GetType().GetField("_interceptors",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         return field?.GetValue(producer) as IProducerInterceptor<TKey, TValue>[];
     }
@@ -311,7 +311,7 @@ public sealed class GlobalInterceptorOrderingTests
     private static IConsumerInterceptor<TKey, TValue>[]? GetConsumerInterceptors<TKey, TValue>(
         IKafkaConsumer<TKey, TValue> consumer)
     {
-        var field = consumer.GetType().GetField("_interceptors",
+        System.Reflection.FieldInfo? field = consumer.GetType().GetField("_interceptors",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         return field?.GetValue(consumer) as IConsumerInterceptor<TKey, TValue>[];
     }

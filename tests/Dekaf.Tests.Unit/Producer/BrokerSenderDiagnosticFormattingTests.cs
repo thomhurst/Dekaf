@@ -9,11 +9,11 @@ public class BrokerSenderDiagnosticFormattingTests
     [Test]
     public async Task FormatBatchKeys_SkipsEmptySlotsAndPreservesOrder()
     {
-        var first = CreateBatch("orders", 2);
-        var second = CreateBatch("payments", 7);
+        ReadyBatch first = CreateBatch("orders", 2);
+        ReadyBatch second = CreateBatch("payments", 7);
         ReadyBatch[] batches = [first, null!, second];
 
-        var result = BrokerSender.FormatBatchKeys(batches, batches.Length);
+        string result = BrokerSender.FormatBatchKeys(batches, batches.Length);
 
         await Assert.That(result).IsEqualTo("orders-2, payments-7");
     }
@@ -21,11 +21,11 @@ public class BrokerSenderDiagnosticFormattingTests
     [Test]
     public async Task FormatBatchKeys_FormatsPartitionExtremes()
     {
-        var minimum = CreateBatch("minimum", int.MinValue);
-        var maximum = CreateBatch("maximum", int.MaxValue);
+        ReadyBatch minimum = CreateBatch("minimum", int.MinValue);
+        ReadyBatch maximum = CreateBatch("maximum", int.MaxValue);
         ReadyBatch[] batches = [minimum, maximum];
 
-        var result = BrokerSender.FormatBatchKeys(batches, batches.Length);
+        string result = BrokerSender.FormatBatchKeys(batches, batches.Length);
 
         await Assert.That(result).IsEqualTo($"minimum-{int.MinValue}, maximum-{int.MaxValue}");
     }

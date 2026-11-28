@@ -37,7 +37,7 @@ public class HeaderEncodingTests
         };
         header.Write(ref writer);
 
-        var expected = new byte[]
+        byte[] expected = new byte[]
         {
             0x00, 0x03, // ApiKey = 3 (Metadata)
             0x00, 0x01, // ApiVersion = 1
@@ -66,7 +66,7 @@ public class HeaderEncodingTests
         };
         header.Write(ref writer);
 
-        var expected = new byte[]
+        byte[] expected = new byte[]
         {
             0x00, 0x01, // ApiKey = 1 (Fetch)
             0x00, 0x05, // ApiVersion = 5
@@ -92,7 +92,7 @@ public class HeaderEncodingTests
         };
         header.Write(ref writer);
 
-        var expected = new byte[]
+        byte[] expected = new byte[]
         {
             0x00, 0x00, // ApiKey = 0 (Produce)
             0x00, 0x03, // ApiVersion = 3
@@ -126,7 +126,7 @@ public class HeaderEncodingTests
         };
         header.Write(ref writer);
 
-        var expected = new byte[]
+        byte[] expected = new byte[]
         {
             0x00, 0x00, // ApiKey = 0 (Produce)
             0x00, 0x09, // ApiVersion = 9
@@ -227,7 +227,7 @@ public class HeaderEncodingTests
         };
         header.Write(ref writer);
 
-        var expected = new byte[]
+        byte[] expected = new byte[]
         {
             0x00, 0x00, 0x00, 0x2A, // CorrelationId = 42
             0x00 // Empty tagged fields

@@ -34,16 +34,16 @@ public sealed class ProducerCompressionLevelTests
     public async Task Build_CompressionLevels_AreLocalToEachProducer(
         CompressionType type, int firstLevel, int secondLevel)
     {
-        var globalCodec = CompressionCodecRegistry.Default.GetCodec(type);
-        var globalLevel = CompressionCodecRegistry.Default.DefaultCompressionLevel;
-        var defaultOutput = Compress(globalCodec);
+        ICompressionCodec globalCodec = CompressionCodecRegistry.Default.GetCodec(type);
+        int? globalLevel = CompressionCodecRegistry.Default.DefaultCompressionLevel;
+        byte[] defaultOutput = Compress(globalCodec);
 
-        await using var defaultProducer = Builder(type).Build();
-        await using var first = Builder(type).WithCompressionLevel(firstLevel).Build();
-        var firstCodec = GetRegistry(first).GetCodec(type);
-        var firstOutput = Compress(firstCodec);
-        await using var second = Builder(type).WithCompressionLevel(secondLevel).Build();
-        await using var laterDefault = Builder(type).Build();
+        await using IKafkaProducer<string, string> defaultProducer = Builder(type).Build();
+        await using IKafkaProducer<string, string> first = Builder(type).WithCompressionLevel(firstLevel).Build();
+        ICompressionCodec firstCodec = GetRegistry(first).GetCodec(type);
+        byte[] firstOutput = Compress(firstCodec);
+        await using IKafkaProducer<string, string> second = Builder(type).WithCompressionLevel(secondLevel).Build();
+        await using IKafkaProducer<string, string> laterDefault = Builder(type).Build();
 
         await Assert.That(Compress(firstCodec)).IsEquivalentTo(firstOutput);
         await Assert.That(firstOutput).IsEquivalentTo(Compress(CreateCodec(type, firstLevel)));
@@ -72,8 +72,8 @@ public sealed class ProducerCompressionLevelTests
     [Arguments(CompressionType.Zstd, 23)]
     public async Task Build_InvalidLevel_ThrowsWithoutChangingGlobalRegistry(CompressionType type, int level)
     {
-        var globalCodec = CompressionCodecRegistry.Default.GetCodec(type);
-        var globalLevel = CompressionCodecRegistry.Default.DefaultCompressionLevel;
+        ICompressionCodec globalCodec = CompressionCodecRegistry.Default.GetCodec(type);
+        int? globalLevel = CompressionCodecRegistry.Default.DefaultCompressionLevel;
 
         await Assert.That(() => Builder(type).WithCompressionLevel(level).Build())
             .Throws<ArgumentOutOfRangeException>();
@@ -85,7 +85,7 @@ public sealed class ProducerCompressionLevelTests
     [Test]
     public async Task Build_LevelBeforeCompressionType_UsesFinalCompressionType()
     {
-        await using var producer = Builder(CompressionType.Gzip)
+        await using IKafkaProducer<string, string> producer = Builder(CompressionType.Gzip)
             .WithCompressionLevel(12)
             .UseLz4Compression()
             .Build();

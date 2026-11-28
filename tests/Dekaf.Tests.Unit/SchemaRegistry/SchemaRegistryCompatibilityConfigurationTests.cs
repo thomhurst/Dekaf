@@ -21,11 +21,11 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
         SchemaCompatibilityLevel expected,
         string wireValue)
     {
-        using var handler = new CapturingHandler()
+        using CapturingHandler handler = new CapturingHandler()
             .Enqueue(HttpStatusCode.OK, $$"""{ "compatibilityLevel": "{{wireValue}}" }""");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var result = await client.GetCompatibilityAsync();
+        SchemaCompatibilityLevel result = await client.GetCompatibilityAsync();
 
         await Assert.That(result).IsEqualTo(expected);
         await Assert.That(handler.Requests).Count().IsEqualTo(1);
@@ -36,11 +36,11 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     [Test]
     public async Task GetCompatibilityAsync_EscapesSubjectAsSinglePathSegment()
     {
-        using var handler = new CapturingHandler()
+        using CapturingHandler handler = new CapturingHandler()
             .Enqueue(HttpStatusCode.OK, """{ "compatibilityLevel": "FULL" }""");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var result = await client.GetCompatibilityAsync("orders/value?region=#eu west");
+        SchemaCompatibilityLevel result = await client.GetCompatibilityAsync("orders/value?region=#eu west");
 
         await Assert.That(result).IsEqualTo(SchemaCompatibilityLevel.Full);
         await Assert.That(handler.Requests[0].Uri.PathAndQuery)
@@ -50,11 +50,11 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     [Test]
     public async Task UpdateCompatibilityAsync_SendsWireValueAndReturnsAcknowledgedLevel()
     {
-        using var handler = new CapturingHandler()
+        using CapturingHandler handler = new CapturingHandler()
             .Enqueue(HttpStatusCode.OK, """{ "compatibility": "FULL_TRANSITIVE" }""");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var result = await client.UpdateCompatibilityAsync(
+        SchemaCompatibilityLevel result = await client.UpdateCompatibilityAsync(
             SchemaCompatibilityLevel.Backward,
             "orders-value");
 
@@ -73,7 +73,7 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     public async Task CompatibilityMethods_RejectEmptySubjectBeforeNetworkIo(string subject)
     {
         using var handler = new CapturingHandler();
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
         _ = await Assert.ThrowsAsync<ArgumentException>(() => client.GetCompatibilityAsync(subject));
         _ = await Assert.ThrowsAsync<ArgumentException>(() => client.UpdateCompatibilityAsync(
@@ -87,7 +87,7 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     public async Task UpdateCompatibilityAsync_RejectsUnknownEnumBeforeNetworkIo()
     {
         using var handler = new CapturingHandler();
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
         _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.UpdateCompatibilityAsync(
             (SchemaCompatibilityLevel)int.MaxValue));
@@ -98,11 +98,11 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     [Test]
     public async Task GetCompatibilityAsync_RejectsUnknownServerValue()
     {
-        using var handler = new CapturingHandler()
+        using CapturingHandler handler = new CapturingHandler()
             .Enqueue(HttpStatusCode.OK, """{ "compatibilityLevel": "FUTURE_MODE" }""");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(
             () => client.GetCompatibilityAsync());
 
         await Assert.That(exception!.Message).Contains("FUTURE_MODE");
@@ -111,13 +111,13 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     [Test]
     public async Task UpdateCompatibilityAsync_PreservesStructuredServerError()
     {
-        using var handler = new CapturingHandler()
+        using CapturingHandler handler = new CapturingHandler()
             .Enqueue(HttpStatusCode.UnprocessableEntity, """
                 { "error_code": 42203, "message": "Invalid compatibility level" }
                 """);
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(() => client.UpdateCompatibilityAsync(
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(() => client.UpdateCompatibilityAsync(
             SchemaCompatibilityLevel.Full));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(42203);
@@ -127,7 +127,7 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     [Test]
     public async Task GetCompatibilityAsync_UsesAuthenticationAndFailoverPipeline()
     {
-        using var handler = new CapturingHandler()
+        using CapturingHandler handler = new CapturingHandler()
             .Enqueue(HttpStatusCode.ServiceUnavailable, "{}")
             .Enqueue(HttpStatusCode.OK, """{ "compatibilityLevel": "FORWARD" }""");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -137,7 +137,7 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
             BasicAuthUserInfo = "user:secret"
         }, handler);
 
-        var result = await client.GetCompatibilityAsync();
+        SchemaCompatibilityLevel result = await client.GetCompatibilityAsync();
 
         await Assert.That(result).IsEqualTo(SchemaCompatibilityLevel.Forward);
         await Assert.That(handler.Requests).Count().IsEqualTo(2);
@@ -151,7 +151,7 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     public async Task GetCompatibilityAsync_RespectsCallerCancellation()
     {
         using var handler = new BlockingHandler();
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
@@ -177,11 +177,11 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     [Arguments(false)]
     public async Task IsCompatibleAsync_ReturnsRegistryVerdict(bool compatible)
     {
-        using var handler = new CapturingHandler()
+        using CapturingHandler handler = new CapturingHandler()
             .Enqueue(HttpStatusCode.OK, compatible ? "{\"is_compatible\":true}" : "{\"is_compatible\":false}");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var result = await client.IsCompatibleAsync("orders-value", CompatibilitySchema);
+        bool result = await client.IsCompatibleAsync("orders-value", CompatibilitySchema);
 
         await Assert.That(result).IsEqualTo(compatible);
     }
@@ -191,11 +191,11 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     [Arguments("1")]
     public async Task IsCompatibleAsync_VerifiedMissingSubject_IsCompatible(string version)
     {
-        using var handler = new CapturingHandler()
+        using CapturingHandler handler = new CapturingHandler()
             .Enqueue(HttpStatusCode.NotFound, """{"error_code":40401,"message":"Subject not found."}""");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var result = await client.IsCompatibleAsync("new-value", CompatibilitySchema, version);
+        bool result = await client.IsCompatibleAsync("new-value", CompatibilitySchema, version);
 
         await Assert.That(result).IsTrue();
     }
@@ -205,11 +205,11 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     [Arguments("999")]
     public async Task IsCompatibleAsync_MissingVersion_PreservesRegistryError(string version)
     {
-        using var handler = new CapturingHandler()
+        using CapturingHandler handler = new CapturingHandler()
             .Enqueue(HttpStatusCode.NotFound, """{"error_code":40402,"message":"Version not found."}""");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(
             () => client.IsCompatibleAsync("orders-value", CompatibilitySchema, version, normalize: true));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(40402);
@@ -222,10 +222,10 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     [Arguments("{\"error_code\":40499,\"message\":\"Unknown registry error\"}", 40499)]
     public async Task IsCompatibleAsync_UnrecognizedNotFound_Throws(string body, int expectedCode)
     {
-        using var handler = new CapturingHandler().Enqueue(HttpStatusCode.NotFound, body);
-        using var client = CreateClient(handler);
+        using CapturingHandler handler = new CapturingHandler().Enqueue(HttpStatusCode.NotFound, body);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(
             () => client.IsCompatibleAsync("orders-value", CompatibilitySchema));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(expectedCode);
@@ -240,10 +240,10 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
     [Arguments("")]
     public async Task IsCompatibleAsync_InvalidSuccessBody_Throws(string body)
     {
-        using var handler = new CapturingHandler().Enqueue(HttpStatusCode.OK, body);
-        using var client = CreateClient(handler);
+        using CapturingHandler handler = new CapturingHandler().Enqueue(HttpStatusCode.OK, body);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(
             () => client.IsCompatibleAsync("orders-value", CompatibilitySchema));
 
         await Assert.That(exception!.Message).Contains("compatibility response");
@@ -279,7 +279,7 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            var body = request.Content is null
+            string? body = request.Content is null
                 ? null
                 : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             Requests.Add(new CapturedRequest(
@@ -288,7 +288,7 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
                 request.Headers.Authorization,
                 body));
 
-            var (statusCode, content) = _responses.Count == 0
+            (HttpStatusCode statusCode, string content) = _responses.Count == 0
                 ? (HttpStatusCode.OK, "{}")
                 : _responses.Dequeue();
             return new HttpResponseMessage(statusCode)

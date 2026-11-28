@@ -21,14 +21,14 @@ public partial class AwsKmsProviderTests
     public async Task OwnedClient_RoutesWrapAndUnwrapToKeyRegion(string keyId, string host, string region)
     {
         var transport = new KmsHttpClientFactory();
-        var config = CreateRoutingConfig(transport);
+        AmazonKeyManagementServiceConfig config = CreateRoutingConfig(transport);
         using var provider = new AwsKmsProvider(config);
 
         await provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(keyId));
         await provider.UnwrapKeyAsync(new byte[] { 4 }, CreateKeyReference(keyId));
 
         await Assert.That(transport.Requests.Count).IsEqualTo(2);
-        foreach (var request in transport.Requests)
+        foreach ((string Host, string Authorization, string Body) request in transport.Requests)
         {
             await Assert.That(request.Host).IsEqualTo(host);
             await Assert.That(request.Authorization).Contains($"/{region}/kms/aws4_request");
@@ -43,7 +43,7 @@ public partial class AwsKmsProviderTests
     public async Task OwnedClient_CustomEndpointOverridesKeyRegion()
     {
         var transport = new KmsHttpClientFactory();
-        var config = CreateRoutingConfig(transport);
+        AmazonKeyManagementServiceConfig config = CreateRoutingConfig(transport);
         config.ServiceURL = "https://localstack.example:4566";
         config.AuthenticationRegion = "us-east-1";
         using var provider = new AwsKmsProvider(config);
@@ -51,7 +51,7 @@ public partial class AwsKmsProviderTests
         await provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference());
         await provider.UnwrapKeyAsync(new byte[] { 4 }, CreateKeyReference());
 
-        foreach (var request in transport.Requests)
+        foreach ((string Host, string Authorization, string Body) request in transport.Requests)
         {
             await Assert.That(request.Host).IsEqualTo("localstack.example");
         }
@@ -63,7 +63,7 @@ public partial class AwsKmsProviderTests
     public async Task OwnedClient_ConcurrentRegionalCallsReuseClientsAndPreserveConfiguration()
     {
         var transport = new KmsHttpClientFactory();
-        var config = CreateRoutingConfig(transport);
+        AmazonKeyManagementServiceConfig config = CreateRoutingConfig(transport);
         config.MaxErrorRetry = 3;
         config.Timeout = TimeSpan.FromSeconds(17);
         config.ClientAppId = "dekaf-test";
@@ -75,7 +75,7 @@ public partial class AwsKmsProviderTests
                 ? KeyArn : "arn:aws:kms:eu-west-1:123456789012:key/1234")))));
 
         await Assert.That(transport.Configurations.Count).IsEqualTo(2);
-        foreach (var regionalConfig in transport.Configurations.Keys)
+        foreach (AmazonKeyManagementServiceConfig regionalConfig in transport.Configurations.Keys)
         {
             await Assert.That(regionalConfig.MaxErrorRetry).IsEqualTo(3);
             await Assert.That(regionalConfig.Timeout).IsEqualTo(TimeSpan.FromSeconds(17));
@@ -97,7 +97,7 @@ public partial class AwsKmsProviderTests
         await provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference());
         await provider.UnwrapKeyAsync(new byte[] { 4 }, CreateKeyReference());
 
-        foreach (var request in transport.Requests)
+        foreach ((string Host, string Authorization, string Body) request in transport.Requests)
         {
             await Assert.That(request.Host).IsEqualTo("kms.us-east-1.amazonaws.com");
         }
@@ -111,7 +111,7 @@ public partial class AwsKmsProviderTests
         var transport = new KmsHttpClientFactory();
         using var provider = new AwsKmsProvider(CreateRoutingConfig(transport));
         // Synthetic region names exercise overflow without coupling the test to AWS's region inventory.
-        for (var index = 1; index <= 17; index++)
+        for (int index = 1; index <= 17; index++)
         {
             await provider.WrapKeyAsync(new byte[] { 1 },
                 CreateKeyReference($"arn:aws:kms:us-test-{index}:123456789012:key/1234"));
@@ -124,15 +124,15 @@ public partial class AwsKmsProviderTests
 
         await Assert.That(transport.Configurations.Count).IsEqualTo(18);
         await Assert.That(transport.Requests.Last().Host).IsEqualTo("kms.us-test-17.amazonaws.com");
-        foreach (var (regionalConfig, handler) in transport.Configurations)
+        foreach ((AmazonKeyManagementServiceConfig regionalConfig, KmsHttpClientFactory.KmsHttpHandler handler) in transport.Configurations)
         {
-            var expected = regionalConfig.RegionEndpoint.SystemName == "us-test-17" ? 1 : 0;
+            int expected = regionalConfig.RegionEndpoint.SystemName == "us-test-17" ? 1 : 0;
             await Assert.That(handler.DisposeCount).IsEqualTo(expected);
         }
 
         provider.Dispose();
 
-        foreach (var handler in transport.Configurations.Values)
+        foreach (KmsHttpClientFactory.KmsHttpHandler handler in transport.Configurations.Values)
         {
             await Assert.That(handler.DisposeCount).IsEqualTo(1);
         }
@@ -143,7 +143,7 @@ public partial class AwsKmsProviderTests
     {
         var transport = new KmsHttpClientFactory();
         using var provider = new AwsKmsProvider(CreateRoutingConfig(transport));
-        for (var index = 1; index <= 16; index++)
+        for (int index = 1; index <= 16; index++)
         {
             await provider.WrapKeyAsync(new byte[] { 1 },
                 CreateKeyReference($"arn:aws:kms:us-test-{index}:123456789012:key/1234"));
@@ -156,7 +156,7 @@ public partial class AwsKmsProviderTests
             started.TrySetResult();
             return completion.Task;
         };
-        var operation = provider.WrapKeyAsync(new byte[] { 1 },
+        Task<byte[]> operation = provider.WrapKeyAsync(new byte[] { 1 },
             CreateKeyReference("arn:aws:kms:us-test-17:123456789012:key/1234")).AsTask();
 
         try
@@ -167,7 +167,7 @@ public partial class AwsKmsProviderTests
 
             // The transport ignores cancellation so the overflow lease is still active here.
             await Assert.That(operation.IsCompleted).IsFalse();
-            foreach (var handler in transport.Configurations.Values)
+            foreach (KmsHttpClientFactory.KmsHttpHandler handler in transport.Configurations.Values)
             {
                 await Assert.That(handler.DisposeCount).IsEqualTo(1);
             }
@@ -180,7 +180,7 @@ public partial class AwsKmsProviderTests
         }
 
         provider.Dispose();
-        foreach (var handler in transport.Configurations.Values)
+        foreach (KmsHttpClientFactory.KmsHttpHandler handler in transport.Configurations.Values)
         {
             await Assert.That(handler.DisposeCount).IsEqualTo(1);
         }
@@ -203,7 +203,7 @@ public partial class AwsKmsProviderTests
         };
         using var provider = new AwsKmsProvider(CreateRoutingConfig(transport));
         using var cancellation = new CancellationTokenSource();
-        var operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(), cancellation.Token).AsTask();
+        Task<byte[]> operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(), cancellation.Token).AsTask();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         if (dispose)
@@ -296,7 +296,7 @@ public partial class AwsKmsProviderTests
 
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
-                var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+                string body = await request.Content!.ReadAsStringAsync(cancellationToken);
                 owner.Requests.Enqueue((request.RequestUri!.Host, string.Join(",", request.Headers.GetValues("Authorization")), body));
                 if (owner.RespondAsync is not null)
                 {

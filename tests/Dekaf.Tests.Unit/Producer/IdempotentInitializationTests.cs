@@ -74,8 +74,8 @@ public sealed class IdempotentInitializationTests
         CancellationToken cancellationToken)
     {
         await using var harness = new ProducerInitializationHarness();
-        var refreshAttempted = false;
-        foreach (var connection in harness.Connections.Values)
+        bool refreshAttempted = false;
+        foreach (IKafkaConnection connection in harness.Connections.Values)
         {
             // A refresh negotiates API versions on a test connection before it asks for metadata.
             connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
@@ -88,7 +88,7 @@ public sealed class IdempotentInitializationTests
                 });
         }
 
-        var firstRound = harness.BrokerIds.Length;
+        int firstRound = harness.BrokerIds.Length;
         harness.Connect = (id, _) =>
         {
             if (firstRound > 0)
@@ -97,7 +97,7 @@ public sealed class IdempotentInitializationTests
                 return ValueTask.FromException<IKafkaConnection>(new UnknownBrokerException(id));
             }
 
-            return harness.Connections.TryGetValue(id, out var connection)
+            return harness.Connections.TryGetValue(id, out IKafkaConnection? connection)
                 ? ValueTask.FromResult(connection)
                 : ValueTask.FromException<IKafkaConnection>(new SocketException((int)SocketError.ConnectionRefused));
         };
@@ -113,11 +113,11 @@ public sealed class IdempotentInitializationTests
     public async Task InitializeAsync_NoBrokersInMetadata_RefreshesAndRetries(CancellationToken cancellationToken)
     {
         await using var harness = new ProducerInitializationHarness();
-        var brokers = harness.Metadata.Metadata.GetBrokers()
+        BrokerMetadata[] brokers = harness.Metadata.Metadata.GetBrokers()
             .Select(broker => new BrokerMetadata { NodeId = broker.NodeId, Host = broker.Host, Port = broker.Port })
             .ToArray();
         harness.Metadata.Metadata.Update(new MetadataResponse { Brokers = [], Topics = [] });
-        var refreshAttempted = false;
+        bool refreshAttempted = false;
         harness.Connect = (id, _) =>
         {
             if (!refreshAttempted)
@@ -177,7 +177,7 @@ public sealed class IdempotentInitializationTests
 
         await harness.Producer.InitializeAsync(cancellationToken);
 
-        var expectedOrder = new[]
+        int[] expectedOrder = new[]
         {
             harness.BrokerIds[0], harness.BrokerIds[1],
             harness.BrokerIds[0], harness.BrokerIds[1], harness.BrokerIds[0]
@@ -190,7 +190,7 @@ public sealed class IdempotentInitializationTests
     public async Task InitializeAsync_MetadataChangesBetweenRounds_UsesCurrentBrokers(CancellationToken cancellationToken)
     {
         await using var harness = new ProducerInitializationHarness();
-        var remainingBroker = harness.Metadata.Metadata.GetBrokers()[1];
+        Dekaf.Metadata.BrokerNode remainingBroker = harness.Metadata.Metadata.GetBrokers()[1];
         harness.Send = (_, _) =>
         {
             if (harness.Requests.Count == 2)
@@ -214,7 +214,7 @@ public sealed class IdempotentInitializationTests
 
         await harness.Producer.InitializeAsync(cancellationToken);
 
-        var expectedOrder = new[] { harness.BrokerIds[0], remainingBroker.NodeId, remainingBroker.NodeId };
+        int[] expectedOrder = new[] { harness.BrokerIds[0], remainingBroker.NodeId, remainingBroker.NodeId };
         await Assert.That(harness.Requests.Select(r => r.BrokerId).SequenceEqual(expectedOrder)).IsTrue();
         await AssertInitializedAsync(harness);
     }
@@ -228,7 +228,7 @@ public sealed class IdempotentInitializationTests
         await using var harness = new ProducerInitializationHarness();
         harness.Send = (_, _) => ValueTask.FromResult(new InitProducerIdResponse { ErrorCode = errorCode });
 
-        var exception = await Assert.That(async () => await harness.Producer.InitializeAsync(cancellationToken))
+        KafkaException? exception = await Assert.That(async () => await harness.Producer.InitializeAsync(cancellationToken))
             .Throws<KafkaException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(errorCode);
@@ -247,7 +247,7 @@ public sealed class IdempotentInitializationTests
         await using var harness = new ProducerInitializationHarness();
         harness.Connect = (_, _) => ValueTask.FromException<IKafkaConnection>(failure);
 
-        var exception = await Assert.That(async () => await harness.Producer.InitializeAsync(cancellationToken))
+        Exception? exception = await Assert.That(async () => await harness.Producer.InitializeAsync(cancellationToken))
             .Throws<Exception>();
 
         await Assert.That(ReferenceEquals(exception, failure)).IsTrue();
@@ -276,7 +276,7 @@ public sealed class IdempotentInitializationTests
             return ValueTask.FromException<IKafkaConnection>(id == harness.BrokerIds[0] ? firstFailure : lastFailure);
         };
 
-        var exception = await TimeOutAfterAsync(harness, roundTried.Task, cancellationToken);
+        KafkaTimeoutException exception = await TimeOutAfterAsync(harness, roundTried.Task, cancellationToken);
 
         await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(1000));
         await Assert.That(exception.TimeoutKind).IsEqualTo(TimeoutKind.Api);
@@ -291,9 +291,9 @@ public sealed class IdempotentInitializationTests
     public async Task InitializeAsync_RetriableResponsesUntilDeadline_PreservesErrorCode(CancellationToken cancellationToken)
     {
         await using var harness = new ProducerInitializationHarness(maxBlockMs: 1000, retryBackoffMs: 10_000, manualMaxBlock: true);
-        var roundAnswered = AnswerLoadInProgressUntilRoundEnds(harness);
+        Task roundAnswered = AnswerLoadInProgressUntilRoundEnds(harness);
 
-        var exception = await TimeOutAfterAsync(harness, roundAnswered, cancellationToken);
+        KafkaTimeoutException exception = await TimeOutAfterAsync(harness, roundAnswered, cancellationToken);
 
         await Assert.That(((KafkaException)exception.InnerException!).ErrorCode).IsEqualTo(ErrorCode.CoordinatorLoadInProgress);
         await Assert.That(exception.Elapsed).IsLessThan(TimeSpan.FromSeconds(5));
@@ -310,7 +310,7 @@ public sealed class IdempotentInitializationTests
 
         await harness.Producer.InitializeAsync(cancellationToken);
 
-        var expectedOrder = new[] { harness.BrokerIds[0], harness.BrokerIds[1], harness.BrokerIds[0] };
+        int[] expectedOrder = new[] { harness.BrokerIds[0], harness.BrokerIds[1], harness.BrokerIds[0] };
         await Assert.That(harness.ConnectionAttempts.Take(3).SequenceEqual(expectedOrder)).IsTrue();
         await AssertInitializedAsync(harness);
     }
@@ -331,7 +331,7 @@ public sealed class IdempotentInitializationTests
             return ValueTask.FromResult(new InitProducerIdResponse { ErrorCode = ErrorCode.CoordinatorLoadInProgress });
         };
 
-        var initialization = harness.Producer.InitializeAsync(caller.Token).AsTask();
+        Task initialization = harness.Producer.InitializeAsync(caller.Token).AsTask();
         await requestsObserved.Task.WaitAsync(cancellationToken);
         await Assert.That(harness.Requests.Count).IsEqualTo(2);
         await Assert.That(initialization.IsCompleted).IsFalse();
@@ -345,7 +345,7 @@ public sealed class IdempotentInitializationTests
     public async Task InitializeAsync_TimeoutThenRecovery_CanInitializeAgain(CancellationToken cancellationToken)
     {
         await using var harness = new ProducerInitializationHarness(maxBlockMs: 1000, retryBackoffMs: 10_000, manualMaxBlock: true);
-        var roundAnswered = AnswerLoadInProgressUntilRoundEnds(harness);
+        Task roundAnswered = AnswerLoadInProgressUntilRoundEnds(harness);
         await TimeOutAfterAsync(harness, roundAnswered, cancellationToken);
 
         harness.Send = (_, _) => ValueTask.FromResult(Success());
@@ -371,7 +371,7 @@ public sealed class IdempotentInitializationTests
             throw new SocketException((int)SocketError.ConnectionRefused);
         };
 
-        var exception = await TimeOutAfterAsync(harness, refreshConnecting.Task, cancellationToken);
+        KafkaTimeoutException exception = await TimeOutAfterAsync(harness, refreshConnecting.Task, cancellationToken);
 
         await Assert.That(exception.TimeoutKind).IsEqualTo(TimeoutKind.Api);
         await Assert.That(exception.InnerException).IsTypeOf<KafkaException>();
@@ -387,11 +387,11 @@ public sealed class IdempotentInitializationTests
         // The refresh finds brokers, then the InitProducerId send to them stalls until
         // max.block.ms. Brokers existed, so the timeout must not name BrokerNotAvailable.
         await using var harness = new ProducerInitializationHarness(maxBlockMs: 1000, manualMaxBlock: true);
-        var brokers = harness.Metadata.Metadata.GetBrokers()
+        BrokerMetadata[] brokers = harness.Metadata.Metadata.GetBrokers()
             .Select(broker => new BrokerMetadata { NodeId = broker.NodeId, Host = broker.Host, Port = broker.Port })
             .ToArray();
         harness.Metadata.Metadata.Update(new MetadataResponse { Brokers = [], Topics = [] });
-        var refreshAttempted = false;
+        bool refreshAttempted = false;
         harness.Connect = (id, _) =>
         {
             if (!refreshAttempted)
@@ -414,7 +414,7 @@ public sealed class IdempotentInitializationTests
             return Success();
         };
 
-        var exception = await TimeOutAfterAsync(harness, stalled.Task, cancellationToken);
+        KafkaTimeoutException exception = await TimeOutAfterAsync(harness, stalled.Task, cancellationToken);
 
         await Assert.That(refreshAttempted).IsTrue();
         await Assert.That(harness.Requests.Count).IsEqualTo(1);
@@ -449,7 +449,7 @@ public sealed class IdempotentInitializationTests
             };
         }
 
-        var exception = await TimeOutAfterAsync(harness, stalled.Task, cancellationToken);
+        KafkaTimeoutException exception = await TimeOutAfterAsync(harness, stalled.Task, cancellationToken);
 
         await Assert.That(exception.Elapsed).IsLessThan(TimeSpan.FromSeconds(5));
         await Assert.That(harness.ConnectionAttempts.Count).IsEqualTo(1);
@@ -471,7 +471,7 @@ public sealed class IdempotentInitializationTests
             throw new SocketException((int)SocketError.ConnectionReset);
         };
 
-        var exception = await TimeOutAfterAsync(harness, sending.Task, cancellationToken);
+        KafkaTimeoutException exception = await TimeOutAfterAsync(harness, sending.Task, cancellationToken);
 
         await Assert.That(exception.InnerException).IsTypeOf<SocketException>();
     }
@@ -490,7 +490,7 @@ public sealed class IdempotentInitializationTests
             throw new SocketException((int)SocketError.ConnectionReset);
         };
 
-        var initialization = harness.Producer.InitializeAsync(caller.Token).AsTask();
+        Task initialization = harness.Producer.InitializeAsync(caller.Token).AsTask();
         await started.Task.WaitAsync(cancellationToken);
         caller.Cancel();
 
@@ -506,11 +506,11 @@ public sealed class IdempotentInitializationTests
     private static async Task<KafkaTimeoutException> TimeOutAfterAsync(
         ProducerInitializationHarness harness, Task reached, CancellationToken cancellationToken)
     {
-        var initialization = harness.Producer.InitializeAsync(cancellationToken).AsTask();
+        Task initialization = harness.Producer.InitializeAsync(cancellationToken).AsTask();
         await reached.WaitAsync(cancellationToken);
         harness.ExpireMaxBlock();
 
-        var exception = await Assert.That(() => initialization).Throws<KafkaTimeoutException>();
+        KafkaTimeoutException? exception = await Assert.That(() => initialization).Throws<KafkaTimeoutException>();
         return exception!;
     }
 
@@ -571,7 +571,7 @@ public sealed class IdempotentInitializationTests
             };
         }
 
-        var initialization = harness.Producer.InitializeAsync(caller.Token).AsTask();
+        Task initialization = harness.Producer.InitializeAsync(caller.Token).AsTask();
         await started.Task.WaitAsync(cancellationToken);
         caller.Cancel();
 
@@ -608,9 +608,9 @@ public sealed class IdempotentInitializationTests
             return Success();
         };
 
-        var first = harness.Producer.InitializeAsync(cancellationToken).AsTask();
+        Task first = harness.Producer.InitializeAsync(cancellationToken).AsTask();
         await started.Task.WaitAsync(cancellationToken);
-        var second = harness.Producer.InitializeAsync(cancellationToken).AsTask();
+        Task second = harness.Producer.InitializeAsync(cancellationToken).AsTask();
         release.SetResult();
         await Task.WhenAll(first, second);
         await harness.Producer.InitializeAsync(cancellationToken);
@@ -634,21 +634,21 @@ public sealed class IdempotentInitializationTests
     {
         await using var harness = new ProducerInitializationHarness();
         await harness.Producer.InitializeAsync(cancellationToken);
-        var accumulator = harness.Producer.RecordAccumulator;
+        RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         accumulator.GetAndIncrementSequence(Tp0, 10);
         accumulator.GetAndIncrementSequence(Tp1, 20);
 
-        var bump = harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
+        ValueTask<ProducerIdAndEpoch> bump = harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
 
         await Assert.That(bump.IsCompletedSuccessfully).IsTrue();
-        var state = await bump;
+        ProducerIdAndEpoch state = await bump;
         await Assert.That(state.ProducerId).IsEqualTo(1234L);
         await Assert.That(state.Epoch).IsEqualTo((short)8);
         await Assert.That(accumulator.ProducerId).IsEqualTo(1234L);
         await Assert.That(accumulator.ProducerEpoch).IsEqualTo((short)8);
         // The bump touches no counter; each partition restarts at 0 on its next send under epoch 8.
         await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1)).IsEqualTo(10);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, state, out var restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, state, out bool restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
         await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1, state, out restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
@@ -663,20 +663,20 @@ public sealed class IdempotentInitializationTests
         // touch the sequences already assigned under epoch 8: the re-stamped head holds 0..2.
         await using var harness = new ProducerInitializationHarness();
         await harness.Producer.InitializeAsync(cancellationToken);
-        var accumulator = harness.Producer.RecordAccumulator;
+        RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         accumulator.GetAndIncrementSequence(Tp0, 10);
         accumulator.GetAndIncrementSequence(Tp1, 20);
-        var first = await harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
+        ProducerIdAndEpoch first = await harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
         await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 3, first, out _)).IsEqualTo(0);
 
-        var second = harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
+        ValueTask<ProducerIdAndEpoch> second = harness.Producer.BumpEpochForRecoveryAsync(7, cancellationToken);
 
         await Assert.That(second.IsCompletedSuccessfully).IsTrue();
-        var state = await second;
+        ProducerIdAndEpoch state = await second;
         await Assert.That(state).IsSameReferenceAs(first);
         await Assert.That(state.Epoch).IsEqualTo((short)8);
         await Assert.That(accumulator.ProducerEpoch).IsEqualTo((short)8);
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, state, out var restarted)).IsEqualTo(3);
+        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, state, out bool restarted)).IsEqualTo(3);
         await Assert.That(restarted).IsFalse();
         // A partition that has not sent under epoch 8 yet restarts on its next send.
         await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1, state, out restarted)).IsEqualTo(0);
@@ -691,17 +691,17 @@ public sealed class IdempotentInitializationTests
         // must leave a partition that already produced under the new ID alone.
         await using var harness = new ProducerInitializationHarness();
         await harness.Producer.InitializeAsync(cancellationToken);
-        var accumulator = harness.Producer.RecordAccumulator;
+        RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         await ExhaustEpochSpaceAsync(harness, cancellationToken);
         accumulator.GetAndIncrementSequence(Tp0, 10);
         accumulator.GetAndIncrementSequence(Tp1, 20);
         harness.Send = (_, _) => ValueTask.FromResult(ReplacementProducerId());
-        var replaced = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
+        ProducerIdAndEpoch replaced = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
         // Partitions restart lazily under the replacement ID, on their first send under it.
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 3, replaced, out var restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 3, replaced, out bool restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
 
-        var state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
+        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
 
         await Assert.That(state).IsSameReferenceAs(replaced);
         await Assert.That(state.ProducerId).IsEqualTo(5678L);
@@ -718,13 +718,13 @@ public sealed class IdempotentInitializationTests
         // restart" at short.MaxValue. Java replaces the producer ID instead (resetIdempotentProducerId).
         await using var harness = new ProducerInitializationHarness();
         await harness.Producer.InitializeAsync(cancellationToken);
-        var accumulator = harness.Producer.RecordAccumulator;
+        RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         await ExhaustEpochSpaceAsync(harness, cancellationToken);
         accumulator.GetAndIncrementSequence(Tp0, 10);
         accumulator.GetAndIncrementSequence(Tp1, 20);
         harness.Send = (_, _) => ValueTask.FromResult(ReplacementProducerId());
 
-        var state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
+        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
 
         await Assert.That(state.ProducerId).IsEqualTo(5678L);
         await Assert.That(state.Epoch).IsEqualTo((short)0);
@@ -732,12 +732,12 @@ public sealed class IdempotentInitializationTests
         await Assert.That(accumulator.ProducerEpoch).IsEqualTo((short)0);
         // The broker holds no state for the new ID, so every partition restarts at 0, not only
         // Tp0: lazily, on its first send under the new ID, like the restart after a bump.
-        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, state, out var restarted)).IsEqualTo(0);
+        await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1, state, out bool restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
         await Assert.That(accumulator.GetAndIncrementSequence(Tp1, 1, state, out restarted)).IsEqualTo(0);
         await Assert.That(restarted).IsTrue();
         await Assert.That(harness.Requests.Count).IsEqualTo(2);
-        var (_, resetRequest) = harness.Requests[1];
+        (int _, InitProducerIdRequest resetRequest) = harness.Requests[1];
         await Assert.That(resetRequest.TransactionalId).IsNull();
         await Assert.That(resetRequest.ProducerId).IsEqualTo(-1L);
         await Assert.That(resetRequest.ProducerEpoch).IsEqualTo((short)-1);
@@ -758,11 +758,11 @@ public sealed class IdempotentInitializationTests
             return ReplacementProducerId();
         };
 
-        var first = harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken).AsTask();
+        Task<ProducerIdAndEpoch> first = harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken).AsTask();
         await started.Task.WaitAsync(cancellationToken);
-        var second = harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken).AsTask();
+        Task<ProducerIdAndEpoch> second = harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken).AsTask();
         release.SetResult();
-        var states = await Task.WhenAll(first, second);
+        ProducerIdAndEpoch[] states = await Task.WhenAll(first, second);
 
         await Assert.That(states[0].ProducerId).IsEqualTo(5678L);
         await Assert.That(states[1].ProducerId).IsEqualTo(5678L);
@@ -782,7 +782,7 @@ public sealed class IdempotentInitializationTests
         harness.Send = (_, _) => ValueTask.FromResult(ReplacementProducerId());
         await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
 
-        var state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
+        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
 
         await Assert.That(state.ProducerId).IsEqualTo(5678L);
         await Assert.That(state.Epoch).IsEqualTo((short)0);
@@ -794,12 +794,12 @@ public sealed class IdempotentInitializationTests
     {
         await using var harness = new ProducerInitializationHarness();
         await harness.Producer.InitializeAsync(cancellationToken);
-        var accumulator = harness.Producer.RecordAccumulator;
+        RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         await ExhaustEpochSpaceAsync(harness, cancellationToken);
         accumulator.GetAndIncrementSequence(Tp0, 10);
         harness.Send = (_, _) => ValueTask.FromResult(new InitProducerIdResponse { ErrorCode = ErrorCode.ClusterAuthorizationFailed });
 
-        var exception = await Assert.That(async () =>
+        KafkaException? exception = await Assert.That(async () =>
                 await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken))
             .Throws<KafkaException>();
 
@@ -809,7 +809,7 @@ public sealed class IdempotentInitializationTests
         await Assert.That(accumulator.GetAndIncrementSequence(Tp0, 1)).IsEqualTo(10);
 
         harness.Send = (_, _) => ValueTask.FromResult(ReplacementProducerId());
-        var state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
+        ProducerIdAndEpoch state = await harness.Producer.BumpEpochForRecoveryAsync(short.MaxValue, cancellationToken);
         await Assert.That(state.ProducerId).IsEqualTo(5678L);
         await Assert.That(accumulator.ProducerEpoch).IsEqualTo((short)0);
         await Assert.That(harness.Requests.Count).IsEqualTo(3);
@@ -834,10 +834,10 @@ public sealed class IdempotentInitializationTests
     /// </summary>
     private static async Task ExhaustEpochSpaceAsync(ProducerInitializationHarness harness, CancellationToken cancellationToken)
     {
-        var accumulator = harness.Producer.RecordAccumulator;
+        RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         while (accumulator.ProducerEpoch < short.MaxValue)
         {
-            var bump = harness.Producer.BumpEpochForRecoveryAsync(accumulator.ProducerEpoch, cancellationToken);
+            ValueTask<ProducerIdAndEpoch> bump = harness.Producer.BumpEpochForRecoveryAsync(accumulator.ProducerEpoch, cancellationToken);
             await Assert.That(bump.IsCompletedSuccessfully).IsTrue();
             await bump;
         }
@@ -849,7 +849,7 @@ public sealed class IdempotentInitializationTests
     {
         await Assert.That(harness.Producer.RecordAccumulator.ProducerId).IsEqualTo(1234L);
         await Assert.That(harness.Producer.RecordAccumulator.ProducerEpoch).IsEqualTo((short)7);
-        foreach (var (_, request) in harness.Requests)
+        foreach ((int _, InitProducerIdRequest request) in harness.Requests)
         {
             await Assert.That(request.TransactionalId).IsNull();
             await Assert.That(request.TransactionTimeoutMs).IsEqualTo(-1);

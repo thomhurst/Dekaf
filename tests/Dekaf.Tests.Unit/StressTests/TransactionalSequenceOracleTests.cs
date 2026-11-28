@@ -21,7 +21,7 @@ public sealed class TransactionalSequenceOracleTests
         oracle.Observe(TransactionalSequenceOracle.SentinelKey("run-1", 1));
         oracle.Observe("another-run:c:1");
 
-        var snapshot = oracle.CreateSnapshot(acceptedMessages: 5);
+        Dekaf.StressTests.Reporting.TransactionVerificationSnapshot snapshot = oracle.CreateSnapshot(acceptedMessages: 5);
 
         await Assert.That(snapshot.AcceptedMessages).IsEqualTo(5);
         await Assert.That(snapshot.CommittedMessages).IsEqualTo(3);
@@ -49,7 +49,7 @@ public sealed class TransactionalSequenceOracleTests
         oracle.Observe(TransactionalSequenceOracle.SentinelKey("run-2", 0));
         oracle.Observe(TransactionalSequenceOracle.SentinelKey("run-2", 1));
 
-        var snapshot = oracle.CreateSnapshot(acceptedMessages: 3);
+        Dekaf.StressTests.Reporting.TransactionVerificationSnapshot snapshot = oracle.CreateSnapshot(acceptedMessages: 3);
 
         await Assert.That(oracle.AllSentinelsSeen).IsTrue();
         await Assert.That(snapshot.IsSuccessful).IsTrue();
@@ -73,7 +73,7 @@ public sealed class TransactionalSequenceOracleTests
         oracle.Observe(TransactionalSequenceOracle.CommittedKey("run-failed-commit", 3));
         oracle.Observe(TransactionalSequenceOracle.SentinelKey("run-failed-commit", 0));
 
-        var snapshot = oracle.CreateSnapshot(acceptedMessages: 5);
+        Dekaf.StressTests.Reporting.TransactionVerificationSnapshot snapshot = oracle.CreateSnapshot(acceptedMessages: 5);
 
         await Assert.That(snapshot.AbortedMessages).IsEqualTo(3);
         await Assert.That(snapshot.DeliveredMessages).IsEqualTo(2);
@@ -94,7 +94,7 @@ public sealed class TransactionalSequenceOracleTests
 
         oracle.Observe(TransactionalSequenceOracle.SentinelKey("run-3", 0));
 
-        var snapshot = oracle.CreateSnapshot(acceptedMessages: 0);
+        Dekaf.StressTests.Reporting.TransactionVerificationSnapshot snapshot = oracle.CreateSnapshot(acceptedMessages: 0);
 
         await Assert.That(snapshot.MissingSentinelPartitions).IsEqualTo(1);
         await Assert.That(snapshot.IsSuccessful).IsFalse();
@@ -110,7 +110,7 @@ public sealed class TransactionalSequenceOracleTests
             abortedMessages: 0,
             partitionCount: 2);
 
-        var snapshot = oracle.CreateSnapshot(
+        Dekaf.StressTests.Reporting.TransactionVerificationSnapshot snapshot = oracle.CreateSnapshot(
             acceptedMessages: 3,
             sentinelCommitFailed: true);
 

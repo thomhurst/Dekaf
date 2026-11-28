@@ -9,7 +9,7 @@ public class RetryPolicyTests
     [Test]
     public async Task NoRetryPolicy_AlwaysReturnsNull()
     {
-        var policy = NoRetryPolicy.Instance;
+        NoRetryPolicy policy = NoRetryPolicy.Instance;
         await Assert.That(policy.GetNextDelay(1, new InvalidOperationException("test"))).IsNull();
         await Assert.That(policy.GetNextDelay(100, new InvalidOperationException("test"))).IsNull();
     }
@@ -118,9 +118,9 @@ public class RetryPolicyTests
         };
 
         // Run multiple times to exercise randomness
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
-            var delay = policy.GetNextDelay(1, new InvalidOperationException("test"));
+            TimeSpan? delay = policy.GetNextDelay(1, new InvalidOperationException("test"));
             // Base delay for attempt 1 = 10s, jitter range: 0.5x to 1.5x = 5s to 15s
             await Assert.That(delay).IsNotNull();
             await Assert.That(delay!.Value.TotalSeconds).IsGreaterThanOrEqualTo(5.0);
@@ -142,9 +142,9 @@ public class RetryPolicyTests
         // At attempt 10, base delay = min(1*2^9=512, 5) = 5s
         // Jitter could produce up to 1.5x = 7.5s without the post-jitter clamp
         // Verify MaxDelay is a hard cap
-        for (var i = 0; i < 200; i++)
+        for (int i = 0; i < 200; i++)
         {
-            var delay = policy.GetNextDelay(10, new InvalidOperationException("test"));
+            TimeSpan? delay = policy.GetNextDelay(10, new InvalidOperationException("test"));
             await Assert.That(delay).IsNotNull();
             await Assert.That(delay!.Value).IsLessThanOrEqualTo(TimeSpan.FromSeconds(5));
             await Assert.That(delay!.Value.Ticks).IsGreaterThan(0);
@@ -163,7 +163,7 @@ public class RetryPolicyTests
         };
 
         // Attempt 64+ would overflow long shift; should clamp to MaxDelay
-        var delay = policy.GetNextDelay(64, new InvalidOperationException("test"));
+        TimeSpan? delay = policy.GetNextDelay(64, new InvalidOperationException("test"));
         await Assert.That(delay).IsNotNull();
         await Assert.That(delay!.Value).IsEqualTo(TimeSpan.FromSeconds(30));
     }

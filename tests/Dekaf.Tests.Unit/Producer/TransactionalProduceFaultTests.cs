@@ -30,16 +30,16 @@ public sealed class TransactionalProduceFaultTests
         short transactionVersion,
         CancellationToken cancellationToken)
     {
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion,
             produceError: static (partition, _) => partition == 1 ? ErrorCode.MessageTooLarge : ErrorCode.None);
 
-        await using var transaction = harness.Producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
         await transaction.ProduceAsync(Message(partition: 0), cancellationToken);
         // The caller does not await this produce: only the transaction can report the loss.
-        var unobserved = transaction.ProduceAsync(Message(partition: 1), cancellationToken).AsTask();
+        Task<RecordMetadata> unobserved = transaction.ProduceAsync(Message(partition: 1), cancellationToken).AsTask();
 
-        var commitException = await Assert.That(async () => await transaction.CommitAsync(cancellationToken))
+        AbortableTransactionException? commitException = await Assert.That(async () => await transaction.CommitAsync(cancellationToken))
             .Throws<AbortableTransactionException>();
         await Assert.That(commitException!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
         // The failed batch's own error, so the caller can see which records were lost and why.
@@ -57,16 +57,16 @@ public sealed class TransactionalProduceFaultTests
     public async Task CommitAsync_AfterABatchExceededTheDeliveryTimeout_ThrowsAbortable(
         CancellationToken cancellationToken)
     {
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 2,
             produceError: static (partition, _) => partition == 1 ? ErrorCode.NotEnoughReplicas : ErrorCode.None,
             deliveryTimeoutMs: 1_000);
 
-        await using var transaction = harness.Producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
         await transaction.ProduceAsync(Message(partition: 0), cancellationToken);
-        var unobserved = transaction.ProduceAsync(Message(partition: 1), cancellationToken).AsTask();
+        Task<RecordMetadata> unobserved = transaction.ProduceAsync(Message(partition: 1), cancellationToken).AsTask();
 
-        var commitException = await Assert.That(async () => await transaction.CommitAsync(cancellationToken))
+        AbortableTransactionException? commitException = await Assert.That(async () => await transaction.CommitAsync(cancellationToken))
             .Throws<AbortableTransactionException>();
         await Assert.That(commitException!.InnerException).IsTypeOf<KafkaTimeoutException>();
         await Assert.That(async () => await unobserved).Throws<KafkaTimeoutException>();
@@ -85,13 +85,13 @@ public sealed class TransactionalProduceFaultTests
         short transactionVersion,
         CancellationToken cancellationToken)
     {
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion,
             produceError: static (_, _) => ErrorCode.ProducerFenced,
             // Long enough that a retry-until-delivery-timeout would outlast the test.
             deliveryTimeoutMs: 120_000);
 
-        var transaction = harness.Producer.BeginTransaction();
+        ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
         await Assert.That(async () => await transaction.ProduceAsync(Message(partition: 0), cancellationToken))
             .Throws<FatalTransactionException>();
 
@@ -120,14 +120,14 @@ public sealed class TransactionalProduceFaultTests
         ErrorCode error,
         CancellationToken cancellationToken)
     {
-        var failures = 0;
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        int failures = 0;
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion,
             produceError: (_, _) => Interlocked.Increment(ref failures) == 1 ? error : ErrorCode.None,
             deliveryTimeoutMs: 120_000);
 
-        await using var transaction = harness.Producer.BeginTransaction();
-        var produceException = await Assert.That(
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        AbortableTransactionException? produceException = await Assert.That(
                 async () => await transaction.ProduceAsync(Message(partition: 0), cancellationToken))
             .Throws<AbortableTransactionException>();
         await Assert.That(produceException!.ErrorCode).IsEqualTo(error);
@@ -151,16 +151,16 @@ public sealed class TransactionalProduceFaultTests
     public async Task SendOffsetsToTransactionAsync_InAbortableError_ThrowsWithoutContactingTheCoordinator(
         CancellationToken cancellationToken)
     {
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 2,
             produceError: static (_, _) => ErrorCode.MessageTooLarge);
 
-        await using var transaction = harness.Producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
         await Assert.That(async () => await transaction.ProduceAsync(Message(partition: 0), cancellationToken))
             .Throws<ProduceException>();
-        var requestsBefore = harness.Broker.CoordinatorRequests;
+        int requestsBefore = harness.Broker.CoordinatorRequests;
 
-        var exception = await Assert.That(async () => await transaction.SendOffsetsToTransactionAsync(
+        AbortableTransactionException? exception = await Assert.That(async () => await transaction.SendOffsetsToTransactionAsync(
                 [new TopicPartitionOffset("input", 0, 42)],
                 "consumer-group",
                 cancellationToken))
@@ -185,9 +185,9 @@ public sealed class TransactionalProduceFaultTests
         };
         await using var accumulator = new RecordAccumulator(options);
         await using var sourcePool = new ValueTaskSourcePool<RecordMetadata>();
-        var sources = System.Buffers.ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
+        PooledValueTaskSource<RecordMetadata>[] sources = System.Buffers.ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
         sources[0] = sourcePool.Rent();
-        var completion = sources[0].Task;
+        ValueTask<RecordMetadata> completion = sources[0].Task;
         var reports = new List<(long ProducerId, short Epoch, ErrorCode ErrorCode, Exception Failure, bool Completed)>();
         accumulator.OnTransactionalBatchFailed = (producerId, epoch, errorCode, failure) =>
         {
@@ -236,15 +236,15 @@ public sealed class TransactionalProduceFaultTests
         short transactionVersion,
         CancellationToken cancellationToken)
     {
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion,
             produceError: static (_, _) => ErrorCode.None,
             // Keeps fire-and-forget records buffered until the abort.
             lingerMs: 60_000);
 
-        var aborted = harness.Producer.BeginTransaction();
+        ITransaction<string, string> aborted = harness.Producer.BeginTransaction();
         var abortedDeliveries = new TaskCompletionSource<Exception?>[3];
-        for (var i = 0; i < abortedDeliveries.Length; i++)
+        for (int i = 0; i < abortedDeliveries.Length; i++)
         {
             var delivery = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
             abortedDeliveries[i] = delivery;
@@ -255,10 +255,10 @@ public sealed class TransactionalProduceFaultTests
         await aborted.DisposeAsync();
 
         // The abort settles every record of the aborted transaction before it completes.
-        foreach (var delivery in abortedDeliveries)
+        foreach (TaskCompletionSource<Exception?> delivery in abortedDeliveries)
         {
             await Assert.That(delivery.Task.IsCompleted).IsTrue();
-            var error = await delivery.Task;
+            Exception? error = await delivery.Task;
             if (error is not null)
             {
                 await Assert.That(error).IsTypeOf<ProduceException>();
@@ -266,11 +266,11 @@ public sealed class TransactionalProduceFaultTests
             }
         }
 
-        var sentBeforeNext = harness.Broker.ProducedBatches.Count;
-        var epochAfterAbort = harness.Broker.CurrentEpoch;
+        int sentBeforeNext = harness.Broker.ProducedBatches.Count;
+        short epochAfterAbort = harness.Broker.CurrentEpoch;
         await harness.CommitOneRecordAsync(partition: 0, cancellationToken);
 
-        var sentInNext = harness.Broker.ProducedBatches.Skip(sentBeforeNext).ToArray();
+        ProducedBatch[] sentInNext = harness.Broker.ProducedBatches.Skip(sentBeforeNext).ToArray();
         await Assert.That(sentInNext.Length).IsEqualTo(1);
         await Assert.That(sentInNext[0].ProducerEpoch).IsEqualTo(epochAfterAbort);
         await Assert.That(sentInNext[0].RecordCount).IsEqualTo(1);
@@ -293,16 +293,16 @@ public sealed class TransactionalProduceFaultTests
         CancellationToken cancellationToken)
     {
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion,
             produceError: static (_, attempt) => attempt == 1 ? ErrorCode.InvalidProducerEpoch : ErrorCode.None,
             deliveryTimeoutMs: 120_000);
         harness.Broker.HoldProduceResponse = attempt => attempt == 1 ? releaseFirst.Task : null;
 
-        var aborted = harness.Producer.BeginTransaction();
-        var inFlight = aborted.ProduceAsync(Message(partition: 0), cancellationToken).AsTask();
+        ITransaction<string, string> aborted = harness.Producer.BeginTransaction();
+        Task<RecordMetadata> inFlight = aborted.ProduceAsync(Message(partition: 0), cancellationToken).AsTask();
         await harness.Broker.WaitForProduceAttemptsAsync(1, cancellationToken);
-        var abort = aborted.AbortAsync(cancellationToken).AsTask();
+        Task abort = aborted.AbortAsync(cancellationToken).AsTask();
 
         // Gives an abort that does not wait for the batch the time to send EndTxn.
         await Task.Delay(200, cancellationToken);
@@ -314,9 +314,9 @@ public sealed class TransactionalProduceFaultTests
         await Assert.That(async () => await inFlight).Throws<AbortableTransactionException>();
         await Assert.That(harness.Broker.AbortRequests).IsEqualTo(1);
 
-        var epochAfterAbort = harness.Broker.CurrentEpoch;
+        short epochAfterAbort = harness.Broker.CurrentEpoch;
         await harness.CommitOneRecordAsync(partition: 0, cancellationToken);
-        var last = harness.Broker.ProducedBatches[^1];
+        ProducedBatch last = harness.Broker.ProducedBatches[^1];
         await Assert.That(last.ProducerEpoch).IsEqualTo(epochAfterAbort);
         await Assert.That(last.BaseSequence).IsEqualTo(0);
     }
@@ -336,13 +336,13 @@ public sealed class TransactionalProduceFaultTests
         CancellationToken cancellationToken)
     {
         var serializer = new HeldAsyncStringSerializer(heldValue: "admitted-before-abort");
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion,
             produceError: static (_, _) => ErrorCode.None,
             asyncValueSerializer: serializer);
 
-        var aborted = harness.Producer.BeginTransaction();
-        var stale = aborted.ProduceAsync(new ProducerMessage<string, string>
+        ITransaction<string, string> aborted = harness.Producer.BeginTransaction();
+        Task<RecordMetadata> stale = aborted.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "key",
@@ -353,14 +353,14 @@ public sealed class TransactionalProduceFaultTests
 
         await aborted.AbortAsync(cancellationToken);
         await aborted.DisposeAsync();
-        var sentBeforeRelease = harness.Broker.ProducedBatches.Count;
+        int sentBeforeRelease = harness.Broker.ProducedBatches.Count;
 
         serializer.Release();
-        var exception = await Assert.That(async () => await stale).Throws<ProduceException>();
+        ProduceException? exception = await Assert.That(async () => await stale).Throws<ProduceException>();
         await Assert.That(exception!.Kind).IsEqualTo(ProduceErrorKind.TransactionAborted);
 
         await harness.CommitOneRecordAsync(partition: 0, cancellationToken);
-        var sentAfterRelease = harness.Broker.ProducedBatches.Skip(sentBeforeRelease).ToArray();
+        ProducedBatch[] sentAfterRelease = harness.Broker.ProducedBatches.Skip(sentBeforeRelease).ToArray();
         await Assert.That(sentAfterRelease.Length).IsEqualTo(1);
         await Assert.That(sentAfterRelease[0].RecordCount).IsEqualTo(1);
         await Assert.That(sentAfterRelease[0].BaseSequence).IsEqualTo(0);
@@ -382,12 +382,12 @@ public sealed class TransactionalProduceFaultTests
         CancellationToken cancellationToken)
     {
         var serializer = new HeldAsyncStringSerializer(heldValue: "admitted-before-commit");
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion,
             produceError: static (_, _) => ErrorCode.None,
             asyncValueSerializer: serializer);
 
-        var committed = harness.Producer.BeginTransaction();
+        ITransaction<string, string> committed = harness.Producer.BeginTransaction();
         await committed.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
@@ -395,7 +395,7 @@ public sealed class TransactionalProduceFaultTests
             Value = "committed",
             Partition = 0
         }, cancellationToken);
-        var stale = committed.ProduceAsync(new ProducerMessage<string, string>
+        Task<RecordMetadata> stale = committed.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "key",
@@ -407,14 +407,14 @@ public sealed class TransactionalProduceFaultTests
         await committed.CommitAsync(cancellationToken);
         await committed.DisposeAsync();
         await Assert.That(harness.Broker.ProducedBatches.Sum(batch => batch.RecordCount)).IsEqualTo(1);
-        var sentBeforeRelease = harness.Broker.ProducedBatches.Count;
+        int sentBeforeRelease = harness.Broker.ProducedBatches.Count;
 
         serializer.Release();
-        var exception = await Assert.That(async () => await stale).Throws<ProduceException>();
+        ProduceException? exception = await Assert.That(async () => await stale).Throws<ProduceException>();
         await Assert.That(exception!.Kind).IsEqualTo(ProduceErrorKind.TransactionAborted);
 
         await harness.CommitOneRecordAsync(partition: 0, cancellationToken);
-        var sentAfterRelease = harness.Broker.ProducedBatches.Skip(sentBeforeRelease).ToArray();
+        ProducedBatch[] sentAfterRelease = harness.Broker.ProducedBatches.Skip(sentBeforeRelease).ToArray();
         await Assert.That(sentAfterRelease.Length).IsEqualTo(1);
         await Assert.That(sentAfterRelease[0].RecordCount).IsEqualTo(1);
     }
@@ -433,13 +433,13 @@ public sealed class TransactionalProduceFaultTests
         CancellationToken cancellationToken)
     {
         var serializer = new HeldAsyncStringSerializer(heldValue: "admitted-before-prepare");
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 3,
             produceError: static (_, _) => ErrorCode.None,
             asyncValueSerializer: serializer,
             enableTwoPhaseCommit: true);
 
-        var prepared = harness.Producer.BeginTransaction();
+        ITransaction<string, string> prepared = harness.Producer.BeginTransaction();
         await prepared.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
@@ -447,7 +447,7 @@ public sealed class TransactionalProduceFaultTests
             Value = "prepared",
             Partition = 0
         }, cancellationToken);
-        var stale = prepared.ProduceAsync(new ProducerMessage<string, string>
+        Task<RecordMetadata> stale = prepared.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "key",
@@ -456,13 +456,13 @@ public sealed class TransactionalProduceFaultTests
         }, cancellationToken).AsTask();
         await serializer.Entered.WaitAsync(cancellationToken);
 
-        var preparedState = await prepared.PrepareAsync(cancellationToken);
+        PreparedTransactionState preparedState = await prepared.PrepareAsync(cancellationToken);
         await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.PreparedTransaction);
         await Assert.That(harness.Broker.ProducedBatches.Sum(batch => batch.RecordCount)).IsEqualTo(1);
-        var sentBeforeRelease = harness.Broker.ProducedBatches.Count;
+        int sentBeforeRelease = harness.Broker.ProducedBatches.Count;
 
         serializer.Release();
-        var exception = await Assert.That(async () => await stale).Throws<ProduceException>();
+        ProduceException? exception = await Assert.That(async () => await stale).Throws<ProduceException>();
         await Assert.That(exception!.Kind).IsEqualTo(ProduceErrorKind.TransactionAborted);
         await Assert.That(harness.Broker.ProducedBatches.Count).IsEqualTo(sentBeforeRelease);
 
@@ -484,19 +484,19 @@ public sealed class TransactionalProduceFaultTests
         CancellationToken cancellationToken)
     {
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 3,
             produceError: static (_, _) => ErrorCode.None,
             enableTwoPhaseCommit: true);
         harness.Broker.HoldProduceResponse = attempt => attempt == 1 ? releaseFirst.Task : null;
 
-        var transaction = harness.Producer.BeginTransaction();
-        var ownerToken = harness.Producer.TransactionOwnerToken;
-        var appended = transaction.ProduceAsync(Message(partition: 0), cancellationToken).AsTask();
+        ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        int ownerToken = harness.Producer.TransactionOwnerToken;
+        Task<RecordMetadata> appended = transaction.ProduceAsync(Message(partition: 0), cancellationToken).AsTask();
         await harness.Broker.WaitForProduceAttemptsAsync(1, cancellationToken);
 
-        var preparedState = harness.Producer.PrepareCurrentTransaction(ownerToken);
-        var flush = harness.Producer.FlushPreparedTransactionAsync(preparedState, ownerToken, cancellationToken).AsTask();
+        PreparedTransactionState preparedState = harness.Producer.PrepareCurrentTransaction(ownerToken);
+        Task flush = harness.Producer.FlushPreparedTransactionAsync(preparedState, ownerToken, cancellationToken).AsTask();
         // The record's response is held, so a second flush that waits for it cannot have finished.
         await Assert.That(flush.IsCompleted).IsFalse();
         await Assert.That(harness.Producer._preparedTransactionState.HasTransaction).IsFalse();
@@ -524,21 +524,21 @@ public sealed class TransactionalProduceFaultTests
         CancellationToken cancellationToken)
     {
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 3,
             produceError: static (partition, _) => partition == 1 ? ErrorCode.MessageTooLarge : ErrorCode.None,
             enableTwoPhaseCommit: true);
         harness.Broker.HoldProduceResponse = attempt => attempt == 1 ? releaseFirst.Task : null;
 
-        await using var transaction = harness.Producer.BeginTransaction();
-        var ownerToken = harness.Producer.TransactionOwnerToken;
-        var failing = transaction.ProduceAsync(Message(partition: 1), cancellationToken).AsTask();
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        int ownerToken = harness.Producer.TransactionOwnerToken;
+        Task<RecordMetadata> failing = transaction.ProduceAsync(Message(partition: 1), cancellationToken).AsTask();
         await harness.Broker.WaitForProduceAttemptsAsync(1, cancellationToken);
 
-        var preparedState = harness.Producer.PrepareCurrentTransaction(ownerToken);
-        var flush = harness.Producer.FlushPreparedTransactionAsync(preparedState, ownerToken, cancellationToken).AsTask();
+        PreparedTransactionState preparedState = harness.Producer.PrepareCurrentTransaction(ownerToken);
+        Task flush = harness.Producer.FlushPreparedTransactionAsync(preparedState, ownerToken, cancellationToken).AsTask();
         releaseFirst.SetResult();
-        var exception = await Assert.That(async () => await flush).Throws<AbortableTransactionException>();
+        AbortableTransactionException? exception = await Assert.That(async () => await flush).Throws<AbortableTransactionException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
         await Assert.That(async () => await failing).Throws<ProduceException>();
         await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.AbortableError);
@@ -560,18 +560,18 @@ public sealed class TransactionalProduceFaultTests
         CancellationToken cancellationToken)
     {
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 3,
             produceError: static (_, _) => ErrorCode.None,
             enableTwoPhaseCommit: true);
         harness.Broker.HoldProduceResponse = attempt => attempt == 1 ? releaseFirst.Task : null;
 
-        await using var transaction = harness.Producer.BeginTransaction();
-        var ownerToken = harness.Producer.TransactionOwnerToken;
-        var pending = transaction.ProduceAsync(Message(partition: 0), cancellationToken).AsTask();
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        int ownerToken = harness.Producer.TransactionOwnerToken;
+        Task<RecordMetadata> pending = transaction.ProduceAsync(Message(partition: 0), cancellationToken).AsTask();
         await harness.Broker.WaitForProduceAttemptsAsync(1, cancellationToken);
 
-        var preparedState = harness.Producer.PrepareCurrentTransaction(ownerToken);
+        PreparedTransactionState preparedState = harness.Producer.PrepareCurrentTransaction(ownerToken);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         await Assert.That(async () =>
@@ -597,21 +597,21 @@ public sealed class TransactionalProduceFaultTests
     public async Task PrepareFlush_ResumingAfterALaterTransactionWasPrepared_LeavesThatTransactionAlone(
         CancellationToken cancellationToken)
     {
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 3,
             produceError: static (_, _) => ErrorCode.None,
             enableTwoPhaseCommit: true);
 
-        var first = harness.Producer.BeginTransaction();
-        var firstOwnerToken = harness.Producer.TransactionOwnerToken;
+        ITransaction<string, string> first = harness.Producer.BeginTransaction();
+        int firstOwnerToken = harness.Producer.TransactionOwnerToken;
         await first.ProduceAsync(Message(partition: 0), cancellationToken);
-        var firstState = harness.Producer.PrepareCurrentTransaction(firstOwnerToken);
+        PreparedTransactionState firstState = harness.Producer.PrepareCurrentTransaction(firstOwnerToken);
         await first.AbortAsync(cancellationToken);
         await first.DisposeAsync();
 
-        var second = harness.Producer.BeginTransaction();
+        ITransaction<string, string> second = harness.Producer.BeginTransaction();
         await second.ProduceAsync(Message(partition: 0), cancellationToken);
-        var secondState = await second.PrepareAsync(cancellationToken);
+        PreparedTransactionState secondState = await second.PrepareAsync(cancellationToken);
         await Assert.That(secondState).IsNotEqualTo(firstState);
 
         await Assert.That(async () =>
@@ -643,12 +643,12 @@ public sealed class TransactionalProduceFaultTests
         CancellationToken cancellationToken)
     {
         var serializer = new HeldAsyncStringSerializer(heldValue: "admitted-before-abort");
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion,
             produceError: static (_, _) => ErrorCode.None,
             asyncValueSerializer: serializer);
 
-        var aborted = harness.Producer.BeginTransaction();
+        ITransaction<string, string> aborted = harness.Producer.BeginTransaction();
         var message = new ProducerMessage<string, string>
         {
             Topic = Topic,
@@ -657,26 +657,26 @@ public sealed class TransactionalProduceFaultTests
             Partition = 0
         };
         var delivery = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var stale = (withDeliveryHandler
+        Task stale = (withDeliveryHandler
             ? harness.Producer.FireAsync(message, (_, error) => delivery.TrySetResult(error))
             : harness.Producer.FireAsync(message)).AsTask();
         await serializer.Entered.WaitAsync(cancellationToken);
 
         await aborted.AbortAsync(cancellationToken);
         await aborted.DisposeAsync();
-        var sentBeforeRelease = harness.Broker.ProducedBatches.Count;
+        int sentBeforeRelease = harness.Broker.ProducedBatches.Count;
 
         serializer.Release();
         await stale.WaitAsync(cancellationToken);
         if (withDeliveryHandler)
         {
-            var error = await delivery.Task.WaitAsync(cancellationToken);
+            Exception? error = await delivery.Task.WaitAsync(cancellationToken);
             await Assert.That(error).IsTypeOf<ProduceException>();
             await Assert.That(((ProduceException)error!).Kind).IsEqualTo(ProduceErrorKind.TransactionAborted);
         }
 
         await harness.CommitOneRecordAsync(partition: 0, cancellationToken);
-        var sentAfterRelease = harness.Broker.ProducedBatches.Skip(sentBeforeRelease).ToArray();
+        ProducedBatch[] sentAfterRelease = harness.Broker.ProducedBatches.Skip(sentBeforeRelease).ToArray();
         await Assert.That(sentAfterRelease.Length).IsEqualTo(1);
         await Assert.That(sentAfterRelease[0].RecordCount).IsEqualTo(1);
         await Assert.That(sentAfterRelease[0].BaseSequence).IsEqualTo(0);
@@ -702,15 +702,15 @@ public sealed class TransactionalProduceFaultTests
         bool blockInPreparer,
         CancellationToken cancellationToken)
     {
-        using var serializer = blockInPreparer
+        using BlockingStringSerializer serializer = blockInPreparer
             ? new BlockingPreparedStringSerializer(heldValue: "admitted-before-abort")
             : new BlockingStringSerializer(heldValue: "admitted-before-abort");
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 2,
             produceError: static (_, _) => ErrorCode.None,
             valueSerializer: serializer);
 
-        var aborted = harness.Producer.BeginTransaction();
+        ITransaction<string, string> aborted = harness.Producer.BeginTransaction();
         var stale = new ProducerMessage<string, string>
         {
             Topic = Topic,
@@ -741,16 +741,16 @@ public sealed class TransactionalProduceFaultTests
 
         await aborted.AbortAsync(cancellationToken);
         await aborted.DisposeAsync();
-        var sentBeforeRelease = harness.Broker.ProducedBatches.Count;
+        int sentBeforeRelease = harness.Broker.ProducedBatches.Count;
 
         serializer.Release();
         await produce.WaitAsync(cancellationToken);
-        var error = await delivery.Task.WaitAsync(cancellationToken);
+        Exception? error = await delivery.Task.WaitAsync(cancellationToken);
         await Assert.That(error).IsTypeOf<ProduceException>();
         await Assert.That(((ProduceException)error!).Kind).IsEqualTo(ProduceErrorKind.TransactionAborted);
 
         await harness.CommitOneRecordAsync(partition: 0, cancellationToken);
-        var sentAfterRelease = harness.Broker.ProducedBatches.Skip(sentBeforeRelease).ToArray();
+        ProducedBatch[] sentAfterRelease = harness.Broker.ProducedBatches.Skip(sentBeforeRelease).ToArray();
         await Assert.That(sentAfterRelease.Length).IsEqualTo(1);
         await Assert.That(sentAfterRelease[0].RecordCount).IsEqualTo(1);
     }
@@ -768,14 +768,14 @@ public sealed class TransactionalProduceFaultTests
         CancellationToken cancellationToken)
     {
         var serializer = new FailOnceStringSerializer(failingValue: "retried");
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 2,
             produceError: static (_, _) => ErrorCode.None,
             valueSerializer: serializer,
             retryPolicy: new ImmediateRetryPolicy());
 
-        await using var transaction = harness.Producer.BeginTransaction();
-        var accumulator = harness.Producer.RecordAccumulator;
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         harness.Producer.BeforeProduceRetryAttemptForTest = () =>
         {
             harness.Producer.BeforeProduceRetryAttemptForTest = null;
@@ -784,7 +784,7 @@ public sealed class TransactionalProduceFaultTests
             accumulator.ReopenTransactionalAppends();
         };
 
-        var exception = await Assert.That(async () => await transaction.ProduceAsync(new ProducerMessage<string, string>
+        ProduceException? exception = await Assert.That(async () => await transaction.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "key",
@@ -812,18 +812,18 @@ public sealed class TransactionalProduceFaultTests
         bool componentwise,
         CancellationToken cancellationToken)
     {
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 2,
             produceError: static (_, _) => ErrorCode.None);
 
-        await using var transaction = harness.Producer.BeginTransaction();
-        var accumulator = harness.Producer.RecordAccumulator;
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
         // An abort's generation change after the handle was created; the transaction state is
         // left as it was, as it is for a produce that already passed the handle's checks.
         accumulator.CloseTransactionalAppends();
         accumulator.ReopenTransactionalAppends();
 
-        var exception = await Assert.That(async () =>
+        ProduceException? exception = await Assert.That(async () =>
             {
                 if (componentwise)
                 {
@@ -856,13 +856,13 @@ public sealed class TransactionalProduceFaultTests
             accumulator!.CloseTransactionalAppends();
             accumulator.ReopenTransactionalAppends();
         });
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 2,
             produceError: static (_, _) => ErrorCode.None,
             interceptors: [interceptor]);
         accumulator = harness.Producer.RecordAccumulator;
 
-        await using var transaction = harness.Producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
         try
         {
             // Fire-and-forget: the rejection is logged, not thrown.
@@ -911,39 +911,39 @@ public sealed class TransactionalProduceFaultTests
     public async Task ProduceAsync_AdmittedDuringAnAbort_IsRejectedInTheNextTransaction(
         CancellationToken cancellationToken)
     {
-        await using var harness = await TransactionalProduceHarness.CreateAsync(
+        await using TransactionalProduceHarness harness = await TransactionalProduceHarness.CreateAsync(
             transactionVersion: 2,
             produceError: static (_, _) => ErrorCode.None);
-        var accumulator = harness.Producer.RecordAccumulator;
+        RecordAccumulator accumulator = harness.Producer.RecordAccumulator;
 
-        var aborted = harness.Producer.BeginTransaction();
+        ITransaction<string, string> aborted = harness.Producer.BeginTransaction();
         await aborted.AbortAsync(cancellationToken);
         await aborted.DisposeAsync();
         // What an admission read during the abort sees: the abort has advanced the generation
         // and nothing has changed it since.
-        var readDuringAbort = accumulator.TransactionalAppendGeneration;
+        int readDuringAbort = accumulator.TransactionalAppendGeneration;
 
-        await using var next = harness.Producer.BeginTransaction();
-        var sentBefore = harness.Broker.ProducedBatches.Count;
+        await using ITransaction<string, string> next = harness.Producer.BeginTransaction();
+        int sentBefore = harness.Broker.ProducedBatches.Count;
 
         // The produce's state check runs now, in the next transaction, with the generation it
         // read during the abort.
-        var produce = typeof(KafkaProducer<string, string>)
+        MethodInfo produce = typeof(KafkaProducer<string, string>)
             .GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
             .Single(m => m.Name == "ProduceAsync"
                 && m.GetParameters() is { Length: 4 } p
                 && p[0].ParameterType == typeof(ProducerMessage<string, string>)
                 && p[2].ParameterType == typeof(int));
-        var mode = Enum.Parse(produce.GetParameters()[1].ParameterType, "Async");
+        object mode = Enum.Parse(produce.GetParameters()[1].ParameterType, "Async");
         var result = (ValueTask<RecordMetadata>)produce.Invoke(
             harness.Producer, [Message(partition: 0), mode, readDuringAbort, cancellationToken])!;
 
-        var exception = await Assert.That(async () => await result).Throws<ProduceException>();
+        ProduceException? exception = await Assert.That(async () => await result).Throws<ProduceException>();
         await Assert.That(exception!.Kind).IsEqualTo(ProduceErrorKind.TransactionAborted);
 
         await next.ProduceAsync(Message(partition: 0), cancellationToken);
         await next.CommitAsync(cancellationToken);
-        var sent = harness.Broker.ProducedBatches.Skip(sentBefore).ToArray();
+        ProducedBatch[] sent = harness.Broker.ProducedBatches.Skip(sentBefore).ToArray();
         await Assert.That(sent.Length).IsEqualTo(1);
         await Assert.That(sent[0].RecordCount).IsEqualTo(1);
     }
@@ -1065,7 +1065,7 @@ public sealed class TransactionalProduceFaultTests
                 await _release.Task.WaitAsync(cancellationToken);
             }
 
-            var bytes = System.Text.Encoding.UTF8.GetBytes(value);
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(value);
             bytes.CopyTo(destination.GetSpan(bytes.Length));
             destination.Advance(bytes.Length);
         }
@@ -1206,12 +1206,12 @@ public sealed class TransactionalProduceFaultTests
         /// </summary>
         public async Task CommitOneRecordAsync(int partition, CancellationToken cancellationToken)
         {
-            var succeed = Broker.ProduceError;
+            Func<int, int, ErrorCode> succeed = Broker.ProduceError;
             Broker.ProduceError = static (_, _) => ErrorCode.None;
             try
             {
-                var commitsBefore = Broker.CommitRequests;
-                await using var transaction = Producer.BeginTransaction();
+                int commitsBefore = Broker.CommitRequests;
+                await using ITransaction<string, string> transaction = Producer.BeginTransaction();
                 await transaction.ProduceAsync(Message(partition), cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 await Assert.That(Broker.CommitRequests).IsEqualTo(commitsBefore + 1);
@@ -1418,7 +1418,7 @@ public sealed class TransactionalProduceFaultTests
         {
             if (request is not ProduceRequest produce)
             {
-                var response = await SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken)
+                TResponse response = await SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken)
                     .ConfigureAwait(false);
                 return new PipelinedResponse<TResponse>(Task.FromResult(response));
             }
@@ -1459,14 +1459,14 @@ public sealed class TransactionalProduceFaultTests
             lock (_sync)
             {
                 requestNumber = ++_produceRequests;
-                for (var t = 0; t < produce.TopicEntryCount; t++)
+                for (int t = 0; t < produce.TopicEntryCount; t++)
                 {
-                    var topic = produce.GetTopicEntry(t);
-                    for (var p = 0; p < topic.PartitionEntryCount; p++)
+                    ProduceRequestTopicData topic = produce.GetTopicEntry(t);
+                    for (int p = 0; p < topic.PartitionEntryCount; p++)
                     {
-                        var entry = topic.GetPartitionEntry(p);
+                        ProduceRequestPartitionData entry = topic.GetPartitionEntry(p);
                         _attemptsByPartition[entry.Index] = _attemptsByPartition.GetValueOrDefault(entry.Index) + 1;
-                        foreach (var batch in entry.Records)
+                        foreach (Dekaf.Protocol.Records.RecordBatch batch in entry.Records)
                         {
                             _produced.Add(new ProducedBatch(
                                 entry.Index,
@@ -1480,7 +1480,7 @@ public sealed class TransactionalProduceFaultTests
                     }
                 }
 
-                for (var i = _produceWaiters.Count - 1; i >= 0; i--)
+                for (int i = _produceWaiters.Count - 1; i >= 0; i--)
                 {
                     if (_produceRequests < _produceWaiters[i].Count)
                     {
@@ -1494,7 +1494,7 @@ public sealed class TransactionalProduceFaultTests
 
             if (ready is not null)
             {
-                foreach (var signal in ready)
+                foreach (TaskCompletionSource signal in ready)
                 {
                     signal.TrySetResult();
                 }

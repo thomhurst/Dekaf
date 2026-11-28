@@ -85,10 +85,10 @@ internal sealed class ProducerInitializationHarness : IAsyncDisposable
         typeof(MetadataManager).GetField("_initialized", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_metadata, true);
         _metadata.SetApiVersion(ApiKey.InitProducerId, 2, 5);
         BrokerIds = _metadata.Metadata.GetBrokers().Select(broker => broker.NodeId).ToArray();
-        foreach (var broker in _metadata.Metadata.GetBrokers())
+        foreach (BrokerNode broker in _metadata.Metadata.GetBrokers())
         {
             _pool.RegisterBroker(broker.NodeId, broker.Host, broker.Port);
-            var connection = Substitute.For<IKafkaConnection>();
+            IKafkaConnection connection = Substitute.For<IKafkaConnection>();
             connection.BrokerId.Returns(broker.NodeId);
             connection.Host.Returns(broker.Host);
             connection.Port.Returns(broker.Port);

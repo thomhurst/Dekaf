@@ -21,16 +21,16 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
     [Test]
     public async Task FilterRefresh_MetadataUnreachableOnce_PollSurvivesAndRetriesAfterBackoff()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = CreateMetadataConnection("orders-eu", "orders-us", "payments");
-        var attempts = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateMetadataConnection("orders-eu", "orders-us", "payments");
+        int attempts = 0;
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(_ => Interlocked.Increment(ref attempts) == 1
                 ? throw new SocketException((int)SocketError.ConnectionRefused)
                 : new ValueTask<IKafkaConnection>(connection));
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         Func<string, bool> filter = static topic => topic.StartsWith("orders-", StringComparison.Ordinal);
         consumer.Subscribe(filter);
 
@@ -53,12 +53,12 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
     [Test]
     public async Task FilterRefresh_AuthenticationFailure_Propagates()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Throws(new AuthenticationException("SASL authentication failed"));
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         Func<string, bool> filter = static _ => true;
         consumer.Subscribe(filter);
 
@@ -70,7 +70,7 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
     public async Task FilterRefresh_FailureRacingCallerCancellation_SurfacesCancellation()
     {
         using var cancellation = new CancellationTokenSource();
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns<ValueTask<IKafkaConnection>>(_ =>
             {
@@ -79,8 +79,8 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
                 throw new SocketException((int)SocketError.ConnectionReset);
             });
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         Func<string, bool> filter = static _ => true;
         consumer.Subscribe(filter);
 
@@ -90,7 +90,7 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
 
     private static IKafkaConnection CreateMetadataConnection(params string[] topics)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.SendAsync<MetadataRequest, MetadataResponse>(
                 Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask<MetadataResponse>(new MetadataResponse
@@ -125,7 +125,7 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
     private static MetadataManager CreateMetadataManager(IConnectionPool pool)
     {
         var metadataManager = new MetadataManager(pool, ["localhost:9092"]);
-        var field = typeof(MetadataManager)
+        FieldInfo field = typeof(MetadataManager)
             .GetField("_metadataApiVersion", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_metadataApiVersion field not found");
         field.SetValue(metadataManager, MetadataRequest.HighestSupportedVersion);
@@ -153,7 +153,7 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
         Func<string, bool> filter,
         CancellationToken cancellationToken = default)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("RefreshFilteredTopicsAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("RefreshFilteredTopicsAsync method not found");
 

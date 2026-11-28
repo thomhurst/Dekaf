@@ -27,8 +27,8 @@ public sealed class AdminClientCreateTopicsAssignmentTests
             ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>> { [0] = [2, 1], [1] = [1, 3] }
         };
 
-        var sent = await CaptureTopicAsync(topic, detailed);
-        var counts = ReadEncodedCounts(sent);
+        CreateTopicData sent = await CaptureTopicAsync(topic, detailed);
+        (int Partitions, short Replicas) counts = ReadEncodedCounts(sent);
 
         await Assert.That(counts.Partitions).IsEqualTo(-1);
         await Assert.That(counts.Replicas).IsEqualTo((short)-1);
@@ -56,8 +56,8 @@ public sealed class AdminClientCreateTopicsAssignmentTests
             ReplicaAssignments = empty ? new Dictionary<int, IReadOnlyList<int>>() : null
         };
 
-        var sent = await CaptureTopicAsync(topic, detailed);
-        var counts = ReadEncodedCounts(sent);
+        CreateTopicData sent = await CaptureTopicAsync(topic, detailed);
+        (int Partitions, short Replicas) counts = ReadEncodedCounts(sent);
 
         await Assert.That(counts.Partitions).IsEqualTo(4);
         await Assert.That(counts.Replicas).IsEqualTo((short)2);
@@ -66,8 +66,8 @@ public sealed class AdminClientCreateTopicsAssignmentTests
 
     private static async Task<CreateTopicData> CaptureTopicAsync(NewTopic topic, bool detailed)
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreateTopics);
-        await using var client = admin;
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreateTopics);
+        await using AdminClient client = admin;
         CreateTopicData? captured = null;
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
                 Arg.Any<CreateTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -79,7 +79,7 @@ public sealed class AdminClientCreateTopicsAssignmentTests
         var options = new CreateTopicsOptions { ValidateOnly = true };
         if (detailed)
         {
-            var results = await admin.CreateTopicsDetailedAsync([topic], options);
+            IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync([topic], options);
             await Assert.That(results[topic.Name].IsSuccess).IsTrue();
         }
         else

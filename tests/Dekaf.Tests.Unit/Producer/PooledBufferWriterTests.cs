@@ -11,17 +11,17 @@ public class PooledBufferWriterTests
     {
         byte[]? cachedBuffer = new byte[16];
         var writer = new ReusableBufferWriter(ref cachedBuffer, initialCapacity: 16);
-        var data = new byte[(1024 * 1024) + 1];
+        byte[] data = new byte[(1024 * 1024) + 1];
         data[0] = 42;
         data[^1] = 24;
 
         data.CopyTo(writer.GetSpan(data.Length));
         writer.Advance(data.Length);
 
-        var writtenSpan = writer.WrittenSpan;
-        var writtenLength = writtenSpan.Length;
-        var firstByte = writtenSpan[0];
-        var lastByte = writtenSpan[^1];
+        ReadOnlySpan<byte> writtenSpan = writer.WrittenSpan;
+        int writtenLength = writtenSpan.Length;
+        byte firstByte = writtenSpan[0];
+        byte lastByte = writtenSpan[^1];
 
         writer.UpdateBufferRef(ref cachedBuffer);
 
@@ -35,11 +35,11 @@ public class PooledBufferWriterTests
     public async Task Constructor_CreatesBufferWithInitialCapacity()
     {
         var writer = new PooledBufferWriter(initialCapacity: 128);
-        var writtenCount = writer.WrittenCount;
+        int writtenCount = writer.WrittenCount;
 
         // Should be able to write at least the initial capacity without growing
-        var span = writer.GetSpan(128);
-        var spanLength = span.Length;
+        Span<byte> span = writer.GetSpan(128);
+        int spanLength = span.Length;
         writer.Dispose();
 
         await Assert.That(writtenCount).IsEqualTo(0);
@@ -50,8 +50,8 @@ public class PooledBufferWriterTests
     public async Task GetSpan_ReturnsWritableSpan()
     {
         var writer = new PooledBufferWriter(initialCapacity: 64);
-        var span = writer.GetSpan(10);
-        var length = span.Length;
+        Span<byte> span = writer.GetSpan(10);
+        int length = span.Length;
         writer.Dispose();
 
         await Assert.That(length).IsGreaterThanOrEqualTo(10);
@@ -61,8 +61,8 @@ public class PooledBufferWriterTests
     public async Task GetMemory_ReturnsWritableMemory()
     {
         var writer = new PooledBufferWriter(initialCapacity: 64);
-        var memory = writer.GetMemory(10);
-        var length = memory.Length;
+        Memory<byte> memory = writer.GetMemory(10);
+        int length = memory.Length;
         writer.Dispose();
 
         await Assert.That(length).IsGreaterThanOrEqualTo(10);
@@ -74,11 +74,11 @@ public class PooledBufferWriterTests
         var writer = new PooledBufferWriter(initialCapacity: 64);
         writer.GetSpan(10);
         writer.Advance(5);
-        var count1 = writer.WrittenCount;
+        int count1 = writer.WrittenCount;
 
         writer.GetSpan(10);
         writer.Advance(3);
-        var count2 = writer.WrittenCount;
+        int count2 = writer.WrittenCount;
         writer.Dispose();
 
         await Assert.That(count1).IsEqualTo(5);
@@ -88,7 +88,7 @@ public class PooledBufferWriterTests
     [Test]
     public async Task Advance_ThrowsOnNegativeCount()
     {
-        var threw = false;
+        bool threw = false;
         var writer = new PooledBufferWriter(initialCapacity: 64);
         try
         {
@@ -109,7 +109,7 @@ public class PooledBufferWriterTests
     [Test]
     public async Task Advance_ThrowsWhenExceedingBuffer()
     {
-        var threw = false;
+        bool threw = false;
         var writer = new PooledBufferWriter(initialCapacity: 64);
         try
         {
@@ -132,8 +132,8 @@ public class PooledBufferWriterTests
     public async Task GetSpan_GrowsBuffer_WhenSizeHintExceedsCapacity()
     {
         var writer = new PooledBufferWriter(initialCapacity: 64);
-        var span = writer.GetSpan(256);
-        var length = span.Length;
+        Span<byte> span = writer.GetSpan(256);
+        int length = span.Length;
         writer.Dispose();
 
         await Assert.That(length).IsGreaterThanOrEqualTo(256);
@@ -143,8 +143,8 @@ public class PooledBufferWriterTests
     public async Task GetMemory_GrowsBuffer_WhenSizeHintExceedsCapacity()
     {
         var writer = new PooledBufferWriter(initialCapacity: 64);
-        var memory = writer.GetMemory(256);
-        var length = memory.Length;
+        Memory<byte> memory = writer.GetMemory(256);
+        int length = memory.Length;
         writer.Dispose();
 
         await Assert.That(length).IsGreaterThanOrEqualTo(256);
@@ -156,7 +156,7 @@ public class PooledBufferWriterTests
         var writer = new PooledBufferWriter(initialCapacity: 16);
 
         // Write some data
-        var span1 = writer.GetSpan(8);
+        Span<byte> span1 = writer.GetSpan(8);
         span1[0] = 1;
         span1[1] = 2;
         span1[2] = 3;
@@ -167,7 +167,7 @@ public class PooledBufferWriterTests
         _ = writer.GetSpan(128);
 
         // Verify written count survived the growth.
-        var writtenCount = writer.WrittenCount;
+        int writtenCount = writer.WrittenCount;
 
         // Copy written bytes to a local (non-pooled) array immediately via
         // ToArray(). This eliminates any possibility of ArrayPool reuse
@@ -176,7 +176,7 @@ public class PooledBufferWriterTests
         // locals from PooledMemory.Span but that still read from a pooled
         // buffer that could be affected by concurrent pool operations.
         var result = writer.ToPooledMemory();
-        var data = result.Memory.Span.ToArray();
+        byte[] data = result.Memory.Span.ToArray();
         result.Return();
 
         await Assert.That(writtenCount).IsEqualTo(3);
@@ -192,7 +192,7 @@ public class PooledBufferWriterTests
         var writer = new PooledBufferWriter(initialCapacity: 64);
 
         // Write some data
-        var span = writer.GetSpan(5);
+        Span<byte> span = writer.GetSpan(5);
         span[0] = 10;
         span[1] = 20;
         span[2] = 30;
@@ -200,10 +200,10 @@ public class PooledBufferWriterTests
 
         var result = writer.ToPooledMemory();
 
-        var length = result.Memory.Length;
-        var byte0 = result.Memory.Span[0];
-        var byte1 = result.Memory.Span[1];
-        var byte2 = result.Memory.Span[2];
+        int length = result.Memory.Length;
+        byte byte0 = result.Memory.Span[0];
+        byte byte1 = result.Memory.Span[1];
+        byte byte2 = result.Memory.Span[2];
 
         result.Return();
 
@@ -216,10 +216,10 @@ public class PooledBufferWriterTests
     [Test]
     public async Task ToPooledMemory_ThrowsOnSecondCall()
     {
-        var threw = false;
+        bool threw = false;
         var writer = new PooledBufferWriter(initialCapacity: 64);
 
-        var span = writer.GetSpan(5);
+        Span<byte> span = writer.GetSpan(5);
         span[0] = 1;
         writer.Advance(1);
 
@@ -244,7 +244,7 @@ public class PooledBufferWriterTests
     {
         var writer = new PooledBufferWriter(initialCapacity: 64);
 
-        var span = writer.GetSpan(5);
+        Span<byte> span = writer.GetSpan(5);
         span[0] = 1;
         writer.Advance(1);
 
@@ -260,7 +260,7 @@ public class PooledBufferWriterTests
     [Test]
     public async Task GetSpan_ThrowsAfterDispose()
     {
-        var threw = false;
+        bool threw = false;
         var writer = new PooledBufferWriter(initialCapacity: 64);
         writer.Dispose();
 
@@ -279,7 +279,7 @@ public class PooledBufferWriterTests
     [Test]
     public async Task GetMemory_ThrowsAfterDispose()
     {
-        var threw = false;
+        bool threw = false;
         var writer = new PooledBufferWriter(initialCapacity: 64);
         writer.Dispose();
 
@@ -298,7 +298,7 @@ public class PooledBufferWriterTests
     [Test]
     public async Task Advance_ThrowsAfterDispose()
     {
-        var threw = false;
+        bool threw = false;
         var writer = new PooledBufferWriter(initialCapacity: 64);
         _ = writer.GetSpan(10);
         writer.Dispose();
@@ -318,7 +318,7 @@ public class PooledBufferWriterTests
     [Test]
     public async Task GetSpan_ThrowsAfterToPooledMemory()
     {
-        var threw = false;
+        bool threw = false;
         var writer = new PooledBufferWriter(initialCapacity: 64);
         var result = writer.ToPooledMemory();
 
@@ -339,7 +339,7 @@ public class PooledBufferWriterTests
     [Test]
     public async Task GetMemory_ThrowsAfterToPooledMemory()
     {
-        var threw = false;
+        bool threw = false;
         var writer = new PooledBufferWriter(initialCapacity: 64);
         var result = writer.ToPooledMemory();
 
@@ -360,7 +360,7 @@ public class PooledBufferWriterTests
     [Test]
     public async Task Advance_ThrowsAfterToPooledMemory()
     {
-        var threw = false;
+        bool threw = false;
         var writer = new PooledBufferWriter(initialCapacity: 64);
         _ = writer.GetSpan(10);
         var result = writer.ToPooledMemory();
@@ -385,7 +385,7 @@ public class PooledBufferWriterTests
         var writer = new PooledBufferWriter(initialCapacity: 64);
 
         // Test via generic method that accepts IBufferWriter constraint
-        var writtenCount = WriteViaInterface(ref writer);
+        int writtenCount = WriteViaInterface(ref writer);
         writer.Dispose();
 
         await Assert.That(writtenCount).IsEqualTo(2);
@@ -394,11 +394,11 @@ public class PooledBufferWriterTests
     private static int WriteViaInterface<T>(ref T writer)
         where T : IBufferWriter<byte>, allows ref struct
     {
-        var span = writer.GetSpan(10);
+        Span<byte> span = writer.GetSpan(10);
         span[0] = 42;
         writer.Advance(1);
 
-        var memory = writer.GetMemory(10);
+        Memory<byte> memory = writer.GetMemory(10);
         memory.Span[0] = 43;
         writer.Advance(1);
 
@@ -411,7 +411,7 @@ public class PooledBufferWriterTests
     public async Task WrittenCount_ReflectsAllAdvances()
     {
         var writer = new PooledBufferWriter(initialCapacity: 256);
-        var counts = new int[10];
+        int[] counts = new int[10];
 
         for (int i = 0; i < 10; i++)
         {
@@ -437,13 +437,13 @@ public class PooledBufferWriterTests
         // Write progressively larger chunks to force multiple grows
         for (int size = 32; size <= 1024; size *= 2)
         {
-            var span = writer.GetSpan(size);
+            Span<byte> span = writer.GetSpan(size);
             lengths.Add(span.Length);
         }
 
         writer.Dispose();
 
-        foreach (var length in lengths)
+        foreach (int length in lengths)
         {
             await Assert.That(length).IsGreaterThanOrEqualTo(32);
         }
@@ -453,8 +453,8 @@ public class PooledBufferWriterTests
     public async Task GetSpan_WithZeroSizeHint_ReturnsNonEmptySpan()
     {
         var writer = new PooledBufferWriter(initialCapacity: 64);
-        var span = writer.GetSpan(0);
-        var length = span.Length;
+        Span<byte> span = writer.GetSpan(0);
+        int length = span.Length;
         writer.Dispose();
 
         await Assert.That(length).IsGreaterThan(0);
@@ -464,8 +464,8 @@ public class PooledBufferWriterTests
     public async Task GetMemory_WithZeroSizeHint_ReturnsNonEmptyMemory()
     {
         var writer = new PooledBufferWriter(initialCapacity: 64);
-        var memory = writer.GetMemory(0);
-        var length = memory.Length;
+        Memory<byte> memory = writer.GetMemory(0);
+        int length = memory.Length;
         writer.Dispose();
 
         await Assert.That(length).IsGreaterThan(0);
@@ -478,8 +478,8 @@ public class PooledBufferWriterTests
         var writer = new PooledReusableBufferWriter(initialCapacity: 4096, maxRetainedBufferSize: 256 * 1024);
 
         // Write enough to grow beyond 256KB
-        var data = new byte[300 * 1024];
-        var span = writer.GetSpan(data.Length);
+        byte[] data = new byte[300 * 1024];
+        Span<byte> span = writer.GetSpan(data.Length);
         data.CopyTo(span);
         writer.Advance(data.Length);
         await Assert.That(writer.Capacity).IsGreaterThanOrEqualTo(300 * 1024);

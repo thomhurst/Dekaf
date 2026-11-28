@@ -21,7 +21,7 @@ public class GzipCompressionCodecTests
     public async Task GzipCompressionCodec_RoundTrip_PreservesData()
     {
         var codec = new GzipCompressionCodec();
-        var originalData = "Hello, Kafka! This is a test message for Gzip compression."u8.ToArray();
+        byte[] originalData = "Hello, Kafka! This is a test message for Gzip compression."u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -36,7 +36,7 @@ public class GzipCompressionCodecTests
     public async Task GzipCompressionCodec_RoundTrip_EmptyData()
     {
         var codec = new GzipCompressionCodec();
-        var originalData = Array.Empty<byte>();
+        byte[] originalData = Array.Empty<byte>();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -51,7 +51,7 @@ public class GzipCompressionCodecTests
     public async Task GzipCompressionCodec_RoundTrip_LargeData()
     {
         var codec = new GzipCompressionCodec();
-        var originalData = new byte[100_000];
+        byte[] originalData = new byte[100_000];
         Random.Shared.NextBytes(originalData);
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
@@ -67,7 +67,7 @@ public class GzipCompressionCodecTests
     public async Task GzipCompressionCodec_Compress_ProducesGzipMagicBytes()
     {
         var codec = new GzipCompressionCodec();
-        var data = "Test data for Gzip magic bytes verification"u8.ToArray();
+        byte[] data = "Test data for Gzip magic bytes verification"u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(data), compressedBuffer);
@@ -87,7 +87,7 @@ public class GzipCompressionCodecTests
         var fastCodec = new GzipCompressionCodec(CompressionLevel.Fastest);
         var smallCodec = new GzipCompressionCodec(CompressionLevel.SmallestSize);
 
-        var originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
+        byte[] originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
 
         var fastBuffer = new ArrayBufferWriter<byte>();
         fastCodec.Compress(new ReadOnlySequence<byte>(originalData), fastBuffer);
@@ -116,13 +116,13 @@ public class GzipCompressionCodecTests
     {
         var codec = new GzipCompressionCodec();
 
-        var segment1 = new byte[] { 1, 2, 3, 4, 5 };
-        var segment2 = new byte[] { 6, 7, 8, 9, 10 };
-        var segment3 = new byte[] { 11, 12, 13, 14, 15 };
+        byte[] segment1 = new byte[] { 1, 2, 3, 4, 5 };
+        byte[] segment2 = new byte[] { 6, 7, 8, 9, 10 };
+        byte[] segment3 = new byte[] { 11, 12, 13, 14, 15 };
 
         var firstSegment = new TestMemorySegment(segment1);
-        var secondSegment = firstSegment.Append(segment2);
-        var thirdSegment = secondSegment.Append(segment3);
+        TestMemorySegment secondSegment = firstSegment.Append(segment2);
+        TestMemorySegment thirdSegment = secondSegment.Append(segment3);
 
         var sequence = new ReadOnlySequence<byte>(firstSegment, 0, thirdSegment, segment3.Length);
 
@@ -132,7 +132,7 @@ public class GzipCompressionCodecTests
         var decompressedBuffer = new ArrayBufferWriter<byte>();
         codec.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressedBuffer);
 
-        var expectedData = segment1.Concat(segment2).Concat(segment3).ToArray();
+        byte[] expectedData = segment1.Concat(segment2).Concat(segment3).ToArray();
         await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(expectedData);
     }
 

@@ -30,7 +30,7 @@ public sealed class SchemaIdentityFramingTests
         {
             SchemaGuidFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid)
         };
-        var (subject, schemaId, resolvedSchema) = first;
+        (string subject, int schemaId, Schema resolvedSchema) = first;
         var reconstructed = new ResolvedSchemaContext(subject, schemaId, resolvedSchema);
 
         await Assert.That(first).IsEqualTo(second);
@@ -42,8 +42,8 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task SerializerStrategy_DefaultMatchesConfluentPrefix()
     {
-        var prefixValue = (int)SchemaIdSerializerStrategy.Prefix;
-        var headerValue = (int)SchemaIdSerializerStrategy.Header;
+        int prefixValue = (int)SchemaIdSerializerStrategy.Prefix;
+        int headerValue = (int)SchemaIdSerializerStrategy.Header;
 
         await Assert.That(prefixValue).IsEqualTo(0);
         await Assert.That(headerValue).IsEqualTo(1);
@@ -75,17 +75,17 @@ public sealed class SchemaIdentityFramingTests
             "{\"type\":\"string\"}",
             null,
             new JsonSchemaSerializerConfig());
-        var producerBuilder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> producerBuilder = Kafka.CreateProducer<string, string>()
             .UseJsonSchemaRegistry(registry, "{\"type\":\"string\"}", null);
-        var configuredProducerBuilder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> configuredProducerBuilder = Kafka.CreateProducer<string, string>()
             .UseJsonSchemaRegistry(
                 registry,
                 "{\"type\":\"string\"}",
                 null,
                 new JsonSchemaSerializerConfig());
-        var consumerBuilder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> consumerBuilder = Kafka.CreateConsumer<string, string>()
             .UseJsonSchemaRegistry(registry, null);
-        var configuredConsumerBuilder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> configuredConsumerBuilder = Kafka.CreateConsumer<string, string>()
             .UseJsonSchemaRegistry(registry, null, new SchemaRegistryDeserializerConfig());
 
         await Assert.That(serializer).IsNotNull();
@@ -102,7 +102,7 @@ public sealed class SchemaIdentityFramingTests
         const string schemaText = "{\"type\":\"string\"}";
         using var registry = new MockSchemaRegistryClient();
         var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = schemaText };
-        var explicitId = await registry.RegisterSchemaAsync("json-explicit-value", schema);
+        int explicitId = await registry.RegisterSchemaAsync("json-explicit-value", schema);
         _ = await registry.RegisterSchemaAsync("json-explicit-value", schema);
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
             registry,
@@ -148,7 +148,7 @@ public sealed class SchemaIdentityFramingTests
     {
         const string topic = "json-wrong-format";
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             $"{topic}-value",
             new Schema { SchemaType = SchemaType.Avro, SchemaString = "\"string\"" });
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
@@ -166,7 +166,7 @@ public sealed class SchemaIdentityFramingTests
     {
         const string topic = "json-wrong-schema";
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             $"{topic}-value",
             new Schema { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"integer\"}" });
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
@@ -189,7 +189,7 @@ public sealed class SchemaIdentityFramingTests
         _ = await registry.RegisterSchemaAsync(
             "shared-contract",
             new Schema { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"string\"}" });
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             $"{topic}-value",
             new Schema
             {
@@ -294,11 +294,11 @@ public sealed class SchemaIdentityFramingTests
         const string subject = "json-async-lookup-value";
         const string schemaText = "{\"type\":\"string\"}";
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             subject,
             new Schema { SchemaType = SchemaType.Json, SchemaString = schemaText });
         var strategy = new FixedAsyncSubjectNameStrategy(subject);
-        var serializer = useTypeInfo
+        JsonSchemaRegistrySerializer<string> serializer = useTypeInfo
             ? new JsonSchemaRegistrySerializer<string>(
                 registry,
                 strategy,
@@ -313,7 +313,7 @@ public sealed class SchemaIdentityFramingTests
                 autoRegisterSchemas: false);
         await using (serializer)
         {
-            var resolved = await serializer.PrepareAsync("ignored", "value");
+            ResolvedSchemaContext resolved = await serializer.PrepareAsync("ignored", "value");
 
             await Assert.That(resolved.SchemaId).IsEqualTo(schemaId);
             await Assert.That(registry.GetOrRegisterSchemaCallCount).IsEqualTo(0);
@@ -327,10 +327,10 @@ public sealed class SchemaIdentityFramingTests
         const string firstSchemaText = "{\"type\":\"string\",\"title\":\"FirstRecord\"}";
         const string secondSchemaText = "{\"type\":\"string\",\"title\":\"SecondRecord\"}";
         using var registry = new MockSchemaRegistryClient();
-        var firstId = await registry.RegisterSchemaAsync(
+        int firstId = await registry.RegisterSchemaAsync(
             "FirstRecord",
             new Schema { SchemaType = SchemaType.Json, SchemaString = firstSchemaText });
-        var secondId = await registry.RegisterSchemaAsync(
+        int secondId = await registry.RegisterSchemaAsync(
             "SecondRecord",
             new Schema { SchemaType = SchemaType.Json, SchemaString = secondSchemaText });
         await using var deserializer = new JsonSchemaRegistryDeserializer<string>(
@@ -342,10 +342,10 @@ public sealed class SchemaIdentityFramingTests
                 SubjectNameStrategy = SubjectNameStrategy.RecordName
             });
 
-        var first = deserializer.Deserialize(
+        string first = deserializer.Deserialize(
             Encoding.UTF8.GetBytes("\"first\""),
             CreateGuidHeaderContext(topic, firstId));
-        var second = deserializer.Deserialize(
+        string second = deserializer.Deserialize(
             Encoding.UTF8.GetBytes("\"second\""),
             CreateGuidHeaderContext(topic, secondId));
 
@@ -359,7 +359,7 @@ public sealed class SchemaIdentityFramingTests
     {
         const string schemaText = "{\"type\":\"string\",\"title\":\"ProducerRecord\"}";
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             "ProducerRecord",
             new Schema { SchemaType = SchemaType.Json, SchemaString = schemaText });
         await using var deserializer = new JsonSchemaRegistryDeserializer<string>(
@@ -370,7 +370,7 @@ public sealed class SchemaIdentityFramingTests
                 SchemaIdStrategy = SchemaIdDeserializerStrategy.Header
             });
 
-        var result = deserializer.Deserialize(
+        string result = deserializer.Deserialize(
             Encoding.UTF8.GetBytes("\"value\""),
             CreateGuidHeaderContext("consumer-topic", schemaId));
 
@@ -383,9 +383,9 @@ public sealed class SchemaIdentityFramingTests
     {
         var cache = new ConcurrentDictionary<int, object>();
         var evictionQueue = new ConcurrentQueue<KeyValuePair<int, object>>();
-        var cachedCount = 0;
+        int cachedCount = 0;
 
-        for (var key = 1; key <= 3; key++)
+        for (int key = 1; key <= 3; key++)
         {
             cache[key] = new object();
             BoundedSchemaIdentityCache.RecordSuccessfulResolution(
@@ -408,7 +408,7 @@ public sealed class SchemaIdentityFramingTests
         const string schemaText = "{\"type\":\"string\"}";
         using var registry = new MockSchemaRegistryClient();
         var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = schemaText };
-        var schemaId = await registry.RegisterSchemaAsync("json-header-value", schema);
+        int schemaId = await registry.RegisterSchemaAsync("json-header-value", schema);
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
             registry,
             schemaText,
@@ -431,7 +431,7 @@ public sealed class SchemaIdentityFramingTests
         serializer.Serialize("value", ref destination, context);
 
         var expectedGuid = new Guid(schemaId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        var expectedFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(expectedGuid);
+        byte[] expectedFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(expectedGuid);
         await Assert.That(Encoding.UTF8.GetString(destination.WrittenSpan)).IsEqualTo("\"value\"");
         await Assert.That(headers.Count).IsEqualTo(1);
         await Assert.That(headers[0].Key).IsEqualTo(SchemaIdentityHeaderNames.Value);
@@ -444,7 +444,7 @@ public sealed class SchemaIdentityFramingTests
             {
                 SchemaIdStrategy = SchemaIdDeserializerStrategy.Header
             });
-        var result = deserializer.Deserialize(destination.WrittenMemory, context);
+        string result = deserializer.Deserialize(destination.WrittenMemory, context);
         await Assert.That(result).IsEqualTo("value");
     }
 
@@ -454,7 +454,7 @@ public sealed class SchemaIdentityFramingTests
         const string schemaText = "{\"type\":\"string\"}";
         using var registry = new MockSchemaRegistryClient();
         var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = schemaText };
-        var schemaId = await registry.RegisterSchemaAsync("json-admission-value", schema);
+        int schemaId = await registry.RegisterSchemaAsync("json-admission-value", schema);
         await using var serializer = new JsonSchemaRegistrySerializer<string>(
             registry,
             schemaText,
@@ -472,13 +472,13 @@ public sealed class SchemaIdentityFramingTests
             Headers = headers
         };
         var admissionSerializer = (IAsyncSerializerPreparationAdmission<string>)serializer;
-        var admission = await admissionSerializer.PrepareForSerializationAsync("value", context);
+        SerializerPreparationAdmission admission = await admissionSerializer.PrepareForSerializationAsync("value", context);
         var destination = new ArrayBufferWriter<byte>();
 
         admissionSerializer.SerializePrepared("value", ref destination, context, in admission);
 
         var expectedGuid = new Guid(schemaId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        var expectedFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(expectedGuid);
+        byte[] expectedFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(expectedGuid);
         await Assert.That(Encoding.UTF8.GetString(destination.WrittenSpan)).IsEqualTo("\"value\"");
         await Assert.That(headers.Count).IsEqualTo(1);
         await Assert.That(headers[0].Key).IsEqualTo(SchemaIdentityHeaderNames.Value);
@@ -488,10 +488,10 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task IdPrefix_MatchesConfluentWireVector()
     {
-        var destination = new byte[SchemaIdentityFraming.SchemaIdFrameSize];
+        byte[] destination = new byte[SchemaIdentityFraming.SchemaIdFrameSize];
 
-        var written = SchemaIdentityFraming.WriteSchemaId(destination, 1);
-        var parsed = SchemaIdentityFraming.ReadPrefix(destination, out var payloadOffset);
+        int written = SchemaIdentityFraming.WriteSchemaId(destination, 1);
+        SchemaIdentity parsed = SchemaIdentityFraming.ReadPrefix(destination, out int payloadOffset);
 
         await Assert.That(written).IsEqualTo(5);
         await Assert.That(destination).IsEquivalentTo(new byte[] { 0, 0, 0, 0, 1 });
@@ -502,11 +502,11 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task GuidHeaderIdentity_MatchesConfluentNetworkOrderVector()
     {
-        var destination = new byte[SchemaIdentityFraming.SchemaGuidFrameSize];
+        byte[] destination = new byte[SchemaIdentityFraming.SchemaGuidFrameSize];
 
-        var written = SchemaIdentityFraming.WriteSchemaGuid(destination, SchemaGuid);
+        int written = SchemaIdentityFraming.WriteSchemaGuid(destination, SchemaGuid);
         var identityHeader = new Header(SchemaIdentityHeaderNames.Value, destination);
-        var parsed = SchemaIdentityFraming.ReadHeader(in identityHeader, out var trailingHeaderData);
+        SchemaIdentity parsed = SchemaIdentityFraming.ReadHeader(in identityHeader, out ReadOnlyMemory<byte> trailingHeaderData);
 
         await Assert.That(written).IsEqualTo(17);
         await Assert.That(destination).IsEquivalentTo(GuidVector);
@@ -521,10 +521,10 @@ public sealed class SchemaIdentityFramingTests
         SerializationComponent component,
         string expectedName)
     {
-        var encoded = SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid);
+        byte[] encoded = SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid);
 
-        var identityHeader = SchemaIdentityFraming.CreateSchemaGuidHeader(component, encoded);
-        var parsed = SchemaIdentityFraming.ReadHeader(in identityHeader, out _);
+        Header identityHeader = SchemaIdentityFraming.CreateSchemaGuidHeader(component, encoded);
+        SchemaIdentity parsed = SchemaIdentityFraming.ReadHeader(in identityHeader, out _);
 
         await Assert.That(identityHeader.Key).IsEqualTo(expectedName);
         await Assert.That(identityHeader.Value.ToArray()).IsEquivalentTo(GuidVector);
@@ -534,7 +534,7 @@ public sealed class SchemaIdentityFramingTests
     [Test]
     public async Task HeaderStrategy_PreservesTrailingProtobufIndexes()
     {
-        var headerValue = new byte[GuidVector.Length + 3];
+        byte[] headerValue = new byte[GuidVector.Length + 3];
         GuidVector.CopyTo(headerValue, 0);
         headerValue[^3] = 0x04;
         headerValue[^2] = 0x02;
@@ -543,7 +543,7 @@ public sealed class SchemaIdentityFramingTests
 
         _ = SchemaIdentityFraming.ReadHeader(
             in identityHeader,
-            out var trailingHeaderData);
+            out ReadOnlyMemory<byte> trailingHeaderData);
 
         await Assert.That(trailingHeaderData.ToArray()).IsEquivalentTo(new byte[] { 4, 2, 0 });
     }
@@ -556,11 +556,11 @@ public sealed class SchemaIdentityFramingTests
             SchemaIdentityFraming.CreateSchemaGuidFrame(SchemaGuid));
         byte[] payloadWithDifferentPrefix = [0, 0, 0, 0, 42, 7, 8];
 
-        var parsed = SchemaIdentityFraming.Read(
+        SchemaIdentity parsed = SchemaIdentityFraming.Read(
             payloadWithDifferentPrefix,
             identityHeader,
             SchemaIdDeserializerStrategy.Dual,
-            out var payloadOffset,
+            out int payloadOffset,
             out _);
 
         await Assert.That(parsed).IsEqualTo(new SchemaIdentity(SchemaGuid));
@@ -572,11 +572,11 @@ public sealed class SchemaIdentityFramingTests
     {
         byte[] payload = [0, 0, 0, 0, 42, 7, 8];
 
-        var parsed = SchemaIdentityFraming.Read(
+        SchemaIdentity parsed = SchemaIdentityFraming.Read(
             payload,
             identityHeader: null,
             SchemaIdDeserializerStrategy.Dual,
-            out var payloadOffset,
+            out int payloadOffset,
             out _);
 
         await Assert.That(parsed).IsEqualTo(new SchemaIdentity(42));
@@ -631,7 +631,7 @@ public sealed class SchemaIdentityFramingTests
             payload,
             identityHeader,
             strategy,
-            out var payloadOffset,
+            out int payloadOffset,
             out _);
 
         await Assert.That(payloadOffset).IsEqualTo(expectedOffset);
@@ -721,7 +721,7 @@ public sealed class SchemaIdentityFramingTests
         bool autoRegisterSchemas,
         int expected)
     {
-        var actual = SchemaRegistrySerializerConfigValidator.ValidateAndResolve(
+        SchemaSelectionMode actual = SchemaRegistrySerializerConfigValidator.ValidateAndResolve(
             useSchemaId,
             useLatestVersion,
             autoRegisterSchemas);

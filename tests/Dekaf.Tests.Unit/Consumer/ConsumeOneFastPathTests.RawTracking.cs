@@ -20,13 +20,13 @@ public sealed partial class ConsumeOneFastPathTests
             IsValueNull = false
         })]);
         var deserializer = new GatedPreparedStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(fetch, valueDeserializer: deserializer);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(fetch, valueDeserializer: deserializer);
         MarkManualAssignmentCurrent(consumer);
         var accessor = (IRawRecordAccessor)consumer;
         accessor.EnableRawRecordTracking();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), timeout.Token);
+        ValueTask<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), timeout.Token);
         await deserializer.PreparationStarted.Task.WaitAsync(timeout.Token);
         await Assert.That(consume.IsCompleted).IsFalse();
         deserializer.ReleasePreparation();
@@ -52,14 +52,14 @@ public sealed partial class ConsumeOneFastPathTests
             IsKeyNull = payloadKind == 0,
             IsValueNull = payloadKind == 0
         })]);
-        await using var consumer = CreateInitializedConsumer(fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(fetch);
         var accessor = (IRawRecordAccessor)consumer;
         accessor.EnableRawRecordTracking();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
         if (useIterator)
         {
-            await using var iterator = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
+            await using IAsyncEnumerator<ConsumeResult<string, string>> iterator = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
             await Assert.That(await iterator.MoveNextAsync()).IsTrue();
             await AssertRawBytesAsync(accessor, bytes, payloadKind == 0);
         }
@@ -72,7 +72,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static async Task AssertRawBytesAsync(IRawRecordAccessor accessor, ReadOnlyMemory<byte> bytes, bool isNull)
     {
-        await Assert.That(accessor.TryGetCurrentRawRecord(out var key, out var value)).IsTrue();
+        await Assert.That(accessor.TryGetCurrentRawRecord(out ReadOnlyMemory<byte> key, out ReadOnlyMemory<byte> value)).IsTrue();
         await Assert.That(key.Equals(default(ReadOnlyMemory<byte>))).IsEqualTo(isNull);
         await Assert.That(value.Equals(default(ReadOnlyMemory<byte>))).IsEqualTo(isNull);
         await Assert.That(key.Span.SequenceEqual(bytes.Span)).IsTrue();

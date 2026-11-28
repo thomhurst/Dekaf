@@ -16,16 +16,16 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_CreatedStreamsGroupMemberUsesSharedInfrastructure()
     {
-        await using var client = Kafka.Connect("localhost:9092");
-        await using var producer = client.CreateProducer<string, string>().Build();
-        await using var member = client.CreateStreamsGroupMember(new StreamsGroupMemberOptions
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
+        await using IStreamsGroupMember member = client.CreateStreamsGroupMember(new StreamsGroupMemberOptions
         {
             GroupId = "streams-group",
             InstanceId = "instance-1"
         });
 
-        var producerMetadata = GetField<MetadataManager>(producer, "_metadataManager");
-        var memberMetadata = GetField<MetadataManager>(member, "_metadataManager");
+        MetadataManager producerMetadata = GetField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager memberMetadata = GetField<MetadataManager>(member, "_metadataManager");
 
         await Assert.That(ReferenceEquals(producerMetadata, memberMetadata)).IsTrue();
         await Assert.That(member.GroupId).IsEqualTo("streams-group");
@@ -35,14 +35,14 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_MetadataClusterCheck_IsAppliedToSharedMetadataManager()
     {
-        await using var client = new KafkaClientBuilder()
+        await using KafkaClient client = new KafkaClientBuilder()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataClusterCheck(false)
             .Build();
-        await using var producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
 
-        var manager = GetField<MetadataManager>(producer, "_metadataManager");
-        var options = GetField<MetadataOptions>(manager, "_options");
+        MetadataManager manager = GetField<MetadataManager>(producer, "_metadataManager");
+        MetadataOptions options = GetField<MetadataOptions>(manager, "_options");
 
         await Assert.That(options.MetadataClusterCheckEnabled).IsFalse();
     }
@@ -50,14 +50,14 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_AllowAutoCreateTopics_IsAppliedToSharedMetadataManager()
     {
-        await using var client = new KafkaClientBuilder()
+        await using KafkaClient client = new KafkaClientBuilder()
             .WithBootstrapServers("localhost:9092")
             .WithAllowAutoCreateTopics(false)
             .Build();
-        await using var producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
 
-        var manager = GetField<MetadataManager>(producer, "_metadataManager");
-        var options = GetField<MetadataOptions>(manager, "_options");
+        MetadataManager manager = GetField<MetadataManager>(producer, "_metadataManager");
+        MetadataOptions options = GetField<MetadataOptions>(manager, "_options");
 
         await Assert.That(options.AllowAutoTopicCreation).IsFalse();
     }
@@ -65,14 +65,14 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_MetricsPushDisabled_DisablesTelemetryUnlessChildReenablesIt()
     {
-        await using var client = new KafkaClientBuilder()
+        await using KafkaClient client = new KafkaClientBuilder()
             .WithBootstrapServers("localhost:9092")
             .WithMetricsPush(false)
             .Build();
-        await using var producer = client.CreateProducer<string, string>().Build();
-        await using var consumer = client.CreateConsumer<string, string>("group-a").Build();
-        await using var admin = client.CreateAdminClient().Build();
-        await using var reenabled = client.CreateProducer<string, string>().WithMetricsPush(true).Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>("group-a").Build();
+        await using IAdminClient admin = client.CreateAdminClient().Build();
+        await using IKafkaProducer<string, string> reenabled = client.CreateProducer<string, string>().WithMetricsPush(true).Build();
 
         await Assert.That(GetField<ClientTelemetryManager>(producer, "_telemetryManager").IsDisabled).IsTrue();
         await Assert.That(GetField<ClientTelemetryManager>(consumer, "_telemetryManager").IsDisabled).IsTrue();
@@ -83,19 +83,19 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task StandaloneBuilders_WithMetricsPushFalse_DisableTelemetry()
     {
-        await using var producer = new ProducerBuilder<string, string>()
+        await using IKafkaProducer<string, string> producer = new ProducerBuilder<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetricsPush(false)
             .Build();
-        await using var consumer = new ConsumerBuilder<string, string>()
+        await using IKafkaConsumer<string, string> consumer = new ConsumerBuilder<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetricsPush(false)
             .Build();
-        await using var admin = new AdminClientBuilder()
+        await using IAdminClient admin = new AdminClientBuilder()
             .WithBootstrapServers("localhost:9092")
             .WithMetricsPush(false)
             .Build();
-        await using var defaultProducer = new ProducerBuilder<string, string>()
+        await using IKafkaProducer<string, string> defaultProducer = new ProducerBuilder<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -108,23 +108,23 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_CreatedClients_ShareMetadataAndUseRoleAppropriateConnectionPools()
     {
-        await using var client = Kafka.Connect("broker1:9092,broker2:9092");
-        await using var producer = client.CreateProducer<string, string>().Build();
-        await using var consumer = client.CreateConsumer<string, string>("group-a").Build();
-        await using var admin = client.CreateAdminClient().Build();
+        await using KafkaClient client = Kafka.Connect("broker1:9092,broker2:9092");
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>("group-a").Build();
+        await using Dekaf.Admin.IAdminClient admin = client.CreateAdminClient().Build();
 
-        var producerPool = GetField<ConnectionPool>(producer, "_connectionPool");
-        var consumerPool = GetField<IConnectionPool>(consumer, "_connectionPool");
-        var adminPool = GetField<IConnectionPool>(admin, "_connectionPool");
+        ConnectionPool producerPool = GetField<ConnectionPool>(producer, "_connectionPool");
+        IConnectionPool consumerPool = GetField<IConnectionPool>(consumer, "_connectionPool");
+        IConnectionPool adminPool = GetField<IConnectionPool>(admin, "_connectionPool");
 
         await Assert.That(ReferenceEquals(producerPool, consumerPool)).IsFalse();
         await Assert.That(ReferenceEquals(producerPool, adminPool)).IsTrue();
         await Assert.That(GetField<bool>(producerPool, "_responseMemoryAdmissionsEnabled")).IsFalse();
         await Assert.That(GetField<bool>(consumerPool, "_responseMemoryAdmissionsEnabled")).IsTrue();
 
-        var producerMetadata = GetField<MetadataManager>(producer, "_metadataManager");
-        var consumerMetadata = GetField<MetadataManager>(consumer, "_metadataManager");
-        var adminMetadata = GetField<MetadataManager>(admin, "_metadataManager");
+        MetadataManager producerMetadata = GetField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager consumerMetadata = GetField<MetadataManager>(consumer, "_metadataManager");
+        MetadataManager adminMetadata = GetField<MetadataManager>(admin, "_metadataManager");
 
         await Assert.That(ReferenceEquals(producerMetadata, consumerMetadata)).IsTrue();
         await Assert.That(ReferenceEquals(producerMetadata, adminMetadata)).IsTrue();
@@ -135,13 +135,13 @@ public sealed class KafkaClientBuilderTests
     [Arguments(true, 5)]
     public async Task RootClient_CreatedProducer_PreservesDefaultMaxInFlight(bool enableIdempotence, int expected)
     {
-        await using var client = Kafka.Connect("localhost:9092");
-        await using var producer = client.CreateProducer<string, string>()
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>()
             .WithIdempotence(enableIdempotence)
             .Build();
 
-        var options = GetField<ProducerOptions>(producer, "_options");
-        var pool = GetField<ConnectionPool>(producer, "_connectionPool");
+        ProducerOptions options = GetField<ProducerOptions>(producer, "_options");
+        ConnectionPool pool = GetField<ConnectionPool>(producer, "_connectionPool");
 
         await Assert.That(options.MaxInFlightRequestsPerConnection).IsEqualTo(expected);
         await Assert.That(pool.EffectiveConnectionOptions.MaxInFlightRequestsPerConnection).IsEqualTo(5);
@@ -157,14 +157,14 @@ public sealed class KafkaClientBuilderTests
     [Arguments(12, true, 5)]
     public async Task RootClient_MaxInFlight_ConfiguresCreatedProducer(int maxInFlight, bool enableIdempotence, int expected)
     {
-        await using var client = Kafka.Connect("localhost:9092", builder => builder
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder
             .WithMaxInFlightRequestsPerConnection(maxInFlight));
-        await using var producer = client.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>()
             .WithIdempotence(enableIdempotence)
             .Build();
 
-        var options = GetField<ProducerOptions>(producer, "_options");
-        var pool = GetField<ConnectionPool>(producer, "_connectionPool");
+        ProducerOptions options = GetField<ProducerOptions>(producer, "_options");
+        ConnectionPool pool = GetField<ConnectionPool>(producer, "_connectionPool");
 
         await Assert.That(options.MaxInFlightRequestsPerConnection).IsEqualTo(expected);
         await Assert.That(pool.EffectiveConnectionOptions.MaxInFlightRequestsPerConnection).IsEqualTo(maxInFlight);
@@ -173,10 +173,10 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_CreatedProducer_UsesDefaultAdaptiveMaximumOf3()
     {
-        await using var client = Kafka.Connect("localhost:9092");
-        await using var producer = client.CreateProducer<string, string>().Build();
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
 
-        var options = GetField<ProducerOptions>(producer, "_options");
+        ProducerOptions options = GetField<ProducerOptions>(producer, "_options");
 
         await Assert.That(options.MaxConnectionsPerBroker).IsEqualTo(3);
     }
@@ -184,11 +184,11 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_StaticSasl_CopiesProducerAuthModeWithoutCredentials()
     {
-        await using var client = Kafka.Connect("localhost:9092", builder => builder
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder
             .WithSaslScramSha256("user", "password"));
-        await using var producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
 
-        var options = GetField<ProducerOptions>(producer, "_options");
+        ProducerOptions options = GetField<ProducerOptions>(producer, "_options");
 
         await Assert.That(options.SaslMechanism).IsEqualTo(SaslMechanism.ScramSha256);
         await Assert.That(options.UsesDynamicSaslCredentials).IsFalse();
@@ -199,11 +199,11 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_DynamicSasl_CopiesProducerAuthModeWithoutProvider()
     {
-        await using var client = Kafka.Connect("localhost:9092", builder => builder
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder
             .WithSaslPlain(static _ => ValueTask.FromResult(new SaslCredentials("user", "password"))));
-        await using var producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
 
-        var options = GetField<ProducerOptions>(producer, "_options");
+        ProducerOptions options = GetField<ProducerOptions>(producer, "_options");
 
         await Assert.That(options.SaslMechanism).IsEqualTo(SaslMechanism.Plain);
         await Assert.That(options.UsesDynamicSaslCredentials).IsTrue();
@@ -213,11 +213,11 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_Gssapi_CreatesProducerUsingSharedConfiguration()
     {
-        await using var client = Kafka.Connect("localhost:9092", builder => builder
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder
             .WithGssapi(new GssapiConfig()));
-        await using var producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
 
-        var options = GetField<ProducerOptions>(producer, "_options");
+        ProducerOptions options = GetField<ProducerOptions>(producer, "_options");
 
         await Assert.That(options.SaslMechanism).IsEqualTo(SaslMechanism.Gssapi);
         await Assert.That(options.GssapiConfig).IsNull();
@@ -226,10 +226,10 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_CreatedConsumer_UsesDefaultAdaptiveMaximumOf4()
     {
-        await using var client = Kafka.Connect("localhost:9092");
-        await using var consumer = client.CreateConsumer<string, string>().Build();
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
+        await using IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>().Build();
 
-        var options = GetField<ConsumerOptions>(consumer, "_options");
+        ConsumerOptions options = GetField<ConsumerOptions>(consumer, "_options");
 
         await Assert.That(options.MaxConnectionsPerBroker).IsEqualTo(4);
     }
@@ -237,13 +237,13 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_InitialWidthAboveImplicitMaximum_ExpandsMaximum()
     {
-        await using var client = Kafka.Connect()
+        await using KafkaClient client = Kafka.Connect()
             .WithBootstrapServers("localhost:9092")
             .WithConnectionsPerBroker(5)
             .Build();
-        await using var producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
 
-        var options = GetField<ProducerOptions>(producer, "_options");
+        ProducerOptions options = GetField<ProducerOptions>(producer, "_options");
 
         await Assert.That(options.ConnectionsPerBroker).IsEqualTo(5);
         await Assert.That(options.MaxConnectionsPerBroker).IsEqualTo(5);
@@ -263,9 +263,9 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_CreatedProducer_DisposeDoesNotDisposeSharedPool()
     {
-        var client = Kafka.Connect("localhost:9092");
-        var producer = client.CreateProducer<string, string>().Build();
-        var pool = GetField<ConnectionPool>(producer, "_connectionPool");
+        KafkaClient client = Kafka.Connect("localhost:9092");
+        IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
+        ConnectionPool pool = GetField<ConnectionPool>(producer, "_connectionPool");
 
         await producer.DisposeAsync();
 
@@ -279,9 +279,9 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_CreatedConsumer_DisposeDoesNotDisposeSharedConsumerPool()
     {
-        var client = Kafka.Connect("localhost:9092");
-        var consumer = client.CreateConsumer<string, string>().Build();
-        var pool = GetField<ConnectionPool>(consumer, "_connectionPool");
+        KafkaClient client = Kafka.Connect("localhost:9092");
+        IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>().Build();
+        ConnectionPool pool = GetField<ConnectionPool>(consumer, "_connectionPool");
 
         await consumer.DisposeAsync();
 
@@ -295,7 +295,7 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_CreatedBuilders_RejectBootstrapOverrides()
     {
-        await using var client = Kafka.Connect("localhost:9092");
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
 
         await Assert.That(() => client.CreateProducer<string, string>().WithBootstrapServers("other:9092"))
             .Throws<InvalidOperationException>();
@@ -312,7 +312,7 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_CreatedBuilders_RejectConnectionOverrides()
     {
-        await using var client = Kafka.Connect("localhost:9092");
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
 
         await Assert.That(() => client.CreateProducer<string, string>().UseTls())
             .Throws<InvalidOperationException>();
@@ -445,13 +445,13 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_WithReconnectBackoff_ConfiguresSharedConnectionPool()
     {
-        await using var client = Kafka.Connect("localhost:9092", builder => builder
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder
             .WithReconnectBackoff(TimeSpan.FromMilliseconds(123))
             .WithReconnectBackoffMax(TimeSpan.FromMilliseconds(456)));
 
-        await using var producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
 
-        var pool = GetField<ConnectionPool>(producer, "_connectionPool");
+        ConnectionPool pool = GetField<ConnectionPool>(producer, "_connectionPool");
 
         await Assert.That(pool.EffectiveConnectionOptions.ReconnectBackoff).IsEqualTo(TimeSpan.FromMilliseconds(123));
         await Assert.That(pool.EffectiveConnectionOptions.ReconnectBackoffMax).IsEqualTo(TimeSpan.FromMilliseconds(456));
@@ -460,14 +460,14 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_WithRetryBackoff_ConfiguresCreatedClients()
     {
-        await using var client = Kafka.Connect("localhost:9092", builder => builder
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder
             .WithRetryBackoff(TimeSpan.FromMilliseconds(123))
             .WithRetryBackoffMax(TimeSpan.FromMilliseconds(456)));
-        await using var producer = client.CreateProducer<string, string>().Build();
-        await using var consumer = client.CreateConsumer<string, string>("group").Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>("group").Build();
 
-        var producerOptions = GetField<ProducerOptions>(producer, "_options");
-        var consumerOptions = GetField<ConsumerOptions>(consumer, "_options");
+        ProducerOptions producerOptions = GetField<ProducerOptions>(producer, "_options");
+        ConsumerOptions consumerOptions = GetField<ConsumerOptions>(consumer, "_options");
 
         await Assert.That(producerOptions.RetryBackoffMs).IsEqualTo(123);
         await Assert.That(producerOptions.RetryBackoffMaxMs).IsEqualTo(456);
@@ -478,12 +478,12 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_WithConnectionsMaxIdle_ConfiguresSharedConnectionPool()
     {
-        await using var client = Kafka.Connect("localhost:9092", builder => builder
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder
             .WithConnectionsMaxIdle(TimeSpan.FromMilliseconds(1234)));
 
-        await using var producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
 
-        var pool = GetField<ConnectionPool>(producer, "_connectionPool");
+        ConnectionPool pool = GetField<ConnectionPool>(producer, "_connectionPool");
 
         await Assert.That(pool.EffectiveConnectionOptions.ConnectionsMaxIdleMs).IsEqualTo(1234);
     }
@@ -491,11 +491,11 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_WithClientDnsLookup_ConfiguresSharedConnectionPool()
     {
-        await using var client = Kafka.Connect("localhost:9092", builder => builder
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder
             .WithClientDnsLookup(ClientDnsLookup.ResolveCanonicalBootstrapServersOnly));
-        await using var producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
 
-        var pool = GetField<ConnectionPool>(producer, "_connectionPool");
+        ConnectionPool pool = GetField<ConnectionPool>(producer, "_connectionPool");
 
         await Assert.That(pool.EffectiveConnectionOptions.ClientDnsLookup)
             .IsEqualTo(ClientDnsLookup.ResolveCanonicalBootstrapServersOnly);
@@ -504,11 +504,11 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_ConsumerConnectionPool_UsesAdaptiveFetchResponseBufferCeiling()
     {
-        await using var client = Kafka.Connect("localhost:9092");
-        await using var consumer = client.CreateConsumer<string, string>().Build();
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
+        await using IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>().Build();
 
-        var pool = GetField<ConnectionPool>(consumer, "_connectionPool");
-        var responseBufferPool = GetField<ResponseBufferPool>(pool, "_responseBufferPool");
+        ConnectionPool pool = GetField<ConnectionPool>(consumer, "_connectionPool");
+        ResponseBufferPool responseBufferPool = GetField<ResponseBufferPool>(pool, "_responseBufferPool");
 
         await Assert.That(responseBufferPool.MaxArrayLength)
             .IsEqualTo(200 * 1024 * 1024 + ResponseBufferPool.ProtocolOverheadBytes);
@@ -520,8 +520,8 @@ public sealed class KafkaClientBuilderTests
         await using var metadataManager = new MetadataManager(
             connectionPool: null!,
             bootstrapServers: ["localhost:9092"]);
-        var first = 0;
-        var second = 0;
+        int first = 0;
+        int second = 0;
 
         metadataManager.AddBrokerCountDiscoveredCallback(count => first = count);
         metadataManager.AddBrokerCountDiscoveredCallback(count => second = count);
@@ -534,9 +534,9 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_CreatedProducer_DisposeRemovesBrokerCountCallback()
     {
-        await using var client = Kafka.Connect("localhost:9092");
-        var producer = client.CreateProducer<string, string>().Build();
-        var metadataManager = GetField<MetadataManager>(producer, "_metadataManager");
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
+        IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
+        MetadataManager metadataManager = GetField<MetadataManager>(producer, "_metadataManager");
 
         await Assert.That(metadataManager.BrokerCountDiscoveredCallbackCount).IsEqualTo(1);
 
@@ -548,13 +548,13 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_WithMemoryBudget_UsesIndependentProducerBudget()
     {
-        await using var client = Kafka.Connect("localhost:9092", builder =>
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder =>
             builder.WithMemoryBudget(768UL * 1024 * 1024));
-        await using var first = client.CreateProducer<string, string>().Build();
-        await using var second = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> first = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> second = client.CreateProducer<string, string>().Build();
 
-        var firstAccumulator = GetField<RecordAccumulator>(first, "_accumulator");
-        var secondAccumulator = GetField<RecordAccumulator>(second, "_accumulator");
+        RecordAccumulator firstAccumulator = GetField<RecordAccumulator>(first, "_accumulator");
+        RecordAccumulator secondAccumulator = GetField<RecordAccumulator>(second, "_accumulator");
 
         await Assert.That(firstAccumulator.MaxBufferMemory).IsEqualTo(64UL * 1024 * 1024);
         await Assert.That(secondAccumulator.MaxBufferMemory).IsEqualTo(64UL * 1024 * 1024);
@@ -562,7 +562,7 @@ public sealed class KafkaClientBuilderTests
 
     private static T GetField<T>(object instance, string name)
     {
-        var field = instance.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
+        FieldInfo field = instance.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"Could not find {name} on {instance.GetType()}");
         return (T)field.GetValue(instance)!;
     }

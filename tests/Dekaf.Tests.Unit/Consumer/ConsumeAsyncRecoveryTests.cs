@@ -39,18 +39,18 @@ public sealed class ConsumeAsyncRecoveryTests
             Topic,
             Partition,
             [CreateBatch(100, CreateRecord(0, "next", "value"))]);
-        await using var consumer = CreateConsumerWithPendingFetches(null, pending, goodFetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, pending, goodFetch);
 
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync())
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync())
             {
             }
         }).Throws<ConsumeException>().WithMessageContaining($"{Topic}-{Partition}");
         await Assert.That(GetPendingFetchCount(consumer)).IsEqualTo(1);
 
         ConsumeResult<string, string>? recovered = null;
-        await foreach (var result in consumer.ConsumeAsync())
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync())
         {
             recovered = result;
             break;
@@ -71,8 +71,8 @@ public sealed class ConsumeAsyncRecoveryTests
             Topic,
             Partition,
             [CreateBatch(100, CreateRecord(0, "next", "value"))]);
-        await using var consumer = CreateConsumerWithPendingFetches(null, pending, goodFetch);
-        var method = typeof(KafkaConsumer<string, string>)
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, pending, goodFetch);
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("TryConsumeOneFromPendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("TryConsumeOneFromPendingFetches method not found.");
 
@@ -88,8 +88,8 @@ public sealed class ConsumeAsyncRecoveryTests
 
         await Assert.That(GetPendingFetchCount(consumer)).IsEqualTo(1);
 
-        var arguments = new object?[] { null };
-        var consumed = (bool)method.Invoke(consumer, arguments)!;
+        object?[] arguments = new object?[] { null };
+        bool consumed = (bool)method.Invoke(consumer, arguments)!;
         var result = (ConsumeResult<string, string>)arguments[0]!;
 
         await Assert.That(error).IsTypeOf<ConsumeException>();
@@ -100,7 +100,7 @@ public sealed class ConsumeAsyncRecoveryTests
     [Test]
     public async Task ConsumeAsync_DeserializerInvalidatesRecordStorage_RecordSnapshotRemainsValid()
     {
-        var record = CreateRecord(0, "original-key", "original-value");
+        Record record = CreateRecord(0, "original-key", "original-value");
         var records = new SingleRecordList(record);
         var fetch = PendingFetchData.Create(
             Topic,
@@ -110,7 +110,7 @@ public sealed class ConsumeAsyncRecoveryTests
         // while ConsumeAsync still owns it.
         var keyDeserializer = new CallbackStringDeserializer(
             () => ClearFallbackCurrentRecord(fetch));
-        var consumer = CreateConsumerWithPendingFetchesCore(
+        KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetchesCore(
             loggerFactory: null,
             Topic,
             Partition,
@@ -122,7 +122,7 @@ public sealed class ConsumeAsyncRecoveryTests
         await using (consumer)
         {
             ConsumeResult<string, string>? consumed = null;
-            await foreach (var result in consumer.ConsumeAsync())
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync())
             {
                 consumed = result;
                 break;
@@ -147,7 +147,7 @@ public sealed class ConsumeAsyncRecoveryTests
         KafkaConsumer<string, string>? consumer = null;
         var keyDeserializer = new CallbackStringDeserializer(
             () => consumer!.Seek(new TopicPartitionOffset(Topic, Partition, 0)));
-        var disposeCountDuringValueDeserialization = -1;
+        int disposeCountDuringValueDeserialization = -1;
         var valueDeserializer = new CallbackStringDeserializer(() =>
         {
             disposeCountDuringValueDeserialization = memoryOwner.DisposeCount;
@@ -164,8 +164,8 @@ public sealed class ConsumeAsyncRecoveryTests
 
         await using (consumer)
         {
-            var yielded = 0;
-            await foreach (var _ in consumer.ConsumeAsync(cancellation.Token))
+            int yielded = 0;
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cancellation.Token))
             {
                 yielded++;
             }
@@ -202,7 +202,7 @@ public sealed class ConsumeAsyncRecoveryTests
         {
             await Assert.That(async () =>
             {
-                await foreach (var _ in consumer.ConsumeAsync())
+                await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync())
                 {
                 }
             }).Throws<RecordDeserializationException>();
@@ -212,7 +212,7 @@ public sealed class ConsumeAsyncRecoveryTests
 
     private static void ClearFallbackCurrentRecord(PendingFetchData fetch)
     {
-        var field = typeof(PendingFetchData).GetField(
+        FieldInfo field = typeof(PendingFetchData).GetField(
             "_fallbackCurrentRecord",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fallbackCurrentRecord field not found.");
@@ -221,7 +221,7 @@ public sealed class ConsumeAsyncRecoveryTests
 
     private static int GetPendingFetchCount(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pendingFetches field not found.");
         return ((Queue<PendingFetchData>)field.GetValue(consumer)!).Count;
@@ -258,25 +258,25 @@ public sealed class ConsumeAsyncRecoveryTests
         consumer.Assign(new TopicPartition(topic, partition));
 
         // Set _initialized = true via reflection (normally set by InitializeAsync)
-        var initializedField = typeof(KafkaConsumer<string, string>)
+        FieldInfo initializedField = typeof(KafkaConsumer<string, string>)
             .GetField("_initialized", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_initialized field not found — was it renamed?");
         initializedField.SetValue(consumer, true);
 
         // Pre-populate _fetchPositions so EnsureAssignmentAsync skips network calls
-        var fetchPositionsField = typeof(KafkaConsumer<string, string>)
+        FieldInfo fetchPositionsField = typeof(KafkaConsumer<string, string>)
             .GetField("_fetchPositions", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchPositions field not found — was it renamed?");
         var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)fetchPositionsField.GetValue(consumer)!;
         fetchPositions[new TopicPartition(topic, partition)] = 0;
 
         // Inject PendingFetchData into _pendingFetches queue
-        var pendingFetchesField = typeof(KafkaConsumer<string, string>)
+        FieldInfo pendingFetchesField = typeof(KafkaConsumer<string, string>)
             .GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pendingFetches field not found — was it renamed?");
         var pendingFetches = (Queue<PendingFetchData>)pendingFetchesField.GetValue(consumer)!;
 
-        foreach (var fetch in fetches)
+        foreach (PendingFetchData fetch in fetches)
         {
             pendingFetches.Enqueue(fetch);
         }
@@ -324,7 +324,7 @@ public sealed class ConsumeAsyncRecoveryTests
     private static ConcurrentDictionary<TopicPartition, long> GetPositions(
         KafkaConsumer<string, string> consumer)
     {
-        var positionsField = typeof(KafkaConsumer<string, string>)
+        FieldInfo positionsField = typeof(KafkaConsumer<string, string>)
             .GetField("_positions", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_positions field not found - was it renamed?");
 
@@ -417,17 +417,17 @@ public sealed class ConsumeAsyncRecoveryTests
     public async Task ConsumeAsync_FaultedFetch_ContinuesWithNextPendingFetch()
     {
         // Arrange: first fetch faults immediately (at record 0), second fetch has 2 valid records
-        var faultingFetch = CreateFaultingFetch(baseOffset: 0, goodRecordCount: 0, faultAtIndex: 0);
+        PendingFetchData faultingFetch = CreateFaultingFetch(baseOffset: 0, goodRecordCount: 0, faultAtIndex: 0);
         var goodFetch = PendingFetchData.Create(Topic, Partition,
             [CreateBatch(100, CreateRecord(0, "k1", "v1"), CreateRecord(1, "k2", "v2"))]);
 
-        await using var consumer = CreateConsumerWithPendingFetches(null, faultingFetch, goodFetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, faultingFetch, goodFetch);
 
         using var cts = new CancellationTokenSource();
         var results = new List<ConsumeResult<string, string>>();
 
         // Act: iterate ConsumeAsync, collect results, cancel after getting records
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             results.Add(result);
             if (results.Count >= 2)
@@ -447,17 +447,17 @@ public sealed class ConsumeAsyncRecoveryTests
     public async Task ConsumeAsync_FaultedFetchAfterSomeRecords_ContinuesWithNextFetch()
     {
         // Arrange: first fetch yields 2 records then faults at record 2, second fetch has 1 record
-        var faultingFetch = CreateFaultingFetch(baseOffset: 0, goodRecordCount: 2, faultAtIndex: 2);
+        PendingFetchData faultingFetch = CreateFaultingFetch(baseOffset: 0, goodRecordCount: 2, faultAtIndex: 2);
         var goodFetch = PendingFetchData.Create(Topic, Partition,
             [CreateBatch(100, CreateRecord(0, "k-after", "v-after"))]);
 
-        await using var consumer = CreateConsumerWithPendingFetches(null, faultingFetch, goodFetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, faultingFetch, goodFetch);
 
         using var cts = new CancellationTokenSource();
         var results = new List<ConsumeResult<string, string>>();
 
         // Act
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             results.Add(result);
             if (results.Count >= 3)
@@ -494,13 +494,13 @@ public sealed class ConsumeAsyncRecoveryTests
         var goodFetch = PendingFetchData.Create(Topic, Partition,
             [CreateBatch(100, CreateRecord(0, "k1", "v1"), CreateRecord(1, "k2", "v2"))]);
 
-        await using var consumer = CreateConsumerWithPendingFetches(null, faultingFetch, goodFetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, faultingFetch, goodFetch);
 
         using var cts = new CancellationTokenSource();
         var results = new List<ConsumeResult<string, string>>();
 
         // Act
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             results.Add(result);
             if (results.Count >= 2)
@@ -524,17 +524,17 @@ public sealed class ConsumeAsyncRecoveryTests
     public async Task ConsumeAsync_FaultedFetchAtRecordN_PositionIsNPlusOne()
     {
         // Arrange: fetch with baseOffset 10, 3 good records (offsets 10, 11, 12), faults at record 3
-        var faultingFetch = CreateFaultingFetch(baseOffset: 10, goodRecordCount: 3, faultAtIndex: 3);
+        PendingFetchData faultingFetch = CreateFaultingFetch(baseOffset: 10, goodRecordCount: 3, faultAtIndex: 3);
         // Need a second fetch to keep the loop alive so we can read position
         var goodFetch = PendingFetchData.Create(Topic, Partition,
             [CreateBatch(100, CreateRecord(0, "k", "v"))]);
 
-        await using var consumer = CreateConsumerWithPendingFetches(null, faultingFetch, goodFetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, faultingFetch, goodFetch);
 
         using var cts = new CancellationTokenSource();
         var results = new List<ConsumeResult<string, string>>();
 
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             results.Add(result);
             // After getting record from the good fetch, we know fault recovery happened
@@ -551,7 +551,7 @@ public sealed class ConsumeAsyncRecoveryTests
         // But we want to verify the position was correctly set during the faulted fetch.
         // After all records: position should reflect the latest consumed (100 + 1 = 101)
         var tp = new TopicPartition(Topic, Partition);
-        var position = consumer.GetPosition(tp);
+        long? position = consumer.GetPosition(tp);
         await Assert.That(position).IsEqualTo(101L);
 
         // Also verify the 3 records from the faulted fetch were yielded
@@ -564,16 +564,16 @@ public sealed class ConsumeAsyncRecoveryTests
     public async Task ConsumeAsync_FaultedFetchAtFirstRecord_PositionNotUpdated()
     {
         // Arrange: fault at the very first record — no position update should occur from this fetch
-        var faultingFetch = CreateFaultingFetch(baseOffset: 0, goodRecordCount: 0, faultAtIndex: 0);
+        PendingFetchData faultingFetch = CreateFaultingFetch(baseOffset: 0, goodRecordCount: 0, faultAtIndex: 0);
         var goodFetch = PendingFetchData.Create(Topic, Partition,
             [CreateBatch(50, CreateRecord(0, "k", "v"))]);
 
-        await using var consumer = CreateConsumerWithPendingFetches(null, faultingFetch, goodFetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, faultingFetch, goodFetch);
 
         using var cts = new CancellationTokenSource();
         var results = new List<ConsumeResult<string, string>>();
 
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             results.Add(result);
             if (results.Count >= 1)
@@ -585,7 +585,7 @@ public sealed class ConsumeAsyncRecoveryTests
 
         // Assert: position should be from the good fetch (50 + 1 = 51)
         var tp = new TopicPartition(Topic, Partition);
-        var position = consumer.GetPosition(tp);
+        long? position = consumer.GetPosition(tp);
         await Assert.That(position).IsEqualTo(51L);
     }
 
@@ -604,7 +604,7 @@ public sealed class ConsumeAsyncRecoveryTests
                 CreateRecord(4, "e", "5"))
         ]);
 
-        await using var consumer = CreateConsumerWithPendingFetches(null, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, fetch);
 
         using var cts = new CancellationTokenSource();
         var results = new List<ConsumeResult<string, string>>();
@@ -615,7 +615,7 @@ public sealed class ConsumeAsyncRecoveryTests
         long? positionAfterSecond = null;
         long? positionAfterThird = null;
 
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             results.Add(result);
 
@@ -663,16 +663,16 @@ public sealed class ConsumeAsyncRecoveryTests
                 CreateRecord(2, "c", "3"))
         ]);
 
-        await using var consumer = CreateConsumerWithPendingFetches(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(OffsetCommitMode.Auto, fetch);
 
         using var cts = new CancellationTokenSource();
-        var versionField = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo versionField = typeof(KafkaConsumer<string, string>).GetField(
             "_activeConsumedPositionVersion",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_activeConsumedPositionVersion field not found.");
-        var consumed = 0;
-        var activeVersion = 0;
-        await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+        int consumed = 0;
+        int activeVersion = 0;
+        await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
         {
             if (++consumed == 3)
             {
@@ -696,17 +696,17 @@ public sealed class ConsumeAsyncRecoveryTests
                 CreateRecord(1, "b", "2"))
         ]);
 
-        await using var consumer = CreateConsumerWithPendingFetches(null, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, fetch);
 
         using var cts = new CancellationTokenSource();
         var tp = new TopicPartition(Topic, Partition);
-        var positions = GetPositions(consumer);
+        ConcurrentDictionary<TopicPartition, long> positions = GetPositions(consumer);
 
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             await Assert.That(result.Offset).IsEqualTo(20L);
 
-            var wroteCurrentRecordPosition = positions.TryGetValue(tp, out var position) && position == 21L;
+            bool wroteCurrentRecordPosition = positions.TryGetValue(tp, out long position) && position == 21L;
             await Assert.That(wroteCurrentRecordPosition).IsFalse();
 
             cts.Cancel();
@@ -724,16 +724,16 @@ public sealed class ConsumeAsyncRecoveryTests
                 CreateRecord(1, "b", "2"))
         ]);
 
-        await using var consumer = CreateConsumerWithPendingFetches(null, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, fetch);
 
         using var cts = new CancellationTokenSource();
         var tp = new TopicPartition(Topic, Partition);
-        var positions = GetPositions(consumer);
+        ConcurrentDictionary<TopicPartition, long> positions = GetPositions(consumer);
 
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             await Assert.That(result.Offset).IsEqualTo(20L);
-            await Assert.That(positions.TryGetValue(tp, out var position) && position == 21L).IsFalse();
+            await Assert.That(positions.TryGetValue(tp, out long position) && position == 21L).IsFalse();
 
             consumer.StageExplicitCommitOffsetsForTesting();
 
@@ -752,14 +752,14 @@ public sealed class ConsumeAsyncRecoveryTests
     public async Task ConsumeAsync_OperationCanceledException_PropagatesOut()
     {
         // Arrange: a fetch that throws OperationCanceledException during record parsing
-        var cancelFetch = CreateCancellationFaultingFetch(baseOffset: 0);
+        PendingFetchData cancelFetch = CreateCancellationFaultingFetch(baseOffset: 0);
 
-        await using var consumer = CreateConsumerWithPendingFetches(null, cancelFetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, cancelFetch);
 
         // Act & Assert: OperationCanceledException must propagate, not be caught and logged
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync())
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync())
             {
                 // Should not reach here — the exception should propagate
             }
@@ -775,26 +775,26 @@ public sealed class ConsumeAsyncRecoveryTests
     {
         // Arrange: use a capturing logger to verify LogRecordParsingError is called
         var loggerFactory = new CapturingLoggerFactory();
-        var faultingFetch = CreateFaultingFetch(baseOffset: 0, goodRecordCount: 0, faultAtIndex: 0);
+        PendingFetchData faultingFetch = CreateFaultingFetch(baseOffset: 0, goodRecordCount: 0, faultAtIndex: 0);
         var goodFetch = PendingFetchData.Create(Topic, Partition,
             [CreateBatch(100, CreateRecord(0, "k", "v"))]);
 
-        await using var consumer = CreateConsumerWithPendingFetches(loggerFactory, faultingFetch, goodFetch);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(loggerFactory, faultingFetch, goodFetch);
 
         using var cts = new CancellationTokenSource();
 
-        await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
         {
             cts.Cancel();
             break;
         }
 
         // Assert: error log entry was written with correct topic and partition
-        var logger = loggerFactory.GetLogger();
+        CapturingLogger logger = loggerFactory.GetLogger();
         var errorLogs = logger.Entries.Where(e => e.LogLevel == LogLevel.Error).ToList();
         await Assert.That(errorLogs.Count).IsGreaterThanOrEqualTo(1);
 
-        var parsingErrorLog = errorLogs.First(e => e.Message.Contains("Record parsing error"));
+        LogEntry parsingErrorLog = errorLogs.First(e => e.Message.Contains("Record parsing error"));
         await Assert.That(parsingErrorLog.Message).Contains(Topic);
         await Assert.That(parsingErrorLog.Message).Contains(Partition.ToString());
         await Assert.That(parsingErrorLog.Exception).IsNotNull();
@@ -818,20 +818,20 @@ public sealed class ConsumeAsyncRecoveryTests
         var goodFetch = PendingFetchData.Create("orders", partitionIndex,
             [CreateBatch(100, CreateRecord(0, "k", "v"))]);
 
-        await using var consumer = CreateConsumerWithPendingFetches(
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(
             loggerFactory, "orders", partitionIndex, faultingFetch, goodFetch);
 
         using var cts = new CancellationTokenSource();
 
-        await foreach (var result in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
         {
             cts.Cancel();
             break;
         }
 
         // Assert: log references "orders" and "5"
-        var logger = loggerFactory.GetLogger();
-        var errorLog = logger.Entries.First(e => e.LogLevel == LogLevel.Error && e.Message.Contains("Record parsing error"));
+        CapturingLogger logger = loggerFactory.GetLogger();
+        LogEntry errorLog = logger.Entries.First(e => e.LogLevel == LogLevel.Error && e.Message.Contains("Record parsing error"));
         await Assert.That(errorLog.Message).Contains("orders");
         await Assert.That(errorLog.Message).Contains("5");
     }
@@ -868,10 +868,10 @@ public sealed class ConsumeAsyncRecoveryTests
             Partition,
             [CreateBatch(3, CreateRecord(0, "later", "value"))],
             skipRecordsBelowOffset: 3);
-        await using var consumer = CreateConsumerWithPendingFetches(null, malformed, later);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, malformed, later);
         GetFetchPositions(consumer)[tp] = 4;
 
-        var error = await ConsumeExpectingFailureAsync(consumer, mode);
+        Exception? error = await ConsumeExpectingFailureAsync(consumer, mode);
 
         await Assert.That(error).IsTypeOf<ConsumeException>();
         // The later fetch of the same partition must not be delivered past the unread range.
@@ -891,10 +891,10 @@ public sealed class ConsumeAsyncRecoveryTests
             Partition,
             [CreateMalformedInteriorBatch(baseOffset: 0)],
             skipRecordsBelowOffset: 1);
-        await using var consumer = CreateConsumerWithPendingFetches(null, malformed);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, malformed);
         GetFetchPositions(consumer)[tp] = 3;
 
-        var error = await ConsumeExpectingFailureAsync(consumer, EagerParseConsumeMode.ConsumeAsync);
+        Exception? error = await ConsumeExpectingFailureAsync(consumer, EagerParseConsumeMode.ConsumeAsync);
 
         await Assert.That(error).IsTypeOf<ConsumeException>();
         await Assert.That(GetFetchPositions(consumer)[tp]).IsEqualTo(1L);
@@ -916,10 +916,10 @@ public sealed class ConsumeAsyncRecoveryTests
             Partition,
             [CreateBatch(3, CreateRecord(0, "later", "value"))],
             skipRecordsBelowOffset: 3);
-        await using var consumer = CreateConsumerWithPendingFetches(null, error, later);
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(null, error, later);
         GetFetchPositions(consumer)[tp] = 4;
 
-        var thrown = await ConsumeExpectingFailureAsync(consumer, EagerParseConsumeMode.ConsumeAsync);
+        Exception? thrown = await ConsumeExpectingFailureAsync(consumer, EagerParseConsumeMode.ConsumeAsync);
 
         await Assert.That(thrown).IsTypeOf<ConsumeException>();
         // A recordless error never advanced the fetch position, so nothing is rewound or dropped.
@@ -936,13 +936,13 @@ public sealed class ConsumeAsyncRecoveryTests
             switch (mode)
             {
                 case EagerParseConsumeMode.ConsumeAsync:
-                    await foreach (var _ in consumer.ConsumeAsync())
+                    await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync())
                     {
                     }
 
                     break;
                 case EagerParseConsumeMode.ConsumeOne:
-                    var method = typeof(KafkaConsumer<string, string>)
+                    MethodInfo method = typeof(KafkaConsumer<string, string>)
                         .GetMethod("TryConsumeOneFromPendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)
                         ?? throw new InvalidOperationException("TryConsumeOneFromPendingFetches method not found.");
                     try
@@ -956,13 +956,13 @@ public sealed class ConsumeAsyncRecoveryTests
 
                     break;
                 case EagerParseConsumeMode.ConsumeBatchAsync:
-                    await foreach (var _ in consumer.ConsumeBatchAsync())
+                    await foreach (ConsumeBatch<string, string> _ in consumer.ConsumeBatchAsync())
                     {
                     }
 
                     break;
                 case EagerParseConsumeMode.ConsumeRawBatchAsync:
-                    await foreach (var _ in consumer.ConsumeRawBatchAsync())
+                    await foreach (ConsumeRawBatch _ in consumer.ConsumeRawBatchAsync())
                     {
                     }
 
@@ -980,7 +980,7 @@ public sealed class ConsumeAsyncRecoveryTests
     private static ConcurrentDictionary<TopicPartition, long> GetFetchPositions(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_fetchPositions", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchPositions field not found.");
         return (ConcurrentDictionary<TopicPartition, long>)field.GetValue(consumer)!;
@@ -1009,10 +1009,10 @@ public sealed class ConsumeAsyncRecoveryTests
             source.Write(buffer);
         }
 
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         const int recordsStart = 61;
-        var position = recordsStart;
-        var firstRecordLength = ReadZigZagVarInt(bytes, ref position);
+        int position = recordsStart;
+        int firstRecordLength = ReadZigZagVarInt(bytes, ref position);
         bytes.AsSpan(position + firstRecordLength, 6).Fill(0x80);
 
         var reader = new KafkaProtocolReader(bytes);
@@ -1021,8 +1021,8 @@ public sealed class ConsumeAsyncRecoveryTests
 
     private static int ReadZigZagVarInt(byte[] bytes, ref int position)
     {
-        var raw = 0;
-        var shift = 0;
+        int raw = 0;
+        int shift = 0;
         byte current;
         do
         {

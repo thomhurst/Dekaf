@@ -11,9 +11,9 @@ public sealed class KeyOrderedStorageTests
     [Arguments(true)]
     public async Task ScalarDictionaryKey_DoesNotPayForBinaryHashStorage(bool customComparer)
     {
-        var dictionary = CreateDictionary<int>(customComparer ? EqualityComparer<int>.Default : null);
-        var keyType = dictionary.GetType().GenericTypeArguments[0];
-        var keySize = (int)typeof(KeyOrderedStorageTests)
+        object dictionary = CreateDictionary<int>(customComparer ? EqualityComparer<int>.Default : null);
+        Type keyType = dictionary.GetType().GenericTypeArguments[0];
+        int keySize = (int)typeof(KeyOrderedStorageTests)
             .GetMethod(nameof(SizeOf), BindingFlags.NonPublic | BindingFlags.Static)!
             .MakeGenericMethod(keyType).Invoke(null, null)!;
 

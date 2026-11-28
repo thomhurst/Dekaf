@@ -78,7 +78,7 @@ public class ConsumerErrorTests
     [Test]
     public async Task ConsumeAsync_AfterDispose_ThrowsObjectDisposedException()
     {
-        var consumer = Kafka.CreateConsumer<string, string>()
+        Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -86,7 +86,7 @@ public class ConsumerErrorTests
 
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync())
+            await foreach (Dekaf.Consumer.ConsumeResult<string, string> _ in consumer.ConsumeAsync())
             {
                 break;
             }

@@ -8,13 +8,13 @@ public sealed class SubjectNameResolverTests
     [Test]
     public async Task GetTopicSubjectName_EqualTopicInstancesReturnEqualSubjects()
     {
-        var firstTopic = new string("orders".AsSpan());
-        var secondTopic = new string("orders".AsSpan());
+        string firstTopic = new string("orders".AsSpan());
+        string secondTopic = new string("orders".AsSpan());
 
-        var firstKey = SubjectNameResolver.GetTopicSubjectName(firstTopic, isKey: true);
-        var secondKey = SubjectNameResolver.GetTopicSubjectName(secondTopic, isKey: true);
-        var firstValue = SubjectNameResolver.GetTopicSubjectName(firstTopic, isKey: false);
-        var secondValue = SubjectNameResolver.GetTopicSubjectName(secondTopic, isKey: false);
+        string firstKey = SubjectNameResolver.GetTopicSubjectName(firstTopic, isKey: true);
+        string secondKey = SubjectNameResolver.GetTopicSubjectName(secondTopic, isKey: true);
+        string firstValue = SubjectNameResolver.GetTopicSubjectName(firstTopic, isKey: false);
+        string secondValue = SubjectNameResolver.GetTopicSubjectName(secondTopic, isKey: false);
 
         await Assert.That(firstTopic).IsNotSameReferenceAs(secondTopic);
         await Assert.That(firstKey).IsEqualTo(secondKey);
@@ -27,14 +27,14 @@ public sealed class SubjectNameResolverTests
     public async Task GetTopicSubjectName_EqualTopicInstancesRemainEqualAfterConcurrentEviction()
     {
         const int churnTopicCount = 2048;
-        var topicValue = $"subject-eviction-{Guid.NewGuid():N}";
-        var firstTopic = new string(topicValue.AsSpan());
-        var secondTopic = new string(topicValue.AsSpan());
+        string topicValue = $"subject-eviction-{Guid.NewGuid():N}";
+        string firstTopic = new string(topicValue.AsSpan());
+        string secondTopic = new string(topicValue.AsSpan());
         var startEviction = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var churnTask = Task.Run(async () =>
         {
             await startEviction.Task;
-            for (var index = 0; index < churnTopicCount; index++)
+            for (int index = 0; index < churnTopicCount; index++)
             {
                 SubjectNameResolver.GetTopicSubjectName(
                     $"{topicValue}-churn-{index}",
@@ -42,10 +42,10 @@ public sealed class SubjectNameResolverTests
             }
         });
 
-        var first = SubjectNameResolver.GetTopicSubjectName(firstTopic, isKey: false);
+        string first = SubjectNameResolver.GetTopicSubjectName(firstTopic, isKey: false);
         startEviction.SetResult();
         await churnTask;
-        var second = SubjectNameResolver.GetTopicSubjectName(secondTopic, isKey: false);
+        string second = SubjectNameResolver.GetTopicSubjectName(secondTopic, isKey: false);
 
         await Assert.That(firstTopic).IsNotSameReferenceAs(secondTopic);
         await Assert.That(first).IsNotSameReferenceAs(second);
@@ -57,7 +57,7 @@ public sealed class SubjectNameResolverTests
     public async Task DeserializerSubjectNameCache_CustomStrategyReusesEqualTopicValues()
     {
         var strategy = new CountingRecordSubjectNameStrategy();
-        var cache = DeserializerSubjectNameCache.Create(
+        DeserializerSubjectNameCache cache = DeserializerSubjectNameCache.Create(
             new SchemaRegistryDeserializerConfig
             {
                 CustomSubjectNameStrategy = strategy
@@ -67,11 +67,11 @@ public sealed class SubjectNameResolverTests
             SchemaType = SchemaType.Json,
             SchemaString = """{ "type": "object", "title": "Order" }"""
         };
-        var firstTopic = new string("orders".AsSpan());
-        var secondTopic = new string("orders".AsSpan());
+        string firstTopic = new string("orders".AsSpan());
+        string secondTopic = new string("orders".AsSpan());
 
-        var first = cache.GetSubjectName(1, schema, firstTopic, isKey: false, "Fallback");
-        var second = cache.GetSubjectName(1, schema, secondTopic, isKey: false, "Fallback");
+        string first = cache.GetSubjectName(1, schema, firstTopic, isKey: false, "Fallback");
+        string second = cache.GetSubjectName(1, schema, secondTopic, isKey: false, "Fallback");
 
         await Assert.That(first).IsSameReferenceAs(second);
         await Assert.That(first).IsEqualTo("orders-Order");
@@ -82,9 +82,9 @@ public sealed class SubjectNameResolverTests
     public async Task SubjectCaches_StableTopicInstancesSurviveContentCacheEviction()
     {
         const int topicCount = 2048;
-        var topics = new string[topicCount];
+        string[] topics = new string[topicCount];
         var strategy = new CountingRecordSubjectNameStrategy();
-        var cache = DeserializerSubjectNameCache.Create(
+        DeserializerSubjectNameCache cache = DeserializerSubjectNameCache.Create(
             new SchemaRegistryDeserializerConfig
             {
                 CustomSubjectNameStrategy = strategy
@@ -96,19 +96,19 @@ public sealed class SubjectNameResolverTests
         };
 
         topics[0] = "orders-0";
-        var firstTopicSubject = SubjectNameResolver.GetTopicSubjectName(topics[0], isKey: false);
-        var firstConfiguredSubject = cache.GetSubjectName(1, schema, topics[0], isKey: false, "Fallback");
+        string firstTopicSubject = SubjectNameResolver.GetTopicSubjectName(topics[0], isKey: false);
+        string firstConfiguredSubject = cache.GetSubjectName(1, schema, topics[0], isKey: false, "Fallback");
 
-        for (var i = 1; i < topics.Length; i++)
+        for (int i = 1; i < topics.Length; i++)
         {
-            var topic = $"orders-{i}";
+            string topic = $"orders-{i}";
             topics[i] = topic;
             SubjectNameResolver.GetTopicSubjectName(topic, isKey: false);
             cache.GetSubjectName(1, schema, topic, isKey: false, "Fallback");
         }
 
-        var topicSubject = SubjectNameResolver.GetTopicSubjectName(topics[0], isKey: false);
-        var configuredSubject = cache.GetSubjectName(1, schema, topics[0], isKey: false, "Fallback");
+        string topicSubject = SubjectNameResolver.GetTopicSubjectName(topics[0], isKey: false);
+        string configuredSubject = cache.GetSubjectName(1, schema, topics[0], isKey: false, "Fallback");
 
         await Assert.That(topicSubject).IsSameReferenceAs(firstTopicSubject);
         await Assert.That(configuredSubject).IsSameReferenceAs(firstConfiguredSubject);
@@ -122,7 +122,7 @@ public sealed class SubjectNameResolverTests
     {
         const int schemaCount = 1025;
         var strategy = new CountingRecordSubjectNameStrategy();
-        var cache = DeserializerSubjectNameCache.Create(
+        DeserializerSubjectNameCache cache = DeserializerSubjectNameCache.Create(
             new SchemaRegistryDeserializerConfig
             {
                 CustomSubjectNameStrategy = strategy
@@ -134,7 +134,7 @@ public sealed class SubjectNameResolverTests
         };
         const string topic = "orders";
 
-        for (var schemaId = 0; schemaId < schemaCount; schemaId++)
+        for (int schemaId = 0; schemaId < schemaCount; schemaId++)
         {
             cache.GetSubjectName(schemaId, schema, topic, isKey: false, "Fallback");
         }

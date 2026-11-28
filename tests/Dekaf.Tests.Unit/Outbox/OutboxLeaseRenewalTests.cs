@@ -12,9 +12,9 @@ public sealed class OutboxLeaseRenewalTests
     public async Task Dispose_ThrowingRenewalCancellation_StillDisposesSource()
     {
         var time = new ManualTimeProvider();
-        using var relay = CreateRelay(new RenewableStore(time), new Publisher(), time);
+        using OutboxRelayService relay = CreateRelay(new RenewableStore(time), new Publisher(), time);
         using var cancellation = new CancellationTokenSource();
-        using var registration = cancellation.Token.Register(static () => throw new InvalidOperationException("callback failed"));
+        using CancellationTokenRegistration registration = cancellation.Token.Register(static () => throw new InvalidOperationException("callback failed"));
         // Inject a failing callback into the privately owned source without exposing test-only API.
         typeof(OutboxRelayService).GetField("_renewalDelayCancellation",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(relay, cancellation);
@@ -29,12 +29,12 @@ public sealed class OutboxLeaseRenewalTests
         var time = new ManualTimeProvider();
         var store = new RenewableStore(time);
         var publisher = new PausedPublisher();
-        using var relay = CreateRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
             await publisher.Entered.Task.WaitAsync(SignalTimeout);
-            for (var i = 0; i < 4; i++)
+            for (int i = 0; i < 4; i++)
             {
                 await time.WaitForTimerAsync(TimeSpan.FromSeconds(10));
                 time.Advance(TimeSpan.FromSeconds(10));
@@ -59,7 +59,7 @@ public sealed class OutboxLeaseRenewalTests
         var time = new ManualTimeProvider();
         var store = new RenewableStore(time);
         var publisher = new PausedPublisher();
-        using var relay = CreateRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -87,7 +87,7 @@ public sealed class OutboxLeaseRenewalTests
         var time = new ManualTimeProvider();
         var store = new RenewableStore(time) { FetchDuration = TimeSpan.FromSeconds(29) };
         var publisher = new PausedPublisher();
-        using var relay = CreateRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -110,7 +110,7 @@ public sealed class OutboxLeaseRenewalTests
         var time = new ManualTimeProvider();
         var store = new RenewableStore(time) { RenewalDuration = TimeSpan.FromSeconds(21) };
         var publisher = new PausedPublisher();
-        using var relay = CreateRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -135,7 +135,7 @@ public sealed class OutboxLeaseRenewalTests
     {
         var time = new ManualTimeProvider();
         var store = new RenewableStore(time);
-        using var relay = CreateRelay(store,
+        using OutboxRelayService relay = CreateRelay(store,
             new Publisher(() => time.Advance(TimeSpan.FromSeconds(31))), time);
         await relay.StartAsync(CancellationToken.None);
         try

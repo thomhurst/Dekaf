@@ -14,12 +14,12 @@ public class AdaptiveFetchSizerTests
     [Test]
     public async Task EvaluateAndAdjust_GrowsWhenKeepingUp_AfterStableWindow()
     {
-        var sizer = CreateSizer();
-        var initialPartitionBytes = sizer.CurrentPartitionFetchBytes;
-        var initialFetchMaxBytes = sizer.CurrentFetchMaxBytes;
+        AdaptiveFetchSizer sizer = CreateSizer();
+        int initialPartitionBytes = sizer.CurrentPartitionFetchBytes;
+        int initialFetchMaxBytes = sizer.CurrentFetchMaxBytes;
 
         // Send enough grow signals to hit the stable window (default 3)
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             sizer.EvaluateAndAdjust(0.3); // Below grow threshold of 0.5
         }
@@ -31,8 +31,8 @@ public class AdaptiveFetchSizerTests
     [Test]
     public async Task EvaluateAndAdjust_DoesNotGrowBeforeStableWindow()
     {
-        var sizer = CreateSizer();
-        var initialPartitionBytes = sizer.CurrentPartitionFetchBytes;
+        AdaptiveFetchSizer sizer = CreateSizer();
+        int initialPartitionBytes = sizer.CurrentPartitionFetchBytes;
 
         // Send fewer grow signals than the stable window requires
         sizer.EvaluateAndAdjust(0.3);
@@ -102,7 +102,7 @@ public class AdaptiveFetchSizerTests
         var sizer = new AdaptiveFetchSizer(options);
 
         // Send enough memory-pressure signals to hit the stable window
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             sizer.ReportMemoryPressure();
         }
@@ -159,7 +159,7 @@ public class AdaptiveFetchSizerTests
         };
         var sizer = new AdaptiveFetchSizer(options);
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             sizer.EvaluateAndAdjust(10.0);
         }
@@ -247,12 +247,12 @@ public class AdaptiveFetchSizerTests
     [Test]
     public async Task EvaluateAndAdjust_StableZone_NoChange()
     {
-        var sizer = CreateSizer();
-        var initialPartitionBytes = sizer.CurrentPartitionFetchBytes;
-        var initialFetchMaxBytes = sizer.CurrentFetchMaxBytes;
+        AdaptiveFetchSizer sizer = CreateSizer();
+        int initialPartitionBytes = sizer.CurrentPartitionFetchBytes;
+        int initialFetchMaxBytes = sizer.CurrentFetchMaxBytes;
 
         // Ratio between grow (0.5) and shrink (2.0) thresholds — stable zone
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             sizer.EvaluateAndAdjust(1.0);
         }
@@ -264,7 +264,7 @@ public class AdaptiveFetchSizerTests
     [Test]
     public async Task EvaluateAndAdjust_StableZone_ResetsCounters()
     {
-        var sizer = CreateSizer();
+        AdaptiveFetchSizer sizer = CreateSizer();
 
         // Accumulate 2 grow signals
         sizer.EvaluateAndAdjust(0.3);
@@ -284,7 +284,7 @@ public class AdaptiveFetchSizerTests
     [Test]
     public async Task EvaluateAndAdjust_HighRatioResetsGrowCounter()
     {
-        var sizer = CreateSizer();
+        AdaptiveFetchSizer sizer = CreateSizer();
 
         // Accumulate 2 grow signals
         sizer.EvaluateAndAdjust(0.3);
@@ -300,7 +300,7 @@ public class AdaptiveFetchSizerTests
     [Test]
     public async Task EvaluateAndAdjust_GrowSignalPreservesMemoryPressureCounter()
     {
-        var sizer = CreateSizer();
+        AdaptiveFetchSizer sizer = CreateSizer();
 
         // Accumulate 2 independent memory-pressure signals.
         sizer.ReportMemoryPressure();
@@ -320,8 +320,8 @@ public class AdaptiveFetchSizerTests
     [Test]
     public async Task ReportProcessingComplete_IgnoredWithoutFetchTiming()
     {
-        var sizer = CreateSizerWithWindowOne();
-        var initial = sizer.CurrentPartitionFetchBytes;
+        AdaptiveFetchSizer sizer = CreateSizerWithWindowOne();
+        int initial = sizer.CurrentPartitionFetchBytes;
 
         // No RecordFetchStart/End called — should be a no-op
         sizer.ReportProcessingComplete(TimeSpan.FromMilliseconds(100));
@@ -368,7 +368,7 @@ public class AdaptiveFetchSizerTests
         var sizer = new AdaptiveFetchSizer(options);
 
         // 4 signals should not trigger growth
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             sizer.EvaluateAndAdjust(0.3);
         }
@@ -387,7 +387,7 @@ public class AdaptiveFetchSizerTests
     [Test]
     public async Task EvaluateAndAdjust_CountersResetAfterGrow()
     {
-        var sizer = CreateSizerWithWindowOne();
+        AdaptiveFetchSizer sizer = CreateSizerWithWindowOne();
 
         sizer.EvaluateAndAdjust(0.3); // Triggers grow, resets counter
         await Assert.That(sizer.ConsecutiveGrowSignals).IsEqualTo(0);
@@ -420,7 +420,7 @@ public class AdaptiveFetchSizerTests
             InitialPartitionFetchBytes = 1_000_000
         };
 
-        var act = () => new AdaptiveFetchSizer(options);
+        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
 
         await Assert.That(act).Throws<ArgumentException>();
     }
@@ -434,7 +434,7 @@ public class AdaptiveFetchSizerTests
             MaxPartitionFetchBytes = 16_000_000
         };
 
-        var act = () => new AdaptiveFetchSizer(options);
+        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
 
         await Assert.That(act).Throws<ArgumentException>();
     }
@@ -448,7 +448,7 @@ public class AdaptiveFetchSizerTests
             InitialFetchMaxBytes = 50_000_000
         };
 
-        var act = () => new AdaptiveFetchSizer(options);
+        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
 
         await Assert.That(act).Throws<ArgumentException>();
     }
@@ -462,7 +462,7 @@ public class AdaptiveFetchSizerTests
             MaxFetchMaxBytes = 100_000_000
         };
 
-        var act = () => new AdaptiveFetchSizer(options);
+        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
 
         await Assert.That(act).Throws<ArgumentException>();
     }
@@ -472,7 +472,7 @@ public class AdaptiveFetchSizerTests
     {
         var options = new AdaptiveFetchSizingOptions { GrowthFactor = 1.0 };
 
-        var act = () => new AdaptiveFetchSizer(options);
+        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
 
         await Assert.That(act).Throws<ArgumentException>();
     }
@@ -482,7 +482,7 @@ public class AdaptiveFetchSizerTests
     {
         var options = new AdaptiveFetchSizingOptions { GrowthFactor = 0.5 };
 
-        var act = () => new AdaptiveFetchSizer(options);
+        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
 
         await Assert.That(act).Throws<ArgumentException>();
     }
@@ -492,7 +492,7 @@ public class AdaptiveFetchSizerTests
     {
         var options = new AdaptiveFetchSizingOptions { ShrinkFactor = 0.0 };
 
-        var act = () => new AdaptiveFetchSizer(options);
+        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
 
         await Assert.That(act).Throws<ArgumentException>();
     }
@@ -502,7 +502,7 @@ public class AdaptiveFetchSizerTests
     {
         var options = new AdaptiveFetchSizingOptions { ShrinkFactor = 1.0 };
 
-        var act = () => new AdaptiveFetchSizer(options);
+        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
 
         await Assert.That(act).Throws<ArgumentException>();
     }
@@ -516,7 +516,7 @@ public class AdaptiveFetchSizerTests
             ShrinkThreshold = 2.0
         };
 
-        var act = () => new AdaptiveFetchSizer(options);
+        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
 
         await Assert.That(act).Throws<ArgumentException>();
     }
@@ -530,7 +530,7 @@ public class AdaptiveFetchSizerTests
             ShrinkThreshold = 2.0
         };
 
-        var act = () => new AdaptiveFetchSizer(options);
+        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
 
         await Assert.That(act).Throws<ArgumentException>();
     }
@@ -540,7 +540,7 @@ public class AdaptiveFetchSizerTests
     {
         var options = new AdaptiveFetchSizingOptions { StableWindowCount = 0 };
 
-        var act = () => new AdaptiveFetchSizer(options);
+        Func<AdaptiveFetchSizer> act = () => new AdaptiveFetchSizer(options);
 
         await Assert.That(act).Throws<ArgumentException>();
     }

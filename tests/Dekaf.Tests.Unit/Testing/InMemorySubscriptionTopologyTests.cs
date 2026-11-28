@@ -18,7 +18,7 @@ public sealed class InMemorySubscriptionTopologyTests
         cluster.CreateTopic("orders");
         await using var admin = new InMemoryAdminClient(cluster);
         await using var producer = new InMemoryProducer<string, string>(cluster);
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         consumer.Subscribe("orders");
         await Produce(producer, "orders", 0, "first");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Value).IsEqualTo("first");
@@ -51,7 +51,7 @@ public sealed class InMemorySubscriptionTopologyTests
     public async Task MissingExplicitTopic_IsAcceptedWithoutAutoCreation(bool autoCreate)
     {
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions { AutoCreateTopics = autoCreate });
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         consumer.Subscribe("orders");
         await Assert.That(consumer.Subscription.Contains("orders")).IsTrue();
         await Assert.That(consumer.Assignment).IsEmpty();
@@ -68,7 +68,7 @@ public sealed class InMemorySubscriptionTopologyTests
     public async Task DynamicSubscription_DiscoversLaterMatchingTopics(bool pattern, bool autoCreate)
     {
         var cluster = new InMemoryKafkaCluster();
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         if (pattern)
         {
@@ -88,7 +88,7 @@ public sealed class InMemorySubscriptionTopologyTests
 
         await Produce(producer, "orders-eu", 0, "match");
         await Produce(producer, "other-orders-eu", 0, "no match");
-        var record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(record).IsNotNull();
         await Assert.That(record!.Value.Topic).IsEqualTo("orders-eu");
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
@@ -103,7 +103,7 @@ public sealed class InMemorySubscriptionTopologyTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
-        await using var consumer = CreateConsumer(cluster, reset);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, reset);
         consumer.Subscribe("orders");
         cluster.CreatePartitions("orders", 2);
         await using var producer = new InMemoryProducer<string, string>(cluster);
@@ -123,24 +123,24 @@ public sealed class InMemorySubscriptionTopologyTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
-        await using var first = CreateConsumer(cluster);
-        await using var second = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster);
         first.Subscribe("orders");
         second.Subscribe("orders");
         cluster.CreatePartitions("orders", 4);
         _ = first.Assignment;
-        var secondAssignment = second.Assignment;
-        var firstAssignment = first.Assignment;
+        IReadOnlySet<TopicPartition> secondAssignment = second.Assignment;
+        IReadOnlySet<TopicPartition> firstAssignment = first.Assignment;
         await Assert.That(firstAssignment.Count + secondAssignment.Count).IsEqualTo(4);
         await Assert.That(firstAssignment.Overlaps(secondAssignment)).IsFalse();
         await using var producer = new InMemoryProducer<string, string>(cluster);
-        for (var partition = 0; partition < 4; partition++)
+        for (int partition = 0; partition < 4; partition++)
         {
             await Produce(producer, "orders", partition, partition.ToString());
         }
 
         var received = new HashSet<int>();
-        foreach (var consumer in new[] { first, second })
+        foreach (InMemoryConsumer<string, string> consumer in new[] { first, second })
         {
             while (await consumer.ConsumeOneAsync(TimeSpan.Zero) is { } record)
             {
@@ -158,7 +158,7 @@ public sealed class InMemorySubscriptionTopologyTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         consumer.Subscribe("orders");
         await Produce(producer, "orders", 0, "old");
@@ -196,10 +196,10 @@ public sealed class InMemorySubscriptionTopologyTests
         consumer.Subscribe("orders");
         await Produce(producer, "orders", 0, "old");
         var partition = new TopicPartition("orders", 0);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: "group"));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero, cancellation.Token).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero, cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync(cancellation.Token);
         try
         {
@@ -228,7 +228,7 @@ public sealed class InMemorySubscriptionTopologyTests
             barrier.Release();
         }
 
-        var record = await consume;
+        ConsumeResult<string, string>? record = await consume;
         await Assert.That(record).IsNotNull();
         await Assert.That(record!.Value.Value).IsEqualTo("new");
         await Assert.That(record.Value.Offset).IsEqualTo(0);
@@ -252,10 +252,10 @@ public sealed class InMemorySubscriptionTopologyTests
             });
         consumer.Subscribe("orders");
         await Produce(producer, "orders", 0, "old");
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: "group"));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero, cancellation.Token).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero, cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync(cancellation.Token);
         try
         {
@@ -281,7 +281,7 @@ public sealed class InMemorySubscriptionTopologyTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
         cluster.CreateTopic("manual");
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         consumer.Subscribe(static _ => true);
         switch (operation)
         {
@@ -300,7 +300,7 @@ public sealed class InMemorySubscriptionTopologyTests
                 break;
         }
 
-        var before = consumer.Assignment;
+        IReadOnlySet<TopicPartition> before = consumer.Assignment;
         cluster.CreateTopic("later");
         cluster.CreatePartitions("orders", 2);
         await Assert.That(consumer.Assignment.SetEquals(before)).IsTrue();
@@ -325,7 +325,7 @@ public sealed class InMemorySubscriptionTopologyTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         consumer.Subscribe("orders");
         var failure = new InvalidOperationException("expanded fetch");
@@ -333,7 +333,7 @@ public sealed class InMemorySubscriptionTopologyTests
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
         cluster.CreatePartitions("orders", 2);
         await Produce(producer, "orders", 1, "new");
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
         await Assert.That(actual).IsSameReferenceAs(failure);
     }
 
@@ -356,13 +356,13 @@ public sealed class InMemorySubscriptionTopologyTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
         cluster.CommitOffsets("group", (IEnumerable<TopicPartitionOffset>)[new("orders", 0, 0)]);
-        await using var consumer = CreateConsumer(cluster, AutoOffsetReset.None);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, AutoOffsetReset.None);
         consumer.Subscribe("orders");
         cluster.CreatePartitions("orders", 2);
         var addedPartition = new TopicPartition("orders", 1);
         await Assert.That(consumer.Assignment).Count().IsEqualTo(2);
         await Assert.That(consumer.GetPosition(addedPartition)).IsNull();
-        var failure = await Assert.ThrowsAsync<KafkaException>(() => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
+        KafkaException? failure = await Assert.ThrowsAsync<KafkaException>(() => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
         await Assert.That(failure!.ErrorCode).IsEqualTo(ErrorCode.OffsetOutOfRange);
         await Assert.That(consumer.GetPosition(addedPartition)).IsNull();
 
@@ -372,7 +372,7 @@ public sealed class InMemorySubscriptionTopologyTests
         await Assert.That(consumer.GetPosition(addedPartition)).IsEqualTo(0);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await Produce(producer, "orders", 1, "new");
-        var record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(record!.Value.Partition).IsEqualTo(1);
         await Assert.That(record.Value.Value).IsEqualTo("new");
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();

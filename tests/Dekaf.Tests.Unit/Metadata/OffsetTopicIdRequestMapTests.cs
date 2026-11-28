@@ -10,10 +10,10 @@ public sealed class OffsetTopicIdRequestMapTests
     [Test]
     public async Task AddTopic_MissingId_ThrowsRetriableUnknownTopicId()
     {
-        var metadata = CreateMetadata(Guid.Empty);
+        ClusterMetadata metadata = CreateMetadata(Guid.Empty);
         var map = new OffsetTopicIdRequestMap(metadata, 1);
 
-        var exception = await Assert.That(() => map.AddTopic("test-topic", "OffsetFetch"))
+        KafkaException? exception = await Assert.That(() => map.AddTopic("test-topic", "OffsetFetch"))
             .Throws<KafkaException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
@@ -25,12 +25,12 @@ public sealed class OffsetTopicIdRequestMapTests
     public async Task MatchResponseTopic_UnknownOrDuplicateId_ThrowsUnknownTopicId()
     {
         var topicId = Guid.NewGuid();
-        var metadata = CreateMetadata(topicId);
+        ClusterMetadata metadata = CreateMetadata(topicId);
         var map = new OffsetTopicIdRequestMap(metadata, 1);
         map.AddTopic("test-topic", "OffsetCommit");
-        var responseSnapshot = map.CaptureResponseSnapshot();
+        ClusterMetadataSnapshot responseSnapshot = map.CaptureResponseSnapshot();
 
-        var unknown = await Assert.That(() =>
+        KafkaException? unknown = await Assert.That(() =>
                 map.MatchResponseTopic(
                     Guid.NewGuid(),
                     responseSnapshot,
@@ -47,7 +47,7 @@ public sealed class OffsetTopicIdRequestMapTests
                 responseMismatchIsRetriable: false))
             .IsEqualTo("test-topic");
 
-        var duplicate = await Assert.That(() =>
+        KafkaException? duplicate = await Assert.That(() =>
                 map.MatchResponseTopic(
                     topicId,
                     responseSnapshot,
@@ -62,13 +62,13 @@ public sealed class OffsetTopicIdRequestMapTests
     public async Task MatchResponseTopic_TopicRecreatedInFlight_RejectsStaleId()
     {
         var oldTopicId = Guid.NewGuid();
-        var metadata = CreateMetadata(oldTopicId);
+        ClusterMetadata metadata = CreateMetadata(oldTopicId);
         var map = new OffsetTopicIdRequestMap(metadata, 1);
         map.AddTopic("test-topic", "OffsetFetch");
 
         metadata.Update(CreateMetadataResponse(Guid.NewGuid()));
 
-        var exception = await Assert.That(() =>
+        KafkaException? exception = await Assert.That(() =>
                 map.MatchResponseTopic(
                     oldTopicId,
                     map.CaptureResponseSnapshot(),

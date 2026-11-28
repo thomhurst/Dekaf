@@ -43,11 +43,11 @@ public class KafkaProducerFastPathTests
         await StopProducerBackgroundLoopsAsync(producer);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(producer.RecordAccumulator);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var topicInfo = CreateTopicInfo();
-        var innerCompletion = pool.Rent();
-        var outerCompletion = pool.Rent();
-        var innerTask = innerCompletion.Task;
-        var outerTask = outerCompletion.Task;
+        TopicInfo topicInfo = CreateTopicInfo();
+        PooledValueTaskSource<RecordMetadata> innerCompletion = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> outerCompletion = pool.Rent();
+        ValueTask<RecordMetadata> innerTask = innerCompletion.Task;
+        ValueTask<RecordMetadata> outerTask = outerCompletion.Task;
 
         partitioner.OnFirstPartition = () =>
         {
@@ -65,7 +65,7 @@ public class KafkaProducerFastPathTests
             topicInfo,
             outerCompletion);
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         await Assert.That(readyBatch.RecordBatch.Records.Count).IsEqualTo(2);
         await Assert.That(GetKeyString(readyBatch.RecordBatch.Records[0])).IsEqualTo("inner");
         await Assert.That(GetValueString(readyBatch.RecordBatch.Records[0])).IsEqualTo("inner-value");
@@ -107,7 +107,7 @@ public class KafkaProducerFastPathTests
 
         partitioner.OnFirstPartition = () =>
         {
-            var innerProduce = producer.FireAsync(Topic, "inner", "inner-value");
+            ValueTask innerProduce = producer.FireAsync(Topic, "inner", "inner-value");
             if (!innerProduce.IsCompletedSuccessfully)
             {
                 throw new InvalidOperationException("Expected the reentrant hot path to complete synchronously.");
@@ -116,7 +116,7 @@ public class KafkaProducerFastPathTests
 
         await producer.FireAsync(Topic, "outer", "outer-value");
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         await Assert.That(readyBatch.RecordBatch.Records.Count).IsEqualTo(2);
         await Assert.That(GetKeyString(readyBatch.RecordBatch.Records[0])).IsEqualTo("inner");
         await Assert.That(GetValueString(readyBatch.RecordBatch.Records[0])).IsEqualTo("inner-value");
@@ -160,7 +160,7 @@ public class KafkaProducerFastPathTests
             Headers = headers
         });
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         await Assert.That(readyBatch.RecordBatch.Records.Count).IsEqualTo(1);
         await Assert.That(GetNamedHeaderValueString(readyBatch.RecordBatch.Records[0], "identity"))
             .IsEqualTo("key");
@@ -191,8 +191,8 @@ public class KafkaProducerFastPathTests
 
         await producer.FireAsync(Topic, "key", "value");
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
-        var record = readyBatch.RecordBatch.Records[0];
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        Dekaf.Protocol.Records.Record record = readyBatch.RecordBatch.Records[0];
         await Assert.That(record.HeaderCount).IsEqualTo(2);
         await Assert.That(GetNamedHeaderValueString(record, "__key_schema_id")).IsEqualTo("key");
         await Assert.That(GetNamedHeaderValueString(record, "__value_schema_id")).IsEqualTo("value");
@@ -202,8 +202,8 @@ public class KafkaProducerFastPathTests
     public async Task FireAsync_CustomPartitionerReusingCallerHeaders_PreservesOuterStagedHeaders()
     {
         const string topic = "reentrant-caller-headers";
-        var startedActivityCount = 0;
-        var activityName = DekafDiagnostics.SendSpanName(topic);
+        int startedActivityCount = 0;
+        string activityName = DekafDiagnostics.SendSpanName(topic);
         using var listener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == DekafDiagnostics.ActivitySourceName,
@@ -242,12 +242,12 @@ public class KafkaProducerFastPathTests
         SetInstanceField(producer, "_initialized", true);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(producer.RecordAccumulator);
         var headers = new Headers();
-        var restoredHeaderCount = -1;
+        int restoredHeaderCount = -1;
         string? restoredHeaderKey = null;
 
         partitioner.OnFirstPartition = () =>
         {
-            var innerProduce = producer.FireAsync(new ProducerMessage<string, string>
+            ValueTask innerProduce = producer.FireAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = "inner",
@@ -271,7 +271,7 @@ public class KafkaProducerFastPathTests
             Headers = headers
         });
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(topic, 0));
         await Assert.That(startedActivityCount).IsEqualTo(2);
         await Assert.That(restoredHeaderCount).IsEqualTo(1);
         await Assert.That(restoredHeaderKey).IsEqualTo("traceparent");
@@ -313,7 +313,7 @@ public class KafkaProducerFastPathTests
 
         partitioner.OnPartition = depth =>
         {
-            var innerProduce = producer.FireAsync(Topic, $"inner-{depth}", $"inner-value-{depth}");
+            ValueTask innerProduce = producer.FireAsync(Topic, $"inner-{depth}", $"inner-value-{depth}");
             if (!innerProduce.IsCompletedSuccessfully)
             {
                 throw new InvalidOperationException("Expected the nested reentrant hot path to complete synchronously.");
@@ -322,7 +322,7 @@ public class KafkaProducerFastPathTests
 
         await producer.FireAsync(Topic, "outer", "outer-value");
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         await Assert.That(readyBatch.RecordBatch.Records.Count).IsEqualTo(3);
         await Assert.That(GetKeyString(readyBatch.RecordBatch.Records[0])).IsEqualTo("inner-2");
         await Assert.That(GetValueString(readyBatch.RecordBatch.Records[0])).IsEqualTo("inner-value-2");
@@ -362,7 +362,7 @@ public class KafkaProducerFastPathTests
 
         await producer.FireAsync(Topic, key: null, value: "value");
 
-        var partitionCount = GetCurrentBatchPartitionCount(
+        int partitionCount = GetCurrentBatchPartitionCount(
             producer.RecordAccumulator,
             new TopicPartition(Topic, 0));
         await Assert.That(partitionCount).IsEqualTo(3);
@@ -391,15 +391,15 @@ public class KafkaProducerFastPathTests
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
 
-        var produceTask = producer.ProduceAsync(Topic, "key", "value");
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(Topic, "key", "value");
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         await Assert.That(readyBatch.RecordBatch.Records.Count).IsEqualTo(1);
         await Assert.That(GetKeyString(readyBatch.RecordBatch.Records[0])).IsEqualTo("key");
         await Assert.That(GetValueString(readyBatch.RecordBatch.Records[0])).IsEqualTo("value");
 
         readyBatch.CompleteSend(baseOffset: 7, DateTimeOffset.UtcNow);
-        var metadata = await produceTask;
+        RecordMetadata metadata = await produceTask;
 
         await Assert.That(metadata.Topic).IsEqualTo(Topic);
         await Assert.That(metadata.Partition).IsEqualTo(0);
@@ -436,17 +436,17 @@ public class KafkaProducerFastPathTests
         SetInstanceField(producer, "_initialized", true);
 
         using var cts = new CancellationTokenSource();
-        var cancelledProduce = producer.ProduceAsync(
+        ValueTask<RecordMetadata> cancelledProduce = producer.ProduceAsync(
             new ProducerMessage<string, string> { Topic = Topic, Key = "key-a", Value = "value-a", Partition = 0 },
             cts.Token);
         cts.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await cancelledProduce);
 
-        var nextProduce = producer.ProduceAsync(
+        Task<RecordMetadata> nextProduce = producer.ProduceAsync(
             new ProducerMessage<string, string> { Topic = Topic, Key = "key-b", Value = "value-b", Partition = 1 })
             .AsTask();
-        var firstBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
-        var secondBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 1));
+        ReadyBatch firstBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch secondBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 1));
         await Assert.That(GetKeyString(firstBatch.RecordBatch.Records[0])).IsEqualTo("key-a");
         await Assert.That(GetKeyString(secondBatch.RecordBatch.Records[0])).IsEqualTo("key-b");
 
@@ -455,7 +455,7 @@ public class KafkaProducerFastPathTests
 
         secondBatch.CompleteSend(baseOffset: 9, DateTimeOffset.UtcNow);
 
-        var metadata = await nextProduce;
+        RecordMetadata metadata = await nextProduce;
         await Assert.That(metadata.Partition).IsEqualTo(1);
         await Assert.That(metadata.Offset).IsEqualTo(9);
     }
@@ -488,9 +488,9 @@ public class KafkaProducerFastPathTests
         await StopProducerBackgroundLoopsAsync(producer);
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
-        var headers = new Headers(3).Add("existing", "value");
+        Headers headers = new Headers(3).Add("existing", "value");
 
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "key",
@@ -501,7 +501,7 @@ public class KafkaProducerFastPathTests
         await Assert.That(headers.Count).IsEqualTo(1);
         await Assert.That(headers[0].Key).IsEqualTo("existing");
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         readyBatch.CompleteSend(baseOffset: 7, DateTimeOffset.UtcNow);
         _ = await produceTask;
 
@@ -516,7 +516,7 @@ public class KafkaProducerFastPathTests
         // TUnit's own listener keeps the Dekaf source live in parallel tests, so count only
         // this producer's spans. A ProduceAsync send span stops when delivery completes, before
         // the awaited ProduceAsync result is available.
-        var clientId = $"test-producer-{Guid.NewGuid():N}";
+        string clientId = $"test-producer-{Guid.NewGuid():N}";
         var sendSpans = new List<Activity>();
         using var listener = new ActivityListener
         {
@@ -558,16 +558,16 @@ public class KafkaProducerFastPathTests
 
         // Drop any ambient test-framework span so the no-caller case starts from a root context.
         Activity.Current = null;
-        using var callerSpan = withCallerSpan ? callerSource.StartActivity("caller") : null;
+        using Activity? callerSpan = withCallerSpan ? callerSource.StartActivity("caller") : null;
         var message = new ProducerMessage<string, string> { Topic = Topic, Key = "key", Value = "value" };
 
         // A long-lived loop: the sends are issued from one context without scoping it.
-        var first = producer.ProduceAsync(message);
+        ValueTask<RecordMetadata> first = producer.ProduceAsync(message);
         await Assert.That(Activity.Current).IsSameReferenceAs(callerSpan);
-        var second = producer.ProduceAsync(message);
+        ValueTask<RecordMetadata> second = producer.ProduceAsync(message);
         await Assert.That(Activity.Current).IsSameReferenceAs(callerSpan);
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         readyBatch.CompleteSend(baseOffset: 0, DateTimeOffset.UtcNow);
         _ = await first;
         _ = await second;
@@ -586,7 +586,7 @@ public class KafkaProducerFastPathTests
     public async Task FireAsync_Tracing_SuccessfulSendSpanLeavesStatusUnset(bool useAsyncSerializer)
     {
         // Instrumentation leaves Ok to the application (OTel span-status guidance).
-        var clientId = $"test-producer-{Guid.NewGuid():N}";
+        string clientId = $"test-producer-{Guid.NewGuid():N}";
         var sendSpans = new List<Activity>();
         using var listener = new ActivityListener
         {
@@ -615,7 +615,7 @@ public class KafkaProducerFastPathTests
             DeliveryTimeoutMs = 1000,
             CloseTimeoutMs = 1000
         };
-        var producer = useAsyncSerializer
+        KafkaProducer<string, string> producer = useAsyncSerializer
             ? new KafkaProducer<string, string>(
                 options,
                 Serializers.String,
@@ -645,7 +645,7 @@ public class KafkaProducerFastPathTests
         // TUnit's own listener keeps the Dekaf source live in parallel tests, so count only
         // this producer's spans. A ProduceAsync send span stops when delivery completes, before
         // the awaited ProduceAsync result is available.
-        var clientId = $"test-producer-{Guid.NewGuid():N}";
+        string clientId = $"test-producer-{Guid.NewGuid():N}";
         var sendSpans = new List<Activity>();
         using var listener = new ActivityListener
         {
@@ -685,7 +685,7 @@ public class KafkaProducerFastPathTests
         SetInstanceField(producer, "_initialized", true);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(producer.RecordAccumulator);
 
-        using var callerSpan = callerSource.StartActivity("caller");
+        using Activity? callerSpan = callerSource.StartActivity("caller");
         var stored = new ActivityContext(
             ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded, isRemote: true);
         var message = new ProducerMessage<string, string> { Topic = Topic, Key = "key", Value = "value" };
@@ -702,7 +702,7 @@ public class KafkaProducerFastPathTests
         }
 
         await Assert.That(Activity.Current).IsSameReferenceAs(callerSpan);
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         readyBatch.CompleteSend(baseOffset: 0, DateTimeOffset.UtcNow);
         _ = await produce;
 
@@ -734,7 +734,7 @@ public class KafkaProducerFastPathTests
             DeliveryTimeoutMs = 1000,
             CloseTimeoutMs = 1000
         };
-        var producer = useAsyncSerializer
+        KafkaProducer<string, string> producer = useAsyncSerializer
             ? new KafkaProducer<string, string>(
                 options,
                 Serializers.String,
@@ -749,7 +749,7 @@ public class KafkaProducerFastPathTests
             await StopProducerBackgroundLoopsAsync(producer);
             SeedProducerMetadata(producer);
             SetInstanceField(producer, "_initialized", true);
-            var headers = new Headers(1).Add("existing", "value");
+            Headers headers = new Headers(1).Add("existing", "value");
 
             _ = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -793,9 +793,9 @@ public class KafkaProducerFastPathTests
         await StopProducerBackgroundLoopsAsync(producer);
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
-        var headers = new Headers(1).Add("caller", "owned");
+        Headers headers = new Headers(1).Add("caller", "owned");
 
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "key",
@@ -805,8 +805,8 @@ public class KafkaProducerFastPathTests
 
         await Assert.That(headers.Count).IsEqualTo(1);
         await Assert.That(headers[0].Key).IsEqualTo("caller");
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
-        var record = readyBatch.RecordBatch.Records[0];
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        Dekaf.Protocol.Records.Record record = readyBatch.RecordBatch.Records[0];
         await Assert.That(record.HeaderCount).IsEqualTo(3);
         await Assert.That(record.Headers![0].Key).IsEqualTo("caller");
         await Assert.That(record.Headers[1].Key).IsEqualTo("identity");
@@ -839,11 +839,11 @@ public class KafkaProducerFastPathTests
         await StopProducerBackgroundLoopsAsync(producer);
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("identity", "caller")
             .Add("caller", "owned");
 
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "key",
@@ -851,9 +851,9 @@ public class KafkaProducerFastPathTests
             Headers = headers
         });
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
-        var record = readyBatch.RecordBatch.Records[0];
-        var recordHeaderKeys = record.Headers![..record.HeaderCount]
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        Dekaf.Protocol.Records.Record record = readyBatch.RecordBatch.Records[0];
+        string[] recordHeaderKeys = record.Headers![..record.HeaderCount]
             .Select(static header => header.Key)
             .ToArray();
         await Assert.That(recordHeaderKeys).DoesNotContain("identity");
@@ -891,9 +891,9 @@ public class KafkaProducerFastPathTests
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(producer.RecordAccumulator);
-        var headers = new Headers(1).Add("caller", "owned");
+        Headers headers = new Headers(1).Add("caller", "owned");
 
-        var first = producer.FireAsync(new ProducerMessage<string, string>
+        Task first = producer.FireAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "first-key",
@@ -901,7 +901,7 @@ public class KafkaProducerFastPathTests
             Headers = headers
         }).AsTask();
         await serializer.FirstEntered;
-        var second = producer.FireAsync(new ProducerMessage<string, string>
+        Task second = producer.FireAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "second-key",
@@ -914,7 +914,7 @@ public class KafkaProducerFastPathTests
         serializer.ReleaseSecond();
         await second;
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         await Assert.That(readyBatch.RecordBatch.Records.Count).IsEqualTo(2);
         await Assert.That(GetNamedHeaderValueString(readyBatch.RecordBatch.Records[0], "identity"))
             .IsEqualTo("first");
@@ -949,14 +949,14 @@ public class KafkaProducerFastPathTests
         SetInstanceField(producer, "_initialized", true);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(producer.RecordAccumulator);
 
-        var first = producer.FireAsync(Topic, "first-key", "first").AsTask();
-        var second = producer.FireAsync(Topic, "second-key", "second").AsTask();
+        Task first = producer.FireAsync(Topic, "first-key", "first").AsTask();
+        Task second = producer.FireAsync(Topic, "second-key", "second").AsTask();
         serializer.ReleasePreparation();
         await Task.WhenAll(first, second);
 
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         await Assert.That(readyBatch.RecordBatch.Records.Count).IsEqualTo(2);
-        var identityValues = readyBatch.RecordBatch.Records
+        string[] identityValues = readyBatch.RecordBatch.Records
             .Select(static record => GetNamedHeaderValueString(record, "identity"))
             .ToArray();
         await Assert.That(identityValues).IsEquivalentTo(["first", "second"]);
@@ -986,9 +986,9 @@ public class KafkaProducerFastPathTests
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
 
-        var produceTask = producer.ProduceAsync(Topic, "key", "identity-value");
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
-        var record = readyBatch.RecordBatch.Records[0];
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(Topic, "key", "identity-value");
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        Dekaf.Protocol.Records.Record record = readyBatch.RecordBatch.Records[0];
 
         await Assert.That(serializer.SerializePreparedCount).IsEqualTo(1);
         await Assert.That(GetNamedHeaderValueString(record, "identity")).IsEqualTo("identity-value");
@@ -1025,9 +1025,9 @@ public class KafkaProducerFastPathTests
         await StopProducerBackgroundLoopsAsync(producer);
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
-        var headers = new Headers(3).Add("existing", "value");
+        Headers headers = new Headers(3).Add("existing", "value");
 
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "key",
@@ -1048,7 +1048,7 @@ public class KafkaProducerFastPathTests
         await TestWait.UntilAsync(
             () => GetSlowPathAppendCount(producer.RecordAccumulator, topicPartition) == 0,
             TimeSpan.FromSeconds(5));
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, topicPartition);
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, topicPartition);
         readyBatch.CompleteSend(baseOffset: 7, DateTimeOffset.UtcNow);
         _ = await produceTask;
 
@@ -1092,8 +1092,8 @@ public class KafkaProducerFastPathTests
         await producer.FireAsync(message);
 
         await Assert.That(message.Headers).IsNull();
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
-        var record = readyBatch.RecordBatch.Records[0];
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        Dekaf.Protocol.Records.Record record = readyBatch.RecordBatch.Records[0];
         await Assert.That(record.HeaderCount).IsEqualTo(1);
         await Assert.That(record.Headers![0].Key).IsEqualTo("traceparent");
         readyBatch.CompleteSend(baseOffset: 7, DateTimeOffset.UtcNow);
@@ -1123,18 +1123,18 @@ public class KafkaProducerFastPathTests
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
         producer._transactionState = TransactionState.Ready;
-        var transaction = producer.BeginTransaction();
-        var produceTask = transaction.ProduceAsync(new ProducerMessage<string, string>
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        ValueTask<RecordMetadata> produceTask = transaction.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "key",
             Value = "value"
         });
-        var awaiter = produceTask.GetAwaiter();
-        var continuationThreadId = 0;
+        System.Runtime.CompilerServices.ValueTaskAwaiter<RecordMetadata> awaiter = produceTask.GetAwaiter();
+        int continuationThreadId = 0;
         awaiter.UnsafeOnCompleted(() => continuationThreadId = Environment.CurrentManagedThreadId);
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
-        var senderThreadId = Environment.CurrentManagedThreadId;
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        int senderThreadId = Environment.CurrentManagedThreadId;
 
         readyBatch.CompleteSend(baseOffset: 7, DateTimeOffset.UtcNow);
 
@@ -1168,14 +1168,14 @@ public class KafkaProducerFastPathTests
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
         producer._transactionState = TransactionState.Ready;
-        var transaction = producer.BeginTransaction();
-        var produceTask = transaction.ProduceAsync(new ProducerMessage<string, string>
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        ValueTask<RecordMetadata> produceTask = transaction.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = Topic,
             Key = "key",
             Value = "value"
         });
-        var awaiter = produceTask.GetAwaiter();
+        System.Runtime.CompilerServices.ValueTaskAwaiter<RecordMetadata> awaiter = produceTask.GetAwaiter();
         var continuationStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseContinuation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         awaiter.UnsafeOnCompleted(() =>
@@ -1183,7 +1183,7 @@ public class KafkaProducerFastPathTests
             continuationStarted.TrySetResult();
             releaseContinuation.Task.GetAwaiter().GetResult();
         });
-        var readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
 
         var completionTask = Task.Run(() => readyBatch.CompleteSend(baseOffset: 7, DateTimeOffset.UtcNow));
         bool completionReturned;
@@ -1230,27 +1230,27 @@ public class KafkaProducerFastPathTests
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
         producer._transactionState = TransactionState.Ready;
-        var transaction = producer.BeginTransaction();
-        var produceTask = ProduceSequentiallyAsync(transaction);
-        var firstBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        ValueTask<long[]> produceTask = ProduceSequentiallyAsync(transaction);
+        ReadyBatch firstBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
 
         firstBatch.CompleteSend(baseOffset: 7, DateTimeOffset.UtcNow);
 
-        var secondBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        ReadyBatch secondBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
         secondBatch.CompleteSend(baseOffset: 8, DateTimeOffset.UtcNow);
-        var offsets = await produceTask.ConfigureAwait(false);
+        long[] offsets = await produceTask.ConfigureAwait(false);
         await Assert.That(offsets).IsEquivalentTo([7L, 8L]);
         producer._transactionState = TransactionState.Ready;
 
         static async ValueTask<long[]> ProduceSequentiallyAsync(ITransaction<string, string> transaction)
         {
-            var first = await transaction.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata first = await transaction.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = Topic,
                 Key = "key-1",
                 Value = "value-1"
             }).ConfigureAwait(false);
-            var second = await transaction.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata second = await transaction.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = Topic,
                 Key = "key-2",
@@ -1287,13 +1287,13 @@ public class KafkaProducerFastPathTests
         SeedProducerMetadata(producer, partitionCount);
         SetInstanceField(producer, "_initialized", true);
 
-        var partitioner = GetInstanceField<IPartitioner>(producer, "_partitioner");
-        var stickyPartition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount);
-        var keyOnStickyPartition = FindKeyForPartition(partitioner, stickyPartition, partitionCount);
+        IPartitioner partitioner = GetInstanceField<IPartitioner>(producer, "_partitioner");
+        int stickyPartition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount);
+        string keyOnStickyPartition = FindKeyForPartition(partitioner, stickyPartition, partitionCount);
 
         await producer.FireAsync(Topic, key: null, value: "sticky");
-        var bufferedAfterStickyAppend = producer.RecordAccumulator.BufferedBytes;
-        for (var i = 0; i < 6; i++)
+        long bufferedAfterStickyAppend = producer.RecordAccumulator.BufferedBytes;
+        for (int i = 0; i < 6; i++)
         {
             await producer.FireAsync(Topic, keyOnStickyPartition, new string('v', 512));
         }
@@ -1301,7 +1301,7 @@ public class KafkaProducerFastPathTests
         await Assert.That(producer.RecordAccumulator.BufferedBytes)
             .IsGreaterThan(bufferedAfterStickyAppend + 1024);
 
-        var partitionAfterKeyedAppends = partitioner.Partition(
+        int partitionAfterKeyedAppends = partitioner.Partition(
             Topic,
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
@@ -1313,26 +1313,26 @@ public class KafkaProducerFastPathTests
     [Test]
     public async Task FireAsync_BufferMemoryExactlyFull_WaitsUntilSpaceIsReleased()
     {
-        await using var producer = await CreateBufferBoundaryProducerAsync(maxBlockMs: 30_000);
-        var accumulator = producer.RecordAccumulator;
+        await using KafkaProducer<string, string> producer = await CreateBufferBoundaryProducerAsync(maxBlockMs: 30_000);
+        RecordAccumulator accumulator = producer.RecordAccumulator;
         const string key = "key";
         const string value = "value";
-        var recordSize = PartitionBatch.EstimateRecordSize(
+        int recordSize = PartitionBatch.EstimateRecordSize(
             Encoding.UTF8.GetByteCount(key),
             Encoding.UTF8.GetByteCount(value),
             null,
             0);
 
         await Assert.That(accumulator.TryReserveMemoryForTest(BufferMemoryLimit)).IsTrue();
-        var syntheticReservationRemaining = BufferMemoryLimit;
+        int syntheticReservationRemaining = BufferMemoryLimit;
 
         try
         {
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(BufferMemoryLimit);
             await Assert.That(accumulator.TryReserveMemoryForTest(1)).IsFalse();
 
-            var pressureBefore = accumulator.BufferPressureEvents;
-            var fireTask = producer.FireAsync(Topic, key, value).AsTask();
+            long pressureBefore = accumulator.BufferPressureEvents;
+            Task fireTask = producer.FireAsync(Topic, key, value).AsTask();
 
             await TestWait.UntilAsync(
                 () => accumulator.BufferPressureEvents > pressureBefore,
@@ -1357,28 +1357,28 @@ public class KafkaProducerFastPathTests
     [Test]
     public async Task FastPath_BufferFull_QueuesSlowPathAppendWithSameCompletion()
     {
-        await using var producer = await CreateBufferBoundaryProducerAsync(maxBlockMs: 30_000);
-        var accumulator = producer.RecordAccumulator;
+        await using KafkaProducer<string, string> producer = await CreateBufferBoundaryProducerAsync(maxBlockMs: 30_000);
+        RecordAccumulator accumulator = producer.RecordAccumulator;
         var topicPartition = new TopicPartition(Topic, 0);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
 
         await Assert.That(accumulator.TryReserveMemoryForTest(BufferMemoryLimit)).IsTrue();
-        var syntheticReservationRemaining = BufferMemoryLimit;
+        int syntheticReservationRemaining = BufferMemoryLimit;
 
         try
         {
-            var usedFastPath = InvokeTryProduceSyncForAsync(
+            bool usedFastPath = InvokeTryProduceSyncForAsync(
                 producer,
                 new ProducerMessage<string, string> { Topic = Topic, Key = "key", Value = "value" },
                 runContinuationsAsynchronously: false,
-                out var completion);
+                out PooledValueTaskSource<RecordMetadata>? completion);
 
             // Backpressure no longer bounces the caller onto the allocating async restart
             // path (issue #2444): the already-serialized record is handed to the slow-path
             // append worker and the caller keeps awaiting the same rented completion.
             await Assert.That(usedFastPath).IsTrue();
             await Assert.That(completion).IsNotNull();
-            var completionTask = completion!.Task;
+            ValueTask<RecordMetadata> completionTask = completion!.Task;
 
             await TestWait.UntilAsync(
                 () => accumulator.PendingAppendCountForTest == 1,
@@ -1396,11 +1396,11 @@ public class KafkaProducerFastPathTests
                 TimeSpan.FromSeconds(5));
             await Assert.That(accumulator.PendingAppendCountForTest).IsEqualTo(0);
 
-            var readyBatch = CompleteCurrentBatch(accumulator, topicPartition);
+            ReadyBatch readyBatch = CompleteCurrentBatch(accumulator, topicPartition);
             await Assert.That(readyBatch.RecordBatch.Records.Count).IsEqualTo(1);
             readyBatch.CompleteSend(baseOffset: 3, DateTimeOffset.UtcNow);
 
-            var metadata = await completionTask.AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            RecordMetadata metadata = await completionTask.AsTask().WaitAsync(TimeSpan.FromSeconds(5));
             await Assert.That(metadata.Topic).IsEqualTo(Topic);
             await Assert.That(metadata.Offset).IsEqualTo(3);
         }
@@ -1417,13 +1417,13 @@ public class KafkaProducerFastPathTests
     public async Task FireAsync_BufferMemoryFull_MaxBlockExpiryThrowsKafkaTimeoutException()
     {
         const int maxBlockMs = 100;
-        await using var producer = await CreateBufferBoundaryProducerAsync(maxBlockMs);
-        var accumulator = producer.RecordAccumulator;
+        await using KafkaProducer<string, string> producer = await CreateBufferBoundaryProducerAsync(maxBlockMs);
+        RecordAccumulator accumulator = producer.RecordAccumulator;
 
         await Assert.That(accumulator.TryReserveMemoryForTest(BufferMemoryLimit)).IsTrue();
         try
         {
-            var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+            KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
                 await producer.FireAsync(Topic, "key", "value")
                     .AsTask()
                     .WaitAsync(TimeSpan.FromSeconds(30)));
@@ -1441,15 +1441,15 @@ public class KafkaProducerFastPathTests
     public async Task FireAsync_WithCallback_BufferMemoryFull_DeliversMaxBlockTimeoutToCallback()
     {
         const int maxBlockMs = 100;
-        await using var producer = await CreateBufferBoundaryProducerAsync(maxBlockMs);
-        var accumulator = producer.RecordAccumulator;
+        await using KafkaProducer<string, string> producer = await CreateBufferBoundaryProducerAsync(maxBlockMs);
+        RecordAccumulator accumulator = producer.RecordAccumulator;
         var callbackResult = new TaskCompletionSource<Exception?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
         await Assert.That(accumulator.TryReserveMemoryForTest(BufferMemoryLimit)).IsTrue();
         try
         {
-            var fireTask = producer.FireAsync(
+            Task fireTask = producer.FireAsync(
                 new ProducerMessage<string, string>
                 {
                     Topic = Topic,
@@ -1459,7 +1459,7 @@ public class KafkaProducerFastPathTests
                 (_, exception) => callbackResult.TrySetResult(exception)).AsTask();
 
             await fireTask.WaitAsync(TimeSpan.FromSeconds(30));
-            var exception = await callbackResult.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            Exception? exception = await callbackResult.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
             await Assert.That(exception).IsTypeOf<KafkaTimeoutException>();
             var timeout = (KafkaTimeoutException)exception!;
@@ -1519,7 +1519,7 @@ public class KafkaProducerFastPathTests
         int partitionCount = 1,
         string topic = Topic)
     {
-        var metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers =
@@ -1556,10 +1556,10 @@ public class KafkaProducerFastPathTests
 
     private static string FindKeyForPartition(IPartitioner partitioner, int targetPartition, int partitionCount)
     {
-        for (var i = 0; i < 10_000; i++)
+        for (int i = 0; i < 10_000; i++)
         {
-            var key = $"key-{i}";
-            var keyBytes = Encoding.UTF8.GetBytes(key);
+            string key = $"key-{i}";
+            byte[] keyBytes = Encoding.UTF8.GetBytes(key);
             if (partitioner.Partition(Topic, keyBytes, keyIsNull: false, partitionCount) == targetPartition)
             {
                 return key;
@@ -1575,7 +1575,7 @@ public class KafkaProducerFastPathTests
         TopicInfo topicInfo,
         PooledValueTaskSource<RecordMetadata> completion)
     {
-        var method = typeof(KafkaProducer<string, string>).GetMethod(
+        MethodInfo? method = typeof(KafkaProducer<string, string>).GetMethod(
             "TryProduceSyncCore",
             BindingFlags.NonPublic | BindingFlags.Instance,
             binder: null,
@@ -1604,7 +1604,7 @@ public class KafkaProducerFastPathTests
         bool runContinuationsAsynchronously,
         out PooledValueTaskSource<RecordMetadata>? completion)
     {
-        var method = typeof(KafkaProducer<string, string>).GetMethod(
+        MethodInfo? method = typeof(KafkaProducer<string, string>).GetMethod(
             "TryProduceSyncForAsync",
             BindingFlags.NonPublic | BindingFlags.Instance,
             binder: null,
@@ -1625,7 +1625,7 @@ public class KafkaProducerFastPathTests
 
         try
         {
-            var result = (bool)method!.Invoke(producer, arguments)!;
+            bool result = (bool)method!.Invoke(producer, arguments)!;
             completion = (PooledValueTaskSource<RecordMetadata>?)arguments[5];
             return result;
         }
@@ -1638,28 +1638,28 @@ public class KafkaProducerFastPathTests
 
     private static ReadyBatch CompleteCurrentBatch(RecordAccumulator accumulator, TopicPartition topicPartition)
     {
-        var deques = GetInstanceField<object>(accumulator, "_partitionDeques");
+        object deques = GetInstanceField<object>(accumulator, "_partitionDeques");
 
-        var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-        var parameters = new object[] { topicPartition, null! };
-        var found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
+        MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+        object[] parameters = new object[] { topicPartition, null! };
+        bool found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
         if (!found)
         {
             throw new InvalidOperationException("Partition deque was not found.");
         }
 
-        var partitionDeque = parameters[1];
-        var partitionBatch = GetInstanceField<object?>(partitionDeque!, "CurrentBatch");
+        object partitionDeque = parameters[1];
+        object? partitionBatch = GetInstanceField<object?>(partitionDeque!, "CurrentBatch");
         if (partitionBatch is not null)
         {
-            var completeMethod = partitionBatch.GetType().GetMethod("Complete");
+            MethodInfo? completeMethod = partitionBatch.GetType().GetMethod("Complete");
             if (completeMethod!.Invoke(partitionBatch, null) is ReadyBatch completedBatch)
             {
                 return completedBatch;
             }
         }
 
-        var peekFirstMethod = partitionDeque.GetType().GetMethod("PeekFirst");
+        MethodInfo? peekFirstMethod = partitionDeque.GetType().GetMethod("PeekFirst");
         if (peekFirstMethod!.Invoke(partitionDeque, null) is ReadyBatch readyBatch)
         {
             return readyBatch;
@@ -1672,15 +1672,15 @@ public class KafkaProducerFastPathTests
         RecordAccumulator accumulator,
         TopicPartition topicPartition)
     {
-        var deques = GetInstanceField<object>(accumulator, "_partitionDeques");
-        var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-        var parameters = new object[] { topicPartition, null! };
+        object deques = GetInstanceField<object>(accumulator, "_partitionDeques");
+        MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+        object[] parameters = new object[] { topicPartition, null! };
         if (!(bool)tryGetValueMethod!.Invoke(deques, parameters)!)
         {
             throw new InvalidOperationException("Partition deque was not found.");
         }
 
-        var partitionBatch = GetInstanceField<object?>(parameters[1]!, "CurrentBatch")
+        object partitionBatch = GetInstanceField<object?>(parameters[1]!, "CurrentBatch")
             ?? throw new InvalidOperationException("Current batch was not found.");
         return (int)partitionBatch.GetType().GetProperty("PartitionCount")!.GetValue(partitionBatch)!;
     }
@@ -1689,15 +1689,15 @@ public class KafkaProducerFastPathTests
         RecordAccumulator accumulator,
         TopicPartition topicPartition)
     {
-        var deques = GetInstanceField<object>(accumulator, "_partitionDeques");
-        var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-        var parameters = new object[] { topicPartition, null! };
+        object deques = GetInstanceField<object>(accumulator, "_partitionDeques");
+        MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+        object[] parameters = new object[] { topicPartition, null! };
         if (!(bool)tryGetValueMethod!.Invoke(deques, parameters)!)
         {
             return false;
         }
 
-        var partitionDeque = parameters[1]!;
+        object partitionDeque = parameters[1]!;
         if (GetInstanceField<object?>(partitionDeque, "CurrentBatch") is not null)
         {
             return true;
@@ -1710,15 +1710,15 @@ public class KafkaProducerFastPathTests
         RecordAccumulator accumulator,
         TopicPartition topicPartition)
     {
-        var deques = GetInstanceField<object>(accumulator, "_partitionDeques");
-        var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-        var parameters = new object[] { topicPartition, null! };
+        object deques = GetInstanceField<object>(accumulator, "_partitionDeques");
+        MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+        object[] parameters = new object[] { topicPartition, null! };
         if (!(bool)tryGetValueMethod!.Invoke(deques, parameters)!)
         {
             return 0;
         }
 
-        var partitionDeque = parameters[1]!;
+        object partitionDeque = parameters[1]!;
         return GetInstanceField<int>(partitionDeque, "SlowPathAppendCount");
     }
 
@@ -1731,7 +1731,7 @@ public class KafkaProducerFastPathTests
     {
         const BindingFlags instanceFieldFlags =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        var field = target.GetType().GetField(name, instanceFieldFlags);
+        FieldInfo? field = target.GetType().GetField(name, instanceFieldFlags);
         return (T)field!.GetValue(target)!;
     }
 
@@ -1739,7 +1739,7 @@ public class KafkaProducerFastPathTests
     {
         const BindingFlags instanceFieldFlags =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        var field = target.GetType().GetField(name, instanceFieldFlags);
+        FieldInfo? field = target.GetType().GetField(name, instanceFieldFlags);
         field!.SetValue(target, value);
     }
 
@@ -1755,10 +1755,10 @@ public class KafkaProducerFastPathTests
 
     private static string GetHeaderValueString(Dekaf.Protocol.Records.Record record)
     {
-        var headers = record.Headers;
+        Header[]? headers = record.Headers;
         if (headers is null || record.HeaderCount != 1 || headers[0].Key != "identity")
         {
-            var foundKey = headers is { Length: > 0 } ? headers[0].Key : "none";
+            string foundKey = headers is { Length: > 0 } ? headers[0].Key : "none";
             throw new InvalidOperationException(
                 $"Expected one identity header; found {record.HeaderCount} ({foundKey}).");
         }
@@ -1768,9 +1768,9 @@ public class KafkaProducerFastPathTests
 
     private static string GetNamedHeaderValueString(Dekaf.Protocol.Records.Record record, string key)
     {
-        var headers = record.Headers;
+        Header[]? headers = record.Headers;
         string? value = null;
-        for (var index = 0; index < record.HeaderCount; index++)
+        for (int index = 0; index < record.HeaderCount; index++)
         {
             if (headers![index].Key != key)
             {
@@ -1809,7 +1809,7 @@ public class KafkaProducerFastPathTests
             where TWriter : IBufferWriter<byte>
             , allows ref struct
         {
-            var headerName = context.Component switch
+            string headerName = context.Component switch
             {
                 SerializationComponent.Key => "__key_schema_id",
                 SerializationComponent.Value => "__value_schema_id",
@@ -1946,9 +1946,9 @@ public class KafkaProducerFastPathTests
             SerializationContext context,
             CancellationToken cancellationToken = default)
         {
-            var byteCount = Encoding.UTF8.GetByteCount(value);
-            var span = destination.GetSpan(byteCount);
-            var written = Encoding.UTF8.GetBytes(value, span);
+            int byteCount = Encoding.UTF8.GetByteCount(value);
+            Span<byte> span = destination.GetSpan(byteCount);
+            int written = Encoding.UTF8.GetBytes(value, span);
             destination.Advance(written);
             return ValueTask.CompletedTask;
         }
@@ -2021,7 +2021,7 @@ public class KafkaProducerFastPathTests
                 await _releaseSecond.Task.WaitAsync(cancellationToken);
             }
 
-            var bytes = Encoding.UTF8.GetBytes(value);
+            byte[] bytes = Encoding.UTF8.GetBytes(value);
             bytes.CopyTo(destination.GetSpan(bytes.Length));
             destination.Advance(bytes.Length);
         }
@@ -2065,7 +2065,7 @@ public class KafkaProducerFastPathTests
                 return 0;
             }
 
-            var depth = ++_depth;
+            int depth = ++_depth;
             try
             {
                 OnPartition?.Invoke(depth);

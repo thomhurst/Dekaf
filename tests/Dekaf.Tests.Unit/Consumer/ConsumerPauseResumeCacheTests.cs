@@ -68,10 +68,10 @@ public sealed class ConsumerPauseResumeCacheTests
     public async Task PauseResume_WhenCachesAreEmpty_LeavesCachesEmpty()
     {
         var partition0 = new TopicPartition("topic-a", 0);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.Assign(partition0);
 
         consumer.Pause(partition0);
@@ -90,10 +90,10 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var partition0 = new TopicPartition("topic-a", 0);
         var partition1 = new TopicPartition("topic-a", 1);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.Assign(partition0, partition1);
         var paused = (ConcurrentDictionary<TopicPartition, byte>)GetField("_paused").GetValue(consumer)!;
         var epoch = (BatchIterationEpoch)GetField("_batchIterationEpoch").GetValue(consumer)!;
@@ -144,24 +144,24 @@ public sealed class ConsumerPauseResumeCacheTests
     public async Task PausedPartition_WithPendingClear_UsesDiscardPriority()
     {
         var partition = new TopicPartition("topic-a", 0);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.Assign(partition);
         consumer.Pause(partition);
-        var stagePendingClear = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo stagePendingClear = typeof(KafkaConsumer<string, string>).GetMethod(
             "StagePendingFetchClear",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("StagePendingFetchClear method not found");
-        var canContinueWithPause = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo canContinueWithPause = typeof(KafkaConsumer<string, string>).GetMethod(
             "CanContinueBatchIterationWithPause",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("CanContinueBatchIterationWithPause method not found");
         stagePendingClear.Invoke(consumer, [partition]);
         object?[] arguments = [partition, false];
 
-        var canContinue = (bool)canContinueWithPause.Invoke(consumer, arguments)!;
+        bool canContinue = (bool)canContinueWithPause.Invoke(consumer, arguments)!;
 
         await Assert.That(canContinue).IsFalse();
         await Assert.That((bool)arguments[1]!).IsFalse();
@@ -172,18 +172,18 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var partition0 = new TopicPartition("topic-a", 0);
         var partition1 = new TopicPartition("topic-a", 1);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.Assign(partition0, partition1);
 
-        var groups = await InvokeGroupPartitionsByBrokerAsync(consumer).ConfigureAwait(false);
+        Dictionary<int, List<TopicPartition>> groups = await InvokeGroupPartitionsByBrokerAsync(consumer).ConfigureAwait(false);
         await Assert.That(groups[1].Count).IsEqualTo(2);
 
         consumer.Pause(partition0);
 
-        var pausedCache = GetCachedPartitionsByBroker(consumer);
+        Dictionary<int, List<TopicPartition>>? pausedCache = GetCachedPartitionsByBroker(consumer);
         await Assert.That(pausedCache).IsNotNull();
         await Assert.That(pausedCache![1].Count).IsEqualTo(1);
         await Assert.That(pausedCache[1].Contains(partition1)).IsTrue();
@@ -191,7 +191,7 @@ public sealed class ConsumerPauseResumeCacheTests
 
         consumer.Resume(partition0);
 
-        var resumedCache = GetCachedPartitionsByBroker(consumer);
+        Dictionary<int, List<TopicPartition>>? resumedCache = GetCachedPartitionsByBroker(consumer);
         await Assert.That(resumedCache).IsNotNull();
         await Assert.That(resumedCache![1].Count).IsEqualTo(2);
         await Assert.That(resumedCache[1].Contains(partition0)).IsTrue();
@@ -203,10 +203,10 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var partition0 = new TopicPartition("topic-a", 0);
         var partition1 = new TopicPartition("topic-a", 1);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.Assign(partition0, partition1);
 
         _ = await InvokeGroupPartitionsByBrokerAsync(consumer).ConfigureAwait(false);
@@ -224,12 +224,12 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var knownPartition = new TopicPartition("topic-a", 0);
         var missingLeaderPartition = new TopicPartition("topic-a", 99);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
-        await using var metadataManager = CreateMetadataManager(
+        await using MetadataManager metadataManager = CreateMetadataManager(
             pool,
             new PartitionMetadataSeed("topic-a", 0, 1));
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.Assign(knownPartition, missingLeaderPartition);
 
         consumer.Pause(missingLeaderPartition);
@@ -246,17 +246,17 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var partition0 = new TopicPartition("topic-a", 0);
         var partition1 = new TopicPartition("topic-a", 1);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.Assign(partition0, partition1);
 
         _ = await InvokeGroupPartitionsByBrokerAsync(consumer).ConfigureAwait(false);
 
         consumer.Pause(partition0, partition1);
 
-        var pausedCache = GetCachedPartitionsByBroker(consumer);
+        Dictionary<int, List<TopicPartition>>? pausedCache = GetCachedPartitionsByBroker(consumer);
         await Assert.That(pausedCache).IsNotNull();
         await Assert.That(pausedCache!.Count).IsEqualTo(0);
     }
@@ -267,20 +267,20 @@ public sealed class ConsumerPauseResumeCacheTests
         var partition0 = new TopicPartition("topic-a", 0);
         var partition1 = new TopicPartition("topic-a", 1);
         var partitions = new List<TopicPartition> { partition0, partition1 };
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.Assign(partition0, partition1);
 
-        var fetchTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> fetchTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
         ConsumerFetchPools.ReturnFetchRequestTopics(fetchTopics);
         await Assert.That(GetFetchRequestTemplateCacheCount(consumer)).IsEqualTo(1);
 
         consumer.Pause(partition0);
 
         await Assert.That(GetFetchRequestTemplateCacheCount(consumer)).IsEqualTo(0);
-        var pausedFetchTopics = InvokeBuildFetchRequestTopics(consumer, [partition1]);
+        List<FetchRequestTopic> pausedFetchTopics = InvokeBuildFetchRequestTopics(consumer, [partition1]);
         ConsumerFetchPools.ReturnFetchRequestTopics(pausedFetchTopics);
         await Assert.That(GetFetchRequestTemplateCacheCount(consumer)).IsEqualTo(1);
 
@@ -295,13 +295,13 @@ public sealed class ConsumerPauseResumeCacheTests
         var partition0 = new TopicPartition("topic-a", 0);
         var partition1 = new TopicPartition("topic-a", 1);
         var partitions = new List<TopicPartition> { partition0, partition1 };
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.Assign(partition0, partition1);
 
-        var fetchTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> fetchTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
         ConsumerFetchPools.ReturnFetchRequestTopics(fetchTopics);
 
         consumer.Pause(partition0, partition1);
@@ -316,24 +316,24 @@ public sealed class ConsumerPauseResumeCacheTests
         var topicB0 = new TopicPartition("topic-b", 0);
         var topicB1 = new TopicPartition("topic-b", 1);
         var partitions = new List<TopicPartition> { topicA0, topicB0, topicB1 };
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
-        await using var metadataManager = CreateMetadataManager(
+        await using MetadataManager metadataManager = CreateMetadataManager(
             pool,
             new PartitionMetadataSeed("topic-a", 0, 1),
             new PartitionMetadataSeed("topic-b", 0, 2),
             new PartitionMetadataSeed("topic-b", 1, 2));
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.Assign(topicA0, topicB0, topicB1);
 
         _ = await InvokeGroupPartitionsByBrokerAsync(consumer).ConfigureAwait(false);
-        var fetchTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> fetchTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
         ConsumerFetchPools.ReturnFetchRequestTopics(fetchTopics);
         await Assert.That(GetFetchRequestTemplateCacheCount(consumer)).IsEqualTo(1);
 
         consumer.Pause(topicB0);
 
-        var pausedBrokerCache = GetCachedPartitionsByBroker(consumer);
+        Dictionary<int, List<TopicPartition>>? pausedBrokerCache = GetCachedPartitionsByBroker(consumer);
         await Assert.That(pausedBrokerCache).IsNotNull();
         await Assert.That(pausedBrokerCache![1]).IsEquivalentTo(new[] { topicA0 });
         await Assert.That(pausedBrokerCache[2]).IsEquivalentTo(new[] { topicB1 });
@@ -341,7 +341,7 @@ public sealed class ConsumerPauseResumeCacheTests
 
         consumer.Resume(topicB0);
 
-        var resumedBrokerCache = GetCachedPartitionsByBroker(consumer);
+        Dictionary<int, List<TopicPartition>>? resumedBrokerCache = GetCachedPartitionsByBroker(consumer);
         await Assert.That(resumedBrokerCache).IsNotNull();
         await Assert.That(resumedBrokerCache![1]).IsEquivalentTo(new[] { topicA0 });
         await Assert.That(resumedBrokerCache[2]).IsEquivalentTo(new[] { topicB1, topicB0 });
@@ -353,13 +353,13 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var pausedPartition = new TopicPartition(PrefetchedTopic, 0);
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
-        await using var consumer = CreatePrefetchedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(
             CreatePendingFetch(pausedPartition, 10, 2),
             CreatePendingFetch(activePartition, 20, 1),
             CreatePendingFetch(pausedPartition, 12, 1));
 
         consumer.Pause(pausedPartition);
-        await using var records = consumer.ConsumeAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync().GetAsyncEnumerator();
 
         await Assert.That(await records.MoveNextAsync()).IsTrue();
         await Assert.That(records.Current.Topic).IsEqualTo(activePartition.Topic);
@@ -383,15 +383,15 @@ public sealed class ConsumerPauseResumeCacheTests
     public async Task PrefetchDrain_PausePublicationBetweenSamePartitionFetches_PreservesFifo()
     {
         var partition = new TopicPartition(PrefetchedTopic, 0);
-        await using var consumer = CreatePrefetchedConsumer();
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer();
         consumer.Assign(partition);
         var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)GetField("_fetchPositions").GetValue(consumer)!;
         fetchPositions[partition] = 0;
-        var enqueue = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo enqueue = typeof(KafkaConsumer<string, string>).GetMethod(
             "EnqueuePendingFetch",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("EnqueuePendingFetch method not found");
-        var prepare = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo prepare = typeof(KafkaConsumer<string, string>).GetMethod(
             "PreparePendingFetchesForDelivery",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("PreparePendingFetchesForDelivery method not found");
@@ -403,7 +403,7 @@ public sealed class ConsumerPauseResumeCacheTests
         prepare.Invoke(consumer, null);
 
         var active = (Queue<PendingFetchData>)GetField("_pendingFetches").GetValue(consumer)!;
-        var ordered = active.ToArray();
+        PendingFetchData[] ordered = active.ToArray();
         await Assert.That(ordered).Count().IsEqualTo(2);
         await Assert.That(ordered[0].GetBatches()[0].BaseOffset).IsEqualTo(10L);
         await Assert.That(ordered[1].GetBatches()[0].BaseOffset).IsEqualTo(20L);
@@ -413,22 +413,22 @@ public sealed class ConsumerPauseResumeCacheTests
     public async Task BatchIteration_UnassignedPartitionWithStalePause_IsStoppedNotPaused()
     {
         var partition = new TopicPartition(PrefetchedTopic, 0);
-        await using var consumer = CreatePrefetchedConsumer(CreatePendingFetch(partition, 10, 1));
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(CreatePendingFetch(partition, 10, 1));
         consumer.Pause(partition);
         var assignment = (HashSet<TopicPartition>)GetField("_assignment").GetValue(consumer)!;
         assignment.Remove(partition);
-        var publishAssignment = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo publishAssignment = typeof(KafkaConsumer<string, string>).GetMethod(
             "PublishAssignmentSnapshot",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("PublishAssignmentSnapshot method not found");
         publishAssignment.Invoke(consumer, null);
-        var canContinue = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo canContinue = typeof(KafkaConsumer<string, string>).GetMethod(
             "CanContinueBatchIterationWithPause",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("CanContinueBatchIterationWithPause method not found");
         object?[] arguments = [partition, false];
 
-        var result = (bool)canContinue.Invoke(consumer, arguments)!;
+        bool result = (bool)canContinue.Invoke(consumer, arguments)!;
 
         await Assert.That(result).IsFalse();
         await Assert.That((bool)arguments[1]!).IsFalse();
@@ -441,13 +441,13 @@ public sealed class ConsumerPauseResumeCacheTests
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
         KafkaConsumer<string, string>? consumer = null;
         var deserializer = new CallbackOnceDeserializer(() => consumer!.Pause(pausedPartition));
-        var createdConsumer = CreatePrefetchedConsumer(
+        KafkaConsumer<string, string> createdConsumer = CreatePrefetchedConsumer(
             deserializer,
             CreatePendingFetch(pausedPartition, 10, 1),
             CreatePendingFetch(activePartition, 20, 1));
         consumer = createdConsumer;
-        await using var ownedConsumer = createdConsumer;
-        await using var records = createdConsumer.ConsumeAsync().GetAsyncEnumerator();
+        await using KafkaConsumer<string, string> ownedConsumer = createdConsumer;
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = createdConsumer.ConsumeAsync().GetAsyncEnumerator();
 
         await Assert.That(await records.MoveNextAsync()).IsTrue();
         await Assert.That(records.Current.Partition).IsEqualTo(activePartition.Partition);
@@ -479,13 +479,13 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var pausedPartition = new TopicPartition(PrefetchedTopic, 0);
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
-        await using var consumer = CreatePrefetchedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(
             CreatePendingFetch(pausedPartition, 10, 1),
             CreatePendingFetch(activePartition, 20, 1));
 
         consumer.Pause(pausedPartition);
 
-        var active = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
+        ConsumeResult<string, string>? active = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
         await Assert.That(active).IsNotNull();
         await Assert.That(active!.Value.Topic).IsEqualTo(activePartition.Topic);
         await Assert.That(active.Value.Partition).IsEqualTo(activePartition.Partition);
@@ -493,7 +493,7 @@ public sealed class ConsumerPauseResumeCacheTests
 
         consumer.Resume(pausedPartition);
 
-        var resumed = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
+        ConsumeResult<string, string>? resumed = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
         await Assert.That(resumed).IsNotNull();
         await Assert.That(resumed!.Value.Topic).IsEqualTo(pausedPartition.Topic);
         await Assert.That(resumed.Value.Partition).IsEqualTo(pausedPartition.Partition);
@@ -509,11 +509,11 @@ public sealed class ConsumerPauseResumeCacheTests
         bool internalCancellation)
     {
         var partition = new TopicPartition(PrefetchedTopic, 0);
-        await using var consumer = CreatePrefetchedConsumer(CreatePendingFetch(partition, 10, 1));
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(CreatePendingFetch(partition, 10, 1));
         consumer.Pause(partition);
-        var version = (int)GetField("_pausedSnapshotVersion").GetValue(consumer)!;
-        var pausedDirectFetchCancellationSource = GetField("_pausedDirectFetchCancellationSource");
-        var delay = typeof(KafkaConsumer<string, string>)
+        int version = (int)GetField("_pausedSnapshotVersion").GetValue(consumer)!;
+        FieldInfo pausedDirectFetchCancellationSource = GetField("_pausedDirectFetchCancellationSource");
+        Func<int, CancellationTokenSource, CancellationToken, ValueTask> delay = typeof(KafkaConsumer<string, string>)
             .GetMethod("DelayPausedDirectFetchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Func<int, CancellationTokenSource, CancellationToken, ValueTask>>(consumer);
         var exceptionCount = new StrongBox<int>();
@@ -538,7 +538,7 @@ public sealed class ConsumerPauseResumeCacheTests
                 using var consumeSource = new CancellationTokenSource();
                 using var callerSource = new CancellationTokenSource();
                 var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-                var wait = delay(version, consumeSource, callerSource.Token);
+                ValueTask wait = delay(version, consumeSource, callerSource.Token);
                 if (wait.IsCompleted)
                 {
                     await wait;
@@ -603,12 +603,12 @@ public sealed class ConsumerPauseResumeCacheTests
     public async Task ConsumeOneAsync_ResumeDuringDirectPausedDelay_WakesRetainedRecord()
     {
         var partition = new TopicPartition(PrefetchedTopic, 0);
-        await using var consumer = CreatePrefetchedConsumer(CreatePendingFetch(partition, 10, 1));
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(CreatePendingFetch(partition, 10, 1));
         consumer.Pause(partition);
 
         using var cancellationSource = new CancellationTokenSource();
-        var consume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellationSource.Token).AsTask();
-        var pausedDirectFetchCancellationSource = GetField("_pausedDirectFetchCancellationSource");
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellationSource.Token).AsTask();
+        FieldInfo pausedDirectFetchCancellationSource = GetField("_pausedDirectFetchCancellationSource");
         try
         {
             await TestWait.UntilAsync(
@@ -617,7 +617,7 @@ public sealed class ConsumerPauseResumeCacheTests
 
             consumer.Resume(partition);
 
-            var resumed = await consume;
+            ConsumeResult<string, string>? resumed = await consume;
             await Assert.That(resumed).IsNotNull();
             await Assert.That(resumed!.Value.Topic).IsEqualTo(partition.Topic);
             await Assert.That(resumed.Value.Partition).IsEqualTo(partition.Partition);
@@ -639,21 +639,21 @@ public sealed class ConsumerPauseResumeCacheTests
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
         KafkaConsumer<string, string>? consumer = null;
         var deserializer = new CallbackOnceDeserializer(() => consumer!.Pause(pausedPartition));
-        var createdConsumer = CreatePrefetchedConsumer(
+        KafkaConsumer<string, string> createdConsumer = CreatePrefetchedConsumer(
             deserializer,
             CreatePendingFetch(pausedPartition, 10, 1),
             CreatePendingFetch(activePartition, 20, 1));
         consumer = createdConsumer;
-        await using var ownedConsumer = createdConsumer;
+        await using KafkaConsumer<string, string> ownedConsumer = createdConsumer;
 
-        var active = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
+        ConsumeResult<string, string>? active = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
         await Assert.That(active).IsNotNull();
         await Assert.That(active!.Value.Topic).IsEqualTo(activePartition.Topic);
         await Assert.That(active.Value.Partition).IsEqualTo(activePartition.Partition);
 
         createdConsumer.Resume(pausedPartition);
 
-        var resumed = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
+        ConsumeResult<string, string>? resumed = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
         await Assert.That(resumed).IsNotNull();
         await Assert.That(resumed!.Value.Topic).IsEqualTo(pausedPartition.Topic);
         await Assert.That(resumed.Value.Partition).IsEqualTo(pausedPartition.Partition);
@@ -667,14 +667,14 @@ public sealed class ConsumerPauseResumeCacheTests
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
         KafkaConsumer<string, string>? consumer = null;
         var deserializer = new CallbackOnceDeserializer(() => consumer!.Pause(pausedPartition));
-        var createdConsumer = CreatePrefetchedConsumer(
+        KafkaConsumer<string, string> createdConsumer = CreatePrefetchedConsumer(
             deserializer,
             CreatePendingFetch(pausedPartition, 10, 1),
             CreatePendingFetch(activePartition, 20, 1));
         consumer = createdConsumer;
-        await using var ownedConsumer = createdConsumer;
+        await using KafkaConsumer<string, string> ownedConsumer = createdConsumer;
 
-        var consumed = TryConsumeOneFromPendingFetches(createdConsumer, out var result);
+        bool consumed = TryConsumeOneFromPendingFetches(createdConsumer, out ConsumeResult<string, string> result);
 
         await Assert.That(consumed).IsTrue();
         await Assert.That(result.Partition).IsEqualTo(activePartition.Partition);
@@ -689,25 +689,25 @@ public sealed class ConsumerPauseResumeCacheTests
         var secondActivePartition = new TopicPartition(PrefetchedTopic, 2);
         KafkaConsumer<string, string>? consumer = null;
         var deserializer = new CallbackOnceDeserializer(() => consumer!.Pause(pausedPartition));
-        var createdConsumer = CreatePrefetchedConsumer(
+        KafkaConsumer<string, string> createdConsumer = CreatePrefetchedConsumer(
             deserializer,
             CreatePendingFetch(firstActivePartition, 10, 1),
             CreatePendingFetch(pausedPartition, 20, 1),
             CreatePendingFetch(secondActivePartition, 30, 1));
         consumer = createdConsumer;
-        await using var ownedConsumer = createdConsumer;
+        await using KafkaConsumer<string, string> ownedConsumer = createdConsumer;
 
-        var first = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
+        ConsumeResult<string, string>? first = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Partition).IsEqualTo(firstActivePartition.Partition);
 
-        var second = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
+        ConsumeResult<string, string>? second = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
         await Assert.That(second).IsNotNull();
         await Assert.That(second!.Value.Partition).IsEqualTo(secondActivePartition.Partition);
 
         createdConsumer.Resume(pausedPartition);
 
-        var resumed = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
+        ConsumeResult<string, string>? resumed = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
         await Assert.That(resumed).IsNotNull();
         await Assert.That(resumed!.Value.Partition).IsEqualTo(pausedPartition.Partition);
         await Assert.That(resumed.Value.Offset).IsEqualTo(20);
@@ -720,21 +720,21 @@ public sealed class ConsumerPauseResumeCacheTests
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
         KafkaConsumer<string, string>? consumer = null;
         var deserializer = new AsyncCallbackOnceDeserializer(() => consumer!.Pause(pausedPartition));
-        var createdConsumer = CreatePrefetchedConsumer(
+        KafkaConsumer<string, string> createdConsumer = CreatePrefetchedConsumer(
             deserializer,
             CreatePendingFetch(pausedPartition, 10, 1),
             CreatePendingFetch(activePartition, 20, 1));
         consumer = createdConsumer;
-        await using var ownedConsumer = createdConsumer;
+        await using KafkaConsumer<string, string> ownedConsumer = createdConsumer;
 
-        var active = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
+        ConsumeResult<string, string>? active = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
         await Assert.That(active).IsNotNull();
         await Assert.That(active!.Value.Topic).IsEqualTo(activePartition.Topic);
         await Assert.That(active.Value.Partition).IsEqualTo(activePartition.Partition);
 
         createdConsumer.Resume(pausedPartition);
 
-        var resumed = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
+        ConsumeResult<string, string>? resumed = await createdConsumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan);
         await Assert.That(resumed).IsNotNull();
         await Assert.That(resumed!.Value.Topic).IsEqualTo(pausedPartition.Topic);
         await Assert.That(resumed.Value.Partition).IsEqualTo(pausedPartition.Partition);
@@ -748,14 +748,14 @@ public sealed class ConsumerPauseResumeCacheTests
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
         KafkaConsumer<string, string>? consumer = null;
         var deserializer = new AsyncCallbackOnceDeserializer(() => consumer!.Pause(pausedPartition));
-        var createdConsumer = CreatePrefetchedConsumer(
+        KafkaConsumer<string, string> createdConsumer = CreatePrefetchedConsumer(
             deserializer,
             CreatePendingFetch(pausedPartition, 10, 1),
             CreatePendingFetch(activePartition, 20, 1));
         consumer = createdConsumer;
-        await using var ownedConsumer = createdConsumer;
+        await using KafkaConsumer<string, string> ownedConsumer = createdConsumer;
 
-        var result = await ConsumeOneFromPendingFetchesAsync(createdConsumer);
+        ConsumeResult<string, string>? result = await ConsumeOneFromPendingFetchesAsync(createdConsumer);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Partition).IsEqualTo(activePartition.Partition);
@@ -777,7 +777,7 @@ public sealed class ConsumerPauseResumeCacheTests
                 waitEntered.TrySetResult();
                 releaseWait.Wait(cancellationToken);
             });
-        var retained = CreatePendingFetch(partition, 10, 1);
+        PendingFetchData retained = CreatePendingFetch(partition, 10, 1);
         var consumer = new KafkaConsumer<string, string>(
             new ConsumerOptions
             {
@@ -795,16 +795,16 @@ public sealed class ConsumerPauseResumeCacheTests
         GetField("_pendingFetchDepth").SetValue(consumer, 1);
         consumer.Pause(partition);
         GetField("_prefetchTask").SetValue(consumer, Task.CompletedTask);
-        var prefetchBufferField = GetField("_prefetchBuffer");
+        FieldInfo prefetchBufferField = GetField("_prefetchBuffer");
         var originalPrefetchBuffer = (MpscFetchBuffer)prefetchBufferField.GetValue(consumer)!;
         prefetchBufferField.SetValue(consumer, prefetchBuffer);
         originalPrefetchBuffer.Dispose();
 
         using var consumeCancellation = new CancellationTokenSource();
-        await using var ownedConsumer = consumer;
+        await using KafkaConsumer<string, string> ownedConsumer = consumer;
         IAsyncEnumerator<ConsumeResult<string, string>>? records = null;
         Task<bool>? moveNext = null;
-        var testCompleted = false;
+        bool testCompleted = false;
 
         try
         {
@@ -834,19 +834,19 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var pausedPartition = new TopicPartition(PrefetchedTopic, 0);
         var revokedPartition = new TopicPartition(PrefetchedTopic, 1);
-        await using var consumer = CreatePrefetchedConsumer();
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer();
         consumer.Assign(pausedPartition, revokedPartition);
         consumer.Pause(pausedPartition);
         var prefetchBuffer = (MpscFetchBuffer)GetField("_prefetchBuffer").GetValue(consumer)!;
-        var retained = CreatePendingFetch(pausedPartition, 10, 1);
-        var revoked = CreatePendingFetch(revokedPartition, 20, 1);
+        PendingFetchData retained = CreatePendingFetch(pausedPartition, 10, 1);
+        PendingFetchData revoked = CreatePendingFetch(revokedPartition, 20, 1);
         await Assert.That(prefetchBuffer.TryWrite(retained)).IsTrue();
         await Assert.That(prefetchBuffer.TryWrite(revoked)).IsTrue();
         GetField("_prefetchedBytes").SetValue(
             consumer,
             KafkaConsumer<string, string>.EstimatePendingFetchBytes(retained)
             + KafkaConsumer<string, string>.EstimatePendingFetchBytes(revoked));
-        var drain = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo drain = typeof(KafkaConsumer<string, string>).GetMethod(
             "DrainPrefetchBufferForPartitions",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("DrainPrefetchBufferForPartitions method not found");
@@ -891,23 +891,23 @@ public sealed class ConsumerPauseResumeCacheTests
         var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)GetField("_fetchPositions").GetValue(consumer)!;
         fetchPositions[revokedPartition] = 0;
         fetchPositions[activePartition] = 0;
-        var prefetchBufferField = GetField("_prefetchBuffer");
+        FieldInfo prefetchBufferField = GetField("_prefetchBuffer");
         var originalPrefetchBuffer = (MpscFetchBuffer)prefetchBufferField.GetValue(consumer)!;
         prefetchBufferField.SetValue(consumer, prefetchBuffer);
         originalPrefetchBuffer.Dispose();
 
         using var consumeCancellation = new CancellationTokenSource();
-        await using var ownedConsumer = consumer;
+        await using KafkaConsumer<string, string> ownedConsumer = consumer;
         IAsyncEnumerator<ConsumeResult<string, string>>? records = null;
         Task<bool>? moveNext = null;
-        var testCompleted = false;
+        bool testCompleted = false;
 
         try
         {
             records = consumer.ConsumeAsync(consumeCancellation.Token)
                 .GetAsyncEnumerator(CancellationToken.None);
             moveNext = StartDedicatedMoveNext(records);
-            var stagePendingClear = typeof(KafkaConsumer<string, string>).GetMethod(
+            MethodInfo stagePendingClear = typeof(KafkaConsumer<string, string>).GetMethod(
                 "StagePendingFetchClear",
                 BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("StagePendingFetchClear method not found");
@@ -937,13 +937,13 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var pausedPartition = new TopicPartition(PrefetchedTopic, 0);
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
-        await using var consumer = CreatePrefetchedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(
             CreatePendingFetch(pausedPartition, 10, 2),
             CreatePendingFetch(activePartition, 20, 1),
             CreatePendingFetch(pausedPartition, 12, 1));
 
         consumer.Pause(pausedPartition);
-        await using var batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.TopicPartition).IsEqualTo(activePartition);
@@ -953,7 +953,7 @@ public sealed class ConsumerPauseResumeCacheTests
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.TopicPartition).IsEqualTo(pausedPartition);
-        var resumedOffsets = batches.Current.Select(static record => record.Offset).ToArray();
+        long[] resumedOffsets = batches.Current.Select(static record => record.Offset).ToArray();
         await Assert.That(resumedOffsets.Length).IsEqualTo(2);
         await Assert.That(resumedOffsets[0]).IsEqualTo(10);
         await Assert.That(resumedOffsets[1]).IsEqualTo(11);
@@ -968,16 +968,16 @@ public sealed class ConsumerPauseResumeCacheTests
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
         KafkaConsumer<string, string>? consumer = null;
         var deserializer = new CallbackOnceDeserializer(() => consumer!.Pause(pausedPartition));
-        var createdConsumer = CreatePrefetchedConsumer(
+        KafkaConsumer<string, string> createdConsumer = CreatePrefetchedConsumer(
             deserializer,
             CreatePendingFetch(pausedPartition, 10, 1),
             CreatePendingFetch(activePartition, 20, 1));
         consumer = createdConsumer;
-        await using var ownedConsumer = createdConsumer;
-        await using var batches = createdConsumer.ConsumeBatchAsync().GetAsyncEnumerator();
+        await using KafkaConsumer<string, string> ownedConsumer = createdConsumer;
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = createdConsumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        var interrupted = batches.Current.GetEnumerator();
+        ConsumeBatch<string, string>.Enumerator interrupted = batches.Current.GetEnumerator();
         await Assert.That(interrupted.MoveNext()).IsFalse();
         createdConsumer.Resume(pausedPartition);
         await Assert.That(interrupted.MoveNext()).IsFalse();
@@ -995,13 +995,13 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var pausedPartition = new TopicPartition(PrefetchedTopic, 0);
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
-        await using var consumer = CreatePrefetchedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(
             CreatePendingFetch(pausedPartition, 10, 1),
             CreatePendingFetch(activePartition, 20, 1));
-        await using var batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        using (var records = batches.Current.GetEnumerator())
+        using (ConsumeBatch<string, string>.Enumerator records = batches.Current.GetEnumerator())
         {
             await Assert.That(records.MoveNext()).IsTrue();
             consumer.Pause(pausedPartition);
@@ -1020,13 +1020,13 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var pausedPartition = new TopicPartition(PrefetchedTopic, 0);
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
-        await using var consumer = CreatePrefetchedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(
             CreatePendingFetch(pausedPartition, 10, 1),
             CreatePendingFetch(activePartition, 20, 1));
-        await using var batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        using (var records = batches.Current.GetEnumerator())
+        using (ConsumeBatch<string, string>.Enumerator records = batches.Current.GetEnumerator())
         {
             await Assert.That(records.MoveNext()).IsTrue();
             consumer.Pause(pausedPartition);
@@ -1045,11 +1045,11 @@ public sealed class ConsumerPauseResumeCacheTests
     public async Task ConsumeBatchAsync_SeekAfterPausedFinalRecord_DoesNotProbeDisposedFetch()
     {
         var partition = new TopicPartition(PrefetchedTopic, 0);
-        await using var consumer = CreatePrefetchedConsumer(CreatePendingFetch(partition, 10, 1));
-        var batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(CreatePendingFetch(partition, 10, 1));
+        IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        using (var records = batches.Current.GetEnumerator())
+        using (ConsumeBatch<string, string>.Enumerator records = batches.Current.GetEnumerator())
         {
             await Assert.That(records.MoveNext()).IsTrue();
             consumer.Pause(partition);
@@ -1065,13 +1065,13 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var pausedPartition = new TopicPartition(PrefetchedTopic, 0);
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
-        await using var consumer = CreatePrefetchedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(
             CreatePendingFetch(pausedPartition, 10, 2),
             CreatePendingFetch(activePartition, 20, 1),
             CreatePendingFetch(pausedPartition, 12, 1));
 
         consumer.Pause(pausedPartition);
-        await using var batches = consumer.ConsumeRawBatchAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeRawBatch> batches = consumer.ConsumeRawBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.TopicPartition).IsEqualTo(activePartition);
@@ -1081,7 +1081,7 @@ public sealed class ConsumerPauseResumeCacheTests
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.TopicPartition).IsEqualTo(pausedPartition);
-        var resumedOffsets = batches.Current.Select(static record => record.Offset).ToArray();
+        long[] resumedOffsets = batches.Current.Select(static record => record.Offset).ToArray();
         await Assert.That(resumedOffsets.Length).IsEqualTo(2);
         await Assert.That(resumedOffsets[0]).IsEqualTo(10);
         await Assert.That(resumedOffsets[1]).IsEqualTo(11);
@@ -1094,13 +1094,13 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var pausedPartition = new TopicPartition(PrefetchedTopic, 0);
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
-        await using var consumer = CreatePrefetchedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(
             CreatePendingFetch(pausedPartition, 10, 1),
             CreatePendingFetch(activePartition, 20, 1));
-        await using var batches = consumer.ConsumeRawBatchAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeRawBatch> batches = consumer.ConsumeRawBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        using (var records = batches.Current.GetEnumerator())
+        using (ConsumeRawBatch.Enumerator records = batches.Current.GetEnumerator())
         {
             await Assert.That(records.MoveNext()).IsTrue();
             consumer.Pause(pausedPartition);
@@ -1119,13 +1119,13 @@ public sealed class ConsumerPauseResumeCacheTests
     {
         var pausedPartition = new TopicPartition(PrefetchedTopic, 0);
         var activePartition = new TopicPartition(PrefetchedTopic, 1);
-        await using var consumer = CreatePrefetchedConsumer(
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(
             CreatePendingFetch(pausedPartition, 10, 1),
             CreatePendingFetch(activePartition, 20, 1));
-        await using var batches = consumer.ConsumeRawBatchAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeRawBatch> batches = consumer.ConsumeRawBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        using (var records = batches.Current.GetEnumerator())
+        using (ConsumeRawBatch.Enumerator records = batches.Current.GetEnumerator())
         {
             await Assert.That(records.MoveNext()).IsTrue();
             consumer.Pause(pausedPartition);
@@ -1144,11 +1144,11 @@ public sealed class ConsumerPauseResumeCacheTests
     public async Task ConsumeRawBatchAsync_SeekAfterPausedFinalRecord_DoesNotProbeDisposedFetch()
     {
         var partition = new TopicPartition(PrefetchedTopic, 0);
-        await using var consumer = CreatePrefetchedConsumer(CreatePendingFetch(partition, 10, 1));
-        var batches = consumer.ConsumeRawBatchAsync().GetAsyncEnumerator();
+        await using KafkaConsumer<string, string> consumer = CreatePrefetchedConsumer(CreatePendingFetch(partition, 10, 1));
+        IAsyncEnumerator<ConsumeRawBatch> batches = consumer.ConsumeRawBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        using (var records = batches.Current.GetEnumerator())
+        using (ConsumeRawBatch.Enumerator records = batches.Current.GetEnumerator())
         {
             await Assert.That(records.MoveNext()).IsTrue();
             consumer.Pause(partition);
@@ -1209,7 +1209,7 @@ public sealed class ConsumerPauseResumeCacheTests
             Serializers.String,
             valueDeserializer,
             asyncValueDeserializer: asyncValueDeserializer);
-        var partitions = fetches
+        TopicPartition[] partitions = fetches
             .Select(static fetch => fetch.TopicPartition)
             .Distinct()
             .ToArray();
@@ -1219,12 +1219,12 @@ public sealed class ConsumerPauseResumeCacheTests
         var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)GetField("_fetchPositions").GetValue(consumer)!;
         var pendingFetches = (Queue<PendingFetchData>)GetField("_pendingFetches").GetValue(consumer)!;
 
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             fetchPositions[partition] = 0;
         }
 
-        foreach (var fetch in fetches)
+        foreach (PendingFetchData fetch in fetches)
         {
             pendingFetches.Enqueue(fetch);
         }
@@ -1240,7 +1240,7 @@ public sealed class ConsumerPauseResumeCacheTests
         int recordCount)
     {
         var records = new Record[recordCount];
-        for (var i = 0; i < records.Length; i++)
+        for (int i = 0; i < records.Length; i++)
         {
             records[i] = new Record
             {
@@ -1319,12 +1319,12 @@ public sealed class ConsumerPauseResumeCacheTests
         KafkaConsumer<string, string> consumer,
         out ConsumeResult<string, string> result)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "TryConsumeOneFromPendingFetches",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("TryConsumeOneFromPendingFetches method not found");
         object?[] arguments = [null];
-        var consumed = (bool)method.Invoke(consumer, arguments)!;
+        bool consumed = (bool)method.Invoke(consumer, arguments)!;
         result = arguments[0] is ConsumeResult<string, string> consumeResult
             ? consumeResult
             : default;
@@ -1334,7 +1334,7 @@ public sealed class ConsumerPauseResumeCacheTests
     private static ValueTask<ConsumeResult<string, string>?> ConsumeOneFromPendingFetchesAsync(
         KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "ConsumeOneFromPendingFetchesAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("ConsumeOneFromPendingFetchesAsync method not found");
@@ -1401,17 +1401,17 @@ public sealed class ConsumerPauseResumeCacheTests
         TopicPartition partition,
         int replicaId)
     {
-        var replicas = PreferredReadReplicasField.GetValue(consumer)
+        object replicas = PreferredReadReplicasField.GetValue(consumer)
             ?? throw new InvalidOperationException("_preferredReadReplicas was null");
-        var stateType = replicas.GetType().GetGenericArguments()[1];
-        var state = Activator.CreateInstance(
+        Type stateType = replicas.GetType().GetGenericArguments()[1];
+        object? state = Activator.CreateInstance(
             stateType,
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             binder: null,
             args: [replicaId, DateTimeOffset.UtcNow, long.MaxValue],
             culture: null);
 
-        var tryAdd = replicas.GetType().GetMethod("TryAdd")
+        MethodInfo tryAdd = replicas.GetType().GetMethod("TryAdd")
             ?? throw new InvalidOperationException("TryAdd method not found");
         tryAdd.Invoke(replicas, [partition, state]);
     }
@@ -1419,7 +1419,7 @@ public sealed class ConsumerPauseResumeCacheTests
     private static async ValueTask<Dictionary<int, List<TopicPartition>>> InvokeGroupPartitionsByBrokerAsync(
         KafkaConsumer<string, string> consumer)
     {
-        var result = GroupPartitionsByBrokerMethod.Invoke(consumer, [CancellationToken.None]);
+        object? result = GroupPartitionsByBrokerMethod.Invoke(consumer, [CancellationToken.None]);
         if (result is not ValueTask<Dictionary<int, List<TopicPartition>>> valueTask)
         {
             throw new InvalidOperationException("GroupPartitionsByBrokerAsync returned unexpected type");
@@ -1440,13 +1440,13 @@ public sealed class ConsumerPauseResumeCacheTests
     private static Dictionary<int, List<TopicPartition>>? GetCachedPartitionsByBroker(
         KafkaConsumer<string, string> consumer)
     {
-        var entry = CachedPartitionsByBrokerField.GetValue(consumer);
+        object? entry = CachedPartitionsByBrokerField.GetValue(consumer);
         if (entry is null)
         {
             return null;
         }
 
-        var property = entry.GetType().GetProperty("PartitionsByBroker")
+        PropertyInfo property = entry.GetType().GetProperty("PartitionsByBroker")
             ?? throw new InvalidOperationException("PartitionsByBroker property not found");
         return (Dictionary<int, List<TopicPartition>>)property.GetValue(entry)!;
     }

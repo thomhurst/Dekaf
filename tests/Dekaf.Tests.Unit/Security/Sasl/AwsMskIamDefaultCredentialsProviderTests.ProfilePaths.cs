@@ -18,10 +18,10 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             overrideCredentials ? environment.WriteFile(ProfileFile("override-credentials")) : null);
         Environment.SetEnvironmentVariable("AWS_CONFIG_FILE",
             overrideConfig ? environment.WriteFile(ConfigProfileFile("override-config")) : null);
-        using var http = CreateProfileHttpClient();
+        using HttpClient http = CreateProfileHttpClient();
         var provider = new AwsMskIamDefaultCredentialsProvider(http, userProfileDirectory: home.DirectoryPath);
 
-        var credentials = await provider.GetCredentialsAsync();
+        AwsCredentials credentials = await provider.GetCredentialsAsync();
 
         await AssertProfileCredentialsAsync(credentials, overrideCredentials ? "override-credentials" : "credentials");
     }
@@ -39,7 +39,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         Environment.SetEnvironmentVariable(credentialsFile ? "AWS_SHARED_CREDENTIALS_FILE" : "AWS_CONFIG_FILE", missingOverride
             ? Path.Combine(home.DirectoryPath, "missing-override")
             : environment.WriteFile(ProfileFile("other").Replace("[msk]", "[other]")));
-        using var http = CreateProfileHttpClient();
+        using HttpClient http = CreateProfileHttpClient();
         var provider = new AwsMskIamDefaultCredentialsProvider(http, userProfileDirectory: home.DirectoryPath);
 
         await Assert.That(async () => await provider.GetCredentialsAsync()).Throws<InvalidOperationException>();
@@ -62,10 +62,10 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
                 Path.Combine(home.DirectoryPath, "missing-override"));
         }
 
-        using var http = CreateProfileHttpClient();
+        using HttpClient http = CreateProfileHttpClient();
         var provider = new AwsMskIamDefaultCredentialsProvider(http, userProfileDirectory: home.DirectoryPath);
 
-        var credentials = await provider.GetCredentialsAsync();
+        AwsCredentials credentials = await provider.GetCredentialsAsync();
 
         await AssertProfileCredentialsAsync(credentials, overrideCredentials ? "config" : "credentials");
     }
@@ -86,10 +86,10 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         Environment.SetEnvironmentVariable("AWS_CONFIG_FILE", overrideConfig
             ? environment.WriteFile(ConfigProfileFile("override-config"))
             : null);
-        using var http = CreateProfileHttpClient();
+        using HttpClient http = CreateProfileHttpClient();
         var provider = new AwsMskIamDefaultCredentialsProvider(http, userProfileDirectory: home.DirectoryPath);
 
-        var credentials = await provider.GetCredentialsAsync();
+        AwsCredentials credentials = await provider.GetCredentialsAsync();
 
         await AssertProfileCredentialsAsync(credentials, overrideConfig ? "override-config" : "config");
     }
@@ -121,7 +121,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
 
         public ProfileHome()
         {
-            var awsDirectory = Directory.CreateDirectory(Path.Combine(DirectoryPath, ".aws")).FullName;
+            string awsDirectory = Directory.CreateDirectory(Path.Combine(DirectoryPath, ".aws")).FullName;
             File.WriteAllText(Path.Combine(awsDirectory, "credentials"), ProfileFile("credentials"));
             File.WriteAllText(Path.Combine(awsDirectory, "config"), ConfigProfileFile("config"));
         }

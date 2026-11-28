@@ -32,7 +32,7 @@ public sealed class SchemaRegistryAssociationTests
               ]
             }
             """);
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
         var request = new AssociationCreateOrUpdateRequest
         {
             ResourceName = "orders/eu",
@@ -66,23 +66,23 @@ public sealed class SchemaRegistryAssociationTests
             ]
         };
 
-        var result = await client.CreateAssociationAsync(request);
+        AssociationResponse result = await client.CreateAssociationAsync(request);
 
         await Assert.That(handler.Method).IsEqualTo(HttpMethod.Post);
         await Assert.That(handler.RequestUri!.AbsolutePath).IsEqualTo("/associations");
         using var body = JsonDocument.Parse(handler.RequestBody!);
-        var root = body.RootElement;
+        JsonElement root = body.RootElement;
         await Assert.That(root.GetProperty("resourceName").GetString()).IsEqualTo("orders/eu");
         await Assert.That(root.GetProperty("resourceNamespace").GetString()).IsEqualTo("lkc-123");
         await Assert.That(root.GetProperty("resourceId").GetString()).IsEqualTo("lkc-123:orders/eu");
         await Assert.That(root.GetProperty("resourceType").GetString()).IsEqualTo("topic");
-        var association = root.GetProperty("associations")[0];
+        JsonElement association = root.GetProperty("associations")[0];
         await Assert.That(association.GetProperty("subject").GetString()).IsEqualTo("orders-value");
         await Assert.That(association.GetProperty("associationType").GetString()).IsEqualTo("value");
         await Assert.That(association.GetProperty("lifecycle").GetString()).IsEqualTo("STRONG");
         await Assert.That(association.GetProperty("frozen").GetBoolean()).IsTrue();
         await Assert.That(association.GetProperty("normalize").GetBoolean()).IsTrue();
-        var schema = association.GetProperty("schema");
+        JsonElement schema = association.GetProperty("schema");
         await Assert.That(schema.GetProperty("schema").GetString()).IsEqualTo("{\"type\":\"object\"}");
         await Assert.That(schema.GetProperty("schemaType").GetString()).IsEqualTo("JSON");
         await Assert.That(schema.GetProperty("references")[0].GetProperty("subject").GetString())
@@ -114,7 +114,7 @@ public sealed class SchemaRegistryAssociationTests
                 NormalizeSchemas = true
             },
             handler);
-        var request = CreateAssociationRequest(associations: [
+        AssociationCreateOrUpdateRequest request = CreateAssociationRequest(associations: [
             new AssociationCreateOrUpdateInfo
             {
                 Subject = "orders-value",
@@ -170,9 +170,9 @@ public sealed class SchemaRegistryAssociationTests
               }
             ]
             """);
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var result = await client.GetAssociationsByResourceNameAsync(
+        IReadOnlyList<Association> result = await client.GetAssociationsByResourceNameAsync(
             "orders/eu",
             "lkc 123",
             resourceType: "topic/name",
@@ -195,9 +195,9 @@ public sealed class SchemaRegistryAssociationTests
     public async Task GetAssociationsByResourceNameAsync_Defaults_OmitOptionalQuery()
     {
         var handler = new AssociationHandler(HttpStatusCode.OK, "[]");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var result = await client.GetAssociationsByResourceNameAsync("orders", "-");
+        IReadOnlyList<Association> result = await client.GetAssociationsByResourceNameAsync("orders", "-");
 
         await Assert.That(result).IsEmpty();
         await Assert.That(handler.RequestUri!.PathAndQuery)
@@ -208,7 +208,7 @@ public sealed class SchemaRegistryAssociationTests
     public async Task DeleteAssociationsAsync_SendsFiltersAndAcceptsNoContent()
     {
         var handler = new AssociationHandler(HttpStatusCode.NoContent, null);
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
         await client.DeleteAssociationsAsync(
             "lkc-123:orders/eu",
@@ -227,7 +227,7 @@ public sealed class SchemaRegistryAssociationTests
     public async Task DeleteAssociationsAsync_Defaults_IncludeFalseCascade()
     {
         var handler = new AssociationHandler(HttpStatusCode.NoContent, null);
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
         await client.DeleteAssociationsAsync("resource-1");
 
@@ -238,7 +238,7 @@ public sealed class SchemaRegistryAssociationTests
     [Test]
     public async Task AssociationOperations_ValidateArguments()
     {
-        using var client = CreateClient(new AssociationHandler(HttpStatusCode.OK, "[]"));
+        using SchemaRegistryClient client = CreateClient(new AssociationHandler(HttpStatusCode.OK, "[]"));
 
         await Assert.That(async () => _ = await client.GetAssociationsByResourceNameAsync("", "-"))
             .Throws<ArgumentException>();
@@ -258,7 +258,7 @@ public sealed class SchemaRegistryAssociationTests
     public async Task GetAssociationsByResourceNameAsync_PropagatesCancellation()
     {
         var handler = new AssociationHandler(HttpStatusCode.OK, "[]");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
@@ -276,9 +276,9 @@ public sealed class SchemaRegistryAssociationTests
         var handler = new AssociationHandler(HttpStatusCode.NotFound, """
             { "error_code": 40401, "message": "association not found" }
             """);
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var exception = await Assert.That(async () => _ = await client.GetAssociationsByResourceNameAsync("orders", "-"))
+        SchemaRegistryException? exception = await Assert.That(async () => _ = await client.GetAssociationsByResourceNameAsync("orders", "-"))
             .Throws<SchemaRegistryException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(40401);
@@ -306,8 +306,8 @@ public sealed class SchemaRegistryAssociationTests
             ]
         };
 
-        var created = await client.CreateAssociationAsync(request);
-        var found = await client.GetAssociationsByResourceNameAsync(
+        AssociationResponse created = await client.CreateAssociationAsync(request);
+        IReadOnlyList<Association> found = await client.GetAssociationsByResourceNameAsync(
             "orders",
             "-",
             associationTypes: ["value"]);

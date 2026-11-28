@@ -34,17 +34,17 @@ public class AdminMessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // Topics COMPACT_ARRAY (length+1)
-        var topicsLengthPlus1 = reader.ReadUnsignedVarInt();
-        var topicName = reader.ReadCompactString();
-        var count = reader.ReadInt32();
+        int topicsLengthPlus1 = reader.ReadUnsignedVarInt();
+        string? topicName = reader.ReadCompactString();
+        int count = reader.ReadInt32();
         // Null assignments as COMPACT_NULLABLE_ARRAY (0 = null)
-        var assignmentsIndicator = reader.ReadUnsignedVarInt();
+        int assignmentsIndicator = reader.ReadUnsignedVarInt();
         // Topic tagged fields
         reader.SkipTaggedFields();
         // TimeoutMs
-        var timeoutMs = reader.ReadInt32();
+        int timeoutMs = reader.ReadInt32();
         // ValidateOnly
-        var validateOnly = reader.ReadBoolean();
+        bool validateOnly = reader.ReadBoolean();
         // Request tagged fields
         reader.SkipTaggedFields();
 
@@ -77,15 +77,15 @@ public class AdminMessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // COMPACT_ARRAY (length+1 = 3, so 2 elements)
-        var topicsLengthPlus1 = reader.ReadUnsignedVarInt();
+        int topicsLengthPlus1 = reader.ReadUnsignedVarInt();
         // Topic A
-        var nameA = reader.ReadCompactString();
-        var countA = reader.ReadInt32();
+        string? nameA = reader.ReadCompactString();
+        int countA = reader.ReadInt32();
         _ = reader.ReadUnsignedVarInt(); // null assignments
         reader.SkipTaggedFields();
         // Topic B
-        var nameB = reader.ReadCompactString();
-        var countB = reader.ReadInt32();
+        string? nameB = reader.ReadCompactString();
+        int countB = reader.ReadInt32();
         _ = reader.ReadUnsignedVarInt(); // null assignments
         reader.SkipTaggedFields();
 
@@ -140,7 +140,7 @@ public class AdminMessageEncodingTests
         // ErrorCode (INT16) - InvalidPartitions = 37
         data.AddRange(new byte[] { 0x00, 0x25 });
         // ErrorMessage (COMPACT_NULLABLE_STRING)
-        var errorMsg = "Partition count must be positive"u8.ToArray();
+        byte[] errorMsg = "Partition count must be positive"u8.ToArray();
         data.Add((byte)(errorMsg.Length + 1)); // length+1
         data.AddRange(errorMsg);
         // Result tagged fields
@@ -186,9 +186,9 @@ public class AdminMessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // StatesFilter COMPACT_ARRAY (length+1 = 3, so 2 elements)
-        var statesLengthPlus1 = reader.ReadUnsignedVarInt();
-        var state1 = reader.ReadCompactString();
-        var state2 = reader.ReadCompactString();
+        int statesLengthPlus1 = reader.ReadUnsignedVarInt();
+        string? state1 = reader.ReadCompactString();
+        string? state2 = reader.ReadCompactString();
         // Tagged fields
         reader.SkipTaggedFields();
 
@@ -213,11 +213,11 @@ public class AdminMessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // StatesFilter
-        var statesLengthPlus1 = reader.ReadUnsignedVarInt();
-        var state = reader.ReadCompactString();
+        int statesLengthPlus1 = reader.ReadUnsignedVarInt();
+        string? state = reader.ReadCompactString();
         // TypesFilter
-        var typesLengthPlus1 = reader.ReadUnsignedVarInt();
-        var type = reader.ReadCompactString();
+        int typesLengthPlus1 = reader.ReadUnsignedVarInt();
+        string? type = reader.ReadCompactString();
 
         await Assert.That(statesLengthPlus1).IsEqualTo(2);
         await Assert.That(state).IsEqualTo("Stable");
@@ -240,7 +240,7 @@ public class AdminMessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // Null StatesFilter → written as empty array (length+1 = 1)
-        var statesLengthPlus1 = reader.ReadUnsignedVarInt();
+        int statesLengthPlus1 = reader.ReadUnsignedVarInt();
 
         await Assert.That(statesLengthPlus1).IsEqualTo(1); // empty array
     }
@@ -394,10 +394,10 @@ public class AdminMessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // Groups COMPACT_ARRAY
-        var arrayLengthPlus1 = reader.ReadUnsignedVarInt();
-        var group = reader.ReadCompactString();
+        int arrayLengthPlus1 = reader.ReadUnsignedVarInt();
+        string? group = reader.ReadCompactString();
         // IncludeAuthorizedOperations (v3+)
-        var includeAuth = reader.ReadBoolean();
+        bool includeAuth = reader.ReadBoolean();
         // Tagged fields
         reader.SkipTaggedFields();
 
@@ -457,7 +457,7 @@ public class AdminMessageEncodingTests
         var response = (DescribeGroupsResponse)DescribeGroupsResponse.Read(ref reader, version: 5);
 
         await Assert.That(response.ThrottleTimeMs).IsEqualTo(10);
-        var group = response.Groups[0];
+        DescribeGroupsResponseGroup group = response.Groups[0];
         await Assert.That(group.GroupId).IsEqualTo("grp");
         await Assert.That(group.GroupState).IsEqualTo("Empty");
         await Assert.That(group.ProtocolType).IsEqualTo("consumer");
@@ -469,8 +469,8 @@ public class AdminMessageEncodingTests
     [Test]
     public async Task DescribeGroupsResponse_V5_Flexible_WithMemberAssignment_CanBeParsed()
     {
-        var assignmentBytes = new byte[] { 0x01, 0x02, 0x03, 0x04 };
-        var metadataBytes = new byte[] { 0xAA, 0xBB };
+        byte[] assignmentBytes = new byte[] { 0x01, 0x02, 0x03, 0x04 };
+        byte[] metadataBytes = new byte[] { 0xAA, 0xBB };
 
         var data = new List<byte>();
         // ThrottleTimeMs
@@ -515,7 +515,7 @@ public class AdminMessageEncodingTests
         var reader = new KafkaProtocolReader(data.ToArray());
         var response = (DescribeGroupsResponse)DescribeGroupsResponse.Read(ref reader, version: 5);
 
-        var member = response.Groups[0].Members[0];
+        DescribeGroupsResponseMember member = response.Groups[0].Members[0];
         await Assert.That(member.MemberId).IsEqualTo("m1");
         await Assert.That(member.GroupInstanceId).IsNull();
         await Assert.That(member.ClientId).IsEqualTo("cli");
@@ -580,7 +580,7 @@ public class AdminMessageEncodingTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (DescribeGroupsResponse)DescribeGroupsResponse.Read(ref reader, version: 6);
-        var readerEnd = reader.End;
+        bool readerEnd = reader.End;
 
         await Assert.That(response.Groups[0].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
         await Assert.That(response.Groups[0].ErrorMessage).IsEqualTo("The group does not exist.");
@@ -602,8 +602,8 @@ public class AdminMessageEncodingTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
-        var arrayLengthPlus1 = reader.ReadUnsignedVarInt();
-        var group = reader.ReadCompactString();
+        int arrayLengthPlus1 = reader.ReadUnsignedVarInt();
+        string? group = reader.ReadCompactString();
         reader.SkipTaggedFields();
 
         await Assert.That(arrayLengthPlus1).IsEqualTo(2);
@@ -742,22 +742,22 @@ public class AdminMessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // Topics COMPACT_ARRAY
-        var topicsLengthPlus1 = reader.ReadUnsignedVarInt();
-        var topicName = reader.ReadCompactString();
+        int topicsLengthPlus1 = reader.ReadUnsignedVarInt();
+        string? topicName = reader.ReadCompactString();
         // Partitions COMPACT_ARRAY
-        var partitionsLengthPlus1 = reader.ReadUnsignedVarInt();
+        int partitionsLengthPlus1 = reader.ReadUnsignedVarInt();
         // Partition 0
-        var idx0 = reader.ReadInt32();
-        var offset0 = reader.ReadInt64();
+        int idx0 = reader.ReadInt32();
+        long offset0 = reader.ReadInt64();
         reader.SkipTaggedFields(); // partition tagged fields
         // Partition 1
-        var idx1 = reader.ReadInt32();
-        var offset1 = reader.ReadInt64();
+        int idx1 = reader.ReadInt32();
+        long offset1 = reader.ReadInt64();
         reader.SkipTaggedFields(); // partition tagged fields
         // Topic tagged fields
         reader.SkipTaggedFields();
         // TimeoutMs
-        var timeoutMs = reader.ReadInt32();
+        int timeoutMs = reader.ReadInt32();
         // Request tagged fields
         reader.SkipTaggedFields();
 
@@ -867,22 +867,22 @@ public class AdminMessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // Topics COMPACT_ARRAY
-        var topicsLen = reader.ReadUnsignedVarInt();
-        var name = reader.ReadCompactString();
+        int topicsLen = reader.ReadUnsignedVarInt();
+        string? name = reader.ReadCompactString();
         // Partitions COMPACT_ARRAY
-        var partsLen = reader.ReadUnsignedVarInt();
+        int partsLen = reader.ReadUnsignedVarInt();
         // Part 0
-        var idx0 = reader.ReadInt32();
-        var off0 = reader.ReadInt64();
+        int idx0 = reader.ReadInt32();
+        long off0 = reader.ReadInt64();
         reader.SkipTaggedFields();
         // Part 1
-        var idx1 = reader.ReadInt32();
-        var off1 = reader.ReadInt64();
+        int idx1 = reader.ReadInt32();
+        long off1 = reader.ReadInt64();
         reader.SkipTaggedFields();
         // Topic tagged fields
         reader.SkipTaggedFields();
         // TimeoutMs
-        var timeout = reader.ReadInt32();
+        int timeout = reader.ReadInt32();
         reader.SkipTaggedFields();
 
         await Assert.That(topicsLen).IsEqualTo(2); // 1 topic
@@ -910,11 +910,11 @@ public class AdminMessageEncodingTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
-        var arrayLen = reader.ReadUnsignedVarInt();
-        var g1 = reader.ReadCompactString();
-        var g2 = reader.ReadCompactString();
-        var g3 = reader.ReadCompactString();
-        var includeAuth = reader.ReadBoolean();
+        int arrayLen = reader.ReadUnsignedVarInt();
+        string? g1 = reader.ReadCompactString();
+        string? g2 = reader.ReadCompactString();
+        string? g3 = reader.ReadCompactString();
+        bool includeAuth = reader.ReadBoolean();
         reader.SkipTaggedFields();
 
         await Assert.That(arrayLen).IsEqualTo(4); // 3 groups

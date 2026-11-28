@@ -22,11 +22,11 @@ public class PendingFetchDataStartOffsetTests
     public async Task StartFloorPreservesGappedOffsetsAndSnapshotBounds(bool sharedSlab, long floor, long stop)
     {
         int[] deltas = [0, 1, 3, 6, 10, 15, 21, 28, 36, 45];
-        var records = deltas.Select(delta => new Record { OffsetDelta = delta }).ToArray();
+        Record[] records = deltas.Select(delta => new Record { OffsetDelta = delta }).ToArray();
         var batch = new RecordBatch { BaseOffset = 100, LastOffsetDelta = 45, Records = records };
         if (sharedSlab)
         {
-            using var source = batch;
+            using RecordBatch source = batch;
             var buffer = new ArrayBufferWriter<byte>();
             source.Write(buffer);
             var reader = new KafkaProtocolReader(buffer.WrittenMemory);
@@ -46,7 +46,7 @@ public class PendingFetchDataStartOffsetTests
             actual.Add(pending.CurrentBaseOffset + pending.CurrentRecord.OffsetDelta);
         }
 
-        var expected = deltas.Select(delta => 100L + delta)
+        long[] expected = deltas.Select(delta => 100L + delta)
             .Where(offset => offset >= floor && (stop < 0 || offset < stop)).ToArray();
         await Assert.That(actual.SequenceEqual(expected)).IsTrue();
         await Assert.That(pending.IsExhausted).IsTrue();

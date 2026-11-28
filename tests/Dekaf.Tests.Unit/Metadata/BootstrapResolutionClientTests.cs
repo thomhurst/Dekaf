@@ -18,9 +18,9 @@ public sealed class BootstrapResolutionClientTests
     [Test]
     public async Task ProducerInitializeAsync_TransientDnsFailure_Recovers()
     {
-        var infrastructure = CreateRecoveryInfrastructure();
-        await using var pool = infrastructure.Pool;
-        await using var metadataManager = infrastructure.MetadataManager;
+        RecoveryInfrastructure infrastructure = CreateRecoveryInfrastructure();
+        await using ConnectionPool pool = infrastructure.Pool;
+        await using MetadataManager metadataManager = infrastructure.MetadataManager;
         await using var producer = new KafkaProducer<string, string>(
             new ProducerOptions
             {
@@ -41,9 +41,9 @@ public sealed class BootstrapResolutionClientTests
     [Test]
     public async Task ConsumerInitializeAsync_TransientDnsFailure_Recovers()
     {
-        var infrastructure = CreateRecoveryInfrastructure();
-        await using var pool = infrastructure.Pool;
-        await using var metadataManager = infrastructure.MetadataManager;
+        RecoveryInfrastructure infrastructure = CreateRecoveryInfrastructure();
+        await using ConnectionPool pool = infrastructure.Pool;
+        await using MetadataManager metadataManager = infrastructure.MetadataManager;
         await using var consumer = new KafkaConsumer<string, string>(
             new ConsumerOptions
             {
@@ -64,9 +64,9 @@ public sealed class BootstrapResolutionClientTests
     [Test]
     public async Task ShareConsumerInitializeAsync_TransientDnsFailure_Recovers()
     {
-        var infrastructure = CreateRecoveryInfrastructure();
-        await using var pool = infrastructure.Pool;
-        await using var metadataManager = infrastructure.MetadataManager;
+        RecoveryInfrastructure infrastructure = CreateRecoveryInfrastructure();
+        await using ConnectionPool pool = infrastructure.Pool;
+        await using MetadataManager metadataManager = infrastructure.MetadataManager;
         await using var consumer = new KafkaShareConsumer<string, string>(
             new ShareConsumerOptions
             {
@@ -86,9 +86,9 @@ public sealed class BootstrapResolutionClientTests
     [Test]
     public async Task AdminProgress_TransientDnsFailure_Recovers()
     {
-        var infrastructure = CreateRecoveryInfrastructure();
-        await using var pool = infrastructure.Pool;
-        await using var metadataManager = infrastructure.MetadataManager;
+        RecoveryInfrastructure infrastructure = CreateRecoveryInfrastructure();
+        await using ConnectionPool pool = infrastructure.Pool;
+        await using MetadataManager metadataManager = infrastructure.MetadataManager;
         await using var admin = new AdminClient(
             new AdminClientOptions { BootstrapServers = ["recovering-host:9092"] },
             pool,
@@ -101,7 +101,7 @@ public sealed class BootstrapResolutionClientTests
 
     private static RecoveryInfrastructure CreateRecoveryInfrastructure()
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.IsConnected.Returns(true);
         connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
                 Arg.Any<ApiVersionsRequest>(),
@@ -128,7 +128,7 @@ public sealed class BootstrapResolutionClientTests
                 Topics = []
             }));
 
-        var attempts = 0;
+        int attempts = 0;
         var pool = new ConnectionPool(
             clientId: null,
             new ConnectionOptions

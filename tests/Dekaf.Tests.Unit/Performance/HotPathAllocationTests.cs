@@ -41,7 +41,7 @@ public class HotPathAllocationTests
     {
         var buffer = new ArrayBufferWriter<byte>(256);
 
-        var measurement = WarmAndMeasure(
+        AllocationMeasurement measurement = WarmAndMeasure(
             () => WriteProtocolPrimitives(buffer),
             WarmupIterations,
             MeasuredIterations);
@@ -53,13 +53,13 @@ public class HotPathAllocationTests
     [Test]
     public async Task RecordAccumulator_ArenaAppend_AllocatesZeroBytes()
     {
-        var options = CreateProducerOptions();
+        ProducerOptions options = CreateProducerOptions();
         await using var accumulator = new RecordAccumulator(options);
-        var key = "allocation-key"u8.ToArray();
-        var value = "allocation-value"u8.ToArray();
+        byte[] key = "allocation-key"u8.ToArray();
+        byte[] value = "allocation-value"u8.ToArray();
         const long timestamp = 1_750_000_000_000;
 
-        var measurement = WarmAndMeasure(
+        AllocationMeasurement measurement = WarmAndMeasure(
             () => AppendToAccumulator(accumulator, key, value, timestamp),
             WarmupIterations,
             MeasuredIterations);
@@ -79,7 +79,7 @@ public class HotPathAllocationTests
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
 
-        var measurement = WarmAndMeasure(
+        AllocationMeasurement measurement = WarmAndMeasure(
             () => Fire(producer),
             WarmupIterations,
             MeasuredIterations);
@@ -107,7 +107,7 @@ public class HotPathAllocationTests
         : null;
         var headers = Headers.Create("h", "v");
 
-        var measurement = WarmAndMeasure(
+        AllocationMeasurement measurement = WarmAndMeasure(
             () => FireWithFields(producer, headers, handler),
             WarmupIterations,
             MeasuredIterations);
@@ -127,7 +127,7 @@ public class HotPathAllocationTests
         SeedProducerMetadata(producer);
         SetInstanceField(producer, "_initialized", true);
 
-        var accepted = Fire(producer);
+        int accepted = Fire(producer);
 
         await Assert.That(accepted).IsEqualTo(0);
     }
@@ -135,16 +135,16 @@ public class HotPathAllocationTests
     [Test]
     public async Task Consumer_RawBytesDecodeHotPath_AllocatesZeroBytes()
     {
-        using (var warmup = CreateConsumeBatch(WarmupIterations))
+        using (ConsumeBatchFixture warmup = CreateConsumeBatch(WarmupIterations))
         {
-            var warmupResult = ConsumeRawBytes(warmup.Batch);
+            ConsumeMeasurement warmupResult = ConsumeRawBytes(warmup.Batch);
             await Assert.That(warmupResult.RecordCount).IsEqualTo(WarmupIterations);
         }
 
-        using var fixture = CreateConsumeBatch(MeasuredIterations);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        var result = ConsumeRawBytes(fixture.Batch);
-        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        using ConsumeBatchFixture fixture = CreateConsumeBatch(MeasuredIterations);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        ConsumeMeasurement result = ConsumeRawBytes(fixture.Batch);
+        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(result.RecordCount).IsEqualTo(MeasuredIterations);
         await Assert.That(result.TotalBytes).IsEqualTo(MeasuredIterations * fixture.ValueLength);
@@ -188,7 +188,7 @@ public class HotPathAllocationTests
         byte[] value,
         long timestamp)
     {
-        var append = accumulator.AppendFromSpansAsync(
+        ValueTask<bool> append = accumulator.AppendFromSpansAsync(
             Topic,
             partition: 0,
             timestamp,
@@ -206,8 +206,8 @@ public class HotPathAllocationTests
 
     private static int Fire(KafkaProducer<string, string> producer)
     {
-        var accumulator = producer.RecordAccumulator;
-        var bufferedBefore = accumulator.BufferedBytes;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
+        long bufferedBefore = accumulator.BufferedBytes;
         producer.FireAsync(Topic, "allocation-key", "allocation-value").GetAwaiter().GetResult();
         return accumulator.BufferedBytes > bufferedBefore ? 1 : 0;
     }
@@ -217,8 +217,8 @@ public class HotPathAllocationTests
         Headers headers,
         Action<RecordMetadata, Exception?>? handler)
     {
-        var accumulator = producer.RecordAccumulator;
-        var bufferedBefore = accumulator.BufferedBytes;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
+        long bufferedBefore = accumulator.BufferedBytes;
         producer.FireAsync(
             Topic,
             "allocation-key",
@@ -235,19 +235,19 @@ public class HotPathAllocationTests
         int warmupIterations,
         int measuredIterations)
     {
-        var checksum = 0;
-        for (var i = 0; i < warmupIterations; i++)
+        int checksum = 0;
+        for (int i = 0; i < warmupIterations; i++)
         {
             checksum += operation();
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < measuredIterations; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < measuredIterations; i++)
         {
             checksum += operation();
         }
 
-        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
 
         GC.KeepAlive(operation);
         return new AllocationMeasurement(allocatedBytes, checksum);
@@ -255,10 +255,10 @@ public class HotPathAllocationTests
 
     private static ConsumeBatchFixture CreateConsumeBatch(int recordCount)
     {
-        var key = "key"u8.ToArray();
-        var value = "allocation-value"u8.ToArray();
+        byte[] key = "key"u8.ToArray();
+        byte[] value = "allocation-value"u8.ToArray();
         var records = new KafkaRecord[recordCount];
-        for (var i = 0; i < recordCount; i++)
+        for (int i = 0; i < recordCount; i++)
         {
             records[i] = new KafkaRecord
             {
@@ -291,9 +291,9 @@ public class HotPathAllocationTests
 
     private static ConsumeMeasurement ConsumeRawBytes(ConsumeBatch<Ignore, ReadOnlyMemory<byte>> batch)
     {
-        var recordCount = 0;
-        var totalBytes = 0;
-        foreach (var record in batch)
+        int recordCount = 0;
+        int totalBytes = 0;
+        foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> record in batch)
         {
             recordCount++;
             totalBytes += record.Value.Length;
@@ -304,7 +304,7 @@ public class HotPathAllocationTests
 
     private static void SeedProducerMetadata(KafkaProducer<string, string> producer)
     {
-        var metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers =
@@ -348,14 +348,14 @@ public class HotPathAllocationTests
     private static T GetInstanceField<T>(object target, string name)
     {
         const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        var field = target.GetType().GetField(name, Flags);
+        FieldInfo? field = target.GetType().GetField(name, Flags);
         return (T)field!.GetValue(target)!;
     }
 
     private static void SetInstanceField<T>(object target, string name, T value)
     {
         const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        var field = target.GetType().GetField(name, Flags);
+        FieldInfo? field = target.GetType().GetField(name, Flags);
         field!.SetValue(target, value);
     }
 

@@ -24,7 +24,7 @@ public class CertificateLoadingTests : IDisposable
 
     public void Dispose()
     {
-        foreach (var file in _tempFiles)
+        foreach (string file in _tempFiles)
         {
             try
             {
@@ -46,8 +46,8 @@ public class CertificateLoadingTests : IDisposable
     public async Task TlsConfig_CaCertificatePath_CanPointToPemFile()
     {
         // Create a test CA certificate
-        using var caCert = TestCertificateHelper.CreateSelfSignedCertificate("CN=Test CA");
-        var pemPath = WriteCertificateToPem(caCert, "ca.pem");
+        using X509Certificate2 caCert = TestCertificateHelper.CreateSelfSignedCertificate("CN=Test CA");
+        string pemPath = WriteCertificateToPem(caCert, "ca.pem");
 
         var config = new TlsConfig
         {
@@ -62,8 +62,8 @@ public class CertificateLoadingTests : IDisposable
     public async Task TlsConfig_CaCertificatePath_CanPointToPfxFile()
     {
         // Create a test CA certificate
-        using var caCert = TestCertificateHelper.CreateSelfSignedCertificate("CN=Test CA");
-        var pfxPath = WriteCertificateToPfx(caCert, "ca.pfx", password: null);
+        using X509Certificate2 caCert = TestCertificateHelper.CreateSelfSignedCertificate("CN=Test CA");
+        string pfxPath = WriteCertificateToPfx(caCert, "ca.pfx", password: null);
 
         var config = new TlsConfig
         {
@@ -78,8 +78,8 @@ public class CertificateLoadingTests : IDisposable
     public async Task TlsConfig_ClientCertificatePath_WithKeyPath_ForPem()
     {
         // Create a test client certificate with private key
-        using var clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test Client");
-        var (certPath, keyPath) = WriteCertificateAndKeyToPem(clientCert, "client.pem", "client.key");
+        using X509Certificate2 clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test Client");
+        (string certPath, string keyPath) = WriteCertificateAndKeyToPem(clientCert, "client.pem", "client.key");
 
         var config = new TlsConfig
         {
@@ -97,8 +97,8 @@ public class CertificateLoadingTests : IDisposable
     public async Task TlsConfig_ClientCertificatePath_ForPfx()
     {
         // Create a test client certificate with private key
-        using var clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test Client");
-        var pfxPath = WriteCertificateToPfx(clientCert, "client.pfx", password: "testpass");
+        using X509Certificate2 clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test Client");
+        string pfxPath = WriteCertificateToPfx(clientCert, "client.pfx", password: "testpass");
 
         var config = new TlsConfig
         {
@@ -114,14 +114,14 @@ public class CertificateLoadingTests : IDisposable
     public async Task PemFile_CanContainMultipleCertificates()
     {
         // Create multiple CA certificates
-        using var ca1 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA1");
-        using var ca2 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA2");
+        using X509Certificate2 ca1 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA1");
+        using X509Certificate2 ca2 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA2");
 
-        var pemPath = WriteMultipleCertificatesToPem([ca1, ca2], "ca-bundle.pem");
+        string pemPath = WriteMultipleCertificatesToPem([ca1, ca2], "ca-bundle.pem");
 
         // Verify the file contains both certificates
-        var pemContent = await File.ReadAllTextAsync(pemPath);
-        var certCount = pemContent.Split("-----BEGIN CERTIFICATE-----").Length - 1;
+        string pemContent = await File.ReadAllTextAsync(pemPath);
+        int certCount = pemContent.Split("-----BEGIN CERTIFICATE-----").Length - 1;
 
         await Assert.That(certCount).IsEqualTo(2);
     }
@@ -130,10 +130,10 @@ public class CertificateLoadingTests : IDisposable
     public async Task X509Certificate2Collection_ImportFromPemFile_LoadsMultipleCerts()
     {
         // Create multiple CA certificates
-        using var ca1 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA1");
-        using var ca2 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA2");
+        using X509Certificate2 ca1 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA1");
+        using X509Certificate2 ca2 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA2");
 
-        var pemPath = WriteMultipleCertificatesToPem([ca1, ca2], "ca-bundle.pem");
+        string pemPath = WriteMultipleCertificatesToPem([ca1, ca2], "ca-bundle.pem");
 
         var collection = new X509Certificate2Collection();
         collection.ImportFromPemFile(pemPath);
@@ -141,7 +141,7 @@ public class CertificateLoadingTests : IDisposable
         await Assert.That(collection.Count).IsEqualTo(2);
 
         // Cleanup
-        foreach (var cert in collection)
+        foreach (X509Certificate2 cert in collection)
         {
             cert.Dispose();
         }
@@ -150,11 +150,11 @@ public class CertificateLoadingTests : IDisposable
     [Test]
     public async Task KafkaConnection_LoadCertificatesFromPemFile_LoadsMultipleCerts()
     {
-        using var ca1 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA1");
-        using var ca2 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA2");
+        using X509Certificate2 ca1 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA1");
+        using X509Certificate2 ca2 = TestCertificateHelper.CreateSelfSignedCertificate("CN=CA2");
 
-        var pemPath = WriteMultipleCertificatesToPem([ca1, ca2], "connection-ca-bundle.pem");
-        var collection = InvokeLoadCertificatesFromFile(pemPath);
+        string pemPath = WriteMultipleCertificatesToPem([ca1, ca2], "connection-ca-bundle.pem");
+        X509Certificate2Collection collection = InvokeLoadCertificatesFromFile(pemPath);
 
         try
         {
@@ -162,7 +162,7 @@ public class CertificateLoadingTests : IDisposable
         }
         finally
         {
-            foreach (var cert in collection)
+            foreach (X509Certificate2 cert in collection)
             {
                 cert.Dispose();
             }
@@ -172,11 +172,11 @@ public class CertificateLoadingTests : IDisposable
     [Test]
     public async Task KafkaConnection_LoadClientCertificateWithPemFiles_LoadsPrivateKey()
     {
-        using var clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test Client");
-        var (certPath, keyPath) = WriteCertificateAndKeyToPem(clientCert, "connection-client.pem", "connection-client.key");
+        using X509Certificate2 clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test Client");
+        (string certPath, string keyPath) = WriteCertificateAndKeyToPem(clientCert, "connection-client.pem", "connection-client.key");
 
         await using var connection = new KafkaConnection("localhost", 9092);
-        var loaded = InvokeLoadClientCertificateWithOwnership(
+        X509Certificate2? loaded = InvokeLoadClientCertificateWithOwnership(
             connection,
             new TlsConfig
             {
@@ -193,11 +193,11 @@ public class CertificateLoadingTests : IDisposable
     public async Task CreateMutualTls_WithFilePaths_SetsAllPaths()
     {
         // Create test certificates
-        using var caCert = TestCertificateHelper.CreateSelfSignedCertificate("CN=Test CA");
-        using var clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test Client");
+        using X509Certificate2 caCert = TestCertificateHelper.CreateSelfSignedCertificate("CN=Test CA");
+        using X509Certificate2 clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test Client");
 
-        var caPemPath = WriteCertificateToPem(caCert, "ca.pem");
-        var (clientCertPath, clientKeyPath) = WriteCertificateAndKeyToPem(clientCert, "client.pem", "client.key");
+        string caPemPath = WriteCertificateToPem(caCert, "ca.pem");
+        (string clientCertPath, string clientKeyPath) = WriteCertificateAndKeyToPem(clientCert, "client.pem", "client.key");
 
         var config = TlsConfig.CreateMutualTls(
             caCertPath: caPemPath,
@@ -214,11 +214,11 @@ public class CertificateLoadingTests : IDisposable
     [Test]
     public async Task PfxFile_CanBeLoadedWithPassword()
     {
-        using var cert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test");
-        var pfxPath = WriteCertificateToPfx(cert, "test.pfx", "mypassword");
+        using X509Certificate2 cert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test");
+        string pfxPath = WriteCertificateToPfx(cert, "test.pfx", "mypassword");
 
         // Verify the PFX can be loaded with the correct password.
-        using var loadedCert = TestCertificateHelper.LoadPkcs12FromFile(pfxPath, "mypassword");
+        using X509Certificate2 loadedCert = TestCertificateHelper.LoadPkcs12FromFile(pfxPath, "mypassword");
 
         await Assert.That(loadedCert.Subject).IsEqualTo("CN=Test");
         await Assert.That(loadedCert.HasPrivateKey).IsTrue();
@@ -227,8 +227,8 @@ public class CertificateLoadingTests : IDisposable
     [Test]
     public async Task PfxFile_WithWrongPassword_ThrowsException()
     {
-        using var cert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test");
-        var pfxPath = WriteCertificateToPfx(cert, "test.pfx", "correctpassword");
+        using X509Certificate2 cert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Test");
+        string pfxPath = WriteCertificateToPfx(cert, "test.pfx", "correctpassword");
 
         // Verify that wrong password throws
         await Assert.That(() => TestCertificateHelper.LoadPkcs12FromFile(pfxPath, "wrongpassword"))
@@ -237,8 +237,8 @@ public class CertificateLoadingTests : IDisposable
 
     private string WriteCertificateToPem(X509Certificate2 cert, string fileName)
     {
-        var path = Path.Combine(_tempDir, fileName);
-        var pem = cert.ExportCertificatePem();
+        string path = Path.Combine(_tempDir, fileName);
+        string pem = cert.ExportCertificatePem();
         File.WriteAllText(path, pem);
         _tempFiles.Add(path);
         return path;
@@ -246,8 +246,8 @@ public class CertificateLoadingTests : IDisposable
 
     private string WriteMultipleCertificatesToPem(X509Certificate2[] certs, string fileName)
     {
-        var path = Path.Combine(_tempDir, fileName);
-        var pem = string.Join("\n", certs.Select(c => c.ExportCertificatePem()));
+        string path = Path.Combine(_tempDir, fileName);
+        string pem = string.Join("\n", certs.Select(c => c.ExportCertificatePem()));
         File.WriteAllText(path, pem);
         _tempFiles.Add(path);
         return path;
@@ -255,8 +255,8 @@ public class CertificateLoadingTests : IDisposable
 
     private string WriteCertificateToPfx(X509Certificate2 cert, string fileName, string? password)
     {
-        var path = Path.Combine(_tempDir, fileName);
-        var pfxBytes = cert.Export(X509ContentType.Pfx, password);
+        string path = Path.Combine(_tempDir, fileName);
+        byte[] pfxBytes = cert.Export(X509ContentType.Pfx, password);
         File.WriteAllBytes(path, pfxBytes);
         _tempFiles.Add(path);
         return path;
@@ -264,17 +264,17 @@ public class CertificateLoadingTests : IDisposable
 
     private (string certPath, string keyPath) WriteCertificateAndKeyToPem(X509Certificate2 cert, string certFileName, string keyFileName)
     {
-        var certPath = Path.Combine(_tempDir, certFileName);
-        var keyPath = Path.Combine(_tempDir, keyFileName);
+        string certPath = Path.Combine(_tempDir, certFileName);
+        string keyPath = Path.Combine(_tempDir, keyFileName);
 
-        var certPem = cert.ExportCertificatePem();
+        string certPem = cert.ExportCertificatePem();
         File.WriteAllText(certPath, certPem);
         _tempFiles.Add(certPath);
 
-        using var rsa = cert.GetRSAPrivateKey();
+        using RSA? rsa = cert.GetRSAPrivateKey();
         if (rsa is not null)
         {
-            var keyPem = rsa.ExportRSAPrivateKeyPem();
+            string keyPem = rsa.ExportRSAPrivateKeyPem();
             File.WriteAllText(keyPath, keyPem);
             _tempFiles.Add(keyPath);
         }
@@ -284,7 +284,7 @@ public class CertificateLoadingTests : IDisposable
 
     private static X509Certificate2Collection InvokeLoadCertificatesFromFile(string path)
     {
-        var method = typeof(KafkaConnection).GetMethod(
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
             "LoadCertificatesFromFile",
             BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new InvalidOperationException("LoadCertificatesFromFile was not found.");
@@ -296,7 +296,7 @@ public class CertificateLoadingTests : IDisposable
         KafkaConnection connection,
         TlsConfig tlsConfig)
     {
-        var method = typeof(KafkaConnection).GetMethod(
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
             "LoadClientCertificateWithOwnership",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("LoadClientCertificateWithOwnership was not found.");

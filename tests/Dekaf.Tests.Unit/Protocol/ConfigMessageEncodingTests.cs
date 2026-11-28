@@ -35,13 +35,13 @@ public class ConfigMessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // Read all values first
-        var arrayLength = reader.ReadUnsignedVarInt() - 1;
-        var resourceType = reader.ReadInt8();
-        var resourceName = reader.ReadCompactString();
-        var keysLength = reader.ReadUnsignedVarInt();
+        int arrayLength = reader.ReadUnsignedVarInt() - 1;
+        sbyte resourceType = reader.ReadInt8();
+        string? resourceName = reader.ReadCompactString();
+        int keysLength = reader.ReadUnsignedVarInt();
         reader.SkipTaggedFields();
-        var includeSynonyms = reader.ReadBoolean();
-        var includeDocumentation = reader.ReadBoolean();
+        bool includeSynonyms = reader.ReadBoolean();
+        bool includeDocumentation = reader.ReadBoolean();
 
         // Now do all asserts
         await Assert.That(arrayLength).IsEqualTo(1);
@@ -79,12 +79,12 @@ public class ConfigMessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // Read all values first
-        var arrayLength = reader.ReadUnsignedVarInt() - 1;
-        var resourceType = reader.ReadInt8();
-        var resourceName = reader.ReadCompactString();
-        var configsLength = reader.ReadUnsignedVarInt() - 1;
-        var configName = reader.ReadCompactString();
-        var configValue = reader.ReadCompactString();
+        int arrayLength = reader.ReadUnsignedVarInt() - 1;
+        sbyte resourceType = reader.ReadInt8();
+        string? resourceName = reader.ReadCompactString();
+        int configsLength = reader.ReadUnsignedVarInt() - 1;
+        string? configName = reader.ReadCompactString();
+        string? configValue = reader.ReadCompactString();
 
         // Now do all asserts
         await Assert.That(arrayLength).IsEqualTo(1);
@@ -127,13 +127,13 @@ public class ConfigMessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // Read all values first
-        var arrayLength = reader.ReadUnsignedVarInt() - 1;
-        var resourceType = reader.ReadInt8();
-        var resourceName = reader.ReadCompactString();
-        var configsLength = reader.ReadUnsignedVarInt() - 1;
-        var configName = reader.ReadCompactString();
-        var configOperation = reader.ReadInt8();
-        var configValue = reader.ReadCompactString();
+        int arrayLength = reader.ReadUnsignedVarInt() - 1;
+        sbyte resourceType = reader.ReadInt8();
+        string? resourceName = reader.ReadCompactString();
+        int configsLength = reader.ReadUnsignedVarInt() - 1;
+        string? configName = reader.ReadCompactString();
+        sbyte configOperation = reader.ReadInt8();
+        string? configValue = reader.ReadCompactString();
 
         // Now do all asserts
         await Assert.That(arrayLength).IsEqualTo(1);

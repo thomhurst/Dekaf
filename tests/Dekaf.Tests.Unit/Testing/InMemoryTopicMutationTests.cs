@@ -34,9 +34,9 @@ public sealed class InMemoryTopicMutationTests
         }
         else
         {
-            var created = (await admin.DescribeTopicsAsync([topic.Name]))[topic.Name];
+            TopicDescription created = (await admin.DescribeTopicsAsync([topic.Name]))[topic.Name];
             await Assert.That(created.Partitions.Count).IsEqualTo(2);
-            foreach (var partition in created.Partitions)
+            foreach (Dekaf.Metadata.PartitionInfo partition in created.Partitions)
             {
                 await Assert.That(partition.ReplicaNodes).IsEquivalentTo([0]);
             }
@@ -83,7 +83,7 @@ public sealed class InMemoryTopicMutationTests
                 }], new() { ValidateOnly = validateOnly });
         }
 
-        var exception = await Assert.That(Create).Throws<KafkaException>();
+        KafkaException? exception = await Assert.That(Create).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidReplicaAssignment);
         await Assert.That(exception.Message).Contains("orders");
         await Assert.That(cluster.ListTopics()).IsEmpty();
@@ -112,7 +112,7 @@ public sealed class InMemoryTopicMutationTests
                 ], new() { ValidateOnly = validateOnly });
         }
 
-        var exception = await Assert.That(Create).Throws<KafkaException>();
+        KafkaException? exception = await Assert.That(Create).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidReplicaAssignment);
         await Assert.That(exception.Message).Contains("invalid");
         string[] expected = validateOnly ? [] : ["before", "after"];
@@ -124,9 +124,9 @@ public sealed class InMemoryTopicMutationTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
-        var replicas = new[] { 0 };
-        var barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: "orders"));
-        var pending = admin.CreateTopicsAsync([new()
+        int[] replicas = new[] { 0 };
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: "orders"));
+        Task pending = admin.CreateTopicsAsync([new()
         {
             Name = "orders",
             ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>> { [0] = replicas, [1] = [0] }
@@ -156,7 +156,7 @@ public sealed class InMemoryTopicMutationTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
         await using var admin = new InMemoryAdminClient(cluster);
-        var originalId = (await admin.DescribeTopicsAsync(["orders"]))["orders"].TopicId;
+        Guid originalId = (await admin.DescribeTopicsAsync(["orders"]))["orders"].TopicId;
 
         async Task Create()
         {
@@ -165,9 +165,9 @@ public sealed class InMemoryTopicMutationTests
                 new() { ValidateOnly = validateOnly });
         }
 
-        var exception = await Assert.That(Create).Throws<KafkaException>();
+        KafkaException? exception = await Assert.That(Create).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
-        var topic = (await admin.DescribeTopicsAsync(["orders"]))["orders"];
+        TopicDescription topic = (await admin.DescribeTopicsAsync(["orders"]))["orders"];
         await Assert.That(topic.TopicId).IsEqualTo(originalId);
         await Assert.That(topic.Partitions.Count).IsEqualTo(1);
     }
@@ -195,7 +195,7 @@ public sealed class InMemoryTopicMutationTests
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
 
-        var result = await admin.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
+        IReadOnlyDictionary<string, TopicDescription> result = await admin.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
 
         await Assert.That(result["orders"].Partitions.Count).IsEqualTo(1);
         await Assert.That((await admin.ListTopicsAsync()).Single().Name).IsEqualTo("orders");
@@ -214,7 +214,7 @@ public sealed class InMemoryTopicMutationTests
             await admin.CreateTopicsAsync([new() { Name = "orders", NumPartitions = 12 }]);
         }
 
-        var exception = await Assert.That(Create).Throws<KafkaException>();
+        KafkaException? exception = await Assert.That(Create).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
         await Assert.That((await admin.DescribeTopicsAsync(["orders"]))["orders"].Partitions.Count).IsEqualTo(1);
     }
@@ -236,7 +236,7 @@ public sealed class InMemoryTopicMutationTests
                 new() { ValidateOnly = validateOnly });
         }
 
-        var exception = await Assert.That(Create).Throws<KafkaException>();
+        KafkaException? exception = await Assert.That(Create).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
         await Assert.That(exception.Message).Contains("existing-first");
         string[] expected = validateOnly ? ["existing-first", "existing-last"] : ["before", "existing-first", "after", "existing-last"];
@@ -265,7 +265,7 @@ public sealed class InMemoryTopicMutationTests
             await admin.DeleteTopicsAsync(["missing"]);
         }
 
-        var exception = await Assert.That(Delete).Throws<KafkaException>();
+        KafkaException? exception = await Assert.That(Delete).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(exception.Message).Contains("missing");
         await Assert.That(cluster.ListTopics()).IsEmpty();
@@ -298,7 +298,7 @@ public sealed class InMemoryTopicMutationTests
                 ["before", "before", "missing", "after", "missing", "after"]);
         }
 
-        var exception = await Assert.That(Delete).Throws<KafkaException>();
+        KafkaException? exception = await Assert.That(Delete).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(exception.Message).Contains("missing");
         await Assert.That(cluster.ListTopics()).IsEmpty();
@@ -317,7 +317,7 @@ public sealed class InMemoryTopicMutationTests
             await admin.DeleteTopicsAsync(["before", "missing-first", "after", "missing-last"]);
         }
 
-        var exception = await Assert.That(Delete).Throws<KafkaException>();
+        KafkaException? exception = await Assert.That(Delete).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(exception.Message).Contains("missing-first");
         await Assert.That(cluster.ListTopics()).IsEmpty();

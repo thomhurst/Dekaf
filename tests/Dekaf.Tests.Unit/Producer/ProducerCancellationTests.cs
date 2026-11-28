@@ -21,7 +21,7 @@ public class ProducerCancellationTests
 
         try
         {
-            var wakeup = accumulator.WaitForLingerWakeupAsync(5_000).AsTask();
+            Task<bool> wakeup = accumulator.WaitForLingerWakeupAsync(5_000).AsTask();
             await Assert.That(wakeup.IsCompleted).IsFalse();
 
             await accumulator.AppendAsync(
@@ -48,12 +48,12 @@ public class ProducerCancellationTests
     [Test]
     public async Task DisposeAsync_StopsPendingLingerWaitPromptly()
     {
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithLinger(TimeSpan.FromMinutes(1))
             .Build();
 
-        var disposal = producer.DisposeAsync().AsTask();
+        Task disposal = producer.DisposeAsync().AsTask();
 
         await disposal.WaitAsync(TimeSpan.FromSeconds(5));
         await Assert.That(disposal.IsCompletedSuccessfully).IsTrue();
@@ -66,7 +66,7 @@ public class ProducerCancellationTests
             .WithBootstrapServers("localhost:9092")
             .WithLinger(TimeSpan.FromMinutes(1))
             .Build();
-        var accumulator = producer.RecordAccumulator;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
         var activeLingerWaitEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         SetField(
             producer,
@@ -162,12 +162,12 @@ public class ProducerCancellationTests
             // batch undrained until the CTS expires. A dedicated thread drains regardless
             // of pool pressure, making the test deterministic.
             using var cts = new CancellationTokenSource(30000);
-            var drainToken = cts.Token;
+            CancellationToken drainToken = cts.Token;
             var drainThread = new Thread(() =>
             {
                 while (!drainToken.IsCancellationRequested)
                 {
-                    if (accumulator.TryDrainBatch(out var batch))
+                    if (accumulator.TryDrainBatch(out ReadyBatch? batch))
                     {
                         // Complete delivery and decrement counter (simulates sender loop)
                         batch.CompleteDelivery();
@@ -229,7 +229,7 @@ public class ProducerCancellationTests
         using var cts = new CancellationTokenSource();
 
         // Act - Start write that will block (channel is full)
-        var writeTask = channel.Writer.WriteAsync(2, cts.Token);
+        ValueTask writeTask = channel.Writer.WriteAsync(2, cts.Token);
 
         // Cancel during the blocked write
         cts.Cancel();
@@ -257,7 +257,7 @@ public class ProducerCancellationTests
         using var cts = new CancellationTokenSource();
 
         // Act - Start waiting with cancellation
-        var waitTask = tcs.Task.WaitAsync(cts.Token);
+        Task<bool> waitTask = tcs.Task.WaitAsync(cts.Token);
 
         // Cancel during wait
         await Task.Delay(10);

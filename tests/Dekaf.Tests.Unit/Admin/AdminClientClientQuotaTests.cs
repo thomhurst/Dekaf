@@ -13,7 +13,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task DescribeClientQuotasAsync_MapsResponseToResult()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
 
         connection.SendAsync<DescribeClientQuotasRequest, DescribeClientQuotasResponse>(
                 Arg.Any<DescribeClientQuotasRequest>(),
@@ -39,7 +39,7 @@ public sealed class AdminClientClientQuotaTests
                 ]
             }));
 
-        var result = await admin.DescribeClientQuotasAsync(new ClientQuotaFilter
+        IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> result = await admin.DescribeClientQuotasAsync(new ClientQuotaFilter
         {
             Components = [ClientQuotaFilterComponent.Exact(ClientQuotaEntityType.User, "alice")],
             Strict = true
@@ -48,7 +48,7 @@ public sealed class AdminClientClientQuotaTests
         var entity = ClientQuotaEntity.For(
             ClientQuotaEntityComponent.ClientId(null),
             ClientQuotaEntityComponent.User("alice"));
-        await Assert.That(result.TryGetValue(entity, out var quotas)).IsTrue();
+        await Assert.That(result.TryGetValue(entity, out IReadOnlyDictionary<string, double>? quotas)).IsTrue();
         await Assert.That(quotas!["consumer_byte_rate"]).IsEqualTo(1024.5);
 
         await connection.Received(1).SendAsync<DescribeClientQuotasRequest, DescribeClientQuotasResponse>(
@@ -65,7 +65,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task DescribeClientQuotasAsync_DuplicateValueKeys_LastValueWins()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
 
         connection.SendAsync<DescribeClientQuotasRequest, DescribeClientQuotasResponse>(
                 Arg.Any<DescribeClientQuotasRequest>(),
@@ -88,7 +88,7 @@ public sealed class AdminClientClientQuotaTests
                 ]
             }));
 
-        var result = await admin.DescribeClientQuotasAsync(ClientQuotaFilter.All());
+        IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> result = await admin.DescribeClientQuotasAsync(ClientQuotaFilter.All());
 
         await Assert.That(result[ClientQuotaEntity.ForUser("alice")]["consumer_byte_rate"]).IsEqualTo(2048);
     }
@@ -96,7 +96,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task DescribeClientQuotasAsync_TopLevelError_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
 
         connection.SendAsync<DescribeClientQuotasRequest, DescribeClientQuotasResponse>(
                 Arg.Any<DescribeClientQuotasRequest>(),
@@ -109,7 +109,7 @@ public sealed class AdminClientClientQuotaTests
                 Entries = null
             }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.DescribeClientQuotasAsync(ClientQuotaFilter.All()));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidRequest);
@@ -118,7 +118,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task DescribeClientQuotasAsync_NullComponents_ThrowsArgumentException()
     {
-        var (admin, _) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithMockConnection();
 
         await Assert.That(async () =>
         {
@@ -129,7 +129,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task DescribeClientQuotasAsync_ExactComponentWithoutMatch_ThrowsArgumentException()
     {
-        var (admin, _) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithMockConnection();
 
         await Assert.That(async () =>
         {
@@ -151,7 +151,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task DescribeClientQuotasAsync_DefaultComponentWithMatch_ThrowsArgumentException()
     {
-        var (admin, _) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithMockConnection();
 
         await Assert.That(async () =>
         {
@@ -173,7 +173,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task DescribeClientQuotasAsync_UnsupportedMatchType_ThrowsArgumentOutOfRangeException()
     {
-        var (admin, _) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithMockConnection();
 
         await Assert.That(async () =>
         {
@@ -194,7 +194,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task AlterClientQuotasAsync_SendsValidateOnlyAndEntries()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
         AlterClientQuotasRequest? capturedRequest = null;
 
         connection.SendAsync<AlterClientQuotasRequest, AlterClientQuotasResponse>(
@@ -233,7 +233,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task AlterClientQuotasAsync_EmptyEntityComponents_ThrowsArgumentException()
     {
-        var (admin, _) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithMockConnection();
 
         await Assert.That(async () =>
         {
@@ -251,7 +251,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task AlterClientQuotasAsync_EmptyOperations_ThrowsArgumentException()
     {
-        var (admin, _) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithMockConnection();
 
         await Assert.That(async () =>
         {
@@ -269,7 +269,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task AlterClientQuotasAsync_UnknownEntityType_ThrowsKafkaException()
     {
-        var (admin, _) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection _) = CreateAdminWithMockConnection();
 
         await Assert.That(async () =>
         {
@@ -296,9 +296,9 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task AlterClientQuotasAsync_Retry_ReplaysMaterializedEntries()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
-        var enumerationCount = 0;
-        var sendCalls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
+        int enumerationCount = 0;
+        int sendCalls = 0;
 
         connection.SendAsync<AlterClientQuotasRequest, AlterClientQuotasResponse>(
                 Arg.Any<AlterClientQuotasRequest>(),
@@ -312,7 +312,7 @@ public sealed class AdminClientClientQuotaTests
                     throw new KafkaException(ErrorCode.RequestTimedOut, "simulated timeout");
                 }
 
-                var request = callInfo.Arg<AlterClientQuotasRequest>()!;
+                AlterClientQuotasRequest request = callInfo.Arg<AlterClientQuotasRequest>()!;
                 return ValueTask.FromResult(CreateAlterSuccessResponse(request.Entries[0].Entity));
             });
 
@@ -333,7 +333,7 @@ public sealed class AdminClientClientQuotaTests
     [Test]
     public async Task AlterClientQuotasAsync_EntryError_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
 
         connection.SendAsync<AlterClientQuotasRequest, AlterClientQuotasResponse>(
                 Arg.Any<AlterClientQuotasRequest>(),
@@ -341,7 +341,7 @@ public sealed class AdminClientClientQuotaTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<AlterClientQuotasRequest>()!;
+                AlterClientQuotasRequest request = callInfo.Arg<AlterClientQuotasRequest>()!;
                 return ValueTask.FromResult(new AlterClientQuotasResponse
                 {
                     Entries =
@@ -356,7 +356,7 @@ public sealed class AdminClientClientQuotaTests
                 });
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.AlterClientQuotasAsync(
                 [ClientQuotaAlteration.Set(ClientQuotaEntity.ForUser("alice"), "consumer_byte_rate", 1024)]));
 
@@ -380,13 +380,13 @@ public sealed class AdminClientClientQuotaTests
 
     private static (AdminClient Admin, IKafkaConnection Connection) CreateAdminWithMockConnection()
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())

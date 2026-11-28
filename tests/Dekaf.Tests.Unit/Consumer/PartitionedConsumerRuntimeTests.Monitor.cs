@@ -12,14 +12,14 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(stuck, healthy);
         var monitor = new PartitionedProcessingMonitor();
-        var stuckStarted = NewCompletionSource();
-        var releaseStuck = NewCompletionSource();
-        var healthyProcessed = 0;
+        TaskCompletionSource stuckStarted = NewCompletionSource();
+        TaskCompletionSource releaseStuck = NewCompletionSource();
+        int healthyProcessed = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
         await Assert.That(monitor.OldestOutstandingRecordAt).IsNull();
-        var before = DateTimeOffset.UtcNow;
-        var runTask = consumer.RunPartitionedAsync(
+        DateTimeOffset before = DateTimeOffset.UtcNow;
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, message, cancellationToken) =>
             {
                 if (context.TopicPartition == stuck)
@@ -40,7 +40,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             consumer.Enqueue(CreateResult(stuck, 0));
             await stuckStarted.Task.WaitAsync(cts.Token);
 
-            var oldest = monitor.OldestOutstandingRecordAt;
+            DateTimeOffset? oldest = monitor.OldestOutstandingRecordAt;
             await Assert.That(oldest).IsNotNull();
             await Assert.That(oldest!.Value).IsGreaterThanOrEqualTo(before);
             await Assert.That(oldest.Value).IsLessThanOrEqualTo(DateTimeOffset.UtcNow);
@@ -71,15 +71,15 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
         var monitor = new PartitionedProcessingMonitor();
-        var received = NewCompletionSource();
-        var mark = NewCompletionSource();
-        var marked = NewCompletionSource();
+        TaskCompletionSource received = NewCompletionSource();
+        TaskCompletionSource mark = NewCompletionSource();
+        TaskCompletionSource marked = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     received.TrySetResult();
                     await mark.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -121,10 +121,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         secondConsumer.SetAssignment(partition);
         var monitor = new PartitionedProcessingMonitor();
         var options = new PartitionedProcessingOptions { Monitor = monitor };
-        var started = NewCompletionSource();
+        TaskCompletionSource started = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, _, _) =>
             {
                 started.TrySetResult();
@@ -152,8 +152,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
         // The rejected run leaves the first run attached, and the first run detaches when it
         // ends, so the same monitor can observe a later run.
         using var secondCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var secondStarted = NewCompletionSource();
-        var secondRun = secondConsumer.RunPartitionedAsync(
+        TaskCompletionSource secondStarted = NewCompletionSource();
+        Task secondRun = secondConsumer.RunPartitionedAsync(
             (_, _, _) =>
             {
                 secondStarted.TrySetResult();
@@ -173,16 +173,16 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
         var monitor = new PartitionedProcessingMonitor();
-        var firstStarted = NewCompletionSource();
-        var releaseFirst = NewCompletionSource();
-        var gapStarted = NewCompletionSource();
-        var releaseGap = NewCompletionSource();
+        TaskCompletionSource firstStarted = NewCompletionSource();
+        TaskCompletionSource releaseFirst = NewCompletionSource();
+        TaskCompletionSource gapStarted = NewCompletionSource();
+        TaskCompletionSource releaseGap = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, message, cancellationToken) =>
             {
-                var (started, release) = message.Offset == 0 ? (firstStarted, releaseFirst) : (gapStarted, releaseGap);
+                (TaskCompletionSource started, TaskCompletionSource release) = message.Offset == 0 ? (firstStarted, releaseFirst) : (gapStarted, releaseGap);
                 started.TrySetResult();
                 await release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             },
@@ -193,7 +193,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             consumer.Enqueue(CreateResult(partition, 0));
             await firstStarted.Task.WaitAsync(cts.Token);
-            var firstArrival = monitor.OldestOutstandingRecordAt;
+            DateTimeOffset? firstArrival = monitor.OldestOutstandingRecordAt;
             await Assert.That(firstArrival).IsNotNull();
 
             releaseFirst.TrySetResult();
@@ -211,7 +211,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             consumer.Enqueue(CreateResult(partition, 10));
             await gapStarted.Task.WaitAsync(cts.Token);
 
-            var oldest = monitor.OldestOutstandingRecordAt;
+            DateTimeOffset? oldest = monitor.OldestOutstandingRecordAt;
             await Assert.That(oldest).IsNotNull();
             await Assert.That(oldest!.Value).IsGreaterThan(firstArrival.Value);
         }
@@ -259,19 +259,19 @@ public sealed partial class PartitionedConsumerRuntimeTests
     public async Task OutstandingRecordTimeline_GrowsAcrossWrappedEntries()
     {
         var timeline = new OutstandingRecordTimeline();
-        for (var i = 0; i < 6; i++)
+        for (int i = 0; i < 6; i++)
         {
             timeline.Append(i * 10 - 1, i);
         }
         // Advance the head so later appends wrap around the ring before it grows.
         timeline.Prune(nextUnprocessedOffset: 40, lastEnqueuedOffset: 1_000);
-        for (var i = 6; i < 30; i++)
+        for (int i = 6; i < 30; i++)
         {
             timeline.Append(i * 10 - 1, i);
         }
 
         await Assert.That(Arrival(timeline, 0)).IsEqualTo(4L);
-        for (var i = 4; i < 30; i++)
+        for (int i = 4; i < 30; i++)
         {
             await Assert.That(Arrival(timeline, i * 10 + 5)).IsEqualTo((long)i);
         }
@@ -284,7 +284,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         const int batches = OutstandingRecordTimeline.MaximumCapacity * 4;
         // One record per batch at offset i, received at tick i. Offset 0 never completes, so no
         // entry can be pruned while later batches keep arriving.
-        for (var i = 0; i < batches; i++)
+        for (int i = 0; i < batches; i++)
         {
             if (timeline.IsFull)
             {
@@ -296,9 +296,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         await Assert.That(timeline.Capacity).IsEqualTo(OutstandingRecordTimeline.MaximumCapacity);
         await Assert.That(Arrival(timeline, 0)).IsEqualTo(0L);
-        for (var offset = 1; offset < batches; offset += 97)
+        for (int offset = 1; offset < batches; offset += 97)
         {
-            var arrival = Arrival(timeline, offset);
+            long arrival = Arrival(timeline, offset);
             await Assert.That(arrival).IsGreaterThanOrEqualTo(0L);
             await Assert.That(arrival).IsLessThanOrEqualTo((long)offset);
         }
@@ -309,8 +309,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
     {
         var timeline = new OutstandingRecordTimeline();
         const int batches = 200_000;
-        var failures = 0;
-        var done = 0;
+        int failures = 0;
+        int done = 0;
 
         var reader = Task.Run(() =>
         {
@@ -318,14 +318,14 @@ public sealed partial class PartitionedConsumerRuntimeTests
             {
                 // Every record arrives at a tick equal to its offset, so a consistent snapshot
                 // never reports a negative or future tick while the ring grows, wraps and merges.
-                if (timeline.TryGetArrivalUtcTicks(0, out var ticks) && (ticks < 0 || ticks >= batches))
+                if (timeline.TryGetArrivalUtcTicks(0, out long ticks) && (ticks < 0 || ticks >= batches))
                 {
                     Interlocked.Increment(ref failures);
                 }
             }
         });
 
-        for (var i = 0; i < batches; i++)
+        for (int i = 0; i < batches; i++)
         {
             if (timeline.IsFull)
             {
@@ -342,6 +342,6 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
     private static long Arrival(OutstandingRecordTimeline timeline, long offset)
     {
-        return timeline.TryGetArrivalUtcTicks(offset, out var ticks) ? ticks : -1;
+        return timeline.TryGetArrivalUtcTicks(offset, out long ticks) ? ticks : -1;
     }
 }

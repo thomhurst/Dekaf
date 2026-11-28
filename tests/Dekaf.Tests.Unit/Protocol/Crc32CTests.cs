@@ -21,10 +21,10 @@ public class Crc32CTests
     [Test]
     public async Task Compute_MixedLengths_MatchesBitwiseReference()
     {
-        foreach (var length in MixedLengths())
+        foreach (int length in MixedLengths())
         {
-            var data = CreateDeterministicBytes(length);
-            var expected = ComputeBitwise(data);
+            byte[] data = CreateDeterministicBytes(length);
+            uint expected = ComputeBitwise(data);
 
             await Assert.That(Crc32C.Compute(data)).IsEqualTo(expected);
         }
@@ -33,18 +33,18 @@ public class Crc32CTests
     [Test]
     public async Task Combine_MixedLengths_MatchesConcatenatedCompute()
     {
-        foreach (var prefixLength in CombineLengths())
+        foreach (int prefixLength in CombineLengths())
         {
-            foreach (var suffixLength in CombineLengths())
+            foreach (int suffixLength in CombineLengths())
             {
-                var prefix = CreateDeterministicBytes(prefixLength);
-                var suffix = CreateDeterministicBytes(suffixLength);
-                var combined = new byte[prefix.Length + suffix.Length];
+                byte[] prefix = CreateDeterministicBytes(prefixLength);
+                byte[] suffix = CreateDeterministicBytes(suffixLength);
+                byte[] combined = new byte[prefix.Length + suffix.Length];
                 prefix.CopyTo(combined, 0);
                 suffix.CopyTo(combined, prefix.Length);
 
-                var expected = Crc32C.Compute(combined);
-                var actual = Crc32C.Combine(
+                uint expected = Crc32C.Compute(combined);
+                uint actual = Crc32C.Combine(
                     Crc32C.Compute(prefix),
                     Crc32C.Compute(suffix),
                     suffix.Length);
@@ -57,10 +57,10 @@ public class Crc32CTests
     [Test]
     public async Task ComputeSoftware_MixedLengths_MatchesBitwiseReference()
     {
-        foreach (var length in MixedLengths())
+        foreach (int length in MixedLengths())
         {
-            var data = CreateDeterministicBytes(length);
-            var expected = ComputeBitwise(data);
+            byte[] data = CreateDeterministicBytes(length);
+            uint expected = ComputeBitwise(data);
 
             await Assert.That(Crc32C.ComputeSoftware(data)).IsEqualTo(expected);
         }
@@ -74,10 +74,10 @@ public class Crc32CTests
             return;
         }
 
-        foreach (var length in MixedLengths())
+        foreach (int length in MixedLengths())
         {
-            var data = CreateDeterministicBytes(length);
-            var expected = ComputeBitwise(data);
+            byte[] data = CreateDeterministicBytes(length);
+            uint expected = ComputeBitwise(data);
 
             await Assert.That(Crc32C.ComputeHardwareX86(data)).IsEqualTo(expected);
         }
@@ -91,10 +91,10 @@ public class Crc32CTests
             return;
         }
 
-        foreach (var length in MixedLengths())
+        foreach (int length in MixedLengths())
         {
-            var data = CreateDeterministicBytes(length);
-            var expected = ComputeBitwise(data);
+            byte[] data = CreateDeterministicBytes(length);
+            uint expected = ComputeBitwise(data);
 
             await Assert.That(Crc32C.ComputeHardwareX86Scalar(data)).IsEqualTo(expected);
         }
@@ -108,10 +108,10 @@ public class Crc32CTests
             return;
         }
 
-        foreach (var length in MixedLengths())
+        foreach (int length in MixedLengths())
         {
-            var data = CreateDeterministicBytes(length);
-            var expected = ComputeBitwise(data);
+            byte[] data = CreateDeterministicBytes(length);
+            uint expected = ComputeBitwise(data);
 
             await Assert.That(Crc32C.ComputeHardwareX86Optimized(data)).IsEqualTo(expected);
         }
@@ -125,10 +125,10 @@ public class Crc32CTests
             return;
         }
 
-        foreach (var length in MixedLengths())
+        foreach (int length in MixedLengths())
         {
-            var data = CreateDeterministicBytes(length);
-            var expected = ComputeBitwise(data);
+            byte[] data = CreateDeterministicBytes(length);
+            uint expected = ComputeBitwise(data);
 
             await Assert.That(Crc32C.ComputeHardwareArm(data)).IsEqualTo(expected);
         }
@@ -142,10 +142,10 @@ public class Crc32CTests
             return;
         }
 
-        foreach (var length in MixedLengths())
+        foreach (int length in MixedLengths())
         {
-            var data = CreateDeterministicBytes(length);
-            var expected = ComputeBitwise(data);
+            byte[] data = CreateDeterministicBytes(length);
+            uint expected = ComputeBitwise(data);
 
             await Assert.That(Crc32C.ComputeHardwareArmScalar(data)).IsEqualTo(expected);
         }
@@ -159,10 +159,10 @@ public class Crc32CTests
             return;
         }
 
-        foreach (var length in MixedLengths())
+        foreach (int length in MixedLengths())
         {
-            var data = CreateDeterministicBytes(length);
-            var expected = ComputeBitwise(data);
+            byte[] data = CreateDeterministicBytes(length);
+            uint expected = ComputeBitwise(data);
 
             await Assert.That(Crc32C.ComputeHardwareArmOptimized(data)).IsEqualTo(expected);
         }
@@ -170,9 +170,9 @@ public class Crc32CTests
 
     private static byte[] CreateDeterministicBytes(int length)
     {
-        var data = new byte[length];
+        byte[] data = new byte[length];
 
-        for (var i = 0; i < data.Length; i++)
+        for (int i = 0; i < data.Length; i++)
         {
             data[i] = (byte)((i * 251) + (length * 17));
         }
@@ -182,12 +182,12 @@ public class Crc32CTests
 
     private static IEnumerable<int> MixedLengths()
     {
-        for (var length = 0; length <= 512; length++)
+        for (int length = 0; length <= 512; length++)
         {
             yield return length;
         }
 
-        foreach (var length in new[]
+        foreach (int length in new[]
                  {
                      513, 777, 1024, 1535, 1536, 1537, 2048, 4096, 8191, 8192,
                      12_287, 12_288, 12_289, 16_384, 65_536, 262_143, 262_144,
@@ -208,13 +208,13 @@ public class Crc32CTests
     private static uint ComputeBitwise(ReadOnlySpan<byte> data)
     {
         const uint polynomial = 0x82F63B78;
-        var crc = 0xFFFFFFFFu;
+        uint crc = 0xFFFFFFFFu;
 
-        foreach (var b in data)
+        foreach (byte b in data)
         {
             crc ^= b;
 
-            for (var i = 0; i < 8; i++)
+            for (int i = 0; i < 8; i++)
             {
                 crc = (crc & 1) != 0 ? (crc >> 1) ^ polynomial : crc >> 1;
             }

@@ -17,12 +17,12 @@ public class ConsumeRawBatchTests
     public async Task ConsumeRawBatch_EnumeratesAllRecords()
     {
         // Arrange
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 5);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 5);
         var batch = new ConsumeRawBatch(pending);
 
         // Act
         var results = new List<ConsumeRawRecord>();
-        foreach (var result in batch)
+        foreach (ConsumeRawRecord result in batch)
         {
             results.Add(result);
         }
@@ -34,7 +34,7 @@ public class ConsumeRawBatchTests
     [Test]
     public async Task ConsumeRawBatch_TopicAndPartition_AreCorrect()
     {
-        using var pending = CreatePendingFetchData("my-topic", partitionIndex: 7, baseOffset: 100, messageCount: 1);
+        using PendingFetchData pending = CreatePendingFetchData("my-topic", partitionIndex: 7, baseOffset: 100, messageCount: 1);
         var batch = new ConsumeRawBatch(pending);
 
         await Assert.That(batch.Topic).IsEqualTo("my-topic");
@@ -45,11 +45,11 @@ public class ConsumeRawBatchTests
     [Test]
     public async Task ConsumeRawBatch_Count_MatchesRecordCount()
     {
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 3);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 3);
         var batch = new ConsumeRawBatch(pending);
 
         // Enumerate to populate the count
-        foreach (var _ in batch)
+        foreach (ConsumeRawRecord _ in batch)
         {
         }
 
@@ -59,11 +59,11 @@ public class ConsumeRawBatchTests
     [Test]
     public async Task ConsumeRawBatch_Records_HaveCorrectOffsets()
     {
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 42, messageCount: 3);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 42, messageCount: 3);
         var batch = new ConsumeRawBatch(pending);
 
         var offsets = new List<long>();
-        foreach (var result in batch)
+        foreach (ConsumeRawRecord result in batch)
         {
             offsets.Add(result.Offset);
         }
@@ -77,11 +77,11 @@ public class ConsumeRawBatchTests
     [Test]
     public async Task ConsumeRawBatch_Records_HaveRawBytesWithoutDeserialization()
     {
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 2);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 2);
         var batch = new ConsumeRawBatch(pending);
 
         var results = new List<ConsumeRawRecord>();
-        foreach (var result in batch)
+        foreach (ConsumeRawRecord result in batch)
         {
             results.Add(result);
         }
@@ -98,13 +98,13 @@ public class ConsumeRawBatchTests
     [Test]
     public async Task ConsumeRawBatch_Records_ExposeZeroCopyHeadersAndLeaderEpoch()
     {
-        var expectedValue = "trace-value"u8.ToArray();
-        var headers = new[]
+        byte[] expectedValue = "trace-value"u8.ToArray();
+        Header[] headers = new[]
         {
             new Header("trace-id", expectedValue),
             new Header("nullable", value: null)
         };
-        var records = new[]
+        Record[] records = new[]
         {
             new Record
             {
@@ -125,9 +125,9 @@ public class ConsumeRawBatchTests
         pending.EagerParseAll();
         var batch = new ConsumeRawBatch(pending);
 
-        using var enumerator = batch.GetEnumerator();
+        using ConsumeRawBatch.Enumerator enumerator = batch.GetEnumerator();
         await Assert.That(enumerator.MoveNext()).IsTrue();
-        var record = enumerator.Current;
+        ConsumeRawRecord record = enumerator.Current;
 
         await Assert.That(record.LeaderEpoch).IsEqualTo(7);
         await Assert.That(record.Headers.Length).IsEqualTo(2);
@@ -145,7 +145,7 @@ public class ConsumeRawBatchTests
         await Assert.That(batch.TopicPartition).IsEqualTo(new TopicPartition("test-topic", 3));
         await Assert.That(batch.IsPartitionEof).IsTrue();
         await Assert.That(batch.PartitionEofOffset).IsEqualTo(42);
-        using var records = batch.GetEnumerator();
+        using ConsumeRawBatch.Enumerator records = batch.GetEnumerator();
         await Assert.That(records.MoveNext()).IsFalse();
     }
 
@@ -157,8 +157,8 @@ public class ConsumeRawBatchTests
 
         var batch = new ConsumeRawBatch(pending);
 
-        var count = 0;
-        foreach (var _ in batch)
+        int count = 0;
+        foreach (ConsumeRawRecord _ in batch)
         {
             count++;
         }
@@ -169,7 +169,7 @@ public class ConsumeRawBatchTests
     [Test]
     public async Task ConsumeRawBatch_NullKeyAndValue_FlagsAreCorrect()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record
             {
@@ -197,7 +197,7 @@ public class ConsumeRawBatchTests
         var batch = new ConsumeRawBatch(pending);
 
         var results = new List<ConsumeRawRecord>();
-        foreach (var result in batch)
+        foreach (ConsumeRawRecord result in batch)
         {
             results.Add(result);
         }
@@ -212,15 +212,15 @@ public class ConsumeRawBatchTests
     [Test]
     public async Task ConsumeRawBatch_RemainsCompletedAfterPartitionReturns()
     {
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 3);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 3);
         var assignmentEpoch = new BatchIterationEpoch();
-        var canContinue = true;
+        bool canContinue = true;
         var batch = new ConsumeRawBatch(
             pending,
             new BatchIterationGuard(assignmentEpoch, assignmentEpoch.Version,
                 _ => canContinue ? BatchIterationStatus.Continue : BatchIterationStatus.Stopped));
 
-        using var enumerator = batch.GetEnumerator();
+        using ConsumeRawBatch.Enumerator enumerator = batch.GetEnumerator();
 
         await Assert.That(enumerator.MoveNext()).IsTrue();
         canContinue = false;
@@ -236,13 +236,13 @@ public class ConsumeRawBatchTests
     [Test]
     public async Task ConsumeRawBatch_ChecksPartitionMembershipOncePerEnumeration()
     {
-        using var pending = CreatePendingFetchData(
+        using PendingFetchData pending = CreatePendingFetchData(
             "test-topic",
             partitionIndex: 0,
             baseOffset: 0,
             messageCount: 3);
         var assignmentEpoch = new BatchIterationEpoch();
-        var membershipChecks = 0;
+        int membershipChecks = 0;
         var batch = new ConsumeRawBatch(
             pending,
             new BatchIterationGuard(
@@ -254,7 +254,7 @@ public class ConsumeRawBatchTests
                     return BatchIterationStatus.Continue;
                 }));
 
-        foreach (var _ in batch)
+        foreach (ConsumeRawRecord _ in batch)
         {
         }
 
@@ -265,13 +265,13 @@ public class ConsumeRawBatchTests
     [Test]
     public async Task ConsumeRawBatch_UnrelatedEpochChange_DoesNotDropRecord()
     {
-        using var pending = CreatePendingFetchData(
+        using PendingFetchData pending = CreatePendingFetchData(
             "test-topic",
             partitionIndex: 0,
             baseOffset: 0,
             messageCount: 2);
         var assignmentEpoch = new BatchIterationEpoch();
-        var membershipChecks = 0;
+        int membershipChecks = 0;
         var batch = new ConsumeRawBatch(
             pending,
             new BatchIterationGuard(
@@ -282,7 +282,7 @@ public class ConsumeRawBatchTests
                     membershipChecks++;
                     return BatchIterationStatus.Continue;
                 }));
-        using var enumerator = batch.GetEnumerator();
+        using ConsumeRawBatch.Enumerator enumerator = batch.GetEnumerator();
 
         await Assert.That(enumerator.MoveNext()).IsTrue();
         assignmentEpoch.Invalidate();
@@ -299,10 +299,10 @@ public class ConsumeRawBatchTests
     private static PendingFetchData CreatePendingFetchData(string topic, int partitionIndex, long baseOffset, int messageCount)
     {
         var records = new Record[messageCount];
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var key = Encoding.UTF8.GetBytes($"key-{i}");
-            var value = Encoding.UTF8.GetBytes($"value-{i}");
+            byte[] key = Encoding.UTF8.GetBytes($"key-{i}");
+            byte[] value = Encoding.UTF8.GetBytes($"value-{i}");
 
             records[i] = new Record
             {

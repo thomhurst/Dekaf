@@ -11,7 +11,7 @@ public class LazyRecordListTests
     {
         // Arrange: serialize 3 records into a buffer using the real protocol writer
         var buffer = new ArrayBufferWriter<byte>();
-        var records = new[]
+        Record[] records = new[]
         {
             new Record
             {
@@ -38,23 +38,23 @@ public class LazyRecordListTests
 
         // Write all 3 records
         var writer = new KafkaProtocolWriter(buffer);
-        foreach (var record in records)
+        foreach (Record record in records)
         {
             record.Write(ref writer);
         }
 
-        var fullData = buffer.WrittenMemory;
+        ReadOnlyMemory<byte> fullData = buffer.WrittenMemory;
 
         // Figure out where the 3rd record starts by writing only the first 2
         var twoRecordBuffer = new ArrayBufferWriter<byte>();
         var twoWriter = new KafkaProtocolWriter(twoRecordBuffer);
         records[0].Write(ref twoWriter);
         records[1].Write(ref twoWriter);
-        var twoRecordLength = twoRecordBuffer.WrittenCount;
+        int twoRecordLength = twoRecordBuffer.WrittenCount;
 
         // Truncate: keep all of records 0 and 1, plus only 2 bytes of record 2
-        var truncatedLength = twoRecordLength + 2;
-        var truncatedData = fullData[..truncatedLength];
+        int truncatedLength = twoRecordLength + 2;
+        ReadOnlyMemory<byte> truncatedData = fullData[..truncatedLength];
 
         // Act: create LazyRecordList claiming 3 records but with truncated data
         using var lazyList = LazyRecordList.Create(truncatedData, count: 3);
@@ -64,7 +64,7 @@ public class LazyRecordListTests
 
         // Enumerate all available records — this triggers parsing and truncation handling
         var enumeratedRecords = new List<Record>();
-        foreach (var record in lazyList)
+        foreach (Record record in lazyList)
         {
             enumeratedRecords.Add(record);
         }
@@ -85,7 +85,7 @@ public class LazyRecordListTests
     {
         // Arrange: serialize 2 records, truncate partway through the 2nd
         var buffer = new ArrayBufferWriter<byte>();
-        var records = new[]
+        Record[] records = new[]
         {
             new Record
             {
@@ -104,7 +104,7 @@ public class LazyRecordListTests
         };
 
         var writer = new KafkaProtocolWriter(buffer);
-        foreach (var record in records)
+        foreach (Record record in records)
         {
             record.Write(ref writer);
         }
@@ -113,16 +113,16 @@ public class LazyRecordListTests
         var oneRecordBuffer = new ArrayBufferWriter<byte>();
         var oneWriter = new KafkaProtocolWriter(oneRecordBuffer);
         records[0].Write(ref oneWriter);
-        var oneRecordLength = oneRecordBuffer.WrittenCount;
+        int oneRecordLength = oneRecordBuffer.WrittenCount;
 
         // Truncate: keep record 0 plus 1 byte of record 1
-        var truncatedData = buffer.WrittenMemory[..(oneRecordLength + 1)];
+        ReadOnlyMemory<byte> truncatedData = buffer.WrittenMemory[..(oneRecordLength + 1)];
 
         // Act: create LazyRecordList claiming 2 records
         using var lazyList = LazyRecordList.Create(truncatedData, count: 2);
 
         // Access record 0 — should succeed
-        var record0 = lazyList[0];
+        Record record0 = lazyList[0];
         await Assert.That(record0.Key.ToArray()).IsEquivalentTo("k"u8.ToArray());
 
         // Accessing record 1 triggers truncation detection — Count gets reduced.
@@ -140,7 +140,7 @@ public class LazyRecordListTests
         // A varint with 6 continuation bytes (all 0x80) is invalid and triggers
         // MalformedProtocolDataException("Malformed variable-length integer").
         var buffer = new ArrayBufferWriter<byte>();
-        var records = new[]
+        Record[] records = new[]
         {
             new Record
             {
@@ -159,17 +159,17 @@ public class LazyRecordListTests
         };
 
         var writer = new KafkaProtocolWriter(buffer);
-        foreach (var record in records)
+        foreach (Record record in records)
         {
             record.Write(ref writer);
         }
 
-        var goodDataLength = buffer.WrittenCount;
+        int goodDataLength = buffer.WrittenCount;
 
         // Append 6 bytes of 0x80 (continuation bits set, no termination) to form a malformed varint.
         // Records start with a varint-encoded length, so parsing the 3rd "record" will hit this.
         ReadOnlySpan<byte> malformedVarint = [0x80, 0x80, 0x80, 0x80, 0x80, 0x80];
-        var combinedBuffer = new byte[goodDataLength + malformedVarint.Length];
+        byte[] combinedBuffer = new byte[goodDataLength + malformedVarint.Length];
         buffer.WrittenSpan.CopyTo(combinedBuffer);
         malformedVarint.CopyTo(combinedBuffer.AsSpan(goodDataLength));
 
@@ -178,7 +178,7 @@ public class LazyRecordListTests
 
         // Enumerate all available records
         var enumeratedRecords = new List<Record>();
-        foreach (var record in lazyList)
+        foreach (Record record in lazyList)
         {
             enumeratedRecords.Add(record);
         }
@@ -193,7 +193,7 @@ public class LazyRecordListTests
     [Test]
     public async Task LazyRecordList_InteriorMalformedVarint_Throws()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = "value-0"u8.ToArray() },
             new Record { OffsetDelta = 1, Value = "value-1"u8.ToArray() },
@@ -201,7 +201,7 @@ public class LazyRecordListTests
         };
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        foreach (var record in records)
+        foreach (Record record in records)
         {
             record.Write(ref writer);
         }
@@ -210,7 +210,7 @@ public class LazyRecordListTests
         var firstRecordWriter = new KafkaProtocolWriter(firstRecordBuffer);
         records[0].Write(ref firstRecordWriter);
 
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         bytes.AsSpan(firstRecordBuffer.WrittenCount, 6).Fill(0x80);
         using var lazyList = LazyRecordList.Create(bytes, count: records.Length);
 
@@ -220,7 +220,7 @@ public class LazyRecordListTests
     [Test]
     public async Task LazyRecordList_InteriorOversizedRecordLength_Throws()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = "value-0"u8.ToArray() },
             new Record { OffsetDelta = 1, Value = "value-1"u8.ToArray() },
@@ -228,7 +228,7 @@ public class LazyRecordListTests
         };
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        foreach (var record in records)
+        foreach (Record record in records)
         {
             record.Write(ref writer);
         }
@@ -237,7 +237,7 @@ public class LazyRecordListTests
         var firstRecordWriter = new KafkaProtocolWriter(firstRecordBuffer);
         records[0].Write(ref firstRecordWriter);
 
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         bytes[firstRecordBuffer.WrittenCount] = 0x7E; // Zig-zag encoded length 63.
         using var lazyList = LazyRecordList.Create(bytes, count: records.Length);
 
@@ -247,7 +247,7 @@ public class LazyRecordListTests
     [Test]
     public async Task LazyRecordList_InteriorValueLengthCannotConsumeFollowingRecord()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = new byte[] { 0x01 } },
             new Record { OffsetDelta = 1, Value = new byte[] { 0x02 } },
@@ -255,7 +255,7 @@ public class LazyRecordListTests
         };
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        foreach (var record in records)
+        foreach (Record record in records)
         {
             record.Write(ref writer);
         }
@@ -264,9 +264,9 @@ public class LazyRecordListTests
         var firstRecordWriter = new KafkaProtocolWriter(firstRecordBuffer);
         records[0].Write(ref firstRecordWriter);
 
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         // One-byte length, attributes, timestamp delta, offset delta, then key length.
-        var secondValueLengthOffset = firstRecordBuffer.WrittenCount + 5;
+        int secondValueLengthOffset = firstRecordBuffer.WrittenCount + 5;
         bytes[secondValueLengthOffset] = 0x0E; // Zig-zag encoded length 7.
         using var lazyList = LazyRecordList.Create(bytes, count: records.Length);
 
@@ -276,7 +276,7 @@ public class LazyRecordListTests
     [Test]
     public async Task LazyRecordList_TruncatedPayloadEndingInRecordLikeBytes_ReducesCount()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = new byte[] { 0x01 } },
             new Record { OffsetDelta = 1, Value = new byte[] { 0x02 } },
@@ -284,7 +284,7 @@ public class LazyRecordListTests
         };
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        foreach (var record in records)
+        foreach (Record record in records)
         {
             record.Write(ref writer);
         }
@@ -293,8 +293,8 @@ public class LazyRecordListTests
         var firstRecordWriter = new KafkaProtocolWriter(firstRecordBuffer);
         records[0].Write(ref firstRecordWriter);
 
-        var bytes = buffer.WrittenSpan.ToArray();
-        var secondRecordOffset = firstRecordBuffer.WrittenCount;
+        byte[] bytes = buffer.WrittenSpan.ToArray();
+        int secondRecordOffset = firstRecordBuffer.WrittenCount;
         // The oversized lengths make every remaining byte part of the truncated second
         // record. Its payload ends with bytes that also encode a complete third record.
         bytes[secondRecordOffset] = 0x7E; // Zig-zag encoded record body length 63.
@@ -307,19 +307,19 @@ public class LazyRecordListTests
     [Test]
     public async Task LazyRecordList_ShortMalformedTail_ReducesCountToParseableRecords()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = "value-0"u8.ToArray() },
             new Record { OffsetDelta = 1, Value = "value-1"u8.ToArray() }
         };
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        foreach (var record in records)
+        foreach (Record record in records)
         {
             record.Write(ref writer);
         }
 
-        var bytes = new byte[buffer.WrittenCount + 6];
+        byte[] bytes = new byte[buffer.WrittenCount + 6];
         buffer.WrittenSpan.CopyTo(bytes);
         bytes.AsSpan(buffer.WrittenCount, 5).Fill(0x80);
         using var lazyList = LazyRecordList.Create(bytes, count: 5);
@@ -330,7 +330,7 @@ public class LazyRecordListTests
     [Test]
     public async Task LazyRecordList_LongTruncatedTail_ReducesCountToParseableRecords()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = "value-0"u8.ToArray() },
             new Record { OffsetDelta = 1, Value = "value-1"u8.ToArray() },
@@ -338,7 +338,7 @@ public class LazyRecordListTests
         };
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        foreach (var record in records)
+        foreach (Record record in records)
         {
             record.Write(ref writer);
         }
@@ -347,7 +347,7 @@ public class LazyRecordListTests
         var firstTwoWriter = new KafkaProtocolWriter(firstTwoBuffer);
         records[0].Write(ref firstTwoWriter);
         records[1].Write(ref firstTwoWriter);
-        var truncatedData = buffer.WrittenMemory[..(firstTwoBuffer.WrittenCount + 40)];
+        ReadOnlyMemory<byte> truncatedData = buffer.WrittenMemory[..(firstTwoBuffer.WrittenCount + 40)];
         using var lazyList = LazyRecordList.Create(truncatedData, count: 5);
 
         await Assert.That(lazyList.ToArray()).Count().IsEqualTo(2);
@@ -357,14 +357,14 @@ public class LazyRecordListTests
     public async Task LazyRecordList_CompletelyTruncated_ReducesCountToZero()
     {
         // Arrange: provide just 1 byte of data but claim 5 records
-        var truncatedData = new byte[] { 0xFF }.AsMemory();
+        Memory<byte> truncatedData = new byte[] { 0xFF }.AsMemory();
 
         // Act
         using var lazyList = LazyRecordList.Create(truncatedData, count: 5);
 
         // Enumerate — should get 0 records with no exception
         var enumeratedRecords = new List<Record>();
-        foreach (var record in lazyList)
+        foreach (Record record in lazyList)
         {
             enumeratedRecords.Add(record);
         }
@@ -378,7 +378,7 @@ public class LazyRecordListTests
     {
         // Arrange: serialize 3 records, truncate partway through record 3
         var buffer = new ArrayBufferWriter<byte>();
-        var records = new[]
+        Record[] records = new[]
         {
             new Record
             {
@@ -404,7 +404,7 @@ public class LazyRecordListTests
         };
 
         var writer = new KafkaProtocolWriter(buffer);
-        foreach (var record in records)
+        foreach (Record record in records)
         {
             record.Write(ref writer);
         }
@@ -414,10 +414,10 @@ public class LazyRecordListTests
         var twoWriter = new KafkaProtocolWriter(twoRecordBuffer);
         records[0].Write(ref twoWriter);
         records[1].Write(ref twoWriter);
-        var twoRecordLength = twoRecordBuffer.WrittenCount;
+        int twoRecordLength = twoRecordBuffer.WrittenCount;
 
         // Truncate: keep all of records 0 and 1, plus only 2 bytes of record 2
-        var truncatedData = buffer.WrittenMemory[..(twoRecordLength + 2)];
+        ReadOnlyMemory<byte> truncatedData = buffer.WrittenMemory[..(twoRecordLength + 2)];
 
         // Act: create with claimed count of 3, then call EnsureAllParsed directly
         using var lazyList = LazyRecordList.Create(truncatedData, count: 3);
@@ -427,11 +427,11 @@ public class LazyRecordListTests
         await Assert.That(lazyList.Count).IsEqualTo(2);
 
         // Indexer access to records 0 and 1 still works
-        var r0 = lazyList[0];
+        Record r0 = lazyList[0];
         await Assert.That(r0.Key.ToArray()).IsEquivalentTo("key0"u8.ToArray());
         await Assert.That(r0.Value.ToArray()).IsEquivalentTo("value0"u8.ToArray());
 
-        var r1 = lazyList[1];
+        Record r1 = lazyList[1];
         await Assert.That(r1.Key.ToArray()).IsEquivalentTo("key1"u8.ToArray());
         await Assert.That(r1.Value.ToArray()).IsEquivalentTo("value1"u8.ToArray());
     }
@@ -451,17 +451,17 @@ public class LazyRecordListTests
             Value = "value"u8.ToArray()
         };
         record.Write(ref writer);
-        var data = buffer.WrittenMemory;
+        ReadOnlyMemory<byte> data = buffer.WrittenMemory;
 
         // First usage: create, iterate, dispose
         var list1 = LazyRecordList.Create(data, count: 1);
-        var record0 = list1[0];
+        Record record0 = list1[0];
         await Assert.That(record0.Key.ToArray()).IsEquivalentTo("key"u8.ToArray());
         list1.Dispose();
 
         // Second usage: should reuse pooled instance
         var list2 = LazyRecordList.Create(data, count: 1);
-        var record1 = list2[0];
+        Record record1 = list2[0];
         await Assert.That(record1.Key.ToArray()).IsEquivalentTo("key"u8.ToArray());
         list2.Dispose();
     }
@@ -484,7 +484,7 @@ public class LazyRecordListTests
         var list = LazyRecordList.Create(buffer.WrittenMemory, count: 1);
 
         // Access before dispose works
-        var r = list[0];
+        Record r = list[0];
         await Assert.That(r.Key.ToArray()).IsEquivalentTo("key"u8.ToArray());
 
         // Double dispose must not throw (Interlocked.Exchange guard)
@@ -495,7 +495,7 @@ public class LazyRecordListTests
     [Test]
     public async Task LazyRecordList_RatchetPoolSize_GrowsAndDoesNotShrink()
     {
-        var target = LazyRecordList.MaxPoolSizeValue + 1;
+        int target = LazyRecordList.MaxPoolSizeValue + 1;
 
         LazyRecordList.RatchetPoolSize(target);
         LazyRecordList.RatchetPoolSize(1);

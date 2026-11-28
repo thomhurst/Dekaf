@@ -19,7 +19,7 @@ public sealed class StreamsGroupHeartbeatMessageTests
     [Test]
     public async Task Request_Write_V1_MatchesV0Layout()
     {
-        var request = CreateFullRequest();
+        StreamsGroupHeartbeatRequest request = CreateFullRequest();
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
 
@@ -49,7 +49,7 @@ public sealed class StreamsGroupHeartbeatMessageTests
     [Test]
     public async Task Request_Write_AllNestedFields_MatchesKafkaV0Fixture()
     {
-        var request = CreateFullRequest();
+        StreamsGroupHeartbeatRequest request = CreateFullRequest();
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
 
@@ -98,7 +98,7 @@ public sealed class StreamsGroupHeartbeatMessageTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (StreamsGroupHeartbeatResponse)StreamsGroupHeartbeatResponse.Read(ref reader, version: 0);
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(response.ThrottleTimeMs).IsEqualTo(12);
         await Assert.That(response.ErrorCode).IsEqualTo(ErrorCode.UnknownServerError);
@@ -118,12 +118,12 @@ public sealed class StreamsGroupHeartbeatMessageTests
     [Test]
     public async Task Response_Read_NullChangeOnlyFields_MatchesKafkaV0Fixture()
     {
-        var fixture = Convert.FromHexString(
+        byte[] fixture = Convert.FromHexString(
             "00000000000000026D00000001000003E80000000A0000138800000000000000020000");
         var reader = new KafkaProtocolReader(fixture);
 
         var response = (StreamsGroupHeartbeatResponse)StreamsGroupHeartbeatResponse.Read(ref reader, version: 0);
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(response.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(response.ErrorMessage).IsNull();
@@ -142,12 +142,12 @@ public sealed class StreamsGroupHeartbeatMessageTests
     {
         // AcceptableRecoveryLag moves after TaskOffsetIntervalMs as int64; TopologyDescriptionRequired
         // follows WarmupTasks.
-        var fixture = Convert.FromHexString(
+        byte[] fixture = Convert.FromHexString(
             "00000000000000026D00000001000003E8000013880000000080000009000000000100000002" + "0000");
         var reader = new KafkaProtocolReader(fixture);
 
         var response = (StreamsGroupHeartbeatResponse)StreamsGroupHeartbeatResponse.Read(ref reader, version: 1);
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(response.MemberId).IsEqualTo("m");
         await Assert.That(response.HeartbeatIntervalMs).IsEqualTo(1_000);
@@ -179,7 +179,7 @@ public sealed class StreamsGroupHeartbeatMessageTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (StreamsGroupHeartbeatResponse)StreamsGroupHeartbeatResponse.Read(ref reader, version: 1);
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(response.AcceptableRecoveryLag).IsEqualTo(long.MaxValue);
         await Assert.That(response.TaskOffsetIntervalMs).IsEqualTo(15_000);
@@ -192,7 +192,7 @@ public sealed class StreamsGroupHeartbeatMessageTests
     [Test]
     public async Task Response_Read_V0_LeavesTopologyDescriptionRequiredFalse()
     {
-        var fixture = Convert.FromHexString(
+        byte[] fixture = Convert.FromHexString(
             "00000000000000026D00000001000003E8FFFFFFFF0000138800000000000000020000");
         var reader = new KafkaProtocolReader(fixture);
 
@@ -218,7 +218,7 @@ public sealed class StreamsGroupHeartbeatMessageTests
         writer.WriteUnsignedVarInt(0);
         writer.WriteUnsignedVarInt(StreamsGroupHeartbeatResponse.MaxTaskCount + 2);
 
-        var exception = Assert.Throws<MalformedProtocolDataException>(() =>
+        MalformedProtocolDataException exception = Assert.Throws<MalformedProtocolDataException>(() =>
         {
             var reader = new KafkaProtocolReader(buffer.WrittenMemory);
             _ = StreamsGroupHeartbeatResponse.Read(ref reader, version: 0);

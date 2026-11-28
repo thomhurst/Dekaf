@@ -9,14 +9,14 @@ public class ResponseParserFuzzCorpusTests
     [Test]
     public async Task Registry_CoversEveryConcreteResponseVersion()
     {
-        var expected = typeof(IKafkaMessage).Assembly
+        string[] expected = typeof(IKafkaMessage).Assembly
             .GetTypes()
             .Where(static type => !type.IsAbstract && typeof(IKafkaResponse).IsAssignableFrom(type))
             .SelectMany(static type => SupportedVersions(type)
                 .Select(version => $"{type.Name}.v{version}"))
             .Order(StringComparer.Ordinal)
             .ToArray();
-        var actual = ResponseParserRegistry.Registrations
+        string[] actual = ResponseParserRegistry.Registrations
             .SelectMany(static registration => registration.SupportedVersions
                 .Select(version => $"{registration.ResponseType.Name}.v{version}"))
             .Order(StringComparer.Ordinal)
@@ -28,16 +28,16 @@ public class ResponseParserFuzzCorpusTests
     [Test]
     public async Task InputHeader_SelectsEveryRegisteredResponseVersion()
     {
-        foreach (var registration in ResponseParserRegistry.Registrations)
+        foreach (ResponseParserRegistration registration in ResponseParserRegistry.Registrations)
         {
-            foreach (var version in registration.SupportedVersions)
+            foreach (short version in registration.SupportedVersions)
             {
-                var input = ResponseParserFuzzTarget.CreateInput(registration.ApiKey, version, []);
+                byte[] input = ResponseParserFuzzTarget.CreateInput(registration.ApiKey, version, []);
 
                 await Assert.That(ResponseParserFuzzTarget.TryGetSelection(
                     input,
-                    out var selected,
-                    out var segmented)).IsTrue();
+                    out ResponseParserRegistration selected,
+                    out bool segmented)).IsTrue();
                 await Assert.That(selected).IsSameReferenceAs(registration);
                 await Assert.That(segmented).IsFalse();
             }
@@ -47,8 +47,8 @@ public class ResponseParserFuzzCorpusTests
     [Test]
     public async Task CheckedInCorpus_CoversEveryResponseVersion()
     {
-        var seeds = ResponseParserCorpus.LoadEmbedded();
-        var expectedNames = ResponseParserRegistry.Registrations
+        IReadOnlyList<ResponseParserCorpusSeed> seeds = ResponseParserCorpus.LoadEmbedded();
+        string[] expectedNames = ResponseParserRegistry.Registrations
             .SelectMany(static registration => registration.SupportedVersions
                 .Select(version => $"{registration.ResponseType.Name}.v{version}"))
             .Order(StringComparer.Ordinal)
@@ -57,12 +57,12 @@ public class ResponseParserFuzzCorpusTests
         await Assert.That(seeds.Select(static seed => seed.Name).Order(StringComparer.Ordinal))
             .IsEquivalentTo(expectedNames);
 
-        foreach (var seed in seeds)
+        foreach (ResponseParserCorpusSeed seed in seeds)
         {
             await Assert.That(ResponseParserFuzzTarget.TryGetSelection(
                 seed.Data,
-                out var registration,
-                out var segmented)).IsTrue();
+                out ResponseParserRegistration registration,
+                out bool segmented)).IsTrue();
             await Assert.That(seed.Name).IsEqualTo(
                 $"{registration.ResponseType.Name}.v{ResponseParserFuzzTarget.GetVersion(seed.Data)}");
             await Assert.That(segmented).IsFalse();
@@ -85,10 +85,10 @@ public class ResponseParserFuzzCorpusTests
             "ProduceResponse.v12"
         ];
 
-        foreach (var name in populatedFamilies)
+        foreach (string name in populatedFamilies)
         {
-            var seed = seedsByName[name];
-            var containsNonZeroPayload = seed.Data
+            ResponseParserCorpusSeed seed = seedsByName[name];
+            bool containsNonZeroPayload = seed.Data
                 .Skip(ResponseParserFuzzTarget.HeaderLength)
                 .Any(static value => value != 0);
 
@@ -101,11 +101,11 @@ public class ResponseParserFuzzCorpusTests
     [Test]
     public async Task CheckedInCorpus_ReplaysContiguousAndSegmented()
     {
-        foreach (var seed in ResponseParserCorpus.LoadEmbedded())
+        foreach (ResponseParserCorpusSeed seed in ResponseParserCorpus.LoadEmbedded())
         {
             await Assert.That(ResponseParserFuzzTarget.ParseValidInput(seed.Data)).IsEqualTo(0);
 
-            var segmented = seed.Data.ToArray();
+            byte[] segmented = seed.Data.ToArray();
             segmented[ResponseParserFuzzTarget.FlagsOffset] |= ResponseParserFuzzTarget.SegmentedInputFlag;
             await Assert.That(ResponseParserFuzzTarget.ParseValidInput(segmented)).IsEqualTo(0);
         }
@@ -114,16 +114,16 @@ public class ResponseParserFuzzCorpusTests
     [Test]
     public async Task CheckedInRegressionCorpus_RemainsExpectedParseFailure()
     {
-        var seeds = ResponseParserCorpus.LoadEmbeddedRegressions();
+        IReadOnlyList<ResponseParserCorpusSeed> seeds = ResponseParserCorpus.LoadEmbeddedRegressions();
 
         await Assert.That(seeds).IsNotEmpty();
 
-        foreach (var seed in seeds)
+        foreach (ResponseParserCorpusSeed seed in seeds)
         {
             await Assert.That(ResponseParserFuzzTarget.TryGetSelection(
                 seed.Data,
                 out _,
-                out var segmented)).IsTrue();
+                out bool segmented)).IsTrue();
             await Assert.That(segmented).IsFalse();
 
             // Promoted crash inputs are intentionally malformed: they must be rejected
@@ -131,7 +131,7 @@ public class ResponseParserFuzzCorpusTests
             // both contiguous and segmented.
             AssertExpectedParseFailure(seed.Data.ToArray());
 
-            var segmentedInput = seed.Data.ToArray();
+            byte[] segmentedInput = seed.Data.ToArray();
             segmentedInput[ResponseParserFuzzTarget.FlagsOffset] |= ResponseParserFuzzTarget.SegmentedInputFlag;
             AssertExpectedParseFailure(segmentedInput);
         }
@@ -159,25 +159,25 @@ public class ResponseParserFuzzCorpusTests
     [Test]
     public void CheckedInCorpus_TruncationAndCorruptionRemainExpectedParseFailures()
     {
-        foreach (var seed in ResponseParserCorpus.LoadEmbedded().Concat(ResponseParserCorpus.LoadEmbeddedRegressions()))
+        foreach (ResponseParserCorpusSeed seed in ResponseParserCorpus.LoadEmbedded().Concat(ResponseParserCorpus.LoadEmbeddedRegressions()))
         {
-            for (var length = ResponseParserFuzzTarget.HeaderLength; length < seed.Data.Length; length++)
+            for (int length = ResponseParserFuzzTarget.HeaderLength; length < seed.Data.Length; length++)
             {
                 RunContiguousAndSegmented(seed.Data.AsSpan(0, length).ToArray());
             }
 
-            for (var index = ResponseParserFuzzTarget.HeaderLength; index < seed.Data.Length; index++)
+            for (int index = ResponseParserFuzzTarget.HeaderLength; index < seed.Data.Length; index++)
             {
-                var corrupted = seed.Data.ToArray();
+                byte[] corrupted = seed.Data.ToArray();
                 corrupted[index] ^= 0xFF;
                 RunContiguousAndSegmented(corrupted);
             }
 
-            for (var index = ResponseParserFuzzTarget.HeaderLength;
+            for (int index = ResponseParserFuzzTarget.HeaderLength;
                  index <= seed.Data.Length - sizeof(int);
                  index++)
             {
-                var hostileLength = seed.Data.ToArray();
+                byte[] hostileLength = seed.Data.ToArray();
                 BinaryPrimitives.WriteInt32BigEndian(hostileLength.AsSpan(index), int.MaxValue);
                 RunContiguousAndSegmented(hostileLength);
             }
@@ -193,10 +193,10 @@ public class ResponseParserFuzzCorpusTests
 
     private static IEnumerable<short> SupportedVersions(Type responseType)
     {
-        var lowest = GetStaticProperty<short>(responseType, "LowestSupportedVersion");
-        var highest = GetStaticProperty<short>(responseType, "HighestSupportedVersion");
+        short lowest = GetStaticProperty<short>(responseType, "LowestSupportedVersion");
+        short highest = GetStaticProperty<short>(responseType, "HighestSupportedVersion");
 
-        for (var version = lowest; version <= highest; version++)
+        for (short version = lowest; version <= highest; version++)
         {
             yield return version;
         }

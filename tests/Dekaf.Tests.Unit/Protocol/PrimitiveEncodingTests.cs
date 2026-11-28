@@ -273,7 +273,7 @@ public class PrimitiveEncodingTests
         writer.WriteInt16(0x1234);
 
         // Split after first byte to force slow path
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 1);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 1);
         var reader = new KafkaProtocolReader(sequence);
 
         await Assert.That(reader.ReadInt16()).IsEqualTo((short)0x1234);
@@ -288,7 +288,7 @@ public class PrimitiveEncodingTests
         writer.WriteInt32(0x12345678);
 
         // Split in the middle to force slow path
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 2);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 2);
         var reader = new KafkaProtocolReader(sequence);
 
         await Assert.That(reader.ReadInt32()).IsEqualTo(0x12345678);
@@ -303,7 +303,7 @@ public class PrimitiveEncodingTests
         writer.WriteInt64(0x123456789ABCDEF0);
 
         // Split in the middle to force slow path
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 4);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 4);
         var reader = new KafkaProtocolReader(sequence);
 
         await Assert.That(reader.ReadInt64()).IsEqualTo(0x123456789ABCDEF0);
@@ -316,7 +316,7 @@ public class PrimitiveEncodingTests
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteUInt16(0xABCD);
 
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 1);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 1);
         var reader = new KafkaProtocolReader(sequence);
 
         await Assert.That(reader.ReadUInt16()).IsEqualTo((ushort)0xABCD);
@@ -329,7 +329,7 @@ public class PrimitiveEncodingTests
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteUInt32(0xDEADBEEF);
 
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 2);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 2);
         var reader = new KafkaProtocolReader(sequence);
 
         await Assert.That(reader.ReadUInt32()).IsEqualTo(0xDEADBEEF);
@@ -342,7 +342,7 @@ public class PrimitiveEncodingTests
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteFloat64(Math.E);
 
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 3);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 3);
         var reader = new KafkaProtocolReader(sequence);
 
         await Assert.That(reader.ReadFloat64()).IsEqualTo(Math.E);
@@ -357,7 +357,7 @@ public class PrimitiveEncodingTests
         writer.WriteUuid(uuid);
 
         // Split in the middle of the 16-byte UUID
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 8);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 8);
         var reader = new KafkaProtocolReader(sequence);
 
         await Assert.That(reader.ReadUuid()).IsEqualTo(uuid);
@@ -374,13 +374,13 @@ public class PrimitiveEncodingTests
         writer.WriteInt64(0x0102030405060708);
 
         // Split at position 3 (middle of the Int32)
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 3);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), 3);
         var reader = new KafkaProtocolReader(sequence);
 
         // Read all values first (ref struct cannot be preserved across await)
-        var int16Value = reader.ReadInt16();
-        var int32Value = reader.ReadInt32();
-        var int64Value = reader.ReadInt64();
+        short int16Value = reader.ReadInt16();
+        int int32Value = reader.ReadInt32();
+        long int64Value = reader.ReadInt64();
 
         await Assert.That(int16Value).IsEqualTo((short)0x1234);
         await Assert.That(int32Value).IsEqualTo(0x56789ABC);

@@ -68,14 +68,14 @@ public sealed class SchemaRegistryJsonAotTests
             }
         };
 
-        var requestJson = JsonSerializer.SerializeToUtf8Bytes(
+        byte[] requestJson = JsonSerializer.SerializeToUtf8Bytes(
             request,
             SchemaRegistryJsonContext.Default.RegisterSchemaRequest);
-        var roundTrippedRequest = JsonSerializer.Deserialize(
+        RegisterSchemaRequest? roundTrippedRequest = JsonSerializer.Deserialize(
             requestJson,
             SchemaRegistryJsonContext.Default.RegisterSchemaRequest);
 
-        var subjectResponseJson = """
+        ReadOnlySpan<byte> subjectResponseJson = """
             {
               "subject": "orders-value",
               "version": 3,
@@ -109,23 +109,23 @@ public sealed class SchemaRegistryJsonAotTests
               }
             }
             """u8;
-        var subjectResponse = JsonSerializer.Deserialize(
+        GetSubjectVersionResponse? subjectResponse = JsonSerializer.Deserialize(
             subjectResponseJson,
             SchemaRegistryJsonContext.Default.GetSubjectVersionResponse);
 
-        var compatibilityJson = JsonSerializer.SerializeToUtf8Bytes(
+        byte[] compatibilityJson = JsonSerializer.SerializeToUtf8Bytes(
             new CompatibilityResponse { IsCompatible = true },
             SchemaRegistryJsonContext.Default.CompatibilityResponse);
-        var updateCompatibilityJson = JsonSerializer.SerializeToUtf8Bytes(
+        byte[] updateCompatibilityJson = JsonSerializer.SerializeToUtf8Bytes(
             new UpdateCompatibilityRequest { Compatibility = "FULL_TRANSITIVE" },
             SchemaRegistryJsonContext.Default.UpdateCompatibilityRequest);
-        var getCompatibility = JsonSerializer.Deserialize(
+        GetCompatibilityResponse? getCompatibility = JsonSerializer.Deserialize(
             """{ "compatibilityLevel": "BACKWARD" }""",
             SchemaRegistryJsonContext.Default.GetCompatibilityResponse);
-        var updateCompatibility = JsonSerializer.Deserialize(
+        UpdateCompatibilityResponse? updateCompatibility = JsonSerializer.Deserialize(
             """{ "compatibility": "FORWARD" }""",
             SchemaRegistryJsonContext.Default.UpdateCompatibilityResponse);
-        var associationJson = JsonSerializer.SerializeToUtf8Bytes(
+        byte[] associationJson = JsonSerializer.SerializeToUtf8Bytes(
             new AssociationCreateOrUpdateRequestDto
             {
                 ResourceName = "orders",
@@ -143,7 +143,7 @@ public sealed class SchemaRegistryJsonAotTests
                 ]
             },
             SchemaRegistryJsonContext.Default.AssociationCreateOrUpdateRequestDto);
-        var associationResponse = JsonSerializer.Deserialize(
+        AssociationResponseDto? associationResponse = JsonSerializer.Deserialize(
             """
             {
               "resourceName": "orders",
@@ -154,7 +154,7 @@ public sealed class SchemaRegistryJsonAotTests
             }
             """,
             SchemaRegistryJsonContext.Default.AssociationResponseDto);
-        var errorJson = JsonSerializer.SerializeToUtf8Bytes(
+        byte[] errorJson = JsonSerializer.SerializeToUtf8Bytes(
             new ErrorResponse { ErrorCode = 40401, Message = "missing" },
             SchemaRegistryJsonContext.Default.ErrorResponse);
         using var compatibilityDocument = JsonDocument.Parse(compatibilityJson);
@@ -202,9 +202,9 @@ public sealed class SchemaRegistryJsonAotTests
         var buffer = new ArrayBufferWriter<byte>();
 
         serializer.Serialize(payload, ref buffer, context);
-        var result = deserializer.Deserialize(buffer.WrittenMemory, context);
+        SchemaRegistryAotPayload result = deserializer.Deserialize(buffer.WrittenMemory, context);
 
-        var schemaId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
+        int schemaId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
         await Assert.That(buffer.WrittenSpan[0]).IsEqualTo((byte)0);
         await Assert.That(schemaId).IsGreaterThan(0);
         await Assert.That(result).IsEqualTo(payload);
@@ -228,27 +228,27 @@ public sealed class SchemaRegistryJsonAotTests
         indentedOptions.IndentCharacter = '\t';
         indentedOptions.IndentSize = 1;
         indentedOptions.NewLine = "\n";
-        var compactTypeInfo = new SchemaRegistryAotJsonContext(compactOptions).SchemaRegistryAotPayload;
-        var indentedTypeInfo = new SchemaRegistryAotJsonContext(indentedOptions).SchemaRegistryAotPayload;
-        await using var compact = useTypeInfo
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo<SchemaRegistryAotPayload> compactTypeInfo = new SchemaRegistryAotJsonContext(compactOptions).SchemaRegistryAotPayload;
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo<SchemaRegistryAotPayload> indentedTypeInfo = new SchemaRegistryAotJsonContext(indentedOptions).SchemaRegistryAotPayload;
+        await using JsonSchemaRegistrySerializer<SchemaRegistryAotPayload> compact = useTypeInfo
             ? new JsonSchemaRegistrySerializer<SchemaRegistryAotPayload>(registry, JsonSchema, compactTypeInfo)
             : new JsonSchemaRegistrySerializer<SchemaRegistryAotPayload>(registry, JsonSchema, compactOptions);
-        await using var indented = useTypeInfo
+        await using JsonSchemaRegistrySerializer<SchemaRegistryAotPayload> indented = useTypeInfo
             ? new JsonSchemaRegistrySerializer<SchemaRegistryAotPayload>(registry, JsonSchema, indentedTypeInfo)
             : new JsonSchemaRegistrySerializer<SchemaRegistryAotPayload>(registry, JsonSchema, indentedOptions);
         var payload = new SchemaRegistryAotPayload(7, "<test> é");
         var context = new SerializationContext { Topic = "options", Component = SerializationComponent.Value };
         var compactPrepared = (IAsyncSerializerPreparationAdmission<SchemaRegistryAotPayload>)compact;
         var indentedPrepared = (IAsyncSerializerPreparationAdmission<SchemaRegistryAotPayload>)indented;
-        var compactAdmission = await compactPrepared.PrepareForSerializationAsync(payload, context);
-        var indentedAdmission = await indentedPrepared.PrepareForSerializationAsync(payload, context);
-        var expected = new[]
+        SerializerPreparationAdmission compactAdmission = await compactPrepared.PrepareForSerializationAsync(payload, context);
+        SerializerPreparationAdmission indentedAdmission = await indentedPrepared.PrepareForSerializationAsync(payload, context);
+        string[] expected = new[]
         {
             useTypeInfo ? JsonSerializer.Serialize(payload, compactTypeInfo) : JsonSerializer.Serialize(payload, compactOptions),
             useTypeInfo ? JsonSerializer.Serialize(payload, indentedTypeInfo) : JsonSerializer.Serialize(payload, indentedOptions)
         };
-        var actual = new string[6];
-        var schemaIds = new int[6];
+        string[] actual = new string[6];
+        int[] schemaIds = new int[6];
         var buffer = new ArrayBufferWriter<byte>();
 
         void SerializeNext(int index)
@@ -272,23 +272,23 @@ public sealed class SchemaRegistryJsonAotTests
         }
 
         // No awaits while alternating the shared thread-static writer.
-        for (var i = 0; i < actual.Length; i++)
+        for (int i = 0; i < actual.Length; i++)
         {
             SerializeNext(i);
             schemaIds[i] = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
             actual[i] = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan[5..]);
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 16; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 16; i++)
         {
             SerializeNext(i);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
-        for (var i = 0; i < actual.Length; i++)
+        for (int i = 0; i < actual.Length; i++)
         {
             await Assert.That(actual[i]).IsEqualTo(expected[i % 2]);
             await Assert.That(schemaIds[i]).IsEqualTo(compactAdmission.SchemaId);

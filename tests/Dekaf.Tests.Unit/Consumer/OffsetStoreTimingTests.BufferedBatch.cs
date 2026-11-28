@@ -7,16 +7,16 @@ public sealed partial class OffsetStoreTimingTests
     [Test]
     public async Task BufferedBatch_HandlerThrows_LeavesEveryPartitionUnstaged()
     {
-        await using var consumer = CreateBufferedBatchConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(
             BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 2), BufferedFetch(0, 2, 2));
 
         await Assert.That(async () =>
         {
-            await foreach (var batch in consumer.ConsumeAsync().Batch(6))
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync().Batch(6))
             {
                 await Assert.That(batch.Count).IsEqualTo(6);
                 // Failing after processing part of the application batch proves none of it.
-                foreach (var record in batch)
+                foreach (ConsumeResult<string, string> record in batch)
                 {
                     if (record.Partition == 1)
                     {
@@ -34,13 +34,13 @@ public sealed partial class OffsetStoreTimingTests
     [Test]
     public async Task BufferedBatch_NextBatch_StagesAllPreviousPartitionsWithoutStagingCurrentBatch()
     {
-        await using var consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 6));
-        await using var batches = consumer.ConsumeAsync().Batch(3).GetAsyncEnumerator();
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 6));
+        await using IAsyncEnumerator<IReadOnlyList<ConsumeResult<string, string>>> batches = consumer.ConsumeAsync().Batch(3).GetAsyncEnumerator();
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(GetDirtyStoredOffsets(consumer)).IsEmpty();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        var offsets = GetDirtyStoredOffsets(consumer);
+        IReadOnlyDictionary<TopicPartition, long> offsets = GetDirtyStoredOffsets(consumer);
         await Assert.That(offsets[new TopicPartition(Topic, 0)]).IsEqualTo(2L);
         await Assert.That(offsets[new TopicPartition(Topic, 1)]).IsEqualTo(1L);
         await Assert.That(batches.Current[0].Offset).IsEqualTo(1L);
@@ -50,11 +50,11 @@ public sealed partial class OffsetStoreTimingTests
     [Test]
     public async Task BufferedBatch_SecondHandlerThrows_KeepsOnlySuccessfulBatchProven()
     {
-        await using var consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(0, 2, 4));
-        var batchCount = 0;
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(0, 2, 4));
+        int batchCount = 0;
         await Assert.That(async () =>
         {
-            await foreach (var batch in consumer.ConsumeAsync().Batch(3))
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync().Batch(3))
             {
                 if (++batchCount == 2)
                 {
@@ -68,8 +68,8 @@ public sealed partial class OffsetStoreTimingTests
     [Test]
     public async Task BufferedBatch_SeekDuringHandler_DiscardsCompletedFetchCheckpoint()
     {
-        await using var consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 6));
-        await using var batches = consumer.ConsumeAsync().Batch(3).GetAsyncEnumerator();
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 6));
+        await using IAsyncEnumerator<IReadOnlyList<ConsumeResult<string, string>>> batches = consumer.ConsumeAsync().Batch(3).GetAsyncEnumerator();
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
 
@@ -81,8 +81,8 @@ public sealed partial class OffsetStoreTimingTests
     [Test]
     public async Task BufferedBatch_RevocationDuringHandler_DiscardsOnlyRevokedPartitionProof()
     {
-        await using var consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 6));
-        await using var batches = consumer.ConsumeAsync().Batch(3).GetAsyncEnumerator();
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 6));
+        await using IAsyncEnumerator<IReadOnlyList<ConsumeResult<string, string>>> batches = consumer.ConsumeAsync().Batch(3).GetAsyncEnumerator();
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         // Publish the same invalidation marker as a coordinator revocation, before the
         // foreground poll has cleared the released fetch's partition.
@@ -98,8 +98,8 @@ public sealed partial class OffsetStoreTimingTests
     [Test]
     public async Task BufferedBatch_ExplicitCommitAfterBreak_VouchesForEveryPartition()
     {
-        await using var consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 2));
-        await foreach (var batch in consumer.ConsumeAsync().Batch(4))
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 2));
+        await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync().Batch(4))
         {
             break;
         }
@@ -114,10 +114,10 @@ public sealed partial class OffsetStoreTimingTests
     [Arguments(true)]
     public async Task BufferedBatch_DisabledAutoStore_NeverStagesAutomatically(bool eager)
     {
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto,
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto,
             eager ? OffsetStoreTiming.OnDelivery : OffsetStoreTiming.AfterProcessing,
             enableAutoOffsetStore: false, BufferedFetch(0, 0, 6));
-        await using var batches = consumer.ConsumeAsync().Batch(2).GetAsyncEnumerator();
+        await using IAsyncEnumerator<IReadOnlyList<ConsumeResult<string, string>>> batches = consumer.ConsumeAsync().Batch(2).GetAsyncEnumerator();
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(GetDirtyStoredOffsets(consumer)).IsEmpty();
@@ -126,9 +126,9 @@ public sealed partial class OffsetStoreTimingTests
     [Test]
     public async Task BufferedBatch_OnDelivery_PreservesEagerStaging()
     {
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, OffsetStoreTiming.OnDelivery,
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, OffsetStoreTiming.OnDelivery,
             BufferedFetch(0, 0, 3));
-        await foreach (var batch in consumer.ConsumeAsync().Batch(3))
+        await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync().Batch(3))
         {
             await Assert.That(GetDirtyStoredOffsets(consumer)[new TopicPartition(Topic, 0)]).IsEqualTo(3L);
             break;
@@ -142,13 +142,13 @@ public sealed partial class OffsetStoreTimingTests
     {
         using var cancellation = new CancellationTokenSource();
         var valueDeserializer = new CancelOnSecondValue(cancellation);
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto,
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto,
             valueDeserializer, BufferedFetch(0, 0, 6));
-        var stream = consumer.ConsumeAsync(sourceCancellation ? cancellation.Token : default)
+        IAsyncEnumerable<IReadOnlyList<ConsumeResult<string, string>>> stream = consumer.ConsumeAsync(sourceCancellation ? cancellation.Token : default)
             .Batch(4, sourceCancellation ? default : cancellation.Token);
         await Assert.That(async () =>
         {
-            await foreach (var _ in stream)
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> _ in stream)
             {
             }
         }).Throws<OperationCanceledException>();
@@ -167,7 +167,7 @@ public sealed partial class OffsetStoreTimingTests
         }, Dekaf.Serialization.Serializers.String, Dekaf.Serialization.Serializers.String);
         SetInitialized(consumer);
         InjectPendingFetch(consumer, BufferedFetch(0, 0, 6));
-        await foreach (var batch in consumer.ConsumeAsync().Batch(2))
+        await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync().Batch(2))
         {
             await Assert.That(batch[0].Offset).IsEqualTo(0L);
             await Assert.That(batch[1].Offset).IsEqualTo(2L);
@@ -180,9 +180,9 @@ public sealed partial class OffsetStoreTimingTests
     [Test]
     public async Task BufferedBatch_SuccessfulBatch_IncludesReleasedFetchTrailingProgress()
     {
-        var fetch = BufferedFetch(0, 0, 1, lastOffsetDelta: 3);
-        await using var consumer = CreateBufferedBatchConsumer(fetch, BufferedFetch(1, 0, 5));
-        await using var batches = consumer.ConsumeAsync().Batch(2).GetAsyncEnumerator();
+        PendingFetchData fetch = BufferedFetch(0, 0, 1, lastOffsetDelta: 3);
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(fetch, BufferedFetch(1, 0, 5));
+        await using IAsyncEnumerator<IReadOnlyList<ConsumeResult<string, string>>> batches = consumer.ConsumeAsync().Batch(2).GetAsyncEnumerator();
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(GetDirtyStoredOffsets(consumer)).IsEmpty();
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -193,9 +193,9 @@ public sealed partial class OffsetStoreTimingTests
     [Test]
     public async Task BufferedBatch_FinalPull_ProvesLastBatchEvenWhenStreamEnds()
     {
-        await using var consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 4));
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 4));
         using var cancellation = new CancellationTokenSource();
-        await using var batches = consumer.ConsumeAsync(cancellation.Token).Batch(4).GetAsyncEnumerator();
+        await using IAsyncEnumerator<IReadOnlyList<ConsumeResult<string, string>>> batches = consumer.ConsumeAsync(cancellation.Token).Batch(4).GetAsyncEnumerator();
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(GetDirtyStoredOffsets(consumer)).IsEmpty();
         cancellation.Cancel();
@@ -208,8 +208,8 @@ public sealed partial class OffsetStoreTimingTests
     [Arguments(true)]
     public async Task BufferedBatch_StreamChange_PreservesExplicitCommitCheckpoints(bool nextBatchStream)
     {
-        await using var consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 8));
-        await foreach (var _ in consumer.ConsumeAsync().Batch(3))
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(1, 0, 8));
+        await foreach (IReadOnlyList<ConsumeResult<string, string>> _ in consumer.ConsumeAsync().Batch(3))
         {
             break;
         }
@@ -218,7 +218,7 @@ public sealed partial class OffsetStoreTimingTests
 
         if (nextBatchStream)
         {
-            await using var batches = consumer.ConsumeAsync().Batch(2).GetAsyncEnumerator();
+            await using IAsyncEnumerator<IReadOnlyList<ConsumeResult<string, string>>> batches = consumer.ConsumeAsync().Batch(2).GetAsyncEnumerator();
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
             await Assert.That(batches.Current[0].Partition).IsEqualTo(1);
             await Assert.That(batches.Current[0].Offset).IsEqualTo(1L);
@@ -229,7 +229,7 @@ public sealed partial class OffsetStoreTimingTests
         }
         else
         {
-            await using var records = consumer.ConsumeAsync().GetAsyncEnumerator();
+            await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync().GetAsyncEnumerator();
             await Assert.That(await records.MoveNextAsync()).IsTrue();
         }
 
@@ -242,8 +242,8 @@ public sealed partial class OffsetStoreTimingTests
     [Arguments(true)]
     public async Task BufferedBatch_StreamChange_ExplicitCommitPreservesNewerProvenOffset(bool nextBatchStream)
     {
-        await using var consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(0, 2, 6));
-        await foreach (var _ in consumer.ConsumeAsync().Batch(3))
+        await using KafkaConsumer<string, string> consumer = CreateBufferedBatchConsumer(BufferedFetch(0, 0, 2), BufferedFetch(0, 2, 6));
+        await foreach (IReadOnlyList<ConsumeResult<string, string>> _ in consumer.ConsumeAsync().Batch(3))
         {
             break;
         }
@@ -251,14 +251,14 @@ public sealed partial class OffsetStoreTimingTests
         using var cancellation = new CancellationTokenSource();
         if (nextBatchStream)
         {
-            await foreach (var _ in consumer.ConsumeAsync(cancellation.Token).Batch(5))
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> _ in consumer.ConsumeAsync(cancellation.Token).Batch(5))
             {
                 cancellation.Cancel();
             }
         }
         else
         {
-            await foreach (var record in consumer.ConsumeAsync(cancellation.Token))
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cancellation.Token))
             {
                 if (record.Offset == 7)
                 {
@@ -297,12 +297,12 @@ public sealed partial class OffsetStoreTimingTests
 
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync(cancellation.Token).Batch(8))
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> _ in consumer.ConsumeAsync(cancellation.Token).Batch(8))
             {
             }
         }).Throws<OperationCanceledException>();
 
-        var offsets = GetDirtyStoredOffsets(consumer);
+        IReadOnlyDictionary<TopicPartition, long> offsets = GetDirtyStoredOffsets(consumer);
         if (unfinishedBatch)
         {
             await Assert.That(offsets).IsEmpty();
@@ -356,21 +356,21 @@ public sealed partial class OffsetStoreTimingTests
     private static PendingFetchData BufferedFetch(int partition, long offset, int count, int? lastOffsetDelta = null)
     {
         var records = new Dekaf.Protocol.Records.Record[count];
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             records[i] = CreateRecord(i, "key", "value");
         }
 
-        var batch = CreateBatch(offset, records);
+        Dekaf.Protocol.Records.RecordBatch batch = CreateBatch(offset, records);
         batch.LastOffsetDelta = lastOffsetDelta ?? count - 1;
         return PendingFetchData.Create(Topic, partition, [batch]);
     }
 
     private static KafkaConsumer<string, string> CreateBufferedBatchConsumer(params PendingFetchData[] fetches)
     {
-        var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto);
+        KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto);
         consumer.Assign(fetches.Select(fetch => fetch.TopicPartition).Distinct().ToArray());
-        foreach (var fetch in fetches)
+        foreach (PendingFetchData fetch in fetches)
         {
             GetFetchPositions(consumer)[fetch.TopicPartition] = 0;
             GetPendingFetches(consumer).Enqueue(fetch);

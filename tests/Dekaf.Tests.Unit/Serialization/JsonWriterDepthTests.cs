@@ -19,22 +19,22 @@ public sealed class JsonWriterDepthTests
     public async Task Serialize_DepthBoundary_MatchesSystemTextJson(int maxDepth, bool useTypeInfo)
     {
         var options = new JsonSerializerOptions { MaxDepth = maxDepth };
-        var typeInfo = new JsonWriterDepthContext(options).NestedJsonPayload;
-        var ordinary = useTypeInfo
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo<NestedJsonPayload> typeInfo = new JsonWriterDepthContext(options).NestedJsonPayload;
+        Dekaf.Serialization.Json.JsonSerializer<NestedJsonPayload> ordinary = useTypeInfo
             ? new Dekaf.Serialization.Json.JsonSerializer<NestedJsonPayload>(typeInfo)
             : new Dekaf.Serialization.Json.JsonSerializer<NestedJsonPayload>(options);
         using var registry = new MockSchemaRegistryClient();
-        await using var schema = useTypeInfo
+        await using JsonSchemaRegistrySerializer<NestedJsonPayload> schema = useTypeInfo
             ? new JsonSchemaRegistrySerializer<NestedJsonPayload>(registry, "{\"type\":\"array\"}", typeInfo)
             : new JsonSchemaRegistrySerializer<NestedJsonPayload>(registry, "{\"type\":\"array\"}", options);
         var prepared = (IAsyncSerializerPreparationAdmission<NestedJsonPayload>)schema;
         var context = new SerializationContext { Topic = "depth", Component = SerializationComponent.Value };
-        var limit = maxDepth == 0 ? 64 : maxDepth;
-        var admission = await prepared.PrepareForSerializationAsync(new NestedJsonPayload(limit), context);
+        int limit = maxDepth == 0 ? 64 : maxDepth;
+        SerializerPreparationAdmission admission = await prepared.PrepareForSerializationAsync(new NestedJsonPayload(limit), context);
         var buffer = new ArrayBufferWriter<byte>();
 
         // Retry the boundary after a failure to cover cached writer recovery as well.
-        foreach (var depth in new[] { limit, limit + 1, limit })
+        foreach (int depth in new[] { limit, limit + 1, limit })
         {
             var payload = new NestedJsonPayload(depth);
             string? expected = null;
@@ -51,7 +51,7 @@ public sealed class JsonWriterDepthTests
             }
 
             await Assert.That(expectedError is null).IsEqualTo(depth == limit);
-            for (var path = 0; path < 3; path++)
+            for (int path = 0; path < 3; path++)
             {
                 buffer.ResetWrittenCount();
                 Exception? actualError = null;
@@ -78,7 +78,7 @@ public sealed class JsonWriterDepthTests
                 await Assert.That(actualError?.GetType()).IsEqualTo(expectedError?.GetType());
                 if (expectedError is null)
                 {
-                    var offset = path == 0 ? 0 : 5;
+                    int offset = path == 0 ? 0 : 5;
                     await Assert.That(System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan[offset..]))
                         .IsEqualTo(expected);
                 }
@@ -99,13 +99,13 @@ internal sealed class NestedJsonPayloadConverter : JsonConverter<NestedJsonPaylo
 
     public override void Write(Utf8JsonWriter writer, NestedJsonPayload value, JsonSerializerOptions options)
     {
-        for (var i = 0; i < value.Depth; i++)
+        for (int i = 0; i < value.Depth; i++)
         {
             writer.WriteStartArray();
         }
 
         writer.WriteNumberValue(0);
-        for (var i = 0; i < value.Depth; i++)
+        for (int i = 0; i < value.Depth; i++)
         {
             writer.WriteEndArray();
         }

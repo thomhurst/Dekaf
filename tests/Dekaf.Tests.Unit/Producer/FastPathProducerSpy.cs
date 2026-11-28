@@ -127,7 +127,7 @@ internal sealed class FastPathProducerSpy<TKey, TValue> : IKafkaProducer<TKey, T
     {
         BatchFastPathCalls++;
         var results = new List<RecordMetadata>();
-        foreach (var message in messages)
+        foreach (TopicProducerMessage<TKey, TValue> message in messages)
         {
             _ = ((IProducerFastPath<TKey, TValue>)this).ProduceAsync(
                 topic,

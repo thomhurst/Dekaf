@@ -15,8 +15,8 @@ public sealed class ShareConsumerConnectionOwnershipTests
     [Test]
     public async Task HeartbeatLeaseFailure_IsReportedByStatus()
     {
-        var options = CreateOptions();
-        var pool = Substitute.For<IConnectionPool>();
+        ShareConsumerOptions options = CreateOptions();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionByIndexAsync(1, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException<IKafkaConnection>(new IOException("coordinator unavailable")));
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
@@ -29,7 +29,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
             "_coordinatorId",
             BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(coordinator, 1);
         coordinator.UpdateSubscription(["topic"]);
-        var method = typeof(ShareConsumerCoordinator).GetMethod(
+        MethodInfo method = typeof(ShareConsumerCoordinator).GetMethod(
             "SendShareGroupHeartbeatAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         var heartbeat = (ValueTask)method.Invoke(
@@ -45,13 +45,13 @@ public sealed class ShareConsumerConnectionOwnershipTests
     [Test]
     public async Task HeartbeatVersionNegotiationFailure_IsReportedByStatus()
     {
-        var options = CreateOptions();
+        ShareConsumerOptions options = CreateOptions();
         var connection = new LeaseTrackingConnection(
             new ApiVersion(
                 ApiKey.ShareGroupHeartbeat,
                 (short)(ShareGroupHeartbeatRequest.HighestSupportedVersion + 1),
                 (short)(ShareGroupHeartbeatRequest.HighestSupportedVersion + 1)));
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionByIndexAsync(1, 1, Arg.Any<CancellationToken>())
             .Returns(connection);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
@@ -64,7 +64,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
             "_coordinatorId",
             BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(coordinator, 1);
         coordinator.UpdateSubscription(["topic"]);
-        var method = typeof(ShareConsumerCoordinator).GetMethod(
+        MethodInfo method = typeof(ShareConsumerCoordinator).GetMethod(
             "SendShareGroupHeartbeatAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         var heartbeat = (ValueTask)method.Invoke(
@@ -81,13 +81,13 @@ public sealed class ShareConsumerConnectionOwnershipTests
     [Test]
     public async Task LeaveGroupAsync_HoldsConnectionLeaseThroughRequest()
     {
-        var options = CreateOptions();
+        ShareConsumerOptions options = CreateOptions();
         var connection = new LeaseTrackingConnection(
             new ApiVersion(
                 ApiKey.ShareGroupHeartbeat,
                 ShareGroupHeartbeatRequest.LowestSupportedVersion,
                 ShareGroupHeartbeatRequest.HighestSupportedVersion));
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionByIndexAsync(1, 1, Arg.Any<CancellationToken>())
             .Returns(connection);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
@@ -113,8 +113,8 @@ public sealed class ShareConsumerConnectionOwnershipTests
     [Test]
     public async Task CloseAsync_CanceledLeaveToken_StillStopsTelemetry()
     {
-        var options = CreateOptions();
-        var pool = Substitute.For<IConnectionPool>();
+        ShareConsumerOptions options = CreateOptions();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionByIndexAsync(1, 1, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException<IKafkaConnection>(new IOException("coordinator unavailable")));
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
@@ -125,7 +125,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
             pool,
             metadataManager);
         SetMemberId(consumer, "member-1");
-        var coordinator = typeof(KafkaShareConsumer<string, string>)
+        object coordinator = typeof(KafkaShareConsumer<string, string>)
             .GetField("_coordinator", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(consumer)!;
         typeof(ShareConsumerCoordinator)
@@ -134,10 +134,10 @@ public sealed class ShareConsumerConnectionOwnershipTests
 
         await consumer.CloseAsync(new CancellationToken(canceled: true));
 
-        var telemetryManager = typeof(KafkaShareConsumer<string, string>)
+        object telemetryManager = typeof(KafkaShareConsumer<string, string>)
             .GetField("_telemetryManager", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(consumer)!;
-        var stopped = (int)telemetryManager.GetType()
+        int stopped = (int)telemetryManager.GetType()
             .GetField("_stopped", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(telemetryManager)!;
         await Assert.That(stopped).IsEqualTo(1);
@@ -148,13 +148,13 @@ public sealed class ShareConsumerConnectionOwnershipTests
     [Test]
     public async Task SendShareFetchForPartitionsAsync_HoldsConnectionLeaseThroughRequest()
     {
-        var options = CreateOptions();
+        ShareConsumerOptions options = CreateOptions();
         var connection = new LeaseTrackingConnection(
             new ApiVersion(
                 ApiKey.ShareFetch,
                 ShareFetchRequest.LowestSupportedVersion,
                 ShareFetchRequest.HighestSupportedVersion));
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(1, Arg.Any<CancellationToken>()).Returns(connection);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
         await using var consumer = new KafkaShareConsumer<string, string>(
@@ -166,7 +166,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
 
         SetMemberId(consumer, "member-1");
 
-        var sendTask = InvokeSendShareFetchForPartitionsAsync(consumer);
+        Task sendTask = InvokeSendShareFetchForPartitionsAsync(consumer);
 
         await sendTask;
 
@@ -177,13 +177,13 @@ public sealed class ShareConsumerConnectionOwnershipTests
     [Test]
     public async Task SendShareFetchForPartitionsAsync_PropagatesBrokerVersionException()
     {
-        var options = CreateOptions();
+        ShareConsumerOptions options = CreateOptions();
         var connection = new LeaseTrackingConnection(
             new ApiVersion(
                 ApiKey.Metadata,
                 MetadataRequest.LowestSupportedVersion,
                 MetadataRequest.HighestSupportedVersion));
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(1, Arg.Any<CancellationToken>()).Returns(connection);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
         await using var consumer = new KafkaShareConsumer<string, string>(
@@ -194,7 +194,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
             metadataManager);
         SetMemberId(consumer, "member-1");
 
-        var sendTask = InvokeSendShareFetchForPartitionsAsync(consumer);
+        Task sendTask = InvokeSendShareFetchForPartitionsAsync(consumer);
 
         await Assert.That(async () => await sendTask).Throws<BrokerVersionException>();
         await Assert.That(connection.LeaseCount).IsEqualTo(0);
@@ -222,7 +222,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
             NodeEndpoints = [],
             PooledMemoryOwner = memory
         };
-        var disposalsAtRefresh = -1;
+        int disposalsAtRefresh = -1;
         var connection = new LeaseTrackingConnection(
             new ApiVersion(
                 ApiKey.ShareFetch,
@@ -252,7 +252,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
                 }
             ])
         };
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(1, Arg.Any<CancellationToken>()).Returns(connection);
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(connection);
@@ -265,7 +265,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
             metadataManager);
         SetMemberId(consumer, "member-1");
 
-        var sendTask = InvokeSendShareFetchForPartitionsAsync(consumer, cancellation.Token);
+        Task sendTask = InvokeSendShareFetchForPartitionsAsync(consumer, cancellation.Token);
 
         if (cancelDuringRefresh)
         {
@@ -310,7 +310,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
                 NodeEndpoints = []
             }
         };
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(1, Arg.Any<CancellationToken>()).Returns(connection);
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(connection);
@@ -360,7 +360,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
         KafkaShareConsumer<string, string> consumer,
         CancellationToken cancellationToken = default)
     {
-        var method = typeof(KafkaShareConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaShareConsumer<string, string>).GetMethod(
             "SendShareFetchForPartitionsAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         return (Task)method.Invoke(
@@ -377,7 +377,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
         KafkaShareConsumer<string, string> consumer,
         string memberId)
     {
-        var coordinator = typeof(KafkaShareConsumer<string, string>)
+        object coordinator = typeof(KafkaShareConsumer<string, string>)
             .GetField("_coordinator", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(consumer)!;
         typeof(ShareConsumerCoordinator)

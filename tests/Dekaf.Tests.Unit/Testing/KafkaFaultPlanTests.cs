@@ -75,9 +75,9 @@ public sealed class KafkaFaultPlanTests
     public async Task GroupTransitionScope_RejectsResourceSelectors(
         KafkaFaultOperation operation)
     {
-        var topicError = Assert.Throws<ArgumentException>(() =>
+        ArgumentException topicError = Assert.Throws<ArgumentException>(() =>
             _ = new KafkaFaultScope(operation, topic: "orders", groupId: "workers"));
-        var partitionError = Assert.Throws<ArgumentException>(() =>
+        ArgumentException partitionError = Assert.Throws<ArgumentException>(() =>
             _ = new KafkaFaultScope(operation, partition: 0, groupId: "workers"));
 
         await Assert.That(topicError!.ParamName).IsEqualTo("topic");
@@ -110,12 +110,12 @@ public sealed class KafkaFaultPlanTests
             new KafkaFaultScope(KafkaFaultOperation.Fetch, "payments", 0, "billing"),
             new InvalidOperationException("fetch"));
 
-        var matched = plan.HasPotentialConsumerMatch(
+        bool matched = plan.HasPotentialConsumerMatch(
             "billing",
             assignment,
             assignment,
             includeCommit: true,
-            out var version);
+            out long version);
 
         await Assert.That(matched).IsFalse();
         await Assert.That(version).IsEqualTo(plan.Version);
@@ -227,7 +227,7 @@ public sealed class KafkaFaultPlanTests
             new(KafkaFaultOperation.ShareConsume, "shared", 0, "workers")
         ];
 
-        for (var index = 0; index < scopes.Length; index++)
+        for (int index = 0; index < scopes.Length; index++)
         {
             var plan = new KafkaFaultPlan();
             var failure = new InvalidOperationException($"wildcard-{index}");
@@ -266,7 +266,7 @@ public sealed class KafkaFaultPlanTests
         var firstFailure = new InvalidOperationException("first");
         var secondFailure = new InvalidOperationException("second");
         plan.Fail(scope, firstFailure);
-        var indexedVersion = plan.ShareFaultIndexVersion;
+        int indexedVersion = plan.ShareFaultIndexVersion;
         plan.Fail(scope, secondFailure);
 
         await Assert.That(plan.ShareFaultIndexVersion).IsEqualTo(indexedVersion);
@@ -296,14 +296,14 @@ public sealed class KafkaFaultPlanTests
             groupId: "persistent-workers");
         plan.FailPersistently(persistentScope, new InvalidOperationException("persistent"));
 
-        for (var index = 0; index < 1_024; index++)
+        for (int index = 0; index < 1_024; index++)
         {
             var scope = new KafkaFaultScope(
                 KafkaFaultOperation.ShareConsume,
                 $"shared-{index}",
                 partition: index,
                 groupId: $"workers-{index}");
-            var barrier = plan.PauseNext(scope);
+            KafkaFaultBarrier barrier = plan.PauseNext(scope);
             barrier.Release();
 
             await plan.ApplyAsync(scope);
@@ -315,7 +315,7 @@ public sealed class KafkaFaultPlanTests
     public async Task ShareIndex_UnrelatedPlanChangesDoNotInvalidateVersion()
     {
         var plan = new KafkaFaultPlan();
-        var version = plan.ShareFaultIndexVersion;
+        int version = plan.ShareFaultIndexVersion;
 
         plan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Admin),
@@ -345,7 +345,7 @@ public sealed class KafkaFaultPlanTests
     {
         var plan = new KafkaFaultPlan();
         plan.Fail(ProduceOrders, new InvalidOperationException("concurrent"), occurrenceCount: 32);
-        var consumed = 0;
+        int consumed = 0;
         plan.FaultConsumed += observation =>
         {
             if (observation.Action == KafkaFaultAction.Throw)
@@ -355,7 +355,7 @@ public sealed class KafkaFaultPlanTests
         };
 
         var operations = new Task[64];
-        for (var i = 0; i < operations.Length; i++)
+        for (int i = 0; i < operations.Length; i++)
         {
             operations[i] = Task.Run(() => ApplyIgnoringFaultAsync(plan, ProduceOrders));
         }
@@ -387,7 +387,7 @@ public sealed class KafkaFaultPlanTests
     {
         var plan = new KafkaFaultPlan();
 
-        var application = plan.ApplyAsync(ProduceOrders);
+        ValueTask application = plan.ApplyAsync(ProduceOrders);
 
         await Assert.That(application.IsCompletedSuccessfully).IsTrue();
         await application;
@@ -402,7 +402,7 @@ public sealed class KafkaFaultPlanTests
         plan.Fail(ProduceOrders, new InvalidOperationException("orders"));
         plan.Fail(otherScope, otherFailure);
 
-        var removed = plan.Clear(ProduceOrders);
+        int removed = plan.Clear(ProduceOrders);
 
         await Assert.That(removed).IsEqualTo(1);
         await Assert.That(plan.Count).IsEqualTo(1);
@@ -414,10 +414,10 @@ public sealed class KafkaFaultPlanTests
     public async Task Clear_ExactScopeCancelsUnenteredBarrierWaiter()
     {
         var plan = new KafkaFaultPlan();
-        var barrier = plan.PauseNext(ProduceOrders);
-        var entered = barrier.WaitUntilEnteredAsync().AsTask();
+        KafkaFaultBarrier barrier = plan.PauseNext(ProduceOrders);
+        Task entered = barrier.WaitUntilEnteredAsync().AsTask();
 
-        var removed = plan.Clear(ProduceOrders);
+        int removed = plan.Clear(ProduceOrders);
 
         await Assert.That(removed).IsEqualTo(1);
         await Assert.That(barrier.IsReleased).IsTrue();
@@ -430,9 +430,9 @@ public sealed class KafkaFaultPlanTests
         var plan = new KafkaFaultPlan();
         KafkaFaultObservation? observed = null;
         plan.FaultConsumed += observation => observed = observation;
-        var barrier = plan.PauseNext(ProduceOrders);
+        KafkaFaultBarrier barrier = plan.PauseNext(ProduceOrders);
 
-        var operation = plan.ApplyAsync(ProduceOrders).AsTask();
+        Task operation = plan.ApplyAsync(ProduceOrders).AsTask();
         await barrier.WaitUntilEnteredAsync();
 
         await Assert.That(operation.IsCompleted).IsFalse();
@@ -447,10 +447,10 @@ public sealed class KafkaFaultPlanTests
     public async Task PauseNext_CancellationStopsWaitWithoutTimingDelay()
     {
         var plan = new KafkaFaultPlan();
-        var barrier = plan.PauseNext(ProduceOrders);
+        KafkaFaultBarrier barrier = plan.PauseNext(ProduceOrders);
         using var cancellation = new CancellationTokenSource();
 
-        var operation = plan.ApplyAsync(ProduceOrders, cancellation.Token).AsTask();
+        Task operation = plan.ApplyAsync(ProduceOrders, cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         cancellation.Cancel();
 
@@ -464,10 +464,10 @@ public sealed class KafkaFaultPlanTests
     {
         var plan = new KafkaFaultPlan();
         plan.Fail(ProduceOrders, new InvalidOperationException("failure"));
-        var barrier = plan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Fetch));
-        var entered = barrier.WaitUntilEnteredAsync().AsTask();
+        KafkaFaultBarrier barrier = plan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Fetch));
+        Task entered = barrier.WaitUntilEnteredAsync().AsTask();
 
-        var removed = plan.Clear();
+        int removed = plan.Clear();
 
         await Assert.That(removed).IsEqualTo(2);
         await Assert.That(barrier.IsReleased).IsTrue();
@@ -495,7 +495,7 @@ public sealed class KafkaFaultPlanTests
         KafkaFaultScope context,
         Exception expected)
     {
-        var actual = await Assert.ThrowsAsync<Exception>(() => plan.ApplyAsync(context).AsTask());
+        Exception? actual = await Assert.ThrowsAsync<Exception>(() => plan.ApplyAsync(context).AsTask());
         await Assert.That(actual).IsSameReferenceAs(expected);
     }
 

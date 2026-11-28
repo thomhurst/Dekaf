@@ -15,11 +15,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Arguments(DekAlgorithm.Aes256Siv, true, true)]
     public async Task FreshReader_DecryptsWithSoftDeletedKey(DekAlgorithm algorithm, bool versioned, bool deleteKek)
     {
-        var client = CreateDekClient();
-        var context = CreateHandlerContext(AlgorithmRule(algorithm, rotate: versioned));
-        var payload = "historical ciphertext"u8.ToArray();
-        var ciphertext = CreateHandler(client).TransformSerializedPayload(payload, context).ToArray();
-        var originalDek = await client.GetDekAsync("payments-kek", "orders-value", 1, algorithm);
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(AlgorithmRule(algorithm, rotate: versioned));
+        byte[] payload = "historical ciphertext"u8.ToArray();
+        byte[] ciphertext = CreateHandler(client).TransformSerializedPayload(payload, context).ToArray();
+        Dek originalDek = await client.GetDekAsync("payments-kek", "orders-value", 1, algorithm);
         client.AddDek(new Dek
         {
             KekName = originalDek.KekName,
@@ -50,12 +50,12 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             });
         }
 
-        var kekRegistrations = 0;
+        int kekRegistrations = 0;
         client.BeforeRegisterKek = () => kekRegistrations++;
-        var dekRegistrations = client.RegisterDekCallCount;
-        var reader = CreateHandler(client);
+        int dekRegistrations = client.RegisterDekCallCount;
+        SchemaRegistryCsfleRuleHandler reader = CreateHandler(client);
 
-        var decrypted = reader.TransformDeserializedPayload(ciphertext, context);
+        ReadOnlyMemory<byte> decrypted = reader.TransformDeserializedPayload(ciphertext, context);
 
         await Assert.That(decrypted.Span.SequenceEqual(payload)).IsTrue();
         await Assert.That(kekRegistrations).IsEqualTo(0);
@@ -69,20 +69,20 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Arguments(true, true)]
     public async Task FreshReader_MissingKey_NeverRegistersKeys(bool versioned, bool missingKek)
     {
-        var rule = CreateRule(parameters: new Dictionary<string, string>(StringComparer.Ordinal)
+        SchemaRule rule = CreateRule(parameters: new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["encrypt.kek.name"] = "payments-kek",
             ["encrypt.kms.type"] = LocalKmsProvider.DefaultType,
             ["encrypt.kms.key.id"] = "local://payments",
             ["encrypt.dek.expiry.days"] = versioned ? "1" : "0"
         });
-        var context = CreateHandlerContext(rule);
-        var ciphertext = CreateHandler(CreateDekClient())
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule);
+        byte[] ciphertext = CreateHandler(CreateDekClient())
             .TransformSerializedPayload("historical ciphertext"u8.ToArray(), context).ToArray();
-        var readerClient = missingKek ? new FakeDekRegistryClient() : CreateDekClient();
-        var kekRegistrations = 0;
+        FakeDekRegistryClient readerClient = missingKek ? new FakeDekRegistryClient() : CreateDekClient();
+        int kekRegistrations = 0;
         readerClient.BeforeRegisterKek = () => kekRegistrations++;
-        var reader = CreateHandler(readerClient);
+        SchemaRegistryCsfleRuleHandler reader = CreateHandler(readerClient);
 
         await Assert.That(() => reader.TransformDeserializedPayload(ciphertext, context))
             .Throws<SchemaRegistryException>();
@@ -95,7 +95,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Arguments(true)]
     public async Task FreshWriter_ExcludesSoftDeletedKeys(bool deleteKek)
     {
-        var client = CreateDekClient();
+        FakeDekRegistryClient client = CreateDekClient();
         client.AddKek(new Kek
         {
             Name = "payments-kek",
@@ -112,8 +112,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             KeyMaterial = Convert.ToBase64String(new byte[32]),
             Deleted = !deleteKek
         });
-        var writer = CreateHandler(client);
-        var context = CreateHandlerContext(CreateRule());
+        SchemaRegistryCsfleRuleHandler writer = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(CreateRule());
 
         if (deleteKek)
         {

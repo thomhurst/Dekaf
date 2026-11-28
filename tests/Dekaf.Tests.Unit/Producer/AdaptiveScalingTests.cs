@@ -35,7 +35,7 @@ public class AdaptiveScalingTests
     private static async ValueTask AppendOneRecordAsync(RecordAccumulator accumulator)
     {
         var pooledKey = new PooledMemory(null, 0, isNull: true);
-        var valueBytes = ArrayPool<byte>.Shared.Rent(200);
+        byte[] valueBytes = ArrayPool<byte>.Shared.Rent(200);
         var pooledValue = new PooledMemory(valueBytes, 200);
 
         await accumulator.AppendAsync(
@@ -49,9 +49,9 @@ public class AdaptiveScalingTests
     /// </summary>
     private static async Task<int> MeasureRecordSizeAsync()
     {
-        var accumulator = CreateAccumulator(bufferMemory: 10_000_000);
+        RecordAccumulator accumulator = CreateAccumulator(bufferMemory: 10_000_000);
         await AppendOneRecordAsync(accumulator);
-        var size = (int)accumulator.BufferedBytes;
+        int size = (int)accumulator.BufferedBytes;
 
         accumulator.ClearCurrentBatch("test-topic", 0);
         accumulator.ReleaseMemory(size);
@@ -67,9 +67,9 @@ public class AdaptiveScalingTests
     [Test]
     public async Task BufferUtilization_ReturnsCorrectRatio()
     {
-        var recordSize = await MeasureRecordSizeAsync();
+        int recordSize = await MeasureRecordSizeAsync();
         // Buffer that can hold exactly 2 records
-        var accumulator = CreateAccumulator(bufferMemory: (ulong)(recordSize * 2));
+        RecordAccumulator accumulator = CreateAccumulator(bufferMemory: (ulong)(recordSize * 2));
 
         try
         {
@@ -78,7 +78,7 @@ public class AdaptiveScalingTests
 
             // Append one record: utilization should be ~0.5
             await AppendOneRecordAsync(accumulator);
-            var utilization = accumulator.BufferUtilization;
+            double utilization = accumulator.BufferUtilization;
             await Assert.That(utilization).IsGreaterThan(0.0);
             await Assert.That(utilization).IsLessThanOrEqualTo(1.0);
 
@@ -100,7 +100,7 @@ public class AdaptiveScalingTests
     public async Task ComputeScaleTarget_MinimumPressure_AddsOneConnection()
     {
         // pressureDelta = 100 (exactly threshold) → step = 1
-        var target = BrokerSender.ComputeScaleTarget(pressureDelta: 100, currentConnections: 1, maxConnections: 10);
+        int target = BrokerSender.ComputeScaleTarget(pressureDelta: 100, currentConnections: 1, maxConnections: 10);
         await Assert.That(target).IsEqualTo(2);
     }
 
@@ -108,7 +108,7 @@ public class AdaptiveScalingTests
     public async Task ComputeScaleTarget_ModeratePressure_AddsTwoConnections()
     {
         // pressureDelta = 250 → step = 2
-        var target = BrokerSender.ComputeScaleTarget(pressureDelta: 250, currentConnections: 1, maxConnections: 10);
+        int target = BrokerSender.ComputeScaleTarget(pressureDelta: 250, currentConnections: 1, maxConnections: 10);
         await Assert.That(target).IsEqualTo(3);
     }
 
@@ -116,7 +116,7 @@ public class AdaptiveScalingTests
     public async Task ComputeScaleTarget_HighPressure_CapsAtMaxStep()
     {
         // pressureDelta = 10_000 → step capped at 3 (MaxScaleStep)
-        var target = BrokerSender.ComputeScaleTarget(pressureDelta: 10_000, currentConnections: 1, maxConnections: 10);
+        int target = BrokerSender.ComputeScaleTarget(pressureDelta: 10_000, currentConnections: 1, maxConnections: 10);
         await Assert.That(target).IsEqualTo(4);
     }
 
@@ -124,34 +124,34 @@ public class AdaptiveScalingTests
     public async Task ComputeScaleTarget_NearMaxConnections_ClampsToMax()
     {
         // step would be 3, but maxConnections caps at 10
-        var target = BrokerSender.ComputeScaleTarget(pressureDelta: 500, currentConnections: 9, maxConnections: 10);
+        int target = BrokerSender.ComputeScaleTarget(pressureDelta: 500, currentConnections: 9, maxConnections: 10);
         await Assert.That(target).IsEqualTo(10);
     }
 
     [Test]
     public async Task ComputeScaleTarget_AtMaxConnections_ReturnsMax()
     {
-        var target = BrokerSender.ComputeScaleTarget(pressureDelta: 500, currentConnections: 10, maxConnections: 10);
+        int target = BrokerSender.ComputeScaleTarget(pressureDelta: 500, currentConnections: 10, maxConnections: 10);
         await Assert.That(target).IsEqualTo(10);
     }
 
     [Test]
     public async Task ComputeScalePressureDelta_UsesSendLoopPressure_WhenBufferPressureIsQuiet()
     {
-        var pressureDelta = BrokerSender.ComputeScalePressureDelta(
+        long pressureDelta = BrokerSender.ComputeScalePressureDelta(
             bufferPressureDelta: 0,
             sendLoopPressureDelta: 250);
 
         await Assert.That(pressureDelta).IsEqualTo(250);
 
-        var target = BrokerSender.ComputeScaleTarget(pressureDelta, currentConnections: 1, maxConnections: 10);
+        int target = BrokerSender.ComputeScaleTarget(pressureDelta, currentConnections: 1, maxConnections: 10);
         await Assert.That(target).IsEqualTo(3);
     }
 
     [Test]
     public async Task ComputeScalePressureDelta_UsesLargestPressureSignal()
     {
-        var pressureDelta = BrokerSender.ComputeScalePressureDelta(
+        long pressureDelta = BrokerSender.ComputeScalePressureDelta(
             bufferPressureDelta: 500,
             sendLoopPressureDelta: 100);
 
@@ -171,7 +171,7 @@ public class AdaptiveScalingTests
         int knownPartitionCount,
         bool expected)
     {
-        var isUseful = BrokerSender.IsPartitionPressureScaleUseful(
+        bool isUseful = BrokerSender.IsPartitionPressureScaleUseful(
             adaptiveScalingEnabled,
             connectionCount,
             maxConnectionsPerBroker,
@@ -194,7 +194,7 @@ public class AdaptiveScalingTests
         int partitionCount,
         bool expected)
     {
-        var partitionLimited = BrokerSender.IsPartitionLimitedScalePressure(
+        bool partitionLimited = BrokerSender.IsPartitionLimitedScalePressure(
             enabled,
             connectionCount,
             maxConnections,
@@ -211,7 +211,7 @@ public class AdaptiveScalingTests
     public async Task ComputeScaleTarget_ScaleUp_FromOneToTwo()
     {
         // Verify scale-up still works correctly alongside scale-down logic
-        var target = BrokerSender.ComputeScaleTarget(pressureDelta: 100, currentConnections: 1, maxConnections: 5);
+        int target = BrokerSender.ComputeScaleTarget(pressureDelta: 100, currentConnections: 1, maxConnections: 5);
         await Assert.That(target).IsEqualTo(2);
     }
 
@@ -220,7 +220,7 @@ public class AdaptiveScalingTests
     {
         // ComputeScaleTarget is only for scale-up; scale-down uses different logic.
         // Verify it does not produce targets below current.
-        var target = BrokerSender.ComputeScaleTarget(pressureDelta: 100, currentConnections: 1, maxConnections: 1);
+        int target = BrokerSender.ComputeScaleTarget(pressureDelta: 100, currentConnections: 1, maxConnections: 1);
         await Assert.That(target).IsEqualTo(1);
     }
 
@@ -231,7 +231,7 @@ public class AdaptiveScalingTests
     [Test]
     public async Task WithAdaptiveConnections_DefaultsMaximumTo_3()
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithAdaptiveConnections();
 
         await Assert.That(GetConfiguredMaximumConnections(builder)).IsEqualTo(3);
@@ -240,7 +240,7 @@ public class AdaptiveScalingTests
     [Test]
     public async Task WithConnectionsPerBroker_AboveImplicitMaximum_ExpandsMaximum()
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithConnectionsPerBroker(5);
 
         await Assert.That(GetConfiguredMaximumConnections(builder)).IsEqualTo(5);
@@ -279,7 +279,7 @@ public class AdaptiveScalingTests
         // preserves sequence ordering across connections).
         await Assert.That(async () =>
         {
-            await using var producer = Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers("localhost:9092")
                 .WithIdempotence(true)
                 .WithAdaptiveConnections(maxConnections: 5)
@@ -316,8 +316,8 @@ public class AdaptiveScalingTests
     {
         // Verify which partitions change connection during scale events.
         // This validates the migration detection logic used by BrokerSender.
-        var changed = 0;
-        for (var p = 0; p < partitionCount; p++)
+        int changed = 0;
+        for (int p = 0; p < partitionCount; p++)
         {
             if (p % oldCount != p % newCount)
             {

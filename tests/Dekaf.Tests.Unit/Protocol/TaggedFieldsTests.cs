@@ -31,10 +31,10 @@ public class TaggedFieldsTests
     [Test]
     public async Task EmptyTaggedFields_CanBeSkipped()
     {
-        var data = new byte[] { 0x00 };
+        byte[] data = new byte[] { 0x00 };
         var reader = new KafkaProtocolReader(data);
         reader.SkipTaggedFields();
-        var isEnd = reader.End;
+        bool isEnd = reader.End;
 
         await Assert.That(isEnd).IsTrue();
     }
@@ -47,7 +47,7 @@ public class TaggedFieldsTests
     public async Task SkipTaggedFields_SingleField()
     {
         // One tagged field with tag=0, size=2, data=[0x01, 0x02]
-        var data = new byte[]
+        byte[] data = new byte[]
         {
             0x01,       // 1 field
             0x00,       // tag = 0
@@ -56,7 +56,7 @@ public class TaggedFieldsTests
         };
         var reader = new KafkaProtocolReader(data);
         reader.SkipTaggedFields();
-        var isEnd = reader.End;
+        bool isEnd = reader.End;
 
         await Assert.That(isEnd).IsTrue();
     }
@@ -65,7 +65,7 @@ public class TaggedFieldsTests
     public async Task SkipTaggedFields_MultipleFields()
     {
         // Two tagged fields
-        var data = new byte[]
+        byte[] data = new byte[]
         {
             0x02,             // 2 fields
             0x00,             // tag = 0
@@ -77,7 +77,7 @@ public class TaggedFieldsTests
         };
         var reader = new KafkaProtocolReader(data);
         reader.SkipTaggedFields();
-        var isEnd = reader.End;
+        bool isEnd = reader.End;
 
         await Assert.That(isEnd).IsTrue();
     }
@@ -86,7 +86,7 @@ public class TaggedFieldsTests
     public async Task SkipTaggedFields_LargeFieldSize()
     {
         // One tagged field with size > 127 (requires multi-byte varint)
-        var largeData = new byte[200];
+        byte[] largeData = new byte[200];
         Array.Fill(largeData, (byte)0x42);
 
         var buffer = new ArrayBufferWriter<byte>();
@@ -100,7 +100,7 @@ public class TaggedFieldsTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         reader.SkipTaggedFields();
-        var isEnd = reader.End;
+        bool isEnd = reader.End;
 
         await Assert.That(isEnd).IsTrue();
     }
@@ -109,7 +109,7 @@ public class TaggedFieldsTests
     public async Task SkipTaggedFields_PreservesRemainingData()
     {
         // Tagged fields followed by more data
-        var data = new byte[]
+        byte[] data = new byte[]
         {
             0x01,        // 1 field
             0x00,        // tag = 0
@@ -119,9 +119,9 @@ public class TaggedFieldsTests
         };
         var reader = new KafkaProtocolReader(data);
         reader.SkipTaggedFields();
-        var remaining = reader.Remaining;
-        var byte1 = reader.ReadUInt8();
-        var byte2 = reader.ReadUInt8();
+        long remaining = reader.Remaining;
+        byte byte1 = reader.ReadUInt8();
+        byte byte2 = reader.ReadUInt8();
 
         await Assert.That(remaining).IsEqualTo(2);
         await Assert.That(byte1).IsEqualTo((byte)0xDE);
@@ -136,14 +136,14 @@ public class TaggedFieldsTests
     public async Task TaggedFields_InResponseHeader_V1()
     {
         // Simulating a v1 response header with tagged fields
-        var data = new byte[]
+        byte[] data = new byte[]
         {
             0x00, 0x00, 0x00, 0x2A, // CorrelationId = 42
             0x00                     // Empty tagged fields
         };
         var reader = new KafkaProtocolReader(data);
         var header = ResponseHeader.Read(ref reader, headerVersion: 1);
-        var isEnd = reader.End;
+        bool isEnd = reader.End;
 
         await Assert.That(header.CorrelationId).IsEqualTo(42);
         await Assert.That(isEnd).IsTrue();
@@ -153,7 +153,7 @@ public class TaggedFieldsTests
     public async Task TaggedFields_InResponseHeader_V1_WithUnknownTags()
     {
         // v1 response header with unknown tagged fields that should be skipped
-        var data = new byte[]
+        byte[] data = new byte[]
         {
             0x00, 0x00, 0x00, 0x2A, // CorrelationId = 42
             0x02,                   // 2 tagged fields
@@ -166,7 +166,7 @@ public class TaggedFieldsTests
         };
         var reader = new KafkaProtocolReader(data);
         var header = ResponseHeader.Read(ref reader, headerVersion: 1);
-        var isEnd = reader.End;
+        bool isEnd = reader.End;
 
         await Assert.That(header.CorrelationId).IsEqualTo(42);
         await Assert.That(isEnd).IsTrue();
@@ -180,7 +180,7 @@ public class TaggedFieldsTests
     public async Task SkipTaggedFields_ZeroSizeField()
     {
         // Tagged field with 0-byte data
-        var data = new byte[]
+        byte[] data = new byte[]
         {
             0x01, // 1 field
             0x00, // tag = 0
@@ -188,7 +188,7 @@ public class TaggedFieldsTests
         };
         var reader = new KafkaProtocolReader(data);
         reader.SkipTaggedFields();
-        var isEnd = reader.End;
+        bool isEnd = reader.End;
 
         await Assert.That(isEnd).IsTrue();
     }
@@ -197,7 +197,7 @@ public class TaggedFieldsTests
     public async Task SkipTaggedFields_LargeTagNumber()
     {
         // Tagged field with large tag number (multi-byte varint)
-        var data = new byte[]
+        byte[] data = new byte[]
         {
             0x01,       // 1 field
             0x80, 0x01, // tag = 128 (multi-byte varint)
@@ -206,7 +206,7 @@ public class TaggedFieldsTests
         };
         var reader = new KafkaProtocolReader(data);
         reader.SkipTaggedFields();
-        var isEnd = reader.End;
+        bool isEnd = reader.End;
 
         await Assert.That(isEnd).IsTrue();
     }

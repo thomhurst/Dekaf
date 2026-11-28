@@ -10,12 +10,12 @@ public class TopicProducerTests
     public async Task ForTopic_ReturnsTopicProducer_WithCorrectTopic()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         mockProducer.ForTopic("my-topic").Returns(callInfo =>
             new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false));
 
         // Act
-        var topicProducer = mockProducer.ForTopic("my-topic");
+        ITopicProducer<string, string> topicProducer = mockProducer.ForTopic("my-topic");
 
         // Assert
         await Assert.That(topicProducer.Topic).IsEqualTo("my-topic");
@@ -25,7 +25,7 @@ public class TopicProducerTests
     public async Task Topic_ReturnsConfiguredTopic()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         var topicProducer = new TopicProducer<string, string>(mockProducer, "test-topic", ownsProducer: false);
 
         // Assert
@@ -36,7 +36,7 @@ public class TopicProducerTests
     public async Task ProduceAsync_KeyValue_DelegatesToInnerProducer_WithTopic()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         var expectedMetadata = new RecordMetadata
         {
             Topic = "my-topic",
@@ -50,7 +50,7 @@ public class TopicProducerTests
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
 
         // Act
-        var result = await topicProducer.ProduceAsync("key", "value", CancellationToken.None);
+        RecordMetadata result = await topicProducer.ProduceAsync("key", "value", CancellationToken.None);
 
         // Assert
         await Assert.That(result.Topic).IsEqualTo("my-topic");
@@ -62,7 +62,7 @@ public class TopicProducerTests
     public async Task ProduceAsync_WithHeaders_DelegatesToInnerProducer()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         var expectedMetadata = new RecordMetadata
         {
             Topic = "my-topic",
@@ -77,7 +77,7 @@ public class TopicProducerTests
         var headers = Headers.Create("header-key", "header-value");
 
         // Act
-        var result = await topicProducer.ProduceAsync("key", "value", headers, CancellationToken.None);
+        RecordMetadata result = await topicProducer.ProduceAsync("key", "value", headers, CancellationToken.None);
 
         // Assert
         await Assert.That(result.Offset).IsEqualTo(42);
@@ -97,7 +97,7 @@ public class TopicProducerTests
         var topicProducer = new TopicProducer<string, string>(innerProducer, "my-topic", ownsProducer: false);
         var headers = Headers.Create("header-key", "header-value");
 
-        var result = await topicProducer.ProduceAsync("key", "value", headers, CancellationToken.None);
+        RecordMetadata result = await topicProducer.ProduceAsync("key", "value", headers, CancellationToken.None);
 
         await Assert.That(result.Offset).IsEqualTo(42);
         await Assert.That(innerProducer.FastPathCalls).IsEqualTo(1);
@@ -113,7 +113,7 @@ public class TopicProducerTests
     public async Task ProduceAsync_WithPartition_DelegatesToInnerProducer()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         var expectedMetadata = new RecordMetadata
         {
             Topic = "my-topic",
@@ -127,7 +127,7 @@ public class TopicProducerTests
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
 
         // Act
-        var result = await topicProducer.ProduceAsync(partition: 2, "key", "value");
+        RecordMetadata result = await topicProducer.ProduceAsync(partition: 2, "key", "value");
 
         // Assert
         await Assert.That(result.Partition).IsEqualTo(2);
@@ -144,7 +144,7 @@ public class TopicProducerTests
         var innerProducer = new FastPathProducerSpy<string, string>();
         var topicProducer = new TopicProducer<string, string>(innerProducer, "my-topic", ownsProducer: false);
 
-        var result = await topicProducer.ProduceAsync(partition: 2, "key", "value");
+        RecordMetadata result = await topicProducer.ProduceAsync(partition: 2, "key", "value");
 
         await Assert.That(result.Offset).IsEqualTo(42);
         await Assert.That(innerProducer.FastPathCalls).IsEqualTo(1);
@@ -160,7 +160,7 @@ public class TopicProducerTests
     public async Task ProduceAsync_WithTopicProducerMessage_DelegatesToInnerProducer()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         var expectedMetadata = new RecordMetadata
         {
             Topic = "my-topic",
@@ -172,7 +172,7 @@ public class TopicProducerTests
             .Returns(ValueTask.FromResult(expectedMetadata));
 
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
-        var timestamp = DateTimeOffset.UtcNow.AddHours(-1);
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow.AddHours(-1);
         var message = new TopicProducerMessage<string, string>
         {
             Key = "key",
@@ -182,7 +182,7 @@ public class TopicProducerTests
         };
 
         // Act
-        var result = await topicProducer.ProduceAsync(message);
+        RecordMetadata result = await topicProducer.ProduceAsync(message);
 
         // Assert
         await Assert.That(result.Offset).IsEqualTo(100);
@@ -200,7 +200,7 @@ public class TopicProducerTests
         var innerProducer = new FastPathProducerSpy<string, string>();
         var topicProducer = new TopicProducer<string, string>(innerProducer, "my-topic", ownsProducer: false);
         var headers = Headers.Create("header-key", "header-value");
-        var timestamp = DateTimeOffset.UtcNow.AddMinutes(-5);
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow.AddMinutes(-5);
         var message = new TopicProducerMessage<string, string>
         {
             Key = "key",
@@ -210,7 +210,7 @@ public class TopicProducerTests
             Timestamp = timestamp
         };
 
-        var result = await topicProducer.ProduceAsync(message);
+        RecordMetadata result = await topicProducer.ProduceAsync(message);
 
         await Assert.That(result.Offset).IsEqualTo(42);
         await Assert.That(innerProducer.FastPathCalls).IsEqualTo(1);
@@ -227,7 +227,7 @@ public class TopicProducerTests
     public async Task ProduceAsync_FireAndForget_KeyValue_DelegatesToInnerProducer()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         mockProducer.FireAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string>())
             .Returns(default(ValueTask));
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
@@ -243,7 +243,7 @@ public class TopicProducerTests
     public async Task ProduceAsync_FireAndForget_WithHeaders_DelegatesToInnerProducer()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         mockProducer.FireAsync(Arg.Any<ProducerMessage<string, string>>())
             .Returns(default(ValueTask));
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
@@ -263,7 +263,7 @@ public class TopicProducerTests
     public async Task ProduceAsync_FireAndForget_WithCallback_DelegatesToInnerProducer()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         mockProducer.FireAsync(Arg.Any<ProducerMessage<string, string>>(), Arg.Any<Action<RecordMetadata, Exception?>>())
             .Returns(default(ValueTask));
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
@@ -284,8 +284,8 @@ public class TopicProducerTests
     public async Task ProduceAllAsync_Tuples_DelegatesToInnerProducer()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
-        var expectedResults = new[]
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        RecordMetadata[] expectedResults = new[]
         {
             new RecordMetadata { Topic = "my-topic", Partition = 0, Offset = 0, Timestamp = DateTimeOffset.UtcNow },
             new RecordMetadata { Topic = "my-topic", Partition = 0, Offset = 1, Timestamp = DateTimeOffset.UtcNow }
@@ -297,7 +297,7 @@ public class TopicProducerTests
         var messages = new (string?, string)[] { ("key1", "value1"), ("key2", "value2") };
 
         // Act
-        var results = await topicProducer.ProduceAllAsync(messages);
+        RecordMetadata[] results = await topicProducer.ProduceAllAsync(messages);
 
         // Assert
         await Assert.That(results).Count().IsEqualTo(2);
@@ -311,8 +311,8 @@ public class TopicProducerTests
     public async Task ProduceAllAsync_Messages_DelegatesToInnerProducer()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
-        var expectedResults = new[]
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        RecordMetadata[] expectedResults = new[]
         {
             new RecordMetadata { Topic = "my-topic", Partition = 0, Offset = 0, Timestamp = DateTimeOffset.UtcNow },
             new RecordMetadata { Topic = "my-topic", Partition = 0, Offset = 1, Timestamp = DateTimeOffset.UtcNow }
@@ -321,14 +321,14 @@ public class TopicProducerTests
             .Returns(Task.FromResult(expectedResults));
 
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
-        var messages = new[]
+        TopicProducerMessage<string, string>[] messages = new[]
         {
             new TopicProducerMessage<string, string> { Key = "key1", Value = "value1" },
             new TopicProducerMessage<string, string> { Key = "key2", Value = "value2" }
         };
 
         // Act
-        var results = await topicProducer.ProduceAllAsync(messages);
+        RecordMetadata[] results = await topicProducer.ProduceAllAsync(messages);
 
         // Assert
         await Assert.That(results).Count().IsEqualTo(2);
@@ -343,10 +343,10 @@ public class TopicProducerTests
     {
         var innerProducer = new FastPathProducerSpy<string, string>();
         var topicProducer = new TopicProducer<string, string>(innerProducer, "my-topic", ownsProducer: false);
-        var timestamp = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow;
         var headers = new Headers { { "header", [1, 2, 3] } };
         using var cts = new CancellationTokenSource();
-        var messages = new[]
+        TopicProducerMessage<string, string>[] messages = new[]
         {
             new TopicProducerMessage<string, string> { Key = "key1", Value = "value1" },
             new TopicProducerMessage<string, string>
@@ -359,7 +359,7 @@ public class TopicProducerTests
             },
         };
 
-        var results = await topicProducer.ProduceAllAsync(messages, cts.Token);
+        RecordMetadata[] results = await topicProducer.ProduceAllAsync(messages, cts.Token);
 
         await Assert.That(results).Count().IsEqualTo(2);
         await Assert.That(results[0].Offset).IsEqualTo(0);
@@ -382,7 +382,7 @@ public class TopicProducerTests
     public async Task FlushAsync_DelegatesToInnerProducer()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         mockProducer.FlushAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.CompletedTask);
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
 
@@ -397,7 +397,7 @@ public class TopicProducerTests
     public async Task Dispose_WhenOwnsProducer_DisposesInnerProducer()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         mockProducer.DisposeAsync().Returns(ValueTask.CompletedTask);
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: true);
 
@@ -412,7 +412,7 @@ public class TopicProducerTests
     public async Task Dispose_WhenNotOwnsProducer_DoesNotDisposeInnerProducer()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
 
         // Act
@@ -426,7 +426,7 @@ public class TopicProducerTests
     public async Task Dispose_CalledMultipleTimes_OnlyDisposesOnce()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         mockProducer.DisposeAsync().Returns(ValueTask.CompletedTask);
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: true);
 
@@ -443,7 +443,7 @@ public class TopicProducerTests
     public async Task FireAsync_AfterDispose_ThrowsObjectDisposedException_Awaited()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
         await topicProducer.DisposeAsync();
 
@@ -456,7 +456,7 @@ public class TopicProducerTests
     public async Task FireAsync_AfterDispose_ThrowsObjectDisposedException()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
         await topicProducer.DisposeAsync();
 
@@ -471,7 +471,7 @@ public class TopicProducerTests
     public async Task FlushAsync_AfterDispose_ThrowsObjectDisposedException()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
         var topicProducer = new TopicProducer<string, string>(mockProducer, "my-topic", ownsProducer: false);
         await topicProducer.DisposeAsync();
 
@@ -495,7 +495,7 @@ public class TopicProducerTests
     public async Task Constructor_NullTopic_ThrowsArgumentNullException()
     {
         // Arrange
-        var mockProducer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> mockProducer = Substitute.For<IKafkaProducer<string, string>>();
 
         // Act & Assert
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
@@ -553,7 +553,7 @@ public class TopicProducerMessageTests
     public async Task InitSyntax_AllProperties_SetsCorrectly()
     {
         // Arrange
-        var timestamp = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow;
         var headers = Headers.Create("h", "v");
 
         // Act

@@ -24,9 +24,9 @@ public sealed class InMemoryAdminShareFaultTests
         cluster.FaultPlan.Fail(scope, secondFailure);
 
         await admin.CreateTopicsAsync([new NewTopic { Name = "other", NumPartitions = 1 }]);
-        var first = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? first = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.CreateTopicsAsync([new NewTopic { Name = "orders", NumPartitions = 1 }]).AsTask());
-        var second = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? second = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.CreateTopicsAsync([new NewTopic { Name = "orders", NumPartitions = 1 }]).AsTask());
         await admin.CreateTopicsAsync([new NewTopic { Name = "orders", NumPartitions = 1 }]);
 
@@ -40,11 +40,11 @@ public sealed class InMemoryAdminShareFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         var admin = new InMemoryAdminClient(cluster);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Admin, topic: "orders"));
         using var cancellation = new CancellationTokenSource();
 
-        var pending = admin.CreateTopicsAsync(
+        Task pending = admin.CreateTopicsAsync(
             [new NewTopic { Name = "orders", NumPartitions = 1 }],
             cancellationToken: cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
@@ -77,7 +77,7 @@ public sealed class InMemoryAdminShareFaultTests
 
         var listFailure = new InvalidOperationException("list blocked");
         cluster.FaultPlan.Fail(scope, listFailure);
-        var actualListFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actualListFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.ListStreamsGroupOffsetsAsync(
                 new Dictionary<string, ListStreamsGroupOffsetsSpec>
                 {
@@ -86,21 +86,21 @@ public sealed class InMemoryAdminShareFaultTests
 
         var alterFailure = new InvalidOperationException("alter blocked");
         cluster.FaultPlan.Fail(scope, alterFailure);
-        var actualAlterFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actualAlterFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.AlterStreamsGroupOffsetsAsync(
                 groupId,
                 [new TopicPartitionOffset(partition.Topic, partition.Partition, 84)]).AsTask());
 
         var deleteOffsetsFailure = new InvalidOperationException("offset deletion blocked");
         cluster.FaultPlan.Fail(scope, deleteOffsetsFailure);
-        var actualDeleteOffsetsFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actualDeleteOffsetsFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.DeleteStreamsGroupOffsetsAsync(groupId, [partition]).AsTask());
 
         var deleteGroupFailure = new InvalidOperationException("group deletion blocked");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: groupId),
             deleteGroupFailure);
-        var actualDeleteGroupFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actualDeleteGroupFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.DeleteStreamsGroupsAsync([groupId]).AsTask());
 
         await Assert.That(actualListFailure).IsSameReferenceAs(listFailure);
@@ -122,7 +122,7 @@ public sealed class InMemoryAdminShareFaultTests
         _ = await admin.AlterStreamsGroupOffsetsAsync(
             groupId,
             [new TopicPartitionOffset(partition.Topic, partition.Partition, 42)]);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(
                 KafkaFaultOperation.Admin,
                 partition.Topic,
@@ -130,7 +130,7 @@ public sealed class InMemoryAdminShareFaultTests
                 groupId));
         using var cancellation = new CancellationTokenSource();
 
-        var pending = admin.DeleteStreamsGroupOffsetsAsync(
+        Task<IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult>> pending = admin.DeleteStreamsGroupOffsetsAsync(
             groupId,
             [partition],
             cancellationToken: cancellation.Token).AsTask();
@@ -182,7 +182,7 @@ public sealed class InMemoryAdminShareFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Admin, topic: "orders"),
             failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.CreateTopicsAsync(
                 [
                     new NewTopic { Name = "customers", NumPartitions = 1 },
@@ -209,7 +209,7 @@ public sealed class InMemoryAdminShareFaultTests
         var failure = new InvalidOperationException("blocked");
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin), failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.CreateTopicsAsync([]).AsTask());
         await admin.CreateTopicsAsync([]);
 
@@ -303,7 +303,7 @@ public sealed class InMemoryAdminShareFaultTests
         var cluster = new InMemoryKafkaCluster();
         var admin = new InMemoryAdminClient(cluster);
         cluster.CreateTopic("orders");
-        var topicId = cluster.TopicListings(includeInternal: true).Single().TopicId;
+        Guid topicId = cluster.TopicListings(includeInternal: true).Single().TopicId;
         var failure = new InvalidOperationException("blocked");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Admin, topic: "orders"),
@@ -330,7 +330,7 @@ public sealed class InMemoryAdminShareFaultTests
 
         _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             admin.CreateTopicsAsync([new NewTopic { Name = "orders", NumPartitions = 0 }]).AsTask());
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.CreateTopicsAsync([new NewTopic { Name = "orders", NumPartitions = 1 }]).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -354,7 +354,7 @@ public sealed class InMemoryAdminShareFaultTests
         await Assert.That(cluster.ListTopics()).IsEmpty();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.CreateTopicsAsync([new NewTopic { Name = "customers", NumPartitions = 1 }]).AsTask());
         await Assert.That(actual).IsSameReferenceAs(failure);
     }
@@ -469,13 +469,13 @@ public sealed class InMemoryAdminShareFaultTests
         var cluster = new InMemoryKafkaCluster();
         var admin = new InMemoryAdminClient(cluster);
         cluster.CreateTopic("orders");
-        var topicId = cluster.TopicListings(includeInternal: true).Single().TopicId;
+        Guid topicId = cluster.TopicListings(includeInternal: true).Single().TopicId;
         var failure = new InvalidOperationException("blocked");
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin), failure);
 
         _ = await Assert.ThrowsAsync<ArgumentException>(() =>
             admin.DescribeTopicsAsync([Guid.Empty]).AsTask());
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.DescribeTopicsAsync([topicId]).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -494,7 +494,7 @@ public sealed class InMemoryAdminShareFaultTests
 
         _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             admin.CreatePartitionsAsync(new Dictionary<string, int> { ["orders"] = 0 }).AsTask());
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.CreatePartitionsAsync(new Dictionary<string, int> { ["orders"] = 2 }).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -517,11 +517,11 @@ public sealed class InMemoryAdminShareFaultTests
                 ["orders"] = 0
             }).AsTask());
 
-        var customers = cluster.DescribeTopics(["customers"])["customers"];
+        TopicDescription customers = cluster.DescribeTopics(["customers"])["customers"];
         await Assert.That(customers.Partitions).Count().IsEqualTo(1);
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.CreatePartitionsAsync(new Dictionary<string, int> { ["customers"] = 2 }).AsTask());
         await Assert.That(actual).IsSameReferenceAs(failure);
     }
@@ -543,7 +543,7 @@ public sealed class InMemoryAdminShareFaultTests
                 }).AsTask());
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.AlterPartitionReassignmentsAsync(
                 new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
                 {
@@ -648,7 +648,7 @@ public sealed class InMemoryAdminShareFaultTests
             admin.DeleteShareGroupOffsetsAsync("workers", ["orders", ""]).AsTask());
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.DeleteShareGroupOffsetsAsync("workers", ["orders"]).AsTask());
         await Assert.That(actual).IsSameReferenceAs(failure);
     }
@@ -668,13 +668,13 @@ public sealed class InMemoryAdminShareFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: "workers"),
             groupFailure);
 
-        var createFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? createFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.CreateAclsAsync(
                 [AclBinding.Allow(ResourcePattern.Topic("orders"), "User:alice", AclOperation.Read)]).AsTask());
-        var deleteFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? deleteFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.DeleteAclsAsync(
                 [AclBindingFilter.ForResource(ResourceType.Topic, "orders")]).AsTask());
-        var describeFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? describeFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.DescribeAclsAsync(
                 AclBindingFilter.ForResource(ResourceType.Group, "workers")).AsTask());
 
@@ -693,7 +693,7 @@ public sealed class InMemoryAdminShareFaultTests
 
         _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             admin.DescribeLogDirsAsync([-1]).AsTask());
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.DescribeLogDirsAsync([0]).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -713,7 +713,7 @@ public sealed class InMemoryAdminShareFaultTests
                 [new TopicPartition("orders", -1)]).AsTask());
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.DescribeLogDirsAsync(
                 Array.Empty<int>(),
                 Array.Empty<TopicPartition>()).AsTask());
@@ -734,9 +734,9 @@ public sealed class InMemoryAdminShareFaultTests
                 partition.Partition),
             failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.DescribeLogDirsAsync([], [partition]).AsTask());
-        var retry = await admin.DescribeLogDirsAsync([], [partition]);
+        IReadOnlyDictionary<int, IReadOnlyDictionary<string, LogDirDescription>> retry = await admin.DescribeLogDirsAsync([], [partition]);
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(retry).IsEmpty();
@@ -752,7 +752,7 @@ public sealed class InMemoryAdminShareFaultTests
 
         _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             admin.CreateDelegationTokenAsync(maxLifetime: TimeSpan.FromSeconds(-1)).AsTask());
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.CreateDelegationTokenAsync().AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -763,13 +763,13 @@ public sealed class InMemoryAdminShareFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         var admin = new InMemoryAdminClient(cluster);
-        var token = await admin.CreateDelegationTokenAsync();
+        DelegationToken token = await admin.CreateDelegationTokenAsync();
         var failure = new InvalidOperationException("blocked");
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin), failure);
 
         _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             admin.RenewDelegationTokenAsync(token.Hmac, TimeSpan.FromSeconds(-1)).AsTask());
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.RenewDelegationTokenAsync(token.Hmac).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -780,13 +780,13 @@ public sealed class InMemoryAdminShareFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         var admin = new InMemoryAdminClient(cluster);
-        var token = await admin.CreateDelegationTokenAsync();
+        DelegationToken token = await admin.CreateDelegationTokenAsync();
         var failure = new InvalidOperationException("blocked");
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin), failure);
 
         _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             admin.ExpireDelegationTokenAsync(token.Hmac, TimeSpan.FromSeconds(-1)).AsTask());
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.ExpireDelegationTokenAsync(token.Hmac).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -804,7 +804,7 @@ public sealed class InMemoryAdminShareFaultTests
             groupId: "billing");
         cluster.FaultPlan.FailPersistently(scope, new InvalidOperationException("blocked"));
 
-        var removed = cluster.FaultPlan.Clear(scope);
+        int removed = cluster.FaultPlan.Clear(scope);
         cluster.CreateTopic("orders");
         await admin.AlterConsumerGroupOffsetsAsync(
             "billing",
@@ -840,9 +840,9 @@ public sealed class InMemoryAdminShareFaultTests
                 groupId: "workers"),
             failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await consumer.PollAsync().FirstAsync());
-        var recovered = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> recovered = await consumer.PollAsync().FirstAsync();
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(recovered.Offset).IsEqualTo(0);
@@ -864,13 +864,13 @@ public sealed class InMemoryAdminShareFaultTests
             "shared",
             partition: 0,
             groupId: "workers");
-        var barrier = cluster.FaultPlan.PauseNext(scope);
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(scope);
         using var cancellation = new CancellationTokenSource();
-        var stalePoll = consumer.PollAsync(cancellation.Token).FirstAsync().AsTask();
+        Task<ShareConsumeResult<string, string>> stalePoll = consumer.PollAsync(cancellation.Token).FirstAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
 
         consumer.Unsubscribe().Subscribe("shared");
-        var current = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> current = await consumer.PollAsync().FirstAsync();
         cancellation.Cancel();
 
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => stalePoll);
@@ -879,7 +879,7 @@ public sealed class InMemoryAdminShareFaultTests
             cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "workers", MemberId = "second" });
         otherConsumer.Subscribe("shared");
-        await using var duplicatePoll = otherConsumer.PollAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> duplicatePoll = otherConsumer.PollAsync().GetAsyncEnumerator();
 
         await Assert.That(current.Offset).IsEqualTo(0);
         await Assert.That(current.DeliveryCount).IsEqualTo(1);
@@ -897,18 +897,18 @@ public sealed class InMemoryAdminShareFaultTests
             cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "workers" });
         consumer.Subscribe("topic-a");
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(
                 KafkaFaultOperation.ShareConsume,
                 "topic-a",
                 partition: 0,
                 groupId: "workers"));
-        await using var stalePoll = consumer.PollAsync().GetAsyncEnumerator();
-        var staleMove = stalePoll.MoveNextAsync().AsTask();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> stalePoll = consumer.PollAsync().GetAsyncEnumerator();
+        Task<bool> staleMove = stalePoll.MoveNextAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
 
         consumer.Subscribe("topic-b");
-        var current = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> current = await consumer.PollAsync().FirstAsync();
         await Assert.That(barrier.Release()).IsTrue();
 
         await Assert.That(await staleMove).IsFalse();
@@ -926,7 +926,7 @@ public sealed class InMemoryAdminShareFaultTests
             cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "workers" });
         consumer.Subscribe("shared");
-        var record = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await consumer.PollAsync().FirstAsync();
         consumer.Acknowledge(record);
         var failure = new InvalidOperationException("acknowledgement failed");
         cluster.FaultPlan.Fail(
@@ -937,10 +937,10 @@ public sealed class InMemoryAdminShareFaultTests
                 groupId: "workers"),
             failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync().AsTask());
         var topicPartition = new TopicPartition("shared", 0);
-        var beforeRetry = cluster.GetShareGroupOffsets("workers");
+        IReadOnlyDictionary<TopicPartition, long> beforeRetry = cluster.GetShareGroupOffsets("workers");
         await consumer.CommitAsync();
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -959,7 +959,7 @@ public sealed class InMemoryAdminShareFaultTests
             cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "workers" });
         consumer.Subscribe("shared");
-        var consumedFaults = 0;
+        int consumedFaults = 0;
         cluster.FaultPlan.FaultConsumed += _ => consumedFaults++;
         cluster.FaultPlan.FailPersistently(
             new KafkaFaultScope(KafkaFaultOperation.ShareConsume, "other", 0, "workers"),
@@ -968,7 +968,7 @@ public sealed class InMemoryAdminShareFaultTests
             new KafkaFaultScope(KafkaFaultOperation.ShareAcknowledge, "shared", 0, "other-group"),
             new InvalidOperationException("unrelated acknowledgement"));
 
-        var record = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await consumer.PollAsync().FirstAsync();
         consumer.Acknowledge(record);
         await consumer.CommitAsync();
 
@@ -987,9 +987,9 @@ public sealed class InMemoryAdminShareFaultTests
             cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "workers" });
         consumer.Subscribe("shared");
-        var record = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await consumer.PollAsync().FirstAsync();
         consumer.Acknowledge(record);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(
                 KafkaFaultOperation.ShareAcknowledge,
                 "shared",
@@ -997,7 +997,7 @@ public sealed class InMemoryAdminShareFaultTests
                 groupId: "workers"));
         using var cancellation = new CancellationTokenSource();
 
-        var pending = consumer.CommitAsync(cancellation.Token).AsTask();
+        Task pending = consumer.CommitAsync(cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         cancellation.Cancel();
 
@@ -1022,12 +1022,12 @@ public sealed class InMemoryAdminShareFaultTests
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "workers" });
         consumer.Subscribe("shared");
         consumer.Acknowledge(await consumer.PollAsync().FirstAsync());
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.ShareAcknowledge));
 
-        var first = consumer.CommitAsync().AsTask();
+        Task first = consumer.CommitAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
-        var second = consumer.CommitAsync().AsTask();
+        Task second = consumer.CommitAsync().AsTask();
 
         await Assert.That(second.IsCompleted).IsFalse();
         var topicPartition = new TopicPartition("shared", 0);
@@ -1049,13 +1049,13 @@ public sealed class InMemoryAdminShareFaultTests
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "workers" });
         consumer.Subscribe("shared");
         consumer.Acknowledge(await consumer.PollAsync().FirstAsync());
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.ShareAcknowledge));
 
-        var first = consumer.CloseAsync().AsTask();
+        Task first = consumer.CloseAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
         var concurrent = new Task[8];
-        for (var index = 0; index < concurrent.Length; index++)
+        for (int index = 0; index < concurrent.Length; index++)
         {
             concurrent[index] = consumer.CloseAsync().AsTask();
         }
@@ -1098,23 +1098,23 @@ public sealed class InMemoryAdminShareFaultTests
         _ = await admin.AlterStreamsGroupOffsetsAsync(
             groupId,
             [new TopicPartitionOffset(partition.Topic, partition.Partition, 42)]);
-        var scope = partitionScoped
+        KafkaFaultScope scope = partitionScoped
             ? new KafkaFaultScope(
                 KafkaFaultOperation.Admin,
                 partition.Topic,
                 partition.Partition,
                 groupId)
             : new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: groupId);
-        var barrier = cluster.FaultPlan.PauseNext(scope);
-        var pending = operation(admin, groupId, partition);
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(scope);
+        Task pending = operation(admin, groupId, partition);
 
         try
         {
-            var entered = barrier.WaitUntilEnteredAsync();
+            ValueTask entered = barrier.WaitUntilEnteredAsync();
             await Assert.That(entered.IsCompletedSuccessfully).IsTrue();
             await entered;
             timeoutSource!.Cancel();
-            var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(() => pending);
+            KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(() => pending);
             await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
             await Assert.That(exception.Configured)
                 .IsEqualTo(TimeSpan.FromMilliseconds(StreamsAdminTimeoutMs));
@@ -1136,7 +1136,7 @@ public sealed class InMemoryAdminShareFaultTests
         var failure = new InvalidOperationException("blocked");
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin), failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => operation(admin));
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() => operation(admin));
         await operation(admin);
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -1165,7 +1165,7 @@ public sealed class InMemoryAdminShareFaultTests
         _ = await Assert.ThrowsAsync<TException>(() => invalidOperation(admin));
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => validOperation(admin));
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() => validOperation(admin));
         await Assert.That(actual).IsSameReferenceAs(failure);
     }
 

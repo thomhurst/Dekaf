@@ -24,7 +24,7 @@ public sealed partial class ClientTelemetryManagerTests
 
         await context.Manager.StartAsync();
 
-        var requests = context.Connection.RequestsOfType<GetTelemetrySubscriptionsRequest>();
+        IReadOnlyList<GetTelemetrySubscriptionsRequest> requests = context.Connection.RequestsOfType<GetTelemetrySubscriptionsRequest>();
         await Assert.That(requests.Count).IsEqualTo(1);
         await Assert.That(requests[0].ClientInstanceId).IsEqualTo(Guid.Empty);
         await Assert.That(context.Manager.ClientInstanceId).IsEqualTo(clientInstanceId);
@@ -54,12 +54,12 @@ public sealed partial class ClientTelemetryManagerTests
         // The broker throttles, and drops the deltas of, a push that arrives before its interval
         // has elapsed. Task.Delay alone can complete about a millisecond early on Linux.
         const int pushIntervalMs = 20;
-        var waits = Enumerable.Range(0, 8).Select(async _ =>
+        Task<TimeSpan>[] waits = Enumerable.Range(0, 8).Select(async _ =>
         {
-            var shortest = TimeSpan.MaxValue;
-            for (var index = 0; index < 10; index++)
+            TimeSpan shortest = TimeSpan.MaxValue;
+            for (int index = 0; index < 10; index++)
             {
-                var started = Stopwatch.GetTimestamp();
+                long started = Stopwatch.GetTimestamp();
                 await ClientTelemetryManager.WaitForPushIntervalAsync(started, pushIntervalMs, CancellationToken.None);
                 var elapsed = TimeSpan.FromSeconds((Stopwatch.GetTimestamp() - started) / (double)Stopwatch.Frequency);
                 if (elapsed < shortest)
@@ -71,7 +71,7 @@ public sealed partial class ClientTelemetryManagerTests
             return shortest;
         }).ToArray();
 
-        var shortestWaits = await Task.WhenAll(waits);
+        TimeSpan[] shortestWaits = await Task.WhenAll(waits);
 
         await Assert.That(shortestWaits.Min()).IsGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(pushIntervalMs + 1));
     }
@@ -86,7 +86,7 @@ public sealed partial class ClientTelemetryManagerTests
 
         await context.Manager.StartAsync();
 
-        var pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
+        IReadOnlyList<PushTelemetryRequest> pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
             count: 1,
             timeout: TimeSpan.FromSeconds(2));
 
@@ -107,10 +107,10 @@ public sealed partial class ClientTelemetryManagerTests
 
         await context.Manager.StartAsync();
 
-        var pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
+        IReadOnlyList<PushTelemetryRequest> pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
             count: 2,
             timeout: TimeSpan.FromSeconds(2));
-        var subscriptions = context.Connection.RequestsOfType<GetTelemetrySubscriptionsRequest>();
+        IReadOnlyList<GetTelemetrySubscriptionsRequest> subscriptions = context.Connection.RequestsOfType<GetTelemetrySubscriptionsRequest>();
 
         await Assert.That(subscriptions.Count).IsEqualTo(2);
         await Assert.That(subscriptions[1].ClientInstanceId).IsEqualTo(clientInstanceId);
@@ -139,10 +139,10 @@ public sealed partial class ClientTelemetryManagerTests
 
         await context.Manager.StartAsync();
 
-        var pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
+        IReadOnlyList<PushTelemetryRequest> pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
             count: 2,
             timeout: TimeSpan.FromSeconds(2));
-        var subscriptions = context.Connection.RequestsOfType<GetTelemetrySubscriptionsRequest>();
+        IReadOnlyList<GetTelemetrySubscriptionsRequest> subscriptions = context.Connection.RequestsOfType<GetTelemetrySubscriptionsRequest>();
 
         await Assert.That(subscriptions.Count).IsEqualTo(2);
         await Assert.That(subscriptions[1].ClientInstanceId).IsEqualTo(clientInstanceId);
@@ -167,7 +167,7 @@ public sealed partial class ClientTelemetryManagerTests
         await Assert.That(context.Manager.IsStarted).IsTrue();
         await Assert.That(context.Manager.IsDisabled).IsFalse();
 
-        var pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
+        IReadOnlyList<PushTelemetryRequest> pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
             count: 1,
             timeout: TimeSpan.FromSeconds(2));
 
@@ -190,10 +190,10 @@ public sealed partial class ClientTelemetryManagerTests
 
         await context.Manager.StartAsync();
 
-        var pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
+        IReadOnlyList<PushTelemetryRequest> pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
             count: 2,
             timeout: TimeSpan.FromSeconds(2));
-        var subscriptions = context.Connection.RequestsOfType<GetTelemetrySubscriptionsRequest>();
+        IReadOnlyList<GetTelemetrySubscriptionsRequest> subscriptions = context.Connection.RequestsOfType<GetTelemetrySubscriptionsRequest>();
 
         await Assert.That(subscriptions.Count).IsEqualTo(3);
         await Assert.That(subscriptions[1].ClientInstanceId).IsEqualTo(clientInstanceId);
@@ -205,9 +205,9 @@ public sealed partial class ClientTelemetryManagerTests
     [Test]
     public async Task ComputeStaggeredIntervalMs_StaysWithinHalfToOneAndAHalfIntervals()
     {
-        for (var i = 0; i < 1000; i++)
+        for (int i = 0; i < 1000; i++)
         {
-            var intervalMs = ClientTelemetryManager.ComputeStaggeredIntervalMs(1000);
+            int intervalMs = ClientTelemetryManager.ComputeStaggeredIntervalMs(1000);
             await Assert.That(intervalMs).IsBetween(500, 1500);
         }
     }
@@ -223,9 +223,9 @@ public sealed partial class ClientTelemetryManagerTests
         int failedAttempts,
         double expectedMs)
     {
-        for (var i = 0; i < 1000; i++)
+        for (int i = 0; i < 1000; i++)
         {
-            var delay = ClientTelemetryManager.ComputeSubscriptionRetryDelay(
+            TimeSpan delay = ClientTelemetryManager.ComputeSubscriptionRetryDelay(
                 failedAttempts,
                 TimeSpan.FromSeconds(1),
                 TimeSpan.FromSeconds(30));
@@ -258,7 +258,7 @@ public sealed partial class ClientTelemetryManagerTests
         await context.Manager.StartAsync();
         await context.Manager.StopAsync(TimeSpan.FromSeconds(2));
 
-        var pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
+        IReadOnlyList<PushTelemetryRequest> pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
         await Assert.That(pushes.Count).IsEqualTo(1);
         await Assert.That(pushes[0].ClientInstanceId).IsEqualTo(clientInstanceId);
         await Assert.That(pushes[0].SubscriptionId).IsEqualTo(99);
@@ -275,10 +275,10 @@ public sealed partial class ClientTelemetryManagerTests
             pushIntervalMs: 60000));
         context.Connection.BlockNextRequest<GetTelemetrySubscriptionsRequest>();
 
-        var startTask = context.Manager.StartAsync().AsTask();
+        Task startTask = context.Manager.StartAsync().AsTask();
         await context.Connection.WaitForBlockedRequestAsync(TimeSpan.FromSeconds(2));
 
-        var stopTask = context.Manager.StopAsync(TimeSpan.FromSeconds(2)).AsTask();
+        Task stopTask = context.Manager.StopAsync(TimeSpan.FromSeconds(2)).AsTask();
 
         context.Connection.ReleaseBlockedRequest();
         await startTask.WaitAsync(TimeSpan.FromSeconds(2));
@@ -297,7 +297,7 @@ public sealed partial class ClientTelemetryManagerTests
         context.Connection.Enqueue(Subscription(Guid.NewGuid(), subscriptionId: 20, pushIntervalMs: 60000));
         context.Connection.BlockNextRequest<GetTelemetrySubscriptionsRequest>(observeCancellation);
 
-        var startTask = context.Manager.StartAsync().AsTask();
+        Task startTask = context.Manager.StartAsync().AsTask();
         await context.Connection.WaitForBlockedRequestAsync(TimeSpan.FromSeconds(2));
         try
         {
@@ -339,7 +339,7 @@ public sealed partial class ClientTelemetryManagerTests
         await context.Manager.StartAsync();
         context.Connection.BlockNextRequest<PushTelemetryRequest>(observeCancellation);
 
-        var stopTask = context.Manager.StopAsync(TimeSpan.FromMilliseconds(50)).AsTask();
+        Task stopTask = context.Manager.StopAsync(TimeSpan.FromMilliseconds(50)).AsTask();
         await context.Connection.WaitForBlockedRequestAsync(TimeSpan.FromSeconds(2));
         try
         {
@@ -368,7 +368,7 @@ public sealed partial class ClientTelemetryManagerTests
         context.Connection.BlockNextRequest<GetTelemetrySubscriptionsRequest>();
         using var cancellationSource = new CancellationTokenSource();
 
-        var startTask = context.Manager.StartAsync(cancellationSource.Token).AsTask();
+        Task startTask = context.Manager.StartAsync(cancellationSource.Token).AsTask();
         await context.Connection.WaitForBlockedRequestAsync(TimeSpan.FromSeconds(2));
         cancellationSource.Cancel();
         await Assert.That(async () => await startTask.WaitAsync(TimeSpan.FromSeconds(2)))
@@ -405,7 +405,7 @@ public sealed partial class ClientTelemetryManagerTests
                 cancellationSource.Cancel();
             }
 
-            var stopTask = context.Manager.StopAsync(TimeSpan.FromSeconds(2), cancellationSource.Token).AsTask();
+            Task stopTask = context.Manager.StopAsync(TimeSpan.FromSeconds(2), cancellationSource.Token).AsTask();
             cancellationSource.Cancel();
 
             await Assert.That(async () => await stopTask.WaitAsync(TimeSpan.FromSeconds(2)))
@@ -418,7 +418,7 @@ public sealed partial class ClientTelemetryManagerTests
 
         await context.Manager.StopAsync(TimeSpan.FromSeconds(2));
 
-        var pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
+        IReadOnlyList<PushTelemetryRequest> pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
         await Assert.That(pushes.Count).IsEqualTo(1);
         await Assert.That(pushes[0].Terminating).IsTrue();
     }
@@ -433,10 +433,10 @@ public sealed partial class ClientTelemetryManagerTests
             pushIntervalMs: 60000));
         context.Connection.BlockNextRequest<GetTelemetrySubscriptionsRequest>();
 
-        var startTask = context.Manager.StartAsync().AsTask();
+        Task startTask = context.Manager.StartAsync().AsTask();
         await context.Connection.WaitForBlockedRequestAsync(TimeSpan.FromSeconds(2));
 
-        var disposeTask = context.Manager.DisposeAsync().AsTask();
+        Task disposeTask = context.Manager.DisposeAsync().AsTask();
 
         context.Connection.ReleaseBlockedRequest();
         await startTask.WaitAsync(TimeSpan.FromSeconds(2));
@@ -458,10 +458,10 @@ public sealed partial class ClientTelemetryManagerTests
         context.Connection.BlockNextRequest<PushTelemetryRequest>();
         await context.Manager.StartAsync();
 
-        var stopTask = context.Manager.StopAsync(TimeSpan.FromMilliseconds(timeoutMs)).AsTask();
+        Task stopTask = context.Manager.StopAsync(TimeSpan.FromMilliseconds(timeoutMs)).AsTask();
         await context.Connection.WaitForBlockedRequestAsync(TimeSpan.FromSeconds(2));
 
-        var disposeTask = context.Manager.DisposeAsync().AsTask();
+        Task disposeTask = context.Manager.DisposeAsync().AsTask();
         try
         {
             if (timeoutMs == Timeout.Infinite)
@@ -506,7 +506,7 @@ public sealed partial class ClientTelemetryManagerTests
         await context.Manager.StartAsync();
         await context.Manager.StopAsync(TimeSpan.FromSeconds(2));
 
-        var call = payloadProvider.Calls.Single();
+        PayloadCall call = payloadProvider.Calls.Single();
         await Assert.That(call.Terminating).IsTrue();
         await Assert.That(call.Metrics.Metrics.Count).IsEqualTo(1);
         await Assert.That(call.Metrics.Metrics[0].Name).IsEqualTo("com.example.shutdown.depth");
@@ -531,7 +531,7 @@ public sealed partial class ClientTelemetryManagerTests
 
         await context.Manager.StartAsync();
 
-        var pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
+        IReadOnlyList<PushTelemetryRequest> pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
             count: 1,
             timeout: TimeSpan.FromSeconds(2));
 
@@ -571,7 +571,7 @@ public sealed partial class ClientTelemetryManagerTests
 
         await context.Manager.StartAsync();
 
-        var pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
+        IReadOnlyList<PushTelemetryRequest> pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
             count: 1,
             timeout: TimeSpan.FromSeconds(2));
 
@@ -596,7 +596,7 @@ public sealed partial class ClientTelemetryManagerTests
 
         await context.Manager.StartAsync();
 
-        var pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
+        IReadOnlyList<PushTelemetryRequest> pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(
             count: 2,
             timeout: TimeSpan.FromSeconds(2));
 
@@ -657,7 +657,7 @@ public sealed partial class ClientTelemetryManagerTests
 
     private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
     {
-        var started = Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
         while (!condition())
         {
             if (Stopwatch.GetElapsedTime(started) >= timeout)
@@ -943,7 +943,7 @@ public sealed partial class ClientTelemetryManagerTests
             using var cts = new CancellationTokenSource(timeout);
             while (true)
             {
-                var requests = RequestsOfType<T>();
+                IReadOnlyList<T> requests = RequestsOfType<T>();
                 if (requests.Count >= count)
                 {
                     return requests;
@@ -972,7 +972,7 @@ public sealed partial class ClientTelemetryManagerTests
 
             TaskCompletionSource? blockedRequestSeen = null;
             TaskCompletionSource? blockedRequestRelease = null;
-            var observeCancellation = true;
+            bool observeCancellation = true;
             lock (_blockLock)
             {
                 if (_blockedRequestType == typeof(TRequest))
@@ -992,7 +992,7 @@ public sealed partial class ClientTelemetryManagerTests
                     .ConfigureAwait(false);
             }
 
-            if (!_responses.TryDequeue(out var response))
+            if (!_responses.TryDequeue(out object? response))
             {
                 if (typeof(TResponse) == typeof(PushTelemetryResponse))
                 {

@@ -12,14 +12,14 @@ public sealed class ProgressWatchdogTests
     [NotInParallel]
     public async Task Track_Stall_CapturesStacksAndProducerDiagnosticsThenExits()
     {
-        var outputDirectory = CreateOutputDirectory();
+        string outputDirectory = CreateOutputDirectory();
         ProgressWatchdog? watchdog = null;
         IDisposable? registration = null;
         try
         {
             var exited = new WatchdogTestSignal();
-            var exitCount = 0;
-            var exitThreadId = 0;
+            int exitCount = 0;
+            int exitThreadId = 0;
             var throughput = new ThroughputTracker();
             throughput.Start();
 
@@ -46,7 +46,7 @@ public sealed class ProgressWatchdogTests
                 },
                 CreateConsumerSnapshot);
 
-            var exitCode = await exited.WaitAsync();
+            int exitCode = await exited.WaitAsync();
             await Assert.That(Environment.CurrentManagedThreadId).IsNotEqualTo(Volatile.Read(ref exitThreadId));
             await Assert.That(watchdog.WaitForWorkerExit(Timeout.InfiniteTimeSpan)).IsTrue();
             registration.Dispose();
@@ -56,17 +56,17 @@ public sealed class ProgressWatchdogTests
 
             await Assert.That(exitCode).IsEqualTo(1);
             await Assert.That(exitCount).IsEqualTo(1);
-            var diagnosticsDirectory = GetDiagnosticsDirectory(outputDirectory);
-            var stackArtifacts = Directory.GetFiles(diagnosticsDirectory, "*-stacks.txt");
-            var producerArtifacts = Directory.GetFiles(diagnosticsDirectory, "*-producer.json");
-            var consumerArtifacts = Directory.GetFiles(diagnosticsDirectory, "*-consumer.json");
+            string diagnosticsDirectory = GetDiagnosticsDirectory(outputDirectory);
+            string[] stackArtifacts = Directory.GetFiles(diagnosticsDirectory, "*-stacks.txt");
+            string[] producerArtifacts = Directory.GetFiles(diagnosticsDirectory, "*-producer.json");
+            string[] consumerArtifacts = Directory.GetFiles(diagnosticsDirectory, "*-consumer.json");
             await Assert.That(stackArtifacts.Length).IsEqualTo(2);
             await Assert.That(producerArtifacts.Length).IsEqualTo(2);
             await Assert.That(consumerArtifacts.Length).IsEqualTo(2);
             await Assert.That(Directory.GetFiles(outputDirectory, "*.json")).IsEmpty();
             await Assert.That(await File.ReadAllTextAsync(stackArtifacts[0])).Contains("fake managed stack");
             await Assert.That(await File.ReadAllTextAsync(producerArtifacts[0])).Contains("\"diagnosticsEnabled\": true");
-            var consumerJson = await File.ReadAllTextAsync(consumerArtifacts[0]);
+            string consumerJson = await File.ReadAllTextAsync(consumerArtifacts[0]);
             await Assert.That(consumerJson).Contains("\"fetchPositions\"");
             await Assert.That(consumerJson).Contains("\"prefetchedBytes\": 1024");
             await Assert.That(consumerJson).Contains("\"fetchBufferEpoch\": 7");
@@ -82,7 +82,7 @@ public sealed class ProgressWatchdogTests
     [Test]
     public async Task Track_FatalStall_ExitsWhenStackCaptureFails()
     {
-        var outputDirectory = CreateOutputDirectory();
+        string outputDirectory = CreateOutputDirectory();
         ProgressWatchdog? watchdog = null;
         IDisposable? registration = null;
         try
@@ -100,14 +100,14 @@ public sealed class ProgressWatchdogTests
                 captureManagedStackReport: () => throw new InvalidOperationException("capture unavailable"));
             registration = watchdog.Track(throughput, "Dekaf", "consumer");
 
-            var exitCode = await exited.WaitAsync();
+            int exitCode = await exited.WaitAsync();
             registration.Dispose();
             registration = null;
             watchdog.Dispose();
             watchdog = null;
 
             await Assert.That(exitCode).IsEqualTo(1);
-            var fatalArtifact = Directory.GetFiles(
+            string fatalArtifact = Directory.GetFiles(
                 GetDiagnosticsDirectory(outputDirectory),
                 "*-fatal-stacks.txt").Single();
             await Assert.That(await File.ReadAllTextAsync(fatalArtifact)).Contains("capture unavailable");
@@ -123,7 +123,7 @@ public sealed class ProgressWatchdogTests
     [Test]
     public async Task Track_FatalStall_ExitsWhenProducerDiagnosticsBlocks()
     {
-        var outputDirectory = CreateOutputDirectory();
+        string outputDirectory = CreateOutputDirectory();
         using var releaseCapture = new ManualResetEventSlim(initialState: false);
         using var capturesCompleted = new CountdownEvent(initialCount: 2);
         ProgressWatchdog? watchdog = null;
@@ -153,7 +153,7 @@ public sealed class ProgressWatchdogTests
                     return null;
                 });
 
-            var exitCode = await exited.WaitAsync();
+            int exitCode = await exited.WaitAsync();
             registration.Dispose();
             registration = null;
             releaseCapture.Set();
@@ -162,9 +162,9 @@ public sealed class ProgressWatchdogTests
             watchdog = null;
 
             await Assert.That(exitCode).IsEqualTo(1);
-            var diagnosticsDirectory = GetDiagnosticsDirectory(outputDirectory);
-            var fatalStackArtifact = Directory.GetFiles(diagnosticsDirectory, "*-fatal-stacks.txt").Single();
-            var fatalProducerArtifact = Directory.GetFiles(diagnosticsDirectory, "*-fatal-producer.json").Single();
+            string diagnosticsDirectory = GetDiagnosticsDirectory(outputDirectory);
+            string fatalStackArtifact = Directory.GetFiles(diagnosticsDirectory, "*-fatal-stacks.txt").Single();
+            string fatalProducerArtifact = Directory.GetFiles(diagnosticsDirectory, "*-fatal-producer.json").Single();
             await Assert.That(await File.ReadAllTextAsync(fatalStackArtifact)).Contains("fake managed stack");
             await Assert.That(await File.ReadAllTextAsync(fatalProducerArtifact)).Contains("timed out");
         }
@@ -172,7 +172,7 @@ public sealed class ProgressWatchdogTests
         {
             registration?.Dispose();
             releaseCapture.Set();
-            var capturesStopped = capturesCompleted.Wait(TimeSpan.FromSeconds(5));
+            bool capturesStopped = capturesCompleted.Wait(TimeSpan.FromSeconds(5));
             watchdog?.Dispose();
             if (capturesStopped)
             {
@@ -184,7 +184,7 @@ public sealed class ProgressWatchdogTests
     [Test]
     public void Track_SequentialPhases_ReusesWatchdog()
     {
-        var outputDirectory = CreateOutputDirectory();
+        string outputDirectory = CreateOutputDirectory();
         ProgressWatchdog? watchdog = null;
         try
         {
@@ -212,7 +212,7 @@ public sealed class ProgressWatchdogTests
 
     private static string CreateOutputDirectory()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"dekaf-watchdog-tests-{Guid.NewGuid():N}");
+        string path = Path.Combine(Path.GetTempPath(), $"dekaf-watchdog-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
     }

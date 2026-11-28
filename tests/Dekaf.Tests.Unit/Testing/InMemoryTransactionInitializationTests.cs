@@ -15,16 +15,16 @@ public sealed class InMemoryTransactionInitializationTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
-        var exception = Assert.Throws<InvalidOperationException>(() => producer.BeginTransaction());
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => producer.BeginTransaction());
         await Assert.That(exception!.Message).IsEqualTo(NotInitialized);
 
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
-        var state = await transaction.PrepareAsync();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        PreparedTransactionState state = await transaction.PrepareAsync();
         await producer.CompletePreparedTransactionAsync(state, committed: true);
 
         await using var replacement = new InMemoryProducer<string, string>(cluster);
-        var replacementException = Assert.Throws<InvalidOperationException>(() => replacement.BeginTransaction());
+        InvalidOperationException replacementException = Assert.Throws<InvalidOperationException>(() => replacement.BeginTransaction());
         await Assert.That(replacementException!.Message).IsEqualTo(NotInitialized);
     }
 
@@ -40,11 +40,11 @@ public sealed class InMemoryTransactionInitializationTests
 
         await Assert.That(async () => await producer.InitTransactionsAsync(keepPreparedTransaction))
             .Throws<KafkaTimeoutException>();
-        var exception = Assert.Throws<InvalidOperationException>(() => producer.BeginTransaction());
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => producer.BeginTransaction());
         await Assert.That(exception!.Message).IsEqualTo(NotInitialized);
 
         await producer.InitTransactionsAsync(keepPreparedTransaction);
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.AbortAsync();
     }
 
@@ -53,18 +53,18 @@ public sealed class InMemoryTransactionInitializationTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
-        var barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.InitializeTransactions));
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.InitializeTransactions));
         using var cancellation = new CancellationTokenSource();
-        var initialization = producer.InitTransactionsAsync(cancellation.Token).AsTask();
+        Task initialization = producer.InitTransactionsAsync(cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         await Assert.That(() => producer.BeginTransaction()).Throws<InvalidOperationException>();
         cancellation.Cancel();
         await Assert.That(async () => await initialization).Throws<OperationCanceledException>();
         barrier.Release();
-        var exception = Assert.Throws<InvalidOperationException>(() => producer.BeginTransaction());
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => producer.BeginTransaction());
         await Assert.That(exception!.Message).IsEqualTo(NotInitialized);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
     }
 
     [Test]
@@ -75,7 +75,7 @@ public sealed class InMemoryTransactionInitializationTests
         cancellation.Cancel();
         await Assert.That(async () => await producer.InitTransactionsAsync(cancellation.Token))
             .Throws<OperationCanceledException>();
-        var exception = Assert.Throws<InvalidOperationException>(() => producer.BeginTransaction());
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => producer.BeginTransaction());
         await Assert.That(exception!.Message).IsEqualTo(NotInitialized);
     }
 
@@ -90,7 +90,7 @@ public sealed class InMemoryTransactionInitializationTests
         await Assert.That(async () => await producer.InitTransactionsAsync()).Throws<KafkaTimeoutException>();
         await Assert.That(async () => await producer.ProduceAsync("orders", "k", "outside"))
             .Throws<TransactionException>();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.AbortAsync();
     }
 
@@ -101,10 +101,10 @@ public sealed class InMemoryTransactionInitializationTests
         var options = new InMemoryProducerOptions { TransactionalId = "writer" };
         await using var original = new InMemoryProducer<string, string>(cluster, options);
         await original.InitTransactionsAsync();
-        await using var transaction = original.BeginTransaction();
-        var state = await transaction.PrepareAsync();
+        await using ITransaction<string, string> transaction = original.BeginTransaction();
+        PreparedTransactionState state = await transaction.PrepareAsync();
         await using var replacement = new InMemoryProducer<string, string>(cluster, options);
-        var exception = await Assert.ThrowsAsync<TransactionException>(() =>
+        TransactionException? exception = await Assert.ThrowsAsync<TransactionException>(() =>
             replacement.CompletePreparedTransactionAsync(state, committed: true).AsTask());
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidTxnState);
         await replacement.InitTransactionsAsync(keepPreparedTransaction: true);
@@ -118,17 +118,17 @@ public sealed class InMemoryTransactionInitializationTests
         var options = new InMemoryProducerOptions { TransactionalId = "writer" };
         await using var original = new InMemoryProducer<string, string>(cluster, options);
         await original.InitTransactionsAsync();
-        await using var transaction = original.BeginTransaction();
-        var state = await transaction.PrepareAsync();
+        await using ITransaction<string, string> transaction = original.BeginTransaction();
+        PreparedTransactionState state = await transaction.PrepareAsync();
         await original.DisposeAsync();
         await using var replacement = new InMemoryProducer<string, string>(cluster, options);
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.AbortTransaction),
             new KafkaTimeoutException("abort unavailable"));
 
         await Assert.That(async () => await replacement.InitTransactionsAsync()).Throws<KafkaTimeoutException>();
-        var exception = Assert.Throws<InvalidOperationException>(() => replacement.BeginTransaction());
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => replacement.BeginTransaction());
         await Assert.That(exception!.Message).IsEqualTo(NotInitialized);
-        var completionException = await Assert.ThrowsAsync<TransactionException>(() =>
+        TransactionException? completionException = await Assert.ThrowsAsync<TransactionException>(() =>
             replacement.CompletePreparedTransactionAsync(state, committed: true).AsTask());
         await Assert.That(completionException!.ErrorCode).IsEqualTo(ErrorCode.InvalidTxnState);
 
@@ -152,14 +152,14 @@ public sealed class InMemoryTransactionInitializationTests
 
         await producer.InitTransactionsAsync();
         await AssertProducerSendsRejectedAsync(producer, cluster);
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync("orders", "k", "committed");
             await transaction.CommitAsync();
         }
 
         await AssertProducerSendsRejectedAsync(producer, cluster);
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.AbortAsync();
         }
@@ -173,10 +173,10 @@ public sealed class InMemoryTransactionInitializationTests
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync("orders", "k", "committed");
-        var barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.CommitTransaction));
-        var commit = transaction.CommitAsync().AsTask();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.CommitTransaction));
+        Task commit = transaction.CommitAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
         try
         {
@@ -193,9 +193,9 @@ public sealed class InMemoryTransactionInitializationTests
     private static async Task AssertProducerSendsRejectedAsync(
         InMemoryProducer<string, string> producer, InMemoryKafkaCluster cluster)
     {
-        var before = cluster.GetWatermarks(new TopicPartition("orders", 0)).High;
+        long before = cluster.GetWatermarks(new TopicPartition("orders", 0)).High;
         var message = new ProducerMessage<string, string> { Topic = "orders", Key = "k", Value = "outside" };
-        var exception = await Assert.ThrowsAsync<TransactionException>(() => producer.ProduceAsync(message).AsTask());
+        TransactionException? exception = await Assert.ThrowsAsync<TransactionException>(() => producer.ProduceAsync(message).AsTask());
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidTxnState);
         await Assert.That(async () => await producer.ProduceAsync("orders", "k", "outside"))
             .Throws<TransactionException>();
@@ -205,7 +205,7 @@ public sealed class InMemoryTransactionInitializationTests
         await Assert.That(async () => await producer.FireAsync(message)).Throws<TransactionException>();
         await Assert.That(async () => await producer.FireAsync("orders", "k", "outside")).Throws<TransactionException>();
         Exception? callbackError = null;
-        var callbacks = 0;
+        int callbacks = 0;
         await producer.FireAsync(message, (_, error) =>
         {
             callbackError = error;

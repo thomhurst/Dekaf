@@ -13,11 +13,11 @@ public sealed class InMemoryGroupListingTests
         await using var concrete = new InMemoryAdminClient(cluster);
         IAdminClient admin = concrete;
         await admin.AlterConsumerGroupOffsetsAsync("simple", [new TopicPartitionOffset("input", 0, 0)]);
-        cluster.RegisterConsumerGroupMember("consumer", "member", [new TopicPartition("input", 0)], out var registration);
+        cluster.RegisterConsumerGroupMember("consumer", "member", [new TopicPartition("input", 0)], out long registration);
         cluster.RegisterShareGroupMember("share", "member");
         await admin.AlterStreamsGroupOffsetsAsync("streams", [new TopicPartitionOffset("input", 0, 0)]);
 
-        var inventory = await admin.ListGroupsAsync();
+        IReadOnlyList<GroupListing> inventory = await admin.ListGroupsAsync();
         await Assert.That(inventory.Select(static group => (group.GroupId, group.GroupType, group.ProtocolType)))
             .IsEquivalentTo(new (string, string?, string?)[]
             {
@@ -31,7 +31,7 @@ public sealed class InMemoryGroupListingTests
 
         cluster.UnregisterConsumerGroupMember("consumer", "member", registration);
         await admin.DeleteStreamsGroupOffsetsAsync("streams", [new TopicPartition("input", 0)]);
-        var empty = await admin.ListGroupsAsync(new ListGroupsOptions
+        IReadOnlyList<GroupListing> empty = await admin.ListGroupsAsync(new ListGroupsOptions
         {
             States = ["empty"],
             Types = ["consumer", "streams"],

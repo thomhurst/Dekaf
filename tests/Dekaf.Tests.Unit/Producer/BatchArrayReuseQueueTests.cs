@@ -14,11 +14,11 @@ public class BatchArrayReuseQueueTests
     public async Task Enqueue_BelowCapacity_ThenDequeue_ReturnsArray()
     {
         var queue = new BatchArrayReuseQueue(maxSize: 4);
-        var array = CreateTestArray();
+        PooledValueTaskSource<RecordMetadata>[] array = CreateTestArray();
 
         queue.EnqueueOrReturn(array);
 
-        var success = queue.TryDequeue(out var reusable);
+        bool success = queue.TryDequeue(out PooledValueTaskSource<RecordMetadata>[]? reusable);
 
         await Assert.That(success).IsTrue();
         await Assert.That(reusable).IsSameReferenceAs(array);
@@ -36,9 +36,9 @@ public class BatchArrayReuseQueueTests
         // This one should be returned to ArrayPool because the queue is full.
         queue.EnqueueOrReturn(CreateTestArray());
 
-        var success1 = queue.TryDequeue(out _);
-        var success2 = queue.TryDequeue(out _);
-        var success3 = queue.TryDequeue(out _);
+        bool success1 = queue.TryDequeue(out _);
+        bool success2 = queue.TryDequeue(out _);
+        bool success3 = queue.TryDequeue(out _);
 
         await Assert.That(success1).IsTrue();
         await Assert.That(success2).IsTrue();
@@ -50,7 +50,7 @@ public class BatchArrayReuseQueueTests
     {
         var queue = new BatchArrayReuseQueue(maxSize: 4);
 
-        var success = queue.TryDequeue(out _);
+        bool success = queue.TryDequeue(out _);
 
         await Assert.That(success).IsFalse();
     }
@@ -62,17 +62,17 @@ public class BatchArrayReuseQueueTests
         const int operationsPerThread = 1000;
         const int threadCount = 4;
         var queue = new BatchArrayReuseQueue(maxSize: maxSize);
-        var enqueueCount = 0;
-        var dequeueCount = 0;
+        int enqueueCount = 0;
+        int dequeueCount = 0;
 
         var tasks = new Task[threadCount * 2];
 
         // Producer threads
-        for (var i = 0; i < threadCount; i++)
+        for (int i = 0; i < threadCount; i++)
         {
             tasks[i] = Task.Run(() =>
             {
-                for (var j = 0; j < operationsPerThread; j++)
+                for (int j = 0; j < operationsPerThread; j++)
                 {
                     queue.EnqueueOrReturn(CreateTestArray());
                     Interlocked.Increment(ref enqueueCount);
@@ -81,11 +81,11 @@ public class BatchArrayReuseQueueTests
         }
 
         // Consumer threads
-        for (var i = 0; i < threadCount; i++)
+        for (int i = 0; i < threadCount; i++)
         {
             tasks[threadCount + i] = Task.Run(() =>
             {
-                for (var j = 0; j < operationsPerThread; j++)
+                for (int j = 0; j < operationsPerThread; j++)
                 {
                     if (queue.TryDequeue(out _))
                     {
@@ -117,17 +117,17 @@ public class BatchArrayReuseQueueTests
         var queue = new BatchArrayReuseQueue(maxSize: 2);
 
         // First cycle
-        var array1 = CreateTestArray();
+        PooledValueTaskSource<RecordMetadata>[] array1 = CreateTestArray();
         queue.EnqueueOrReturn(array1);
-        var success1 = queue.TryDequeue(out var reusable1);
+        bool success1 = queue.TryDequeue(out PooledValueTaskSource<RecordMetadata>[]? reusable1);
 
         await Assert.That(success1).IsTrue();
         await Assert.That(reusable1).IsSameReferenceAs(array1);
 
         // Second cycle - queue should accept new items after draining
-        var array2 = CreateTestArray();
+        PooledValueTaskSource<RecordMetadata>[] array2 = CreateTestArray();
         queue.EnqueueOrReturn(array2);
-        var success2 = queue.TryDequeue(out var reusable2);
+        bool success2 = queue.TryDequeue(out PooledValueTaskSource<RecordMetadata>[]? reusable2);
 
         await Assert.That(success2).IsTrue();
         await Assert.That(reusable2).IsSameReferenceAs(array2);

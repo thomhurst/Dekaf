@@ -17,9 +17,9 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_LiveStandbyWithNoAssignment_ReturnsHealthy()
     {
-        var consumer = CreateConsumerSubstitute(
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
             LiveGroupLiveness(),
-            out var partitions,
+            out IConsumerPartitions partitions,
             out _,
             out _);
         partitions.Assignment.Returns(new HashSet<TopicPartition>());
@@ -27,7 +27,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(result.Description).Contains("live standby");
@@ -38,9 +38,9 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_LiveStandby_UsesConfiguredNoAssignmentStatus()
     {
-        var consumer = CreateConsumerSubstitute(
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
             LiveGroupLiveness(),
-            out var partitions,
+            out IConsumerPartitions partitions,
             out _,
             out _);
         partitions.Assignment.Returns(new HashSet<TopicPartition>());
@@ -49,7 +49,7 @@ public class HealthCheckTests
             consumer,
             new DekafConsumerHealthCheckOptions { NoAssignmentStatus = HealthStatus.Degraded });
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Data["ConsumerState"]).IsEqualTo("Standby");
@@ -58,14 +58,14 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_NoLivenessWithMemberIdAndNoAssignment_ReturnsUnhealthy()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out _, out _);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out _, out _);
         consumer.MemberId.Returns("stale-member-id");
         partitions.Assignment.Returns(new HashSet<TopicPartition>());
 
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Data["ConsumerState"]).IsEqualTo("MissingGroupMembership");
@@ -74,7 +74,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_ManualAssignmentWithConfiguredGroup_EvaluatesLag()
     {
-        var consumer = CreateConsumerSubstitute(
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
             LiveGroupLiveness() with
             {
                 HasConsumerGroup = false,
@@ -82,9 +82,9 @@ public class HealthCheckTests
                 TimeSinceLastHeartbeat = null,
                 LastHeartbeatFailure = "failure from previous group subscription"
             },
-            out var partitions,
-            out var positions,
-            out var offsets);
+            out IConsumerPartitions partitions,
+            out IConsumerPositions positions,
+            out IConsumerOffsets offsets);
         var topicPartition = new TopicPartition("test-topic", 0);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { topicPartition });
         positions.GetPosition(topicPartition).Returns(90L);
@@ -94,7 +94,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(result.Data["MaxLag"]).IsEqualTo(10L);
@@ -103,9 +103,9 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_NotJoinedWithAssignment_ReturnsUnhealthy()
     {
-        var consumer = CreateConsumerSubstitute(
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
             LiveGroupLiveness() with { IsJoined = false, TimeSinceLastHeartbeat = null },
-            out var partitions,
+            out IConsumerPartitions partitions,
             out _,
             out _);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { new("test-topic", 0) });
@@ -113,7 +113,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("not joined");
@@ -123,9 +123,9 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_StaleHeartbeat_ReturnsUnhealthy()
     {
-        var consumer = CreateConsumerSubstitute(
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
             LiveGroupLiveness() with { TimeSinceLastHeartbeat = TimeSpan.FromSeconds(11) },
-            out var partitions,
+            out IConsumerPartitions partitions,
             out _,
             out _);
         partitions.Assignment.Returns(new HashSet<TopicPartition>());
@@ -133,7 +133,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("stale");
@@ -145,9 +145,9 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_CoordinatorFailure_ReturnsUnhealthy()
     {
-        var consumer = CreateConsumerSubstitute(
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
             LiveGroupLiveness() with { LastHeartbeatFailure = "Coordinator unavailable" },
-            out var partitions,
+            out IConsumerPartitions partitions,
             out _,
             out _);
         partitions.Assignment.Returns(new HashSet<TopicPartition>());
@@ -155,7 +155,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("Coordinator unavailable");
@@ -165,9 +165,9 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_StoppedConsumer_ReturnsUnhealthy()
     {
-        var consumer = CreateConsumerSubstitute(
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
             LiveGroupLiveness() with { IsStopped = true },
-            out var partitions,
+            out IConsumerPartitions partitions,
             out _,
             out _);
         partitions.Assignment.Returns(new HashSet<TopicPartition>());
@@ -175,7 +175,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("stopped");
@@ -185,11 +185,11 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_LowLag_ReturnsHealthy()
     {
-        var consumer = CreateConsumerSubstitute(
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
             LiveGroupLiveness(),
-            out var partitions,
-            out var positions,
-            out var offsets);
+            out IConsumerPartitions partitions,
+            out IConsumerPositions positions,
+            out IConsumerOffsets offsets);
         var tp = new TopicPartition("test-topic", 0);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { tp });
         positions.GetPosition(tp).Returns(90L);
@@ -198,7 +198,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(result.Data["MaxLag"]).IsEqualTo(10L);
@@ -207,7 +207,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_ModerateLag_ReturnsDegraded()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out var positions, out var offsets);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out IConsumerPositions positions, out IConsumerOffsets offsets);
         var tp = new TopicPartition("test-topic", 0);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { tp });
         positions.GetPosition(tp).Returns(0L);
@@ -221,7 +221,7 @@ public class HealthCheckTests
 
         var healthCheck = new DekafConsumerHealthCheck<string, string>(consumer, options);
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Data["MaxLag"]).IsEqualTo(5000L);
@@ -230,7 +230,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_HighLag_ReturnsUnhealthy()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out var positions, out var offsets);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out IConsumerPositions positions, out IConsumerOffsets offsets);
         var tp = new TopicPartition("test-topic", 0);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { tp });
         positions.GetPosition(tp).Returns(0L);
@@ -244,7 +244,7 @@ public class HealthCheckTests
 
         var healthCheck = new DekafConsumerHealthCheck<string, string>(consumer, options);
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Data["MaxLag"]).IsEqualTo(50000L);
@@ -253,7 +253,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_MultiplePartitions_ReportsMaxLag()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out var positions, out var offsets);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out IConsumerPositions positions, out IConsumerOffsets offsets);
         var tp0 = new TopicPartition("test-topic", 0);
         var tp1 = new TopicPartition("test-topic", 1);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { tp0, tp1 });
@@ -270,7 +270,7 @@ public class HealthCheckTests
 
         var healthCheck = new DekafConsumerHealthCheck<string, string>(consumer, options);
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Data["MaxLag"]).IsEqualTo(2000L);
@@ -279,7 +279,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_NullPosition_SkipsPartition()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out var positions, out var offsets);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out IConsumerPositions positions, out IConsumerOffsets offsets);
         var tp0 = new TopicPartition("test-topic", 0);
         var tp1 = new TopicPartition("test-topic", 1);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { tp0, tp1 });
@@ -290,7 +290,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(result.Data["MaxLag"]).IsEqualTo(5L);
@@ -303,7 +303,7 @@ public class HealthCheckTests
     {
         // SeekToBeginning/SeekToEnd leave the ListOffsets sentinel in the position until the
         // next fetch resolves it; High - sentinel would report a false lag of High + 1 or 2.
-        var consumer = CreateConsumerSubstitute(out var partitions, out var positions, out var offsets);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out IConsumerPositions positions, out IConsumerOffsets offsets);
         var tp0 = new TopicPartition("test-topic", 0);
         var tp1 = new TopicPartition("test-topic", 1);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { tp0, tp1 });
@@ -315,7 +315,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(result.Data["MaxLag"]).IsEqualTo(5L);
@@ -327,7 +327,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_AllSentinelPositions_ReturnsDegraded()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out var positions, out _);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out IConsumerPositions positions, out _);
         var tp0 = new TopicPartition("test-topic", 0);
         var tp1 = new TopicPartition("test-topic", 1);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { tp0, tp1 });
@@ -337,7 +337,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Data["MeasuredPartitionCount"]).IsEqualTo(0);
@@ -346,7 +346,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_AllNullPositions_ReturnsDegraded()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out var positions, out _);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out IConsumerPositions positions, out _);
         var tp0 = new TopicPartition("test-topic", 0);
         var tp1 = new TopicPartition("test-topic", 1);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { tp0, tp1 });
@@ -356,7 +356,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Description).Contains("has not yet consumed any messages");
@@ -367,14 +367,14 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_TimesOut_ReturnsUnhealthy()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out var positions, out var offsets);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out IConsumerPositions positions, out IConsumerOffsets offsets);
         var tp = new TopicPartition("test-topic", 0);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { tp });
         positions.GetPosition(tp).Returns(90L);
         offsets.QueryWatermarkOffsetsAsync(tp, Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var token = callInfo.Arg<CancellationToken>()!;
+                CancellationToken token = callInfo.Arg<CancellationToken>()!;
                 var tcs = new TaskCompletionSource<WatermarkOffsets>();
                 token.Register(() => tcs.TrySetCanceled(token));
                 return new ValueTask<WatermarkOffsets>(tcs.Task);
@@ -387,7 +387,7 @@ public class HealthCheckTests
 
         var healthCheck = new DekafConsumerHealthCheck<string, string>(consumer, options);
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("timed out");
@@ -396,13 +396,13 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_ExceptionThrown_ReturnsUnhealthy()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out _, out _);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out _, out _);
         partitions.Assignment.Throws(new InvalidOperationException("Consumer disposed"));
 
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Exception).IsNotNull();
@@ -411,7 +411,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_NegativeLag_ClampsToZero()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out var positions, out var offsets);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out IConsumerPositions positions, out IConsumerOffsets offsets);
         var tp = new TopicPartition("test-topic", 0);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { tp });
         positions.GetPosition(tp).Returns(200L);
@@ -420,7 +420,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(result.Data["MaxLag"]).IsEqualTo(0L);
@@ -437,7 +437,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_NullOptions_ThrowsArgumentNullException()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>>();
 
         await Assert.That(() => new DekafConsumerHealthCheck<string, string>(
             consumer, null!))
@@ -447,7 +447,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_DegradedThresholdEqualToUnhealthy_ThrowsArgumentException()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>>();
         var options = new DekafConsumerHealthCheckOptions
         {
             DegradedThreshold = 1000,
@@ -461,7 +461,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_DegradedThresholdGreaterThanUnhealthy_ThrowsArgumentException()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>>();
         var options = new DekafConsumerHealthCheckOptions
         {
             DegradedThreshold = 10000,
@@ -475,7 +475,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_InvalidNoAssignmentStatus_ThrowsArgumentOutOfRangeException()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>>();
         var options = new DekafConsumerHealthCheckOptions
         {
             NoAssignmentStatus = (HealthStatus)int.MaxValue
@@ -488,7 +488,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_PartialNullPositions_ReportsBothPartitionCounts()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out var positions, out var offsets);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out IConsumerPositions positions, out IConsumerOffsets offsets);
         var tp0 = new TopicPartition("test-topic", 0);
         var tp1 = new TopicPartition("test-topic", 1);
         var tp2 = new TopicPartition("test-topic", 2);
@@ -502,7 +502,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(result.Data["AssignedPartitionCount"]).IsEqualTo(3);
@@ -516,13 +516,13 @@ public class HealthCheckTests
     [Test]
     public async Task ProducerHealthCheck_FlushSucceeds_ReturnsHealthy()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         producer.FlushAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.CompletedTask);
 
         var healthCheck = new DekafProducerHealthCheck<string, string>(
             producer, new DekafProducerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(result.Description).IsEqualTo(
@@ -532,15 +532,15 @@ public class HealthCheckTests
     [Test]
     public async Task ProducerHealthCheck_FlushRecovers_DoesNotLatchFailure()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         producer.FlushAsync(Arg.Any<CancellationToken>()).Returns(
             _ => ValueTask.FromException(new InvalidOperationException("flush failed")),
             _ => ValueTask.CompletedTask);
         var healthCheck = new DekafProducerHealthCheck<string, string>(
             producer, new DekafProducerHealthCheckOptions());
 
-        var failed = await healthCheck.CheckHealthAsync(CreateContext());
-        var recovered = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult failed = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult recovered = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(failed.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(recovered.Status).IsEqualTo(HealthStatus.Healthy);
@@ -550,14 +550,14 @@ public class HealthCheckTests
     [Test]
     public async Task ProducerHealthCheck_FlushThrows_ReturnsUnhealthy()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         producer.FlushAsync(Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask(Task.FromException(new InvalidOperationException("Connection lost"))));
 
         var healthCheck = new DekafProducerHealthCheck<string, string>(
             producer, new DekafProducerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Exception).IsNotNull();
@@ -566,11 +566,11 @@ public class HealthCheckTests
     [Test]
     public async Task ProducerHealthCheck_FlushTimesOut_ReturnsUnhealthy()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         producer.FlushAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var token = callInfo.Arg<CancellationToken>()!;
+                CancellationToken token = callInfo.Arg<CancellationToken>()!;
                 return new ValueTask(Task.Delay(TimeSpan.FromSeconds(30), token));
             });
 
@@ -581,7 +581,7 @@ public class HealthCheckTests
 
         var healthCheck = new DekafProducerHealthCheck<string, string>(producer, options);
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("timed out");
@@ -598,7 +598,7 @@ public class HealthCheckTests
     [Test]
     public async Task ProducerHealthCheck_NullOptions_ThrowsArgumentNullException()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
 
         await Assert.That(() => new DekafProducerHealthCheck<string, string>(
             producer, null!))
@@ -612,7 +612,7 @@ public class HealthCheckTests
     [Test]
     public async Task BrokerHealthCheck_ClusterReachable_ReturnsHealthy()
     {
-        var adminClient = Substitute.For<IAdminClient>();
+        IAdminClient adminClient = Substitute.For<IAdminClient>();
         adminClient.DescribeClusterAsync(Arg.Any<CancellationToken>())
             .Returns(new ClusterDescription
             {
@@ -629,7 +629,7 @@ public class HealthCheckTests
 
         var healthCheck = new DekafBrokerHealthCheck(adminClient, options);
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(result.Data["BrokerCount"]).IsEqualTo(2);
@@ -639,7 +639,7 @@ public class HealthCheckTests
     [Test]
     public async Task BrokerHealthCheck_NoBrokers_ReturnsUnhealthy()
     {
-        var adminClient = Substitute.For<IAdminClient>();
+        IAdminClient adminClient = Substitute.For<IAdminClient>();
         adminClient.DescribeClusterAsync(Arg.Any<CancellationToken>())
             .Returns(new ClusterDescription
             {
@@ -652,7 +652,7 @@ public class HealthCheckTests
 
         var healthCheck = new DekafBrokerHealthCheck(adminClient, options);
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("no brokers");
@@ -661,7 +661,7 @@ public class HealthCheckTests
     [Test]
     public async Task BrokerHealthCheck_ConnectionFails_ReturnsUnhealthy()
     {
-        var adminClient = Substitute.For<IAdminClient>();
+        IAdminClient adminClient = Substitute.For<IAdminClient>();
         adminClient.DescribeClusterAsync(Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask<ClusterDescription>(
                 Task.FromException<ClusterDescription>(new InvalidOperationException("Connection refused"))));
@@ -670,7 +670,7 @@ public class HealthCheckTests
 
         var healthCheck = new DekafBrokerHealthCheck(adminClient, options);
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Exception).IsNotNull();
@@ -679,11 +679,11 @@ public class HealthCheckTests
     [Test]
     public async Task BrokerHealthCheck_TimesOut_ReturnsUnhealthy()
     {
-        var adminClient = Substitute.For<IAdminClient>();
+        IAdminClient adminClient = Substitute.For<IAdminClient>();
         adminClient.DescribeClusterAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var token = callInfo.Arg<CancellationToken>()!;
+                CancellationToken token = callInfo.Arg<CancellationToken>()!;
                 var tcs = new TaskCompletionSource<ClusterDescription>();
                 token.Register(() => tcs.TrySetCanceled(token));
                 return new ValueTask<ClusterDescription>(tcs.Task);
@@ -696,7 +696,7 @@ public class HealthCheckTests
 
         var healthCheck = new DekafBrokerHealthCheck(adminClient, options);
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("timed out");
@@ -714,7 +714,7 @@ public class HealthCheckTests
     [Test]
     public async Task BrokerHealthCheck_NullOptions_ThrowsArgumentNullException()
     {
-        var adminClient = Substitute.For<IAdminClient>();
+        IAdminClient adminClient = Substitute.For<IAdminClient>();
 
         await Assert.That(() => new DekafBrokerHealthCheck(adminClient, null!))
             .Throws<ArgumentNullException>();
@@ -740,8 +740,8 @@ public class HealthCheckTests
 
         // Health check registrations are stored internally in IOptions<HealthCheckServiceOptions>
         // Verify by building the service provider and resolving
-        var provider = services.BuildServiceProvider();
-        var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
+        ServiceProvider provider = services.BuildServiceProvider();
+        Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions> options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
 
         await Assert.That(options.Value.Registrations.Count).IsEqualTo(1);
         await Assert.That(options.Value.Registrations.First().Name).IsEqualTo("dekaf-consumer");
@@ -756,8 +756,8 @@ public class HealthCheckTests
         services.AddHealthChecks()
             .AddDekafConsumerHealthCheck<string, string>(name: "my-consumer-check");
 
-        var provider = services.BuildServiceProvider();
-        var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
+        ServiceProvider provider = services.BuildServiceProvider();
+        Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions> options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
 
         await Assert.That(options.Value.Registrations.First().Name).IsEqualTo("my-consumer-check");
     }
@@ -771,8 +771,8 @@ public class HealthCheckTests
         services.AddHealthChecks()
             .AddDekafProducerHealthCheck<string, string>();
 
-        var provider = services.BuildServiceProvider();
-        var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
+        ServiceProvider provider = services.BuildServiceProvider();
+        Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions> options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
 
         await Assert.That(options.Value.Registrations.Count).IsEqualTo(1);
         await Assert.That(options.Value.Registrations.First().Name).IsEqualTo("dekaf-producer");
@@ -787,8 +787,8 @@ public class HealthCheckTests
         services.AddHealthChecks()
             .AddDekafBrokerHealthCheck();
 
-        var provider = services.BuildServiceProvider();
-        var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
+        ServiceProvider provider = services.BuildServiceProvider();
+        Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions> options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
 
         await Assert.That(options.Value.Registrations.Count).IsEqualTo(1);
         await Assert.That(options.Value.Registrations.First().Name).IsEqualTo("dekaf-broker");
@@ -803,8 +803,8 @@ public class HealthCheckTests
         services.AddHealthChecks()
             .AddDekafBrokerHealthCheck(name: "my-broker-check");
 
-        var provider = services.BuildServiceProvider();
-        var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
+        ServiceProvider provider = services.BuildServiceProvider();
+        Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions> options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
 
         await Assert.That(options.Value.Registrations.First().Name).IsEqualTo("my-broker-check");
     }
@@ -822,8 +822,8 @@ public class HealthCheckTests
             .AddDekafProducerHealthCheck<string, string>()
             .AddDekafBrokerHealthCheck();
 
-        var provider = services.BuildServiceProvider();
-        var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
+        ServiceProvider provider = services.BuildServiceProvider();
+        Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions> options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
 
         await Assert.That(options.Value.Registrations.Count).IsEqualTo(3);
     }
@@ -866,14 +866,14 @@ public class HealthCheckTests
     [Test]
     public async Task BrokerHealthCheck_ConnectionFails_ReportsConfiguredFailureStatus()
     {
-        var adminClient = Substitute.For<IAdminClient>();
+        IAdminClient adminClient = Substitute.For<IAdminClient>();
         adminClient.DescribeClusterAsync(Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask<ClusterDescription>(
                 Task.FromException<ClusterDescription>(new InvalidOperationException("Connection refused"))));
 
         var healthCheck = new DekafBrokerHealthCheck(adminClient, new DekafBrokerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Exception).IsTypeOf<InvalidOperationException>();
@@ -882,13 +882,13 @@ public class HealthCheckTests
     [Test]
     public async Task BrokerHealthCheck_NoBrokers_ReportsConfiguredFailureStatus()
     {
-        var adminClient = Substitute.For<IAdminClient>();
+        IAdminClient adminClient = Substitute.For<IAdminClient>();
         adminClient.DescribeClusterAsync(Arg.Any<CancellationToken>())
             .Returns(new ClusterDescription { ClusterId = "test-cluster", ControllerId = -1, Nodes = [] });
 
         var healthCheck = new DekafBrokerHealthCheck(adminClient, new DekafBrokerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Data["BrokerCount"]).IsEqualTo(0);
@@ -897,11 +897,11 @@ public class HealthCheckTests
     [Test]
     public async Task BrokerHealthCheck_TimesOut_ReportsConfiguredFailureStatus()
     {
-        var adminClient = Substitute.For<IAdminClient>();
+        IAdminClient adminClient = Substitute.For<IAdminClient>();
         adminClient.DescribeClusterAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var token = callInfo.Arg<CancellationToken>()!;
+                CancellationToken token = callInfo.Arg<CancellationToken>()!;
                 var tcs = new TaskCompletionSource<ClusterDescription>();
                 token.Register(() => tcs.TrySetCanceled(token));
                 return new ValueTask<ClusterDescription>(tcs.Task);
@@ -910,7 +910,7 @@ public class HealthCheckTests
         var healthCheck = new DekafBrokerHealthCheck(
             adminClient, new DekafBrokerHealthCheckOptions { Timeout = TimeSpan.FromMilliseconds(50) });
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Description).Contains("timed out");
@@ -919,14 +919,14 @@ public class HealthCheckTests
     [Test]
     public async Task ProducerHealthCheck_FlushThrows_ReportsConfiguredFailureStatus()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         producer.FlushAsync(Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask(Task.FromException(new InvalidOperationException("Connection lost"))));
 
         var healthCheck = new DekafProducerHealthCheck<string, string>(
             producer, new DekafProducerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Exception).IsTypeOf<InvalidOperationException>();
@@ -935,9 +935,9 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_StoppedConsumer_ReportsConfiguredFailureStatus()
     {
-        var consumer = CreateConsumerSubstitute(
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(
             LiveGroupLiveness() with { IsStopped = true },
-            out var partitions,
+            out IConsumerPartitions partitions,
             out _,
             out _);
         partitions.Assignment.Returns(new HashSet<TopicPartition>());
@@ -945,7 +945,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Data["ConsumerState"]).IsEqualTo("Stopped");
@@ -954,7 +954,7 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_HighLag_ReportsConfiguredFailureStatus()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out var positions, out var offsets);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out IConsumerPositions positions, out IConsumerOffsets offsets);
         var tp = new TopicPartition("test-topic", 0);
         partitions.Assignment.Returns(new HashSet<TopicPartition> { tp });
         positions.GetPosition(tp).Returns(0L);
@@ -963,7 +963,7 @@ public class HealthCheckTests
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Description).Contains("unhealthy threshold");
@@ -972,13 +972,13 @@ public class HealthCheckTests
     [Test]
     public async Task ConsumerHealthCheck_ExceptionThrown_ReportsConfiguredFailureStatus()
     {
-        var consumer = CreateConsumerSubstitute(out var partitions, out _, out _);
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute(out IConsumerPartitions partitions, out _, out _);
         partitions.Assignment.Throws(new InvalidOperationException("Consumer disposed"));
 
         var healthCheck = new DekafConsumerHealthCheck<string, string>(
             consumer, new DekafConsumerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(CreateContext(HealthStatus.Degraded));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(result.Exception).IsTypeOf<InvalidOperationException>();
@@ -987,14 +987,14 @@ public class HealthCheckTests
     [Test]
     public async Task HealthCheck_ContextWithoutRegistration_ReportsUnhealthy()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         producer.FlushAsync(Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask(Task.FromException(new InvalidOperationException("Connection lost"))));
 
         var healthCheck = new DekafProducerHealthCheck<string, string>(
             producer, new DekafProducerHealthCheckOptions());
 
-        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
+        HealthCheckResult result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
     }
@@ -1002,11 +1002,11 @@ public class HealthCheckTests
     [Test]
     public async Task HealthCheckService_FailingChecks_ReportRegisteredFailureStatus()
     {
-        var adminClient = Substitute.For<IAdminClient>();
+        IAdminClient adminClient = Substitute.For<IAdminClient>();
         adminClient.DescribeClusterAsync(Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask<ClusterDescription>(
                 Task.FromException<ClusterDescription>(new InvalidOperationException("Connection refused"))));
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         producer.FlushAsync(Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask(Task.FromException(new InvalidOperationException("Connection lost"))));
 
@@ -1017,9 +1017,9 @@ public class HealthCheckTests
         services.AddHealthChecks()
             .AddDekafBrokerHealthCheck(failureStatus: HealthStatus.Degraded)
             .AddDekafProducerHealthCheck<string, string>();
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync();
+        HealthReport report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync();
 
         await Assert.That(report.Entries["dekaf-broker"].Status).IsEqualTo(HealthStatus.Degraded);
         await Assert.That(report.Entries["dekaf-producer"].Status).IsEqualTo(HealthStatus.Unhealthy);
@@ -1034,7 +1034,7 @@ public class HealthCheckTests
         out IConsumerPositions positions,
         out IConsumerOffsets offsets)
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>>();
         partitions = Substitute.For<IConsumerPartitions>();
         positions = Substitute.For<IConsumerPositions>();
         offsets = Substitute.For<IConsumerOffsets>();
@@ -1052,7 +1052,7 @@ public class HealthCheckTests
         out IConsumerPositions positions,
         out IConsumerOffsets offsets)
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerGroupLiveness>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerGroupLiveness>();
         ((IConsumerGroupLiveness)consumer).GroupLiveness.Returns(groupLiveness);
         partitions = Substitute.For<IConsumerPartitions>();
         positions = Substitute.For<IConsumerPositions>();

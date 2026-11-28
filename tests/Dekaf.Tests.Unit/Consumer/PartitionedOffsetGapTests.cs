@@ -13,10 +13,10 @@ public class PartitionedOffsetGapTests
     [Arguments(10L, 4_294_967_296L, 9_000_000_000L)]
     public async Task DeliveredPrefix_AdvancesAcrossGaps(long first, long second, long third)
     {
-        var lane = CreateLane();
-        foreach (var (offset, epoch) in new[] { (first, 1), (second, 2), (third, 3) })
+        PartitionLane<string, string> lane = CreateLane();
+        foreach ((long offset, int epoch) in new[] { (first, 1), (second, 2), (third, 3) })
         {
-            var message = Deliver(lane, offset, epoch);
+            ConsumeResult<string, string> message = Deliver(lane, offset, epoch);
             lane.MarkProcessed(message);
             await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("gaps", 0, offset + 1, epoch));
         }
@@ -31,10 +31,10 @@ public class PartitionedOffsetGapTests
     [Arguments(10L, 4_294_967_296L, 9_000_000_000L)]
     public async Task OutOfOrderCompletion_DoesNotPassEarlierDeliveredRecord(long first, long second, long third)
     {
-        var lane = CreateLane();
-        var firstMessage = Deliver(lane, first, 1);
-        var secondMessage = Deliver(lane, second, 2);
-        var thirdMessage = Deliver(lane, third, 3);
+        PartitionLane<string, string> lane = CreateLane();
+        ConsumeResult<string, string> firstMessage = Deliver(lane, first, 1);
+        ConsumeResult<string, string> secondMessage = Deliver(lane, second, 2);
+        ConsumeResult<string, string> thirdMessage = Deliver(lane, third, 3);
         lane.MarkProcessed(thirdMessage);
         await Assert.That(lane.GetCommitOffset()).IsNull();
         lane.MarkProcessed(firstMessage);
@@ -47,7 +47,7 @@ public class PartitionedOffsetGapTests
     [Test]
     public async Task UncompletedEarlierRecord_BlocksLaterOffsets()
     {
-        var lane = CreateLane();
+        PartitionLane<string, string> lane = CreateLane();
         _ = Deliver(lane, 10, 1);
         lane.MarkProcessed(Deliver(lane, 12, 2));
         lane.MarkProcessed(Deliver(lane, 13, 3));
@@ -58,10 +58,10 @@ public class PartitionedOffsetGapTests
     [Test]
     public async Task DuplicateCompletion_DoesNotReleaseAnotherPendingRecord()
     {
-        var lane = CreateLane();
-        var first = Deliver(lane, 10, 1);
-        var second = Deliver(lane, 12, 2);
-        var third = Deliver(lane, 13, 3);
+        PartitionLane<string, string> lane = CreateLane();
+        ConsumeResult<string, string> first = Deliver(lane, 10, 1);
+        ConsumeResult<string, string> second = Deliver(lane, 12, 2);
+        ConsumeResult<string, string> third = Deliver(lane, 13, 3);
         lane.MarkProcessed(first);
         lane.MarkProcessed(first);
         lane.MarkProcessed(third);
@@ -73,8 +73,8 @@ public class PartitionedOffsetGapTests
     [Test]
     public async Task LongStreamWithGaps_ReleasesCompletedBookkeeping()
     {
-        var lane = CreateLane();
-        for (var index = 0; index < 10_000; index++)
+        PartitionLane<string, string> lane = CreateLane();
+        for (int index = 0; index < 10_000; index++)
         {
             lane.MarkProcessed(Deliver(lane, 10 + index * 2L, index));
         }
@@ -86,9 +86,9 @@ public class PartitionedOffsetGapTests
     [Test]
     public async Task BlockedFirstRecord_MergesCompletedTailWithBoundedStorage()
     {
-        var lane = CreateLane();
-        var first = Deliver(lane, 10, 1);
-        for (var index = 1; index < 10_000; index++)
+        PartitionLane<string, string> lane = CreateLane();
+        ConsumeResult<string, string> first = Deliver(lane, 10, 1);
+        for (int index = 1; index < 10_000; index++)
         {
             lane.MarkProcessed(Deliver(lane, 10 + index * 2L, index));
         }
@@ -105,14 +105,14 @@ public class PartitionedOffsetGapTests
     {
         const int count = 512;
         var random = new Random(3047);
-        for (var round = 0; round < 20; round++)
+        for (int round = 0; round < 20; round++)
         {
-            var lane = CreateLane();
+            PartitionLane<string, string> lane = CreateLane();
             var messages = new ConsumeResult<string, string>[count];
-            var order = new int[count];
-            var done = new bool[count];
+            int[] order = new int[count];
+            bool[] done = new bool[count];
             long offset = 1000;
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 offset += random.Next(1, 100);
                 messages[index] = Deliver(lane, offset, index);
@@ -120,8 +120,8 @@ public class PartitionedOffsetGapTests
             }
 
             random.Shuffle(order);
-            var prefix = -1;
-            foreach (var index in order)
+            int prefix = -1;
+            foreach (int index in order)
             {
                 lane.MarkProcessed(messages[index]);
                 done[index] = true;
@@ -150,11 +150,11 @@ public class PartitionedOffsetGapTests
     public async Task ConcurrentPublicationAndCompletion_PreservesDeliveredPredecessors()
     {
         const int count = 10_000;
-        var lane = CreateLane();
+        PartitionLane<string, string> lane = CreateLane();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var writer = Task.Run(async () =>
         {
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 var message = new ConsumeResult<string, string>("gaps", 0, 10 + index * 2L,
                     "key", "value", null, 0, TimestampType.CreateTime, index);
@@ -164,7 +164,7 @@ public class PartitionedOffsetGapTests
                 }
             }
         }, timeout.Token);
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
             ConsumeResult<string, string> message;
             while (!lane.TryReadMessage(out message))
@@ -195,7 +195,7 @@ public class PartitionedOffsetGapTests
             TimestampType.CreateTime, 2);
         await Assert.That(lane.TryEnqueueForTest(first)).IsTrue();
         await Assert.That(lane.TryEnqueueForTest(rejected)).IsFalse();
-        await Assert.That(lane.TryReadMessage(out var delivered)).IsTrue();
+        await Assert.That(lane.TryReadMessage(out ConsumeResult<string, string> delivered)).IsTrue();
         lane.MarkProcessed(delivered);
         lane.MarkProcessed(Deliver(lane, 13, 3));
         await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("gaps", 0, 14, 3));
@@ -204,10 +204,10 @@ public class PartitionedOffsetGapTests
     [Test]
     public async Task EofBetweenRecords_DoesNotBecomeDeliveredPredecessor()
     {
-        var lane = CreateLane();
+        PartitionLane<string, string> lane = CreateLane();
         lane.MarkProcessed(Deliver(lane, 10, 1));
         await Assert.That(lane.TryEnqueueForTest(ConsumeResult<string, string>.CreatePartitionEof("gaps", 0, 11))).IsTrue();
-        await Assert.That(lane.TryReadMessage(out var eof)).IsTrue();
+        await Assert.That(lane.TryReadMessage(out ConsumeResult<string, string> eof)).IsTrue();
         lane.MarkProcessed(eof);
         lane.MarkProcessed(Deliver(lane, 13, 3));
         await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("gaps", 0, 14, 3));
@@ -226,7 +226,7 @@ public class PartitionedOffsetGapTests
     {
         var message = new ConsumeResult<string, string>("gaps", 0, offset, "key", "value", null, 0,
             TimestampType.CreateTime, epoch);
-        if (!lane.TryEnqueueForTest(message) || !lane.TryReadMessage(out var delivered))
+        if (!lane.TryEnqueueForTest(message) || !lane.TryReadMessage(out ConsumeResult<string, string> delivered))
         {
             throw new InvalidOperationException("Test lane did not deliver the expected record.");
         }

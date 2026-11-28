@@ -8,17 +8,17 @@ public sealed class OutboxNotifierTests
     public async Task LargeOwnershipSnapshot_FiltersRemoteHints_AndCopiesUnsortedInput()
     {
         using var notifier = new OutboxNotifier(new ManualTimeProvider(), 2048);
-        var owned = Enumerable.Range(0, 512).Select(index => 1022 - 2 * index).ToArray();
+        int[] owned = Enumerable.Range(0, 512).Select(index => 1022 - 2 * index).ToArray();
         notifier.SetOwnedBuckets(owned);
         await Assert.That(owned[0]).IsEqualTo(1022);
         owned[0] = 1023;
-        var output = new int[3];
+        int[] output = new int[3];
         notifier.NotifyReceived(1023);
         await Assert.That(notifier.DrainHints(output, out _)).IsEqualTo(0);
         notifier.NotifyReceived(0);
         notifier.NotifyReceived(512);
         notifier.NotifyReceived(1022);
-        await Assert.That(notifier.DrainHints(output, out var unknown)).IsEqualTo(3);
+        await Assert.That(notifier.DrainHints(output, out bool unknown)).IsEqualTo(3);
         await Assert.That(unknown).IsFalse();
         await Assert.That(output).IsEquivalentTo([0, 512, 1022]);
         notifier.SetOwnedBuckets([]);
@@ -38,8 +38,8 @@ public sealed class OutboxNotifierTests
         notifier.SetOwnedBuckets(owned);
         owned[0] = 1; // Ownership is copied, not retained from the caller.
         using var cancellation = new CancellationTokenSource();
-        var waiting = notifier.WaitAsync(TimeSpan.FromSeconds(1), cancellation.Token);
-        for (var index = 0; index < 100; index++)
+        ValueTask waiting = notifier.WaitAsync(TimeSpan.FromSeconds(1), cancellation.Token);
+        for (int index = 0; index < 100; index++)
         {
             notifier.NotifyCommitted(new HashSet<int> { 1, 64 });
         }
@@ -48,12 +48,12 @@ public sealed class OutboxNotifierTests
         time.Advance(TimeSpan.FromSeconds(1));
         await waiting.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
         notifier.NotifyCommitted(new HashSet<int> { 65 });
-        var local = notifier.WaitAsync(TimeSpan.FromSeconds(1));
+        ValueTask local = notifier.WaitAsync(TimeSpan.FromSeconds(1));
         await Assert.That(local.IsCompletedSuccessfully).IsTrue();
         await local;
         notifier.SetOwnedBuckets([]);
         notifier.NotifyCommitted();
-        var unknown = notifier.WaitAsync(TimeSpan.FromSeconds(1));
+        ValueTask unknown = notifier.WaitAsync(TimeSpan.FromSeconds(1));
         await Assert.That(unknown.IsCompletedSuccessfully).IsTrue();
         await unknown;
     }
@@ -71,16 +71,16 @@ public sealed class OutboxNotifierTests
     {
         var time = new ManualTimeProvider();
         using var notifier = new OutboxNotifier(time);
-        for (var index = 0; index < 100; index++)
+        for (int index = 0; index < 100; index++)
         {
             notifier.NotifyCommitted();
         }
 
-        var first = notifier.WaitAsync(TimeSpan.FromSeconds(1));
+        ValueTask first = notifier.WaitAsync(TimeSpan.FromSeconds(1));
         await Assert.That(first.IsCompletedSuccessfully).IsTrue();
         await first;
 
-        var second = notifier.WaitAsync(TimeSpan.FromSeconds(1));
+        ValueTask second = notifier.WaitAsync(TimeSpan.FromSeconds(1));
         await Assert.That(second.IsCompleted).IsFalse();
         time.Advance(TimeSpan.FromSeconds(1));
         await second.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
@@ -91,14 +91,14 @@ public sealed class OutboxNotifierTests
     {
         var time = new ManualTimeProvider();
         using var notifier = new OutboxNotifier(time);
-        var waiting = notifier.WaitAsync(TimeSpan.FromSeconds(1));
+        ValueTask waiting = notifier.WaitAsync(TimeSpan.FromSeconds(1));
         await time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
         notifier.NotifyCommitted();
         await waiting.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
         time.Advance(TimeSpan.FromSeconds(1));
 
         using var cancellation = new CancellationTokenSource();
-        var next = notifier.WaitAsync(TimeSpan.FromSeconds(1), cancellation.Token);
+        ValueTask next = notifier.WaitAsync(TimeSpan.FromSeconds(1), cancellation.Token);
         await Assert.That(next.IsCompleted).IsFalse();
         cancellation.Cancel();
         await Assert.That(async () => await next).Throws<OperationCanceledException>();
@@ -123,7 +123,7 @@ public sealed class OutboxNotifierTests
         cancellation.Cancel();
         await Assert.That(async () => await notifier.WaitAsync(TimeSpan.FromSeconds(1), cancellation.Token))
             .Throws<OperationCanceledException>();
-        var waiting = notifier.WaitAsync(TimeSpan.FromSeconds(1));
+        ValueTask waiting = notifier.WaitAsync(TimeSpan.FromSeconds(1));
         await Assert.That(waiting.IsCompletedSuccessfully).IsTrue();
         await waiting;
     }

@@ -24,7 +24,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         };
         // Execute on the commit's stack: cancellation and release both happen
         // after its initial token check but before it reaches WaitAsync.
-        var shutdown = consumer.CommitStarted.Task.ContinueWith(_ =>
+        Task shutdown = consumer.CommitStarted.Task.ContinueWith(_ =>
         {
             cancellation.Cancel();
             consumer.ReleaseCommit.SetResult();
@@ -87,15 +87,15 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.SetAssignment(firstPartition, secondPartition);
 
         var processed = new ConcurrentDictionary<TopicPartition, List<long>>();
-        var firstPartitionStarted = NewCompletionSource();
-        var releaseFirstPartition = NewCompletionSource();
-        var secondPartitionProcessed = NewCompletionSource();
+        TaskCompletionSource firstPartitionStarted = NewCompletionSource();
+        TaskCompletionSource releaseFirstPartition = NewCompletionSource();
+        TaskCompletionSource secondPartitionProcessed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     if (context.TopicPartition == firstPartition && message.Offset == 0)
                     {
@@ -103,7 +103,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                         await releaseFirstPartition.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
                     }
 
-                    var offsets = processed.GetOrAdd(context.TopicPartition, static _ => []);
+                    List<long> offsets = processed.GetOrAdd(context.TopicPartition, static _ => []);
                     lock (offsets)
                     {
                         offsets.Add(message.Offset);
@@ -145,15 +145,15 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var partition = new TopicPartition("topic-a", 0);
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
-        var records = Enumerable.Range(0, count).Select(index => CreateResult(partition, index * 2L)).ToArray();
+        ConsumeResult<string, string>[] records = Enumerable.Range(0, count).Select(index => CreateResult(partition, index * 2L)).ToArray();
         consumer.Enqueue(records);
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var processed = 0;
-        var largestReservation = 0;
+        int processed = 0;
+        int largestReservation = 0;
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
-            await foreach (var message in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(token))
             {
                 largestReservation = Math.Max(largestReservation, message.ProcessingBatch!.Nodes!.Length);
                 context.MarkProcessed(message);
@@ -190,10 +190,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var processed = new ConcurrentBag<long>();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     processed.Add(message.Offset);
                     context.MarkProcessed(message);
@@ -223,18 +223,18 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var processorStarted = NewCompletionSource();
-        var allowRead = NewCompletionSource();
+        TaskCompletionSource processorStarted = NewCompletionSource();
+        TaskCompletionSource allowRead = NewCompletionSource();
         var processed = new ConcurrentBag<long>();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 processorStarted.SetResult();
                 await allowRead.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
 
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     processed.Add(message.Offset);
                     context.MarkProcessed(message);
@@ -263,13 +263,13 @@ public sealed partial class PartitionedConsumerRuntimeTests
     public async Task PartitionLane_DoesNotSignalCapacityWhenNotPreviouslyFull()
     {
         var partition = new TopicPartition("topic-a", 0);
-        var callbacks = 0;
-        var lane = CreateLane(
+        int callbacks = 0;
+        PartitionLane<string, string> lane = CreateLane(
             partition,
             capacity: 4,
             _ => Interlocked.Increment(ref callbacks));
 
-        for (var offset = 0; offset < 3; offset++)
+        for (int offset = 0; offset < 3; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateResult(partition, offset))).IsTrue();
         }
@@ -284,13 +284,13 @@ public sealed partial class PartitionedConsumerRuntimeTests
     public async Task PartitionLane_SignalsCapacityOnceWhenFullLaneHasRoom()
     {
         var partition = new TopicPartition("topic-a", 0);
-        var callbacks = 0;
-        var lane = CreateLane(
+        int callbacks = 0;
+        PartitionLane<string, string> lane = CreateLane(
             partition,
             capacity: 4,
             _ => Interlocked.Increment(ref callbacks));
 
-        for (var offset = 0; offset < 4; offset++)
+        for (int offset = 0; offset < 4; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateResult(partition, offset))).IsTrue();
         }
@@ -308,16 +308,16 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var processorStarted = NewCompletionSource();
-        var processedFirst = NewCompletionSource();
+        TaskCompletionSource processorStarted = NewCompletionSource();
+        TaskCompletionSource processedFirst = NewCompletionSource();
         var processed = new ConcurrentBag<long>();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 processorStarted.SetResult();
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     processed.Add(message.Offset);
                     context.MarkProcessed(message);
@@ -354,11 +354,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var started = NewCompletionSource();
-        var cancelled = NewCompletionSource();
+        TaskCompletionSource started = NewCompletionSource();
+        TaskCompletionSource cancelled = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, cancellationToken) =>
             {
                 started.SetResult();
@@ -406,18 +406,18 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var processorStarted = NewCompletionSource();
-        var processed = NewCompletionSource();
-        var stopped = NewCompletionSource();
+        TaskCompletionSource processorStarted = NewCompletionSource();
+        TaskCompletionSource processed = NewCompletionSource();
+        TaskCompletionSource stopped = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 processorStarted.SetResult();
                 try
                 {
-                    await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                    await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                     {
                         context.MarkProcessed(message);
                         processed.SetResult();
@@ -455,12 +455,12 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var starts = 0;
-        var secondLaneStarted = NewCompletionSource();
-        var processedAfterReassign = NewCompletionSource();
+        int starts = 0;
+        TaskCompletionSource secondLaneStarted = NewCompletionSource();
+        TaskCompletionSource processedAfterReassign = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 if (Interlocked.Increment(ref starts) == 2)
@@ -468,7 +468,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     secondLaneStarted.SetResult();
                 }
 
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     context.MarkProcessed(message);
                     processedAfterReassign.SetResult();
@@ -505,19 +505,19 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer { RedeliverUnenumeratedBatches = true };
         consumer.SetAssignment(existingPartition);
 
-        var handedOffStarts = 0;
-        var handedOffStops = 0;
-        var handedOffStarted = NewCompletionSource();
+        int handedOffStarts = 0;
+        int handedOffStops = 0;
+        TaskCompletionSource handedOffStarted = NewCompletionSource();
         var processed = new ConcurrentQueue<long>();
-        var processedHandedOff = NewCompletionSource();
+        TaskCompletionSource processedHandedOff = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 if (context.TopicPartition != handedOffPartition)
                 {
-                    await foreach (var _ in context.Messages.WithCancellation(cancellationToken))
+                    await foreach (ConsumeResult<string, string> _ in context.Messages.WithCancellation(cancellationToken))
                     {
                     }
 
@@ -528,7 +528,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 handedOffStarted.TrySetResult();
                 try
                 {
-                    await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                    await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                     {
                         processed.Enqueue(message.Offset);
                         context.MarkProcessed(message);
@@ -552,7 +552,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await handedOffStarted.Task.WaitAsync(cts.Token).ConfigureAwait(false);
 
         // Let idle assignment syncs read the stale snapshot.
-        var readsAfterCallback = consumer.AssignmentReads;
+        int readsAfterCallback = consumer.AssignmentReads;
         await Assert.That(() => consumer.AssignmentReads)
             .Eventually(reads => reads.IsGreaterThanOrEqualTo(readsAfterCallback + 3), TimeSpan.FromSeconds(5));
         await Assert.That(Volatile.Read(ref handedOffStops)).IsEqualTo(0);
@@ -575,17 +575,17 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var partition = new TopicPartition("topic-a", 0);
         var consumer = new TestConsumer { RedeliverUnenumeratedBatches = true };
 
-        var starts = 0;
-        var stops = 0;
+        int starts = 0;
+        int stops = 0;
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 Interlocked.Increment(ref starts);
                 try
                 {
-                    await foreach (var _ in context.Messages.WithCancellation(cancellationToken))
+                    await foreach (ConsumeResult<string, string> _ in context.Messages.WithCancellation(cancellationToken))
                     {
                     }
                 }
@@ -609,7 +609,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await Assert.That(() => Volatile.Read(ref stops))
             .Eventually(count => count.IsEqualTo(1), TimeSpan.FromSeconds(5));
 
-        var readsAfterRevoke = consumer.AssignmentReads;
+        int readsAfterRevoke = consumer.AssignmentReads;
         await Assert.That(() => consumer.AssignmentReads)
             .Eventually(reads => reads.IsGreaterThanOrEqualTo(readsAfterRevoke + 3), TimeSpan.FromSeconds(5));
         await Assert.That(Volatile.Read(ref starts)).IsEqualTo(1);
@@ -624,18 +624,18 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var starts = 0;
-        var stops = 0;
-        var processedAfterReassign = NewCompletionSource();
+        int starts = 0;
+        int stops = 0;
+        TaskCompletionSource processedAfterReassign = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 Interlocked.Increment(ref starts);
                 try
                 {
-                    await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                    await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                     {
                         context.MarkProcessed(message);
                         processedAfterReassign.TrySetResult();
@@ -657,7 +657,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await Assert.That(() => Volatile.Read(ref stops))
             .Eventually(count => count.IsEqualTo(1), TimeSpan.FromSeconds(5));
 
-        var readsAfterRevoke = consumer.AssignmentReads;
+        int readsAfterRevoke = consumer.AssignmentReads;
         await Assert.That(() => consumer.AssignmentReads)
             .Eventually(reads => reads.IsGreaterThanOrEqualTo(readsAfterRevoke + 3), TimeSpan.FromSeconds(5));
         await Assert.That(Volatile.Read(ref starts)).IsEqualTo(1);
@@ -681,10 +681,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var processed = new ConcurrentQueue<long>();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     processed.Enqueue(message.Offset);
                     context.MarkProcessed(message);
@@ -717,11 +717,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer { RedeliverUnenumeratedBatches = true };
         consumer.SetAssignment(failingPartition, healthyPartition);
 
-        var failingAttempts = 0;
-        var healthyProcessed = NewCompletionSource();
+        int failingAttempts = 0;
+        TaskCompletionSource healthyProcessed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 if (context.TopicPartition == failingPartition)
@@ -730,7 +730,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     throw new InvalidOperationException("still failing");
                 }
 
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     context.MarkProcessed(message);
                     healthyProcessed.TrySetResult();
@@ -767,10 +767,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer { LoggerFactory = loggerFactory };
         consumer.SetAssignment(partition);
 
-        var attempts = 0;
+        int attempts = 0;
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync<string, string>(
+        Task runTask = consumer.RunPartitionedAsync<string, string>(
             (_, _) =>
             {
                 Interlocked.Increment(ref attempts);
@@ -808,11 +808,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var attempts = 0;
-        var processed = NewCompletionSource();
+        int attempts = 0;
+        TaskCompletionSource processed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 if (Interlocked.Increment(ref attempts) == 1)
@@ -820,7 +820,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     throw new InvalidOperationException("ignored failure");
                 }
 
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     context.MarkProcessed(message);
                     processed.SetResult();
@@ -854,20 +854,20 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.SetAssignment(failing, probe);
         consumer.Enqueue(Enumerable.Range(0, 10).Select(offset => CreateResult(failing, offset)).ToArray());
 
-        var attempts = 0;
-        var failingRecordReceived = NewCompletionSource();
-        var releaseFailure = NewCompletionSource();
-        var probeProcessed = NewCompletionSource();
-        var redeliveredAll = NewCompletionSource();
+        int attempts = 0;
+        TaskCompletionSource failingRecordReceived = NewCompletionSource();
+        TaskCompletionSource releaseFailure = NewCompletionSource();
+        TaskCompletionSource probeProcessed = NewCompletionSource();
+        TaskCompletionSource redeliveredAll = NewCompletionSource();
         var redelivered = new ConcurrentQueue<long>();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 if (context.TopicPartition == probe)
                 {
-                    await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                    await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                     {
                         context.MarkProcessed(message);
                         probeProcessed.TrySetResult();
@@ -878,7 +878,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
                 if (Interlocked.Increment(ref attempts) == 1)
                 {
-                    await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                    await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                     {
                         failingRecordReceived.TrySetResult();
                         await releaseFailure.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -886,7 +886,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     }
                 }
 
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     redelivered.Enqueue(message.Offset);
                     context.MarkProcessed(message);
@@ -934,16 +934,16 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.SetAssignment(partition);
         consumer.Enqueue(Enumerable.Range(0, recordCount).Select(offset => CreateResult(partition, offset)).ToArray());
 
-        var attempts = 0;
-        var redeliveredAll = NewCompletionSource();
+        int attempts = 0;
+        TaskCompletionSource redeliveredAll = NewCompletionSource();
         var redelivered = new ConcurrentQueue<long>();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                var firstAttempt = Interlocked.Increment(ref attempts) == 1;
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                bool firstAttempt = Interlocked.Increment(ref attempts) == 1;
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     if (firstAttempt)
                     {
@@ -988,10 +988,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer { LoggerFactory = loggerFactory };
         consumer.SetAssignment(partition);
 
-        var attempts = 0;
+        int attempts = 0;
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync<string, string>(
+        Task runTask = consumer.RunPartitionedAsync<string, string>(
             (_, _) =>
             {
                 Interlocked.Increment(ref attempts);
@@ -1029,11 +1029,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer { LoggerFactory = loggerFactory };
         consumer.SetAssignment(failingPartition, healthyPartition);
 
-        var failingAttempts = 0;
-        var healthyProcessed = NewCompletionSource();
+        int failingAttempts = 0;
+        TaskCompletionSource healthyProcessed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 if (context.TopicPartition == failingPartition)
@@ -1042,7 +1042,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     throw new InvalidOperationException("still failing");
                 }
 
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     context.MarkProcessed(message);
                     healthyProcessed.TrySetResult();
@@ -1134,11 +1134,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var started = NewCompletionSource();
-        var release = NewCompletionSource();
+        TaskCompletionSource started = NewCompletionSource();
+        TaskCompletionSource release = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, _) =>
             {
                 started.SetResult();
@@ -1169,15 +1169,15 @@ public sealed partial class PartitionedConsumerRuntimeTests
         };
         consumer.SetAssignment(partition);
 
-        var processorStarted = NewCompletionSource();
-        var processed = NewCompletionSource();
+        TaskCompletionSource processorStarted = NewCompletionSource();
+        TaskCompletionSource processed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 processorStarted.SetResult();
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     context.MarkProcessed(message);
                     processed.SetResult();
@@ -1207,7 +1207,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
     public async Task TestConsumer_CancellationBeforeReleasedCommitWait_DoesNotRecordOffsets()
     {
         using var cancellation = new CancellationTokenSource();
-        var release = NewCompletionSource();
+        TaskCompletionSource release = NewCompletionSource();
         var consumer = new TestConsumer
         {
             ReleaseCommit = release,
@@ -1233,15 +1233,15 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var processorStarted = NewCompletionSource();
-        var committed = NewCompletionSource();
+        TaskCompletionSource processorStarted = NewCompletionSource();
+        TaskCompletionSource committed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
                 processorStarted.SetResult();
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     context.MarkProcessed(message);
                     await context.CommitProcessedAsync(cancellationToken).ConfigureAwait(false);
@@ -1275,7 +1275,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.SetAssignment(partition);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync<string, string>(
+        Task runTask = consumer.RunPartitionedAsync<string, string>(
             static (_, _, _) => throw new InvalidOperationException("key handler failed"),
             new PartitionedProcessingOptions
             {
@@ -1298,17 +1298,17 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var firstKeyStarted = NewCompletionSource();
-        var releaseFirstKey = NewCompletionSource();
-        var otherKeyProcessed = NewCompletionSource();
-        var secondSameKeyStarted = NewCompletionSource();
+        TaskCompletionSource firstKeyStarted = NewCompletionSource();
+        TaskCompletionSource releaseFirstKey = NewCompletionSource();
+        TaskCompletionSource otherKeyProcessed = NewCompletionSource();
+        TaskCompletionSource secondSameKeyStarted = NewCompletionSource();
         var processed = new ConcurrentDictionary<string, List<long>>();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, message, cancellationToken) =>
             {
-                var key = message.Key!;
+                string key = message.Key!;
 
                 if (key == "a" && message.Offset == 0)
                 {
@@ -1321,7 +1321,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     secondSameKeyStarted.SetResult();
                 }
 
-                var offsets = processed.GetOrAdd(key, static _ => []);
+                List<long> offsets = processed.GetOrAdd(key, static _ => []);
                 lock (offsets)
                 {
                     offsets.Add(message.Offset);
@@ -1368,12 +1368,12 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var firstKeyStarted = NewCompletionSource();
-        var releaseFirstKey = NewCompletionSource();
-        var otherKeyProcessed = NewCompletionSource();
+        TaskCompletionSource firstKeyStarted = NewCompletionSource();
+        TaskCompletionSource releaseFirstKey = NewCompletionSource();
+        TaskCompletionSource otherKeyProcessed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, message, cancellationToken) =>
             {
                 if (message.Key == "a")
@@ -1422,12 +1422,12 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
 
-        var handlerStarted = NewCompletionSource();
-        var releaseHandler = NewCompletionSource();
-        var handlerFinished = NewCompletionSource();
+        TaskCompletionSource handlerStarted = NewCompletionSource();
+        TaskCompletionSource releaseHandler = NewCompletionSource();
+        TaskCompletionSource handlerFinished = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, _, cancellationToken) =>
             {
                 handlerStarted.SetResult();
@@ -1445,7 +1445,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.Enqueue(CreateResult(partition, 0, leaderEpoch: 3, key: "a"));
 
         await handlerStarted.Task.WaitAsync(cts.Token).ConfigureAwait(false);
-        var revoked = consumer.RevokeFromCoordinatorAsync(partition);
+        Task revoked = consumer.RevokeFromCoordinatorAsync(partition);
         await Task.Delay(100, cts.Token).ConfigureAwait(false);
 
         await Assert.That(handlerFinished.Task.IsCompleted).IsFalse();
@@ -1471,11 +1471,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var partition = new TopicPartition("topic-a", 0);
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
-        var (handlerStarted, releaseHandler, cts, runTask) = StartBlockedDrainingRuntime(consumer, partition);
-        using var _ = cts;
+        (TaskCompletionSource handlerStarted, TaskCompletionSource releaseHandler, CancellationTokenSource cts, Task runTask) = StartBlockedDrainingRuntime(consumer, partition);
+        using CancellationTokenSource _ = cts;
 
         await handlerStarted.Task.WaitAsync(cts.Token).ConfigureAwait(false);
-        var revoked = consumer.RevokeFromCoordinatorAsync(partition);
+        Task revoked = consumer.RevokeFromCoordinatorAsync(partition);
         await Task.Delay(100, cts.Token).ConfigureAwait(false);
 
         // The member releases the partition when the callback returns: it must not return
@@ -1499,12 +1499,12 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var partition = new TopicPartition("topic-a", 0);
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
-        var (handlerStarted, releaseHandler, cts, runTask) = StartBlockedDrainingRuntime(consumer, partition);
-        using var _ = cts;
+        (TaskCompletionSource handlerStarted, TaskCompletionSource releaseHandler, CancellationTokenSource cts, Task runTask) = StartBlockedDrainingRuntime(consumer, partition);
+        using CancellationTokenSource _ = cts;
         using var callbackCancellation = new CancellationTokenSource();
 
         await handlerStarted.Task.WaitAsync(cts.Token).ConfigureAwait(false);
-        var revoked = consumer.RevokeFromCoordinatorAsync(callbackCancellation.Token, partition);
+        Task revoked = consumer.RevokeFromCoordinatorAsync(callbackCancellation.Token, partition);
         await callbackCancellation.CancelAsync().ConfigureAwait(false);
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await revoked.WaitAsync(cts.Token).ConfigureAwait(false));
@@ -1523,8 +1523,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var partition = new TopicPartition("topic-a", 0);
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
-        var (handlerStarted, releaseHandler, cts, runTask) = StartBlockedDrainingRuntime(consumer, partition);
-        using var _ = cts;
+        (TaskCompletionSource handlerStarted, TaskCompletionSource releaseHandler, CancellationTokenSource cts, Task runTask) = StartBlockedDrainingRuntime(consumer, partition);
+        using CancellationTokenSource _ = cts;
 
         await handlerStarted.Task.WaitAsync(cts.Token).ConfigureAwait(false);
         // A leave's revocation must not wait: the runtime's commit waits for the leave to finish.
@@ -1546,16 +1546,16 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var cancellablePartition = new TopicPartition("topic-a", 1);
         var consumer = new TestConsumer();
         consumer.SetAssignment(slowPartition, cancellablePartition);
-        var slowStarted = NewCompletionSource();
-        var releaseSlow = NewCompletionSource();
-        var cancellableStarted = NewCompletionSource();
-        var cancellableStopped = NewCompletionSource();
+        TaskCompletionSource slowStarted = NewCompletionSource();
+        TaskCompletionSource releaseSlow = NewCompletionSource();
+        TaskCompletionSource cancellableStarted = NewCompletionSource();
+        TaskCompletionSource cancellableStopped = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(CancellationToken.None))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(CancellationToken.None))
                 {
                     if (context.TopicPartition == slowPartition)
                     {
@@ -1589,7 +1589,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         // The coordinator sends no heartbeat while the callback runs, so the revoked lanes stop
         // together: the second lane is cancelled while the first still runs, not after it.
-        var revoked = consumer.RevokeFromCoordinatorAsync(slowPartition, cancellablePartition);
+        Task revoked = consumer.RevokeFromCoordinatorAsync(slowPartition, cancellablePartition);
         await cancellableStopped.Task.WaitAsync(TimeSpan.FromSeconds(5), cts.Token).ConfigureAwait(false);
         await Assert.That(revoked.IsCompleted).IsFalse();
 
@@ -1606,19 +1606,19 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var secondPartition = new TopicPartition("topic-a", 1);
         var consumer = new TestConsumer();
         consumer.SetAssignment(firstPartition, secondPartition);
-        var firstStarted = NewCompletionSource();
-        var releaseFirst = NewCompletionSource();
-        var firstStopped = NewCompletionSource();
-        var secondStarted = NewCompletionSource();
-        var releaseSecond = NewCompletionSource();
-        var secondCommitted = NewCompletionSource();
+        TaskCompletionSource firstStarted = NewCompletionSource();
+        TaskCompletionSource releaseFirst = NewCompletionSource();
+        TaskCompletionSource firstStopped = NewCompletionSource();
+        TaskCompletionSource secondStarted = NewCompletionSource();
+        TaskCompletionSource releaseSecond = NewCompletionSource();
+        TaskCompletionSource secondCommitted = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                var first = context.TopicPartition == firstPartition;
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                bool first = context.TopicPartition == firstPartition;
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     (first ? firstStarted : secondStarted).TrySetResult();
                     await (first ? releaseFirst : releaseSecond).Task.ConfigureAwait(false);
@@ -1648,7 +1648,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await firstStarted.Task.WaitAsync(cts.Token).ConfigureAwait(false);
         await secondStarted.Task.WaitAsync(cts.Token).ConfigureAwait(false);
 
-        var revoked = consumer.RevokeFromCoordinatorAsync(firstPartition, secondPartition);
+        Task revoked = consumer.RevokeFromCoordinatorAsync(firstPartition, secondPartition);
 
         // The first lane stops while the second still drains. Its runtime commit must wait:
         // committing now would leave the second lane's handler commit unserved meanwhile.
@@ -1677,13 +1677,13 @@ public sealed partial class PartitionedConsumerRuntimeTests
         // Never released: the commit finishes only when its cancellation token fires.
         var consumer = new TestConsumer { ReleaseCommit = NewCompletionSource() };
         consumer.SetAssignment(partition);
-        var processed = NewCompletionSource();
+        TaskCompletionSource processed = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     context.MarkProcessed(message);
                     processed.TrySetResult();
@@ -1715,13 +1715,13 @@ public sealed partial class PartitionedConsumerRuntimeTests
     private static (TaskCompletionSource HandlerStarted, TaskCompletionSource ReleaseHandler, CancellationTokenSource Cancellation, Task RunTask)
         StartBlockedDrainingRuntime(TestConsumer consumer, TopicPartition partition)
     {
-        var handlerStarted = NewCompletionSource();
-        var releaseHandler = NewCompletionSource();
+        TaskCompletionSource handlerStarted = NewCompletionSource();
+        TaskCompletionSource releaseHandler = NewCompletionSource();
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     handlerStarted.TrySetResult();
                     await releaseHandler.Task.ConfigureAwait(false);
@@ -1753,7 +1753,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             },
             static (_, exception) => throw exception);
         var context = new PartitionProcessorContext<string, string>(lane);
-        var processedCount = 0;
+        int processedCount = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<string, string>(
             context,
             maxBatchSize: 1,
@@ -1761,7 +1761,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             maxBufferedRecords: 32,
             (records, _) =>
             {
-                for (var i = 0; i < records.Count; i++)
+                for (int i = 0; i < records.Count; i++)
                 {
                     context.MarkProcessed(records[i]);
                 }
@@ -1771,9 +1771,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
             });
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = dispatcher.RunAsync(cts.Token).AsTask();
+        Task runTask = dispatcher.RunAsync(cts.Token).AsTask();
 
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
             lane.TryEnqueueForTest(CreateResult(partition, i, key: $"key-{i}"));
         }
@@ -1796,7 +1796,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var retained = new List<IReadOnlyList<ConsumeResult<string, string>>>();
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var running = consumer.RunPartitionedBatchesAsync((_, messages, _) =>
+        Task running = consumer.RunPartitionedBatchesAsync((_, messages, _) =>
         {
             // Main's dispatcher lends the batch until the handler completes.
             retained.Add(messages.ToArray());
@@ -1824,7 +1824,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         }
 
         await Assert.That(retained.Count).IsEqualTo(3);
-        for (var index = 0; index < retained.Count; index++)
+        for (int index = 0; index < retained.Count; index++)
         {
             await Assert.That(retained[index][0].Offset).IsEqualTo((long)index);
         }
@@ -1842,7 +1842,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var batches = new ConcurrentQueue<long[]>();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedBatchesAsync(
+        Task runTask = consumer.RunPartitionedBatchesAsync(
             (_, messages, _) =>
             {
                 batches.Enqueue(messages.Select(static message => message.Offset).ToArray());
@@ -1920,7 +1920,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         };
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             static (_, _) => ValueTask.CompletedTask,
             new PartitionedProcessingOptions { CommitPolicy = commitPolicy },
             cts.Token).AsTask();
@@ -1939,7 +1939,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         };
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             static (_, _) => ValueTask.CompletedTask,
             new PartitionedProcessingOptions
             {
@@ -1962,7 +1962,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         using var processed = new SemaphoreSlim(0);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, _, _) =>
             {
                 processed.Release();
@@ -1980,7 +1980,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         // Past the commit interval, two more batches make the loop run its periodic commit
         // check between them with completed, uncommitted progress.
         await Task.Delay(10, cts.Token);
-        for (var offset = 1; offset <= 2; offset++)
+        for (int offset = 1; offset <= 2; offset++)
         {
             consumer.Enqueue(CreateResult(partition, offset));
             await processed.WaitAsync(cts.Token);
@@ -2004,7 +2004,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.CommitFailures.Enqueue(new GroupException(errorCode, "fenced"));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             static (_, _, _) => ValueTask.CompletedTask,
             new PartitionedProcessingOptions
             {
@@ -2033,7 +2033,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.CommitFailures.Enqueue(new GroupException(ErrorCode.GroupAuthorizationFailed, "denied"));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             static (_, _, _) => ValueTask.CompletedTask,
             new PartitionedProcessingOptions
             {
@@ -2044,7 +2044,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         consumer.Enqueue(CreateResult(partition, 0));
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () => await runTask.WaitAsync(cts.Token).ConfigureAwait(false));
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () => await runTask.WaitAsync(cts.Token).ConfigureAwait(false));
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
     }
 
@@ -2056,7 +2056,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.SetAssignment(partition);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             static (_, _, _) => ValueTask.CompletedTask,
             new PartitionedProcessingOptions
             {
@@ -2092,10 +2092,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var secondCommit = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     context.MarkProcessed(message);
                     await context.CommitProcessedAsync(cancellationToken).ConfigureAwait(false);
@@ -2118,7 +2118,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         consumer.Enqueue(CreateResult(partition, 0));
 
-        var failure = await secondCommit.Task.WaitAsync(cts.Token).ConfigureAwait(false);
+        Exception? failure = await secondCommit.Task.WaitAsync(cts.Token).ConfigureAwait(false);
         await Assert.That(failure).IsNotNull();
         await Assert.That(((GroupException)failure!).ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
         await Assert.That(consumer.CommitAttempts).IsEqualTo(2);
@@ -2133,10 +2133,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
         consumer.CommitFailures.Enqueue(new GroupException(ErrorCode.FencedMemberEpoch, "fenced"));
-        var processed = NewCompletionSource();
+        TaskCompletionSource processed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, _, _) =>
             {
                 processed.TrySetResult();
@@ -2185,7 +2185,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         ConcurrentDictionary<TopicPartition, List<long>> processed,
         TopicPartition partition)
     {
-        if (!processed.TryGetValue(partition, out var offsets))
+        if (!processed.TryGetValue(partition, out List<long>? offsets))
         {
             return [];
         }
@@ -2200,7 +2200,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         ConcurrentDictionary<string, List<long>> processed,
         string key)
     {
-        if (!processed.TryGetValue(key, out var offsets))
+        if (!processed.TryGetValue(key, out List<long>? offsets))
         {
             return [];
         }
@@ -2229,10 +2229,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         int count,
         CancellationToken cancellationToken)
     {
-        await using var enumerator = lane.Messages.GetAsyncEnumerator(cancellationToken);
-        for (var i = 0; i < count; i++)
+        await using IAsyncEnumerator<ConsumeResult<string, string>> enumerator = lane.Messages.GetAsyncEnumerator(cancellationToken);
+        for (int i = 0; i < count; i++)
         {
-            var hasMessage = await enumerator.MoveNextAsync().ConfigureAwait(false);
+            bool hasMessage = await enumerator.MoveNextAsync().ConfigureAwait(false);
             await Assert.That(hasMessage).IsTrue();
         }
     }
@@ -2243,7 +2243,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         int? leaderEpoch = null,
         string? key = null)
     {
-        var keyData = key is null
+        ReadOnlyMemory<byte> keyData = key is null
             ? ReadOnlyMemory<byte>.Empty
             : System.Text.Encoding.UTF8.GetBytes(key);
 
@@ -2461,7 +2461,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                var result = await ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+                ConsumeResult<string, string>? result = await ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
                 if (result.HasValue)
                 {
                     yield return result.Value;
@@ -2475,7 +2475,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             Interlocked.Increment(ref _consumeOneCalls);
 
-            var deadline = timeout == Timeout.InfiniteTimeSpan
+            DateTimeOffset deadline = timeout == Timeout.InfiniteTimeSpan
                 ? DateTimeOffset.MaxValue
                 : DateTimeOffset.UtcNow.Add(timeout);
 
@@ -2483,7 +2483,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                if (TryDequeueAvailable(out var result))
+                if (TryDequeueAvailable(out ConsumeResult<string, string> result))
                 {
                     return result;
                 }
@@ -2499,7 +2499,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     continue;
                 }
 
-                var remaining = deadline - DateTimeOffset.UtcNow;
+                TimeSpan remaining = deadline - DateTimeOffset.UtcNow;
                 if (remaining <= TimeSpan.Zero)
                 {
                     return null;
@@ -2519,7 +2519,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
             while (!cancellationToken.IsCancellationRequested)
             {
-                if (!TryDequeueBatch(out var results))
+                if (!TryDequeueBatch(out List<ConsumeResult<string, string>> results))
                 {
                     await _changed.WaitAsync(cancellationToken).ConfigureAwait(false);
                     continue;
@@ -2531,7 +2531,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     seeksBeforeBatch = SeekCalls.Count;
                 }
 
-                using var pending = CreatePendingFetchData(results);
+                using PendingFetchData pending = CreatePendingFetchData(results);
                 yield return new ConsumeBatch<string, string>(
                     pending,
                     Serializers.String,
@@ -2590,7 +2590,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
             // Arm cancellation before telling the test it can cancel and release us.
             // WaitAsync on an already-completed release task would ignore cancellation.
-            var releaseCommit = ReleaseCommit?.Task.WaitAsync(cancellationToken);
+            Task? releaseCommit = ReleaseCommit?.Task.WaitAsync(cancellationToken);
             CommitStarted?.TrySetResult();
             CommitStartedCallback?.Invoke();
             if (releaseCommit is not null)
@@ -2604,7 +2604,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             cancellationToken.ThrowIfCancellationRequested();
 
             Interlocked.Increment(ref _commitAttempts);
-            if (CommitFailures.TryDequeue(out var failure))
+            if (CommitFailures.TryDequeue(out Exception? failure))
             {
                 throw failure;
             }
@@ -2671,17 +2671,17 @@ public sealed partial class PartitionedConsumerRuntimeTests
             lock (_gate)
             {
                 SeekCalls.Add(offset);
-                var count = _records.Count;
-                for (var i = 0; i < count; i++)
+                int count = _records.Count;
+                for (int i = 0; i < count; i++)
                 {
-                    var queued = _records.Dequeue();
+                    ConsumeResult<string, string> queued = _records.Dequeue();
                     if (queued.Topic != offset.Topic || queued.Partition != offset.Partition)
                     {
                         _records.Enqueue(queued);
                     }
                 }
 
-                foreach (var logged in _log)
+                foreach (ConsumeResult<string, string> logged in _log)
                 {
                     if (new TopicPartition(logged.Topic, logged.Partition) == partition && logged.Offset >= offset.Offset)
                     {
@@ -2717,7 +2717,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
             lock (_gate)
             {
-                foreach (var offset in partitions)
+                foreach (TopicPartitionOffset offset in partitions)
                 {
                     _assignment.Add(new TopicPartition(offset.Topic, offset.Partition));
                 }
@@ -2732,7 +2732,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
             lock (_gate)
             {
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     _assignment.Remove(partition);
                 }
@@ -2748,7 +2748,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             lock (_gate)
             {
                 PauseCalls.Add(partitions.ToArray());
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     _paused.Add(partition);
                 }
@@ -2771,7 +2771,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             lock (_gate)
             {
                 ResumeCalls.Add(partitions.ToArray());
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     _paused.Remove(partition);
                 }
@@ -2793,7 +2793,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             var offsets = new Dictionary<TopicPartition, long>();
             if (OffsetForTime is { } offsetForTime)
             {
-                foreach (var timestamp in timestampsToSearch)
+                foreach (TopicPartitionTimestamp timestamp in timestampsToSearch)
                 {
                     offsets[timestamp.TopicPartition] = offsetForTime(timestamp);
                 }
@@ -2820,7 +2820,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             {
                 _assignment.Clear();
                 _paused.RemoveWhere(partition => !partitions.Contains(partition));
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     _assignment.Add(partition);
                 }
@@ -2855,12 +2855,12 @@ public sealed partial class PartitionedConsumerRuntimeTests
             lock (_gate)
             {
                 _assignment.Clear();
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     _assignment.Add(partition);
                 }
 
-                foreach (var result in results)
+                foreach (ConsumeResult<string, string> result in results)
                 {
                     _records.Enqueue(result);
                     _log.Add(result);
@@ -2898,7 +2898,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             lock (_gate)
             {
-                foreach (var result in results)
+                foreach (ConsumeResult<string, string> result in results)
                 {
                     _records.Enqueue(result);
                     _log.Add(result);
@@ -2912,10 +2912,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             lock (_gate)
             {
-                var count = _records.Count;
-                for (var i = 0; i < count; i++)
+                int count = _records.Count;
+                for (int i = 0; i < count; i++)
                 {
-                    var candidate = _records.Dequeue();
+                    ConsumeResult<string, string> candidate = _records.Dequeue();
                     var partition = new TopicPartition(candidate.Topic, candidate.Partition);
                     if (_assignment.Contains(partition) && !_paused.Contains(partition))
                     {
@@ -2935,14 +2935,14 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             lock (_gate)
             {
-                var count = _records.Count;
+                int count = _records.Count;
                 TopicPartition batchPartition = default;
-                var hasBatchPartition = false;
+                bool hasBatchPartition = false;
                 results = [];
 
-                for (var i = 0; i < count; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    var candidate = _records.Dequeue();
+                    ConsumeResult<string, string> candidate = _records.Dequeue();
                     var partition = new TopicPartition(candidate.Topic, candidate.Partition);
                     if (_assignment.Contains(partition)
                         && !_paused.Contains(partition)
@@ -2976,7 +2976,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             var partition = new TopicPartition(results[0].Topic, results[0].Partition);
             lock (_gate)
             {
-                for (var i = seekIndex; i < SeekCalls.Count; i++)
+                for (int i = seekIndex; i < SeekCalls.Count; i++)
                 {
                     if (SeekCalls[i].Topic == partition.Topic && SeekCalls[i].Partition == partition.Partition)
                     {
@@ -2992,13 +2992,13 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             lock (_gate)
             {
-                var queued = _records.Count;
-                foreach (var result in results)
+                int queued = _records.Count;
+                foreach (ConsumeResult<string, string> result in results)
                 {
                     _records.Enqueue(result);
                 }
 
-                for (var i = 0; i < queued; i++)
+                for (int i = 0; i < queued; i++)
                 {
                     _records.Enqueue(_records.Dequeue());
                 }
@@ -3017,15 +3017,15 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         private static PendingFetchData CreatePendingFetchData(IReadOnlyList<ConsumeResult<string, string>> results)
         {
-            var first = results[0];
-            var baseOffset = first.Offset;
-            var baseTimestamp = first.TimestampMs;
+            ConsumeResult<string, string> first = results[0];
+            long baseOffset = first.Offset;
+            long baseTimestamp = first.TimestampMs;
             var records = new Record[results.Count];
 
-            for (var i = 0; i < results.Count; i++)
+            for (int i = 0; i < results.Count; i++)
             {
-                var result = results[i];
-                var isKeyNull = result.Key is null;
+                ConsumeResult<string, string> result = results[i];
+                bool isKeyNull = result.Key is null;
                 records[i] = new Record
                 {
                     OffsetDelta = checked((int)(result.Offset - baseOffset)),
@@ -3060,7 +3060,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             lock (_gate)
             {
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     _assignment.Remove(partition);
                     _paused.Remove(partition);
@@ -3086,7 +3086,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 listeners = _rebalanceListeners.ToArray();
             }
 
-            foreach (var listener in listeners)
+            foreach (IRebalanceListener listener in listeners)
             {
                 callback(listener).AsTask().GetAwaiter().GetResult();
             }
@@ -3100,7 +3100,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 listeners = _rebalanceListeners.ToArray();
             }
 
-            foreach (var listener in listeners)
+            foreach (IRebalanceListener listener in listeners)
             {
                 await callback(listener).ConfigureAwait(false);
             }

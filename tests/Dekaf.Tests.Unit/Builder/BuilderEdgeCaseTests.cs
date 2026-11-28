@@ -10,9 +10,9 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task WithMaxBlock_Zero_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithMaxBlock(TimeSpan.Zero);
+        Func<ProducerBuilder<string, string>> act = () => builder.WithMaxBlock(TimeSpan.Zero);
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -20,9 +20,9 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task WithMaxBlock_Negative_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithMaxBlock(TimeSpan.FromSeconds(-1));
+        Func<ProducerBuilder<string, string>> act = () => builder.WithMaxBlock(TimeSpan.FromSeconds(-1));
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -30,8 +30,8 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task WithMaxBlock_Positive_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateProducer<string, string>();
-        var result = builder.WithMaxBlock(TimeSpan.FromSeconds(30));
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> result = builder.WithMaxBlock(TimeSpan.FromSeconds(30));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
@@ -42,9 +42,9 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task WithMetadataMaxAge_Zero_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithMetadataMaxAge(TimeSpan.Zero);
+        Func<ProducerBuilder<string, string>> act = () => builder.WithMetadataMaxAge(TimeSpan.Zero);
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -52,9 +52,9 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task WithMetadataMaxAge_Negative_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithMetadataMaxAge(TimeSpan.FromMinutes(-1));
+        Func<ProducerBuilder<string, string>> act = () => builder.WithMetadataMaxAge(TimeSpan.FromMinutes(-1));
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -62,8 +62,8 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task WithMetadataMaxAge_Positive_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateProducer<string, string>();
-        var result = builder.WithMetadataMaxAge(TimeSpan.FromMinutes(5));
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> result = builder.WithMetadataMaxAge(TimeSpan.FromMinutes(5));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
@@ -74,9 +74,9 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task WithGssapi_Null_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithGssapi(null!);
+        Func<ProducerBuilder<string, string>> act = () => builder.WithGssapi(null!);
 
         await Assert.That(act).Throws<ArgumentNullException>();
     }
@@ -88,9 +88,9 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task WithOAuthBearer_NullConfig_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithOAuthBearer((OAuthBearerConfig)null!);
+        Func<ProducerBuilder<string, string>> act = () => builder.WithOAuthBearer((OAuthBearerConfig)null!);
 
         await Assert.That(act).Throws<ArgumentNullException>();
     }
@@ -98,9 +98,9 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task WithOAuthBearer_NullTokenProvider_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithOAuthBearer((Func<CancellationToken, ValueTask<OAuthBearerToken>>)null!);
+        Func<ProducerBuilder<string, string>> act = () => builder.WithOAuthBearer((Func<CancellationToken, ValueTask<OAuthBearerToken>>)null!);
 
         await Assert.That(act).Throws<ArgumentNullException>();
     }
@@ -112,9 +112,9 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task AddInterceptor_Null_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.AddInterceptor(null!);
+        Func<ProducerBuilder<string, string>> act = () => builder.AddInterceptor(null!);
 
         await Assert.That(act).Throws<ArgumentNullException>();
     }
@@ -126,16 +126,16 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task Build_ThenWithBootstrapServers_DoesNotMutatePreviousOptions()
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("broker1:9092,broker2:9092");
 
-        await using var first = builder.Build();
+        await using IKafkaProducer<string, string> first = builder.Build();
 
         // Mutate the builder after building
         builder.WithBootstrapServers("broker3:9092");
 
         // The first producer's options should be unchanged
-        var options = GetProducerOptions(first);
+        ProducerOptions options = GetProducerOptions(first);
         await Assert.That(options.BootstrapServers.Count).IsEqualTo(2);
         await Assert.That(options.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(options.BootstrapServers[1]).IsEqualTo("broker2:9092");
@@ -144,23 +144,23 @@ public sealed class ProducerBuilderEdgeCaseTests
     [Test]
     public async Task WithBootstrapServers_ParamsOverload_ArrayMutationAfterBuild_DoesNotAffectClient()
     {
-        var servers = new[] { "broker1:9092", "broker2:9092" };
-        var builder = Kafka.CreateProducer<string, string>()
+        string[] servers = new[] { "broker1:9092", "broker2:9092" };
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(servers);
 
-        await using var producer = builder.Build();
+        await using IKafkaProducer<string, string> producer = builder.Build();
 
         // Mutate the original array after Build()
         servers[0] = "evil:1234";
 
-        var options = GetProducerOptions(producer);
+        ProducerOptions options = GetProducerOptions(producer);
         await Assert.That(options.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(options.BootstrapServers[1]).IsEqualTo("broker2:9092");
     }
 
     private static ProducerOptions GetProducerOptions<TKey, TValue>(IKafkaProducer<TKey, TValue> producer)
     {
-        var field = producer.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+        System.Reflection.FieldInfo field = producer.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?? throw new InvalidOperationException("Could not find _options field");
         return (ProducerOptions)field.GetValue(producer)!;
     }
@@ -175,9 +175,9 @@ public sealed class ConsumerBuilderEdgeCaseTests
     [Test]
     public async Task WithMetadataMaxAge_Zero_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var act = () => builder.WithMetadataMaxAge(TimeSpan.Zero);
+        Func<ConsumerBuilder<string, string>> act = () => builder.WithMetadataMaxAge(TimeSpan.Zero);
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -185,9 +185,9 @@ public sealed class ConsumerBuilderEdgeCaseTests
     [Test]
     public async Task WithMetadataMaxAge_Negative_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var act = () => builder.WithMetadataMaxAge(TimeSpan.FromMinutes(-1));
+        Func<ConsumerBuilder<string, string>> act = () => builder.WithMetadataMaxAge(TimeSpan.FromMinutes(-1));
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -199,9 +199,9 @@ public sealed class ConsumerBuilderEdgeCaseTests
     [Test]
     public async Task WithGssapi_Null_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var act = () => builder.WithGssapi(null!);
+        Func<ConsumerBuilder<string, string>> act = () => builder.WithGssapi(null!);
 
         await Assert.That(act).Throws<ArgumentNullException>();
     }
@@ -213,9 +213,9 @@ public sealed class ConsumerBuilderEdgeCaseTests
     [Test]
     public async Task WithOAuthBearer_NullConfig_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var act = () => builder.WithOAuthBearer((OAuthBearerConfig)null!);
+        Func<ConsumerBuilder<string, string>> act = () => builder.WithOAuthBearer((OAuthBearerConfig)null!);
 
         await Assert.That(act).Throws<ArgumentNullException>();
     }
@@ -223,9 +223,9 @@ public sealed class ConsumerBuilderEdgeCaseTests
     [Test]
     public async Task WithOAuthBearer_NullTokenProvider_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var act = () => builder.WithOAuthBearer((Func<CancellationToken, ValueTask<OAuthBearerToken>>)null!);
+        Func<ConsumerBuilder<string, string>> act = () => builder.WithOAuthBearer((Func<CancellationToken, ValueTask<OAuthBearerToken>>)null!);
 
         await Assert.That(act).Throws<ArgumentNullException>();
     }
@@ -237,9 +237,9 @@ public sealed class ConsumerBuilderEdgeCaseTests
     [Test]
     public async Task WithGroupRemoteAssignor_Null_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var act = () => builder.WithGroupRemoteAssignor(null!);
+        Func<ConsumerBuilder<string, string>> act = () => builder.WithGroupRemoteAssignor(null!);
 
         await Assert.That(act).Throws<ArgumentNullException>();
     }
@@ -251,9 +251,9 @@ public sealed class ConsumerBuilderEdgeCaseTests
     [Test]
     public async Task AddInterceptor_Null_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var act = () => builder.AddInterceptor(null!);
+        Func<ConsumerBuilder<string, string>> act = () => builder.AddInterceptor(null!);
 
         await Assert.That(act).Throws<ArgumentNullException>();
     }
@@ -265,16 +265,16 @@ public sealed class ConsumerBuilderEdgeCaseTests
     [Test]
     public async Task Build_ThenWithBootstrapServers_DoesNotMutatePreviousOptions()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("broker1:9092,broker2:9092");
 
-        await using var first = builder.Build();
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> first = builder.Build();
 
         // Mutate the builder after building
         builder.WithBootstrapServers("broker3:9092");
 
         // The first consumer's options should be unchanged
-        var options = GetConsumerOptions(first);
+        Dekaf.Consumer.ConsumerOptions options = GetConsumerOptions(first);
         await Assert.That(options.BootstrapServers.Count).IsEqualTo(2);
         await Assert.That(options.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(options.BootstrapServers[1]).IsEqualTo("broker2:9092");
@@ -283,23 +283,23 @@ public sealed class ConsumerBuilderEdgeCaseTests
     [Test]
     public async Task WithBootstrapServers_ParamsOverload_ArrayMutationAfterBuild_DoesNotAffectClient()
     {
-        var servers = new[] { "broker1:9092", "broker2:9092" };
-        var builder = Kafka.CreateConsumer<string, string>()
+        string[] servers = new[] { "broker1:9092", "broker2:9092" };
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(servers);
 
-        await using var consumer = builder.Build();
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = builder.Build();
 
         // Mutate the original array after Build()
         servers[0] = "evil:1234";
 
-        var options = GetConsumerOptions(consumer);
+        Dekaf.Consumer.ConsumerOptions options = GetConsumerOptions(consumer);
         await Assert.That(options.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(options.BootstrapServers[1]).IsEqualTo("broker2:9092");
     }
 
     private static Dekaf.Consumer.ConsumerOptions GetConsumerOptions<TKey, TValue>(Dekaf.Consumer.IKafkaConsumer<TKey, TValue> consumer)
     {
-        var field = consumer.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+        System.Reflection.FieldInfo field = consumer.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?? throw new InvalidOperationException("Could not find _options field");
         return (Dekaf.Consumer.ConsumerOptions)field.GetValue(consumer)!;
     }

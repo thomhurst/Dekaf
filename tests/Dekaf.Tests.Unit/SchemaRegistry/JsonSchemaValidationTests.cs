@@ -41,7 +41,7 @@ public sealed class JsonSchemaValidationTests
     [Arguments("""{"id":1,"profile":{"name":"Ada"},"tags":[],"nickname":"ace"}""")]
     public void Validator_AcceptsValidPayloads(string json)
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(Draft7Schema));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(Draft7Schema));
 
         validator.Validate(Encoding.UTF8.GetBytes(json), 41);
     }
@@ -56,9 +56,9 @@ public sealed class JsonSchemaValidationTests
         string expectedKeyword,
         string expectedPath)
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(Draft7Schema));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(Draft7Schema));
 
-        var exception = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException exception = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate(Encoding.UTF8.GetBytes(json), 41));
 
         await Assert.That(exception.SchemaId).IsEqualTo(41);
@@ -70,9 +70,9 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public async Task Validator_RejectsMalformedOrTrailingJsonWithoutPayloadDisclosure()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(Draft7Schema));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(Draft7Schema));
 
-        var exception = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException exception = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate("""{"id":1} trailing-secret"""u8, 52));
 
         await Assert.That(exception.Keyword).IsEqualTo("$parse");
@@ -82,9 +82,9 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public async Task Validator_AcceptsIntMinValueAsARealSchemaId()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema("""{"type":"string"}"""));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema("""{"type":"string"}"""));
 
-        var exception = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException exception = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate("1"u8, int.MinValue));
 
         await Assert.That(exception.SchemaId).IsEqualTo(int.MinValue);
@@ -103,7 +103,7 @@ public sealed class JsonSchemaValidationTests
               "required": ["id"]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.Validate("""{"id":1}"""u8, 9);
         Assert.Throws<JsonSchemaValidationException>(() => validator.Validate("""{"id":0}"""u8, 9));
@@ -112,9 +112,9 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public async Task ValidationException_IsAKafkaException()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema("""{"type":"string"}"""));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema("""{"type":"string"}"""));
 
-        var exception = Assert.Throws<JsonSchemaValidationException>(() => validator.Validate("1"u8, 9));
+        JsonSchemaValidationException exception = Assert.Throws<JsonSchemaValidationException>(() => validator.Validate("1"u8, 9));
 
         await Assert.That(exception).IsAssignableTo<KafkaException>();
     }
@@ -122,8 +122,8 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void Validator_PreservesExactNumericAssertions()
     {
-        var minimum = CreateFactory().GetOrCreate(CreateSchema("""{"minimum":9007199254740993}"""));
-        var multiple = CreateFactory().GetOrCreate(CreateSchema("""{"multipleOf":0.01}"""));
+        IJsonSchemaValidator minimum = CreateFactory().GetOrCreate(CreateSchema("""{"minimum":9007199254740993}"""));
+        IJsonSchemaValidator multiple = CreateFactory().GetOrCreate(CreateSchema("""{"multipleOf":0.01}"""));
 
         minimum.Validate("9007199254740993"u8, 31);
         Assert.Throws<JsonSchemaValidationException>(() => minimum.Validate("9007199254740992"u8, 31));
@@ -134,7 +134,7 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void Validator_ClassifiesIntegersOutsideDecimalRangeExactly()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema("""{"type":"integer"}"""));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema("""{"type":"integer"}"""));
 
         validator.Validate("1e100"u8, 38);
         Assert.Throws<JsonSchemaValidationException>(() => validator.Validate("1e-100"u8, 38));
@@ -143,7 +143,7 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void Validator_CombinesNumericBoundsUsingTheTighterAssertion()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(
             """{"minimum":10,"exclusiveMinimum":5,"maximum":20,"exclusiveMaximum":25}"""));
 
         validator.Validate("10"u8, 33);
@@ -155,10 +155,10 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public async Task Validator_RejectsRequiredOnlyPropertyWhenAdditionalPropertiesAreDisabled()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(
             """{"type":"object","required":["ssn"],"additionalProperties":false}"""));
 
-        var exception = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException exception = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate("""{"ssn":"123-45-6789"}"""u8, 34));
 
         await Assert.That(exception.Keyword).IsEqualTo("additionalProperties");
@@ -167,9 +167,9 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void Validator_AppliesRefSiblingsAccordingToDialect()
     {
-        var draft7 = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator draft7 = CreateFactory().GetOrCreate(CreateSchema(
             """{"$schema":"http://json-schema.org/draft-07/schema#","definitions":{"s":{"type":"string"}},"$ref":"#/definitions/s","minLength":5}"""));
-        var draft202012 = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator draft202012 = CreateFactory().GetOrCreate(CreateSchema(
             """{"$schema":"https://json-schema.org/draft/2020-12/schema","$defs":{"s":{"type":"string"}},"$ref":"#/$defs/s","minLength":5}"""));
 
         draft7.Validate("\"a\""u8, 35);
@@ -181,12 +181,12 @@ public sealed class JsonSchemaValidationTests
     {
         const string siblingRule =
             "\"confluent:rules\":[{\"name\":\"sibling\",\"expr\":\"false\"}]";
-        var explicitDraft7 = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator explicitDraft7 = CreateFactory().GetOrCreate(CreateSchema(
             """{"$schema":"http://json-schema.org/draft-07/schema#","definitions":{"s":{}},"$ref":"#/definitions/s",""" +
             siblingRule + "}"));
-        var implicitDraft7 = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator implicitDraft7 = CreateFactory().GetOrCreate(CreateSchema(
             """{"definitions":{"s":{}},"$ref":"#/definitions/s",""" + siblingRule + "}"));
-        var draft202012 = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator draft202012 = CreateFactory().GetOrCreate(CreateSchema(
             """{"$schema":"https://json-schema.org/draft/2020-12/schema","$defs":{"s":{}},"$ref":"#/$defs/s",""" +
             siblingRule + "}"));
 
@@ -201,7 +201,7 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void Validator_ResolvesEmbeddedResourcesById()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(
             """
             {
               "$schema":"https://json-schema.org/draft/2020-12/schema",
@@ -221,12 +221,12 @@ public sealed class JsonSchemaValidationTests
     [Arguments("""{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":["name"],"properties":{"name":{"type":"string"},"children":{"type":"array","items":{"$dynamicRef":"#"}}}}""")]
     public async Task Validator_AppliesStaticDynamicAndRecursiveReferences(string schema)
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schema));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schema));
 
         validator.Validate("""{"name":"root","children":[{"name":"leaf","children":[]}]}"""u8, 38);
-        var wrongType = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException wrongType = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate("""{"name":"root","children":[{"name":5}]}"""u8, 38));
-        var missing = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException missing = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate("""{"name":"root","children":[{"name":"a","children":[{}]}]}"""u8, 38));
 
         await Assert.That(wrongType.Keyword).IsEqualTo("type");
@@ -244,7 +244,7 @@ public sealed class JsonSchemaValidationTests
     [Arguments("$ref", "#/$defs/tree")]
     public async Task Validator_ResolvesReferencesToResourcesWithRelativeDirectoryIds(string keyword, string reference)
     {
-        var schema = $$$"""
+        string schema = $$$"""
             {
               "$schema":"https://json-schema.org/draft/2020-12/schema",
               "$id":"https://example.test/root.json",
@@ -265,12 +265,12 @@ public sealed class JsonSchemaValidationTests
               "{{{keyword}}}":"{{{reference}}}"
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schema));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schema));
 
         validator.Validate("""{"name":"root","child":{"name":"leaf"},"label":"text"}"""u8, 45);
-        var missing = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException missing = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate("""{"name":"root","child":{}}"""u8, 45));
-        var wrongType = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException wrongType = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate("""{"name":"root","label":5}"""u8, 45));
 
         await Assert.That(missing.Keyword).IsEqualTo("required");
@@ -285,7 +285,7 @@ public sealed class JsonSchemaValidationTests
     public void Validator_ResolvesReferencesWithinRootWithRelativeDirectoryId(
         string draft, string anchor, string keyword, string reference)
     {
-        var schema = $$$"""
+        string schema = $$$"""
             {
               "$schema":"https://json-schema.org/draft/{{{draft}}}/schema",
               "$id":"sub/",
@@ -295,7 +295,7 @@ public sealed class JsonSchemaValidationTests
               "properties":{"child":{"{{{keyword}}}":"{{{reference}}}"}}
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schema));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schema));
 
         validator.Validate("""{"name":"root","child":{"name":"leaf"}}"""u8, 46);
         Assert.Throws<JsonSchemaValidationException>(() => validator.Validate("""{"name":"root","child":{}}"""u8, 46));
@@ -304,7 +304,7 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void Validator_AppliesDynamicReferenceAlongsideRef()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(
             """
             {
               "$schema":"https://json-schema.org/draft/2020-12/schema",
@@ -336,7 +336,7 @@ public sealed class JsonSchemaValidationTests
     [Arguments("""{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"number","$recursiveRef":{}}""")]
     public void Validator_IgnoresReferenceKeywordsFromOtherDialects(string schema)
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schema));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schema));
 
         validator.Validate("1"u8, 40);
         Assert.Throws<JsonSchemaValidationException>(() => validator.Validate("\"text\""u8, 40));
@@ -349,7 +349,7 @@ public sealed class JsonSchemaValidationTests
     [Arguments("""{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"string","$dynamicAnchor":{}}""")]
     public void Validator_IgnoresAnchorKeywordsFromOtherDialects(string schema)
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schema));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schema));
 
         validator.Validate("\"text\""u8, 41);
         Assert.Throws<JsonSchemaValidationException>(() => validator.Validate("1"u8, 41));
@@ -360,10 +360,10 @@ public sealed class JsonSchemaValidationTests
     [Arguments("2020-12")]
     public void Validator_ResolvesPlainAnchorsInModernDialects(string draft)
     {
-        var schema = $$$"""
+        string schema = $$$"""
             {"$schema":"https://json-schema.org/draft/{{{draft}}}/schema","$defs":{"text":{"$anchor":"text","type":"string"}},"$ref":"#text"}
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schema));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schema));
 
         validator.Validate("\"text\""u8, 42);
         Assert.Throws<JsonSchemaValidationException>(() => validator.Validate("1"u8, 42));
@@ -374,7 +374,7 @@ public sealed class JsonSchemaValidationTests
     [Arguments("""{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://example.test/root.json","$defs":{"tree":{"$schema":"https://json-schema.org/draft/2019-09/schema","$id":"tree.json","$recursiveAnchor":true,"type":"object","required":["name"],"properties":{"child":{"$recursiveRef":"#"}}},"unused":{"$id":"unused.json","$recursiveAnchor":true}},"$ref":"tree.json"}""")]
     public void Validator_UsesEachResourceDialectForReferencesAndAnchors(string schema)
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schema));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schema));
 
         validator.Validate("""{"name":"root","child":{"name":"leaf"}}"""u8, 43);
         Assert.Throws<JsonSchemaValidationException>(() => validator.Validate("""{"name":"root","child":{}}"""u8, 43));
@@ -383,7 +383,7 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void Validator_PreservesDraft201909TupleItems()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(
             """{"$schema":"https://json-schema.org/draft/2019-09/schema","items":[{"type":"string"},{"type":"integer"}]}"""));
 
         validator.Validate("""["text",1]"""u8, 44);
@@ -402,7 +402,7 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void Draft201909_ArrayFormItems_ValidatesAsTuple()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(
             """{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"array","items":[{"type":"string"},{"type":"integer"}]}"""));
 
         validator.Validate("""["a",1]"""u8, 38);
@@ -412,7 +412,7 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void Draft201909_PrefixItems_IsIgnored()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(
             """{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"array","prefixItems":[{"type":"string"}]}"""));
 
         validator.Validate("[1]"u8, 39);
@@ -421,7 +421,7 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void Draft201909_PrefixItemsWithArrayFormItems_ValidatesItemsTuple()
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(
             """{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"array","items":[{"type":"string"}],"prefixItems":[{"type":"integer"}]}"""));
 
         validator.Validate("""["a"]"""u8, 40);
@@ -450,7 +450,7 @@ public sealed class JsonSchemaValidationTests
             }
             """;
         await registry.RegisterSchemaAsync("address-value", CreateSchema(addressSchema));
-        var root = CreateSchema(
+        Schema root = CreateSchema(
             """
             {
               "type": "object",
@@ -464,7 +464,7 @@ public sealed class JsonSchemaValidationTests
                 Subject = "address-value",
                 Version = 1
             }]);
-        var validator = new StreamingJsonSchemaValidatorFactory(registry).GetOrCreate(root);
+        IJsonSchemaValidator validator = new StreamingJsonSchemaValidatorFactory(registry).GetOrCreate(root);
 
         validator.Validate("""{"address":{"postcode":"AB1"}}"""u8, 12);
         Assert.Throws<JsonSchemaValidationException>(
@@ -478,7 +478,7 @@ public sealed class JsonSchemaValidationTests
         await registry.RegisterSchemaAsync(
             "address-value",
             CreateSchema("""{"type":"object","required":["postcode"]}"""));
-        var root = CreateSchema(
+        Schema root = CreateSchema(
             """
             {
               "$id": "https://example.test/schemas/root.json",
@@ -493,7 +493,7 @@ public sealed class JsonSchemaValidationTests
                 Subject = "address-value",
                 Version = 1
             }]);
-        var validator = new StreamingJsonSchemaValidatorFactory(registry).GetOrCreate(root);
+        IJsonSchemaValidator validator = new StreamingJsonSchemaValidatorFactory(registry).GetOrCreate(root);
 
         validator.Validate("""{"address":{"postcode":"AB1"}}"""u8, 13);
         Assert.Throws<JsonSchemaValidationException>(
@@ -503,7 +503,7 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void Factory_ReferenceResolutionTimeoutIsFailClosed()
     {
-        var registry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         registry.GetSchemaBySubjectAsync(
                 Arg.Any<string>(),
                 Arg.Any<string>(),
@@ -515,7 +515,7 @@ public sealed class JsonSchemaValidationTests
             {
                 ReferenceResolutionTimeout = TimeSpan.FromMilliseconds(10)
             });
-        var schema = CreateSchema(
+        Schema schema = CreateSchema(
             """{"$ref":"https://example.test/reference.json"}""",
             [new SchemaReference
             {
@@ -635,7 +635,7 @@ public sealed class JsonSchemaValidationTests
             ValidationRulesExecution = ValidationRulesExecution.BeforeDomainRules
         };
         var typeInfo = (System.Text.Json.Serialization.Metadata.JsonTypeInfo<NamePayload>)System.Text.Json.JsonSerializerOptions.Default.GetTypeInfo(typeof(NamePayload));
-        await using var serializer = useTypeInfo
+        await using JsonSchemaRegistrySerializer<NamePayload> serializer = useTypeInfo
             ? new JsonSchemaRegistrySerializer<NamePayload>(
                 registry,
                 strategy,
@@ -654,7 +654,7 @@ public sealed class JsonSchemaValidationTests
         if (usePreparedSerialization)
         {
             var admissionSerializer = (IAsyncSerializerPreparationAdmission<NamePayload>)serializer;
-            var admission = await admissionSerializer.PrepareForSerializationAsync(
+            SerializerPreparationAdmission admission = await admissionSerializer.PrepareForSerializationAsync(
                 invalidValue,
                 Context);
 
@@ -691,7 +691,7 @@ public sealed class JsonSchemaValidationTests
         };
         var config = new JsonSchemaSerializerConfig();
         var typeInfo = (System.Text.Json.Serialization.Metadata.JsonTypeInfo<NamePayload>)System.Text.Json.JsonSerializerOptions.Default.GetTypeInfo(typeof(NamePayload));
-        await using var serializer = useTypeInfo
+        await using JsonSchemaRegistrySerializer<NamePayload> serializer = useTypeInfo
             ? new JsonSchemaRegistrySerializer<NamePayload>(
                 registry,
                 schemaText,
@@ -714,8 +714,8 @@ public sealed class JsonSchemaValidationTests
     public async Task Serializer_AutoRegistrationWithValidation_UsesIdOnlyLookup()
     {
         const string schemaText = """{ "type": "object", "required": ["id"] }""";
-        var schema = CreateSchema(schemaText);
-        using var registry = Substitute.For<ISchemaRegistryClient>();
+        Schema schema = CreateSchema(schemaText);
+        using ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         registry.GetOrRegisterSchemaAsync(
                 "validation-value",
                 Arg.Any<Schema>(),
@@ -747,8 +747,8 @@ public sealed class JsonSchemaValidationTests
     public async Task Serializer_AutoRegistrationWithRulesOnlyValidation_UsesIdOnlyLookup()
     {
         const string schemaText = """{ "type": "object", "required": ["id"] }""";
-        var schema = CreateSchema(schemaText);
-        using var registry = Substitute.For<ISchemaRegistryClient>();
+        Schema schema = CreateSchema(schemaText);
+        using ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         registry.GetOrRegisterSchemaAsync(
                 "validation-value",
                 Arg.Any<Schema>(),
@@ -781,7 +781,7 @@ public sealed class JsonSchemaValidationTests
     public async Task Serializer_AutoRegistrationWithCustomRules_UsesLocalSchema()
     {
         const string schemaText = """{ "type": "object", "required": ["id"] }""";
-        using var registry = Substitute.For<ISchemaRegistryClient>();
+        using ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         registry.GetOrRegisterSchemaAsync(
                 "validation-value",
                 Arg.Any<Schema>(),
@@ -937,7 +937,7 @@ public sealed class JsonSchemaValidationTests
             Component = SerializationComponent.Value
         };
 
-        var resolved = await serializer.PrepareAsync(
+        ResolvedSchemaContext resolved = await serializer.PrepareAsync(
             context.Topic,
             new ReferencedPayload(new AddressPayload("AB1")));
         var buffer = new ArrayBufferWriter<byte>();
@@ -989,7 +989,7 @@ public sealed class JsonSchemaValidationTests
         };
         var buffer = new ArrayBufferWriter<byte>();
 
-        var resolved = await serializer.PrepareAsync(
+        ResolvedSchemaContext resolved = await serializer.PrepareAsync(
             context.Topic,
             new ReferencedPayload(new AddressPayload("AB1")));
         serializer.Serialize(new ReferencedPayload(new AddressPayload("AB1")), ref buffer, context);
@@ -1004,10 +1004,10 @@ public sealed class JsonSchemaValidationTests
     public async Task Deserializer_UsesValidatorForMessageSchemaId()
     {
         using var registry = new MockSchemaRegistryClient();
-        var integerId = await registry.RegisterSchemaAsync(
+        int integerId = await registry.RegisterSchemaAsync(
             "value-v1",
             CreateSchema("""{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}"""));
-        var stringId = await registry.RegisterSchemaAsync(
+        int stringId = await registry.RegisterSchemaAsync(
             "value-v2",
             CreateSchema("""{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}"""));
         await using var deserializer = new JsonSchemaRegistryDeserializer<ValidationPayload>(
@@ -1019,7 +1019,7 @@ public sealed class JsonSchemaValidationTests
                 Mode = JsonSchemaValidationMode.Deserialize
             });
 
-        var result = deserializer.Deserialize(CreateWirePayload(integerId, """{"id":7}"""), Context);
+        ValidationPayload result = deserializer.Deserialize(CreateWirePayload(integerId, """{"id":7}"""), Context);
         await Assert.That(result.Id).IsEqualTo(7);
 
         Assert.Throws<JsonSchemaValidationException>(
@@ -1029,11 +1029,11 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public async Task Factory_CachesValidatorBySchemaIdentity()
     {
-        var schema = CreateSchema(Draft7Schema);
-        var factory = CreateFactory();
+        Schema schema = CreateSchema(Draft7Schema);
+        StreamingJsonSchemaValidatorFactory factory = CreateFactory();
 
-        var first = factory.GetOrCreate(schema);
-        var second = factory.GetOrCreate(schema);
+        IJsonSchemaValidator first = factory.GetOrCreate(schema);
+        IJsonSchemaValidator second = factory.GetOrCreate(schema);
 
         await Assert.That(second).IsSameReferenceAs(first);
     }
@@ -1083,9 +1083,9 @@ public sealed class JsonSchemaValidationTests
               }
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"name":"","items":[1,-1],"labels":{"region":""}}"""u8.ToArray(),
             17,
             failFast: false));
@@ -1108,9 +1108,9 @@ public sealed class JsonSchemaValidationTests
               }
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"a.b":""}"""u8.ToArray(),
             17,
             failFast: false));
@@ -1130,9 +1130,9 @@ public sealed class JsonSchemaValidationTests
               }
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"a\"b\\c\n":""}"""u8.ToArray(),
             17,
             failFast: false));
@@ -1151,9 +1151,9 @@ public sealed class JsonSchemaValidationTests
               }
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"a\b\f\n\r\t\u0001\"\\":""}"""u8.ToArray(),
             17,
             failFast: false));
@@ -1179,9 +1179,9 @@ public sealed class JsonSchemaValidationTests
               }
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"id":"bad"}"""u8.ToArray(),
             18,
             failFast: true));
@@ -1224,7 +1224,7 @@ public sealed class JsonSchemaValidationTests
               }
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules("""{"code":null,"choice":{"b":"ok"}}"""u8.ToArray(), 19, failFast: false);
     }
@@ -1240,9 +1240,9 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<JsonSchemaValidationException>(() => validator.ValidateRules(
+        JsonSchemaValidationException exception = Assert.Throws<JsonSchemaValidationException>(() => validator.ValidateRules(
             """{"value":1}"""u8.ToArray(),
             19,
             failFast: false));
@@ -1259,7 +1259,7 @@ public sealed class JsonSchemaValidationTests
               "confluent:rules": [{ "name": "valid", "expr": "true" }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         Assert.Throws<JsonSchemaValidationException>(() => validator.ValidateRules(
             """{"value":1}{"value":2}"""u8.ToArray(),
@@ -1281,9 +1281,9 @@ public sealed class JsonSchemaValidationTests
               "confluent:rules": [{ "name": "valid", "expr": "true" }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<JsonSchemaValidationException>(() => validator.ValidateRules(
+        JsonSchemaValidationException exception = Assert.Throws<JsonSchemaValidationException>(() => validator.ValidateRules(
             Encoding.UTF8.GetBytes(payload),
             19,
             failFast: false));
@@ -1308,7 +1308,7 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules("""{"x":1,"x":2}"""u8.ToArray(), 19, failFast: false);
     }
@@ -1340,9 +1340,9 @@ public sealed class JsonSchemaValidationTests
               }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"child":{"child":-1}}"""u8.ToArray(),
             19,
             failFast));
@@ -1356,10 +1356,10 @@ public sealed class JsonSchemaValidationTests
     [Arguments("oneOf")]
     public async Task InlineRules_CompositionsRejectNullWhenNoBranchMatches(string keyword)
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(
             $$"""{ "{{keyword}}": [{ "type": "string" }] }"""));
 
-        var exception = Assert.Throws<JsonSchemaValidationException>(() => validator.ValidateRules(
+        JsonSchemaValidationException exception = Assert.Throws<JsonSchemaValidationException>(() => validator.ValidateRules(
             "null"u8.ToArray(),
             19,
             failFast: false));
@@ -1373,7 +1373,7 @@ public sealed class JsonSchemaValidationTests
     [Arguments("oneOf")]
     public async Task InlineRules_EmptyCompositionBesideReferenceRejectsEveryInstance(string keyword)
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema($$"""
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema($$"""
             {
               "$schema": "https://json-schema.org/draft/2020-12/schema",
               "$defs": { "base": { "type": "object" } },
@@ -1382,7 +1382,7 @@ public sealed class JsonSchemaValidationTests
             }
             """));
 
-        var exception = Assert.Throws<JsonSchemaValidationException>(() => validator.ValidateRules(
+        JsonSchemaValidationException exception = Assert.Throws<JsonSchemaValidationException>(() => validator.ValidateRules(
             "{}"u8.ToArray(),
             19,
             failFast: false));
@@ -1399,7 +1399,7 @@ public sealed class JsonSchemaValidationTests
               "confluent:rules": [{ "name": "sum", "expr": "this+2 == 5" }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules("3"u8.ToArray(), 21, failFast: false);
     }
@@ -1413,7 +1413,7 @@ public sealed class JsonSchemaValidationTests
               "confluent:rules": [{ "name": "cel-numbers", "expr": "this == 5. && this < 5.e5 && this == 05" }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules("5"u8.ToArray(), 21, failFast: false);
     }
@@ -1432,7 +1432,7 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"large":9007199254740993,"symbol":"😀"}"""u8.ToArray(),
@@ -1456,7 +1456,7 @@ public sealed class JsonSchemaValidationTests
               }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"precise":0.1234567890123456789012345678901,"next":0.1234567890123456789012345678902,"huge":1e1000,"negative":-1e1000,"overflowA":1e9223372036854775808,"overflowB":1e9223372036854775809,"underflowA":1e-9223372036854775808,"underflowB":1e-9223372036854775809}"""u8.ToArray(),
@@ -1479,7 +1479,7 @@ public sealed class JsonSchemaValidationTests
               }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"huge":1e1000,"precise":0.1234567890123456789012345678901}"""u8.ToArray(),
@@ -1502,7 +1502,7 @@ public sealed class JsonSchemaValidationTests
               }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             "-79228162514264337593543950335"u8.ToArray(),
@@ -1522,10 +1522,10 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules("""{"a":1,"b":2,"c":3}"""u8.ToArray(), 24, failFast: false);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"a":0,"b":2,"c":0}"""u8.ToArray(),
             24,
             failFast: false));
@@ -1546,13 +1546,13 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"details":{"a":1,"b":2,"c":3}}"""u8.ToArray(),
             25,
             failFast: false);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"details":{"a":0,"b":2,"c":0}}"""u8.ToArray(),
             25,
             failFast: false));
@@ -1579,10 +1579,10 @@ public sealed class JsonSchemaValidationTests
               }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules("""{"a":1,"b":2,"c":3}"""u8.ToArray(), 25, failFast: false);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"a":0,"b":2,"c":0}"""u8.ToArray(),
             25,
             failFast: false));
@@ -1611,13 +1611,13 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"a":1,"b":3,"child":{"x":2}}"""u8.ToArray(),
             25,
             failFast: false);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"a":1,"b":0,"child":{"x":2}}"""u8.ToArray(),
             25,
             failFast: false));
@@ -1636,7 +1636,7 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules("""{"a":1,"b":2}"""u8.ToArray(), 25, failFast: false);
 
@@ -1656,7 +1656,7 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"a":{"b":0},"a":{"b":1}}"""u8.ToArray(),
@@ -1684,7 +1684,7 @@ public sealed class JsonSchemaValidationTests
               }
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"name":"bad","name":"ok"}"""u8.ToArray(),
@@ -1729,7 +1729,7 @@ public sealed class JsonSchemaValidationTests
               }
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules("""{"value":0,"value":"ok"}"""u8.ToArray(), 25, failFast: false);
         validator.ValidateRules("""{"value":0,"value":"ok"}"""u8.ToArray(), 25, failFast: true);
@@ -1746,7 +1746,7 @@ public sealed class JsonSchemaValidationTests
     [Arguments("oneOf")]
     public void InlineRules_AggregateCompositionUsesFinalDuplicatePropertyValue(string keyword)
     {
-        var schemaText = $$"""
+        string schemaText = $$"""
             {
               "{{keyword}}": [
                 {
@@ -1768,7 +1768,7 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"value":1,"value":"ok"}"""u8.ToArray(),
@@ -1785,10 +1785,10 @@ public sealed class JsonSchemaValidationTests
         bool declaredProperties,
         bool failFast)
     {
-        var (schemaText, payload) = CreateManyDuplicateRuleCase(
+        (string schemaText, byte[] payload) = CreateManyDuplicateRuleCase(
             propertyCount: 16,
             declaredProperties);
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(payload, 25, failFast);
     }
@@ -1796,8 +1796,8 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void InlineRules_AggregateProbeGrowthPreservesCompositionCacheOwnership()
     {
-        var (schemaText, payload) = CreateAggregateCompositionGrowthCase(branchCount: 40);
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        (string schemaText, byte[] payload) = CreateAggregateCompositionGrowthCase(branchCount: 40);
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(payload, 25, failFast: false);
     }
@@ -1813,7 +1813,7 @@ public sealed class JsonSchemaValidationTests
               }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules("""{"a":1,"a":2}"""u8.ToArray(), 25, failFast: false);
         validator.ValidateRules("""{"a":1,"\u0061":2}"""u8.ToArray(), 25, failFast: false);
@@ -1826,8 +1826,8 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void InlineRules_ResolveMemberPathsAtSupportedDepth()
     {
-        var (schema, payload) = CreateDeepMemberRule(depth: 80);
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schema));
+        (string schema, byte[] payload) = CreateDeepMemberRule(depth: 80);
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schema));
 
         validator.ValidateRules(payload, 25, failFast: false);
     }
@@ -1835,9 +1835,9 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public void InlineRules_RejectMalformedDeclarations()
     {
-        var invalidCollection = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator invalidCollection = CreateFactory().GetOrCreate(CreateSchema(
             """{ "confluent:rules": {} }"""));
-        var invalidEntry = CreateFactory().GetOrCreate(CreateSchema(
+        IJsonSchemaValidator invalidEntry = CreateFactory().GetOrCreate(CreateSchema(
             """{ "confluent:rules": [true] }"""));
 
         invalidCollection.Validate("{}"u8, 25);
@@ -1891,7 +1891,7 @@ public sealed class JsonSchemaValidationTests
               }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"left":{"id":1e1000,"name":"a"},"right":{"name":"a","id":10e999},"values":[0.1234567890123456789012345678901,"\u0061"],"expected":[0.12345678901234567890123456789010,"a"]}"""u8.ToArray(),
@@ -1911,7 +1911,7 @@ public sealed class JsonSchemaValidationTests
               "confluent:rules": [{ "name": "equal", "expr": "this.left == this.right" }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"left":{"id":1,"id":2},"right":{"id":2}}"""u8.ToArray(),
@@ -1943,7 +1943,7 @@ public sealed class JsonSchemaValidationTests
               "confluent:rules": [{ "name": "equal", "expr": "this.left == this.right" }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(CreateDeepEqualityPayload(depth: 32, rightLeaf: 1), 24, failFast: false);
         Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
@@ -1965,10 +1965,10 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
-        var valid = Encoding.UTF8.GetBytes(
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        byte[] valid = Encoding.UTF8.GetBytes(
             "{\"text\":\"prefix" + new string('a', 512) + "suffix\"}");
-        var invalid = Encoding.UTF8.GetBytes(
+        byte[] invalid = Encoding.UTF8.GetBytes(
             "{\"text\":\"prefix" + new string('a', 512) + "wrong\"}");
 
         validator.ValidateRules(valid, 24, failFast: false);
@@ -1990,12 +1990,12 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
-        var equal = """{"left":{"id":1},"right":{"id":1},"other":{"id":2}}"""u8.ToArray();
-        var unequal = """{"left":{"id":1},"right":{"id":2},"other":{"id":2}}"""u8.ToArray();
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        byte[] equal = """{"left":{"id":1},"right":{"id":1},"other":{"id":2}}"""u8.ToArray();
+        byte[] unequal = """{"left":{"id":1},"right":{"id":2},"other":{"id":2}}"""u8.ToArray();
 
         validator.ValidateRules(equal, 24, failFast: false);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.ValidateRules(unequal, 24, failFast: false));
         validator.ValidateRules(equal, 24, failFast: false);
 
@@ -2023,7 +2023,7 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"left":{"id":1},"right":{"id":1},"child":{"left":{"id":1},"right":{"id":2}}}"""u8
@@ -2051,9 +2051,9 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"a":{"id":1},"b":{"id":1},"c":{"id":1},"d":{"id":2}}"""u8.ToArray(),
             24,
             failFast: false));
@@ -2074,9 +2074,9 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             "{}"u8.ToArray(),
             24,
             failFast: false));
@@ -2088,14 +2088,14 @@ public sealed class JsonSchemaValidationTests
     [Test]
     public async Task InlineRules_RejectEmptyMemberPathSegments()
     {
-        foreach (var expression in new[] { "this.", "this..value", "this.value." })
+        foreach (string expression in new[] { "this.", "this..value", "this.value." })
         {
-            var schemaText = $$"""
+            string schemaText = $$"""
                 { "confluent:rules": [{ "name": "invalid", "expr": "{{expression}} == 1" }] }
                 """;
-            var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+            IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-            var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+            ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
                 "{}"u8.ToArray(),
                 24,
                 failFast: false));
@@ -2172,7 +2172,7 @@ public sealed class JsonSchemaValidationTests
               "confluent:rules": [{ "name": "two", "expr": "size(this) == 2" }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules("[{},[]]"u8.ToArray(), 25, failFast: false);
     }
@@ -2191,7 +2191,7 @@ public sealed class JsonSchemaValidationTests
               }]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.ValidateRules(
             """{"a":"1","b":"2","c":"3","d":"4","e":"5","f":"6","g":"7","h":"8","i":"9"}"""u8.ToArray(),
@@ -2215,12 +2215,12 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
         validator.Validate("""{"current":true,"a":true}"""u8, 22);
-        var anyOf = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException anyOf = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate("""{"a":true}"""u8, 22));
-        var oneOf = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException oneOf = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate("""{"current":true,"a":true,"b":true}"""u8, 22));
 
         await Assert.That(anyOf.Keyword).IsEqualTo("anyOf");
@@ -2234,9 +2234,9 @@ public sealed class JsonSchemaValidationTests
     [Arguments("oneOf")]
     public async Task Validator_EmptyCompositionRejectsEveryInstance(string keyword)
     {
-        var validator = CreateFactory().GetOrCreate(CreateSchema($$"""{"{{keyword}}":[]}"""));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema($$"""{"{{keyword}}":[]}"""));
 
-        var exception = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException exception = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate("{}"u8, 22));
 
         await Assert.That(exception.Keyword).IsEqualTo(keyword);
@@ -2254,9 +2254,9 @@ public sealed class JsonSchemaValidationTests
               ]
             }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<JsonSchemaValidationException>(
+        JsonSchemaValidationException exception = Assert.Throws<JsonSchemaValidationException>(
             () => validator.Validate("""{"nested":{}}"""u8, 22));
 
         await Assert.That(exception.Keyword).IsEqualTo("anyOf");
@@ -2358,7 +2358,7 @@ public sealed class JsonSchemaValidationTests
             });
         var buffer = new ArrayBufferWriter<byte>();
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(
             () => serializer.Serialize(new NamePayload("bad"), ref buffer, Context));
 
         await Assert.That(exception.Violations.Count).IsEqualTo(1);
@@ -2385,7 +2385,7 @@ public sealed class JsonSchemaValidationTests
                 ValidationRulesExecution = ValidationRulesExecution.BeforeDomainRules
             });
         var admissionSerializer = (IAsyncSerializerPreparationAdmission<NamePayload>)serializer;
-        var admission = await admissionSerializer.PrepareForSerializationAsync(
+        SerializerPreparationAdmission admission = await admissionSerializer.PrepareForSerializationAsync(
             new NamePayload("bad"),
             Context);
         var buffer = new ArrayBufferWriter<byte>();
@@ -2408,7 +2408,7 @@ public sealed class JsonSchemaValidationTests
             }
             """;
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             "validation-value",
             new Schema
             {
@@ -2437,7 +2437,7 @@ public sealed class JsonSchemaValidationTests
             },
             ruleExecutor: executor);
 
-        var result = deserializer.Deserialize(
+        NamePayload result = deserializer.Deserialize(
             CreateWirePayload(schemaId, """{"name":"encoded"}"""),
             Context);
 
@@ -2472,7 +2472,7 @@ public sealed class JsonSchemaValidationTests
             }
             """;
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             "validation-value",
             CreateSchema(schemaText));
         await using var deserializer = new JsonSchemaRegistryDeserializer<NamePayload>(
@@ -2486,7 +2486,7 @@ public sealed class JsonSchemaValidationTests
             },
             config: new SchemaRegistryDeserializerConfig { UseLatestVersion = true });
 
-        var result = deserializer.Deserialize(
+        NamePayload result = deserializer.Deserialize(
             CreateWirePayload(schemaId, """{"name":"ok"}"""),
             Context);
 
@@ -2510,7 +2510,7 @@ public sealed class JsonSchemaValidationTests
             }
             """;
         using var registry = new MockSchemaRegistryClient();
-        var writerSchemaId = await registry.RegisterSchemaAsync(
+        int writerSchemaId = await registry.RegisterSchemaAsync(
             "validation-value",
             CreateSchema(writerSchemaText));
         _ = await registry.RegisterSchemaAsync(
@@ -2527,7 +2527,7 @@ public sealed class JsonSchemaValidationTests
             },
             config: new SchemaRegistryDeserializerConfig { UseLatestVersion = true });
 
-        var result = deserializer.Deserialize(
+        ValidationPayload result = deserializer.Deserialize(
             CreateWirePayload(writerSchemaId, """{"id":7}"""),
             Context);
 
@@ -2551,7 +2551,7 @@ public sealed class JsonSchemaValidationTests
             }
             """;
         using var registry = new MockSchemaRegistryClient();
-        var writerSchemaId = await registry.RegisterSchemaAsync(
+        int writerSchemaId = await registry.RegisterSchemaAsync(
             "validation-value",
             CreateSchema(writerSchemaText));
         _ = await registry.RegisterSchemaAsync(
@@ -2568,7 +2568,7 @@ public sealed class JsonSchemaValidationTests
             },
             config: new SchemaRegistryDeserializerConfig { UseLatestVersion = true });
 
-        var result = deserializer.Deserialize(
+        ValidationPayload result = deserializer.Deserialize(
             CreateWirePayload(writerSchemaId, """{"id":7}"""),
             Context);
 
@@ -2592,7 +2592,7 @@ public sealed class JsonSchemaValidationTests
             }
             """;
         using var registry = new MockSchemaRegistryClient();
-        var writerSchemaId = await registry.RegisterSchemaAsync(
+        int writerSchemaId = await registry.RegisterSchemaAsync(
             "validation-value",
             CreateSchema(writerSchemaText));
         _ = await registry.RegisterSchemaAsync(
@@ -2622,7 +2622,7 @@ public sealed class JsonSchemaValidationTests
             config: new SchemaRegistryDeserializerConfig { UseLatestVersion = true },
             ruleExecutor: executor);
 
-        var result = deserializer.Deserialize(
+        NamePayload result = deserializer.Deserialize(
             CreateWirePayload(writerSchemaId, """{"id":7}"""),
             Context);
 
@@ -2641,7 +2641,7 @@ public sealed class JsonSchemaValidationTests
             }
             """;
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             "validation-value",
             new Schema
             {
@@ -2670,7 +2670,7 @@ public sealed class JsonSchemaValidationTests
             config: new SchemaRegistryDeserializerConfig { UseLatestVersion = true },
             ruleExecutor: executor);
 
-        var result = deserializer.Deserialize(
+        NamePayload result = deserializer.Deserialize(
             CreateWirePayload(schemaId, "encoded"),
             Context);
 
@@ -2718,7 +2718,7 @@ public sealed class JsonSchemaValidationTests
                   }
                 }
                 """));
-        var root = CreateSchema(
+        Schema root = CreateSchema(
             """
             {
               "$id": "https://example.test/root.json",
@@ -2732,9 +2732,9 @@ public sealed class JsonSchemaValidationTests
                 Subject = "inline-address-value",
                 Version = 1
             }]);
-        var validator = new StreamingJsonSchemaValidatorFactory(registry).GetOrCreate(root);
+        IJsonSchemaValidator validator = new StreamingJsonSchemaValidatorFactory(registry).GetOrCreate(root);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             """{"address":{"postcode":""}}"""u8.ToArray(),
             20,
             failFast: false));
@@ -2770,9 +2770,9 @@ public sealed class JsonSchemaValidationTests
         const string schemaText = """
             { "confluent:rules": [{ "name": "unsupported", "expr": "this.all(x, x > 0)" }] }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             "[]"u8.ToArray(),
             24,
             failFast: false));
@@ -2789,9 +2789,9 @@ public sealed class JsonSchemaValidationTests
         const string schemaText = """
             { "confluent:rules": [{ "name": "invalid", "expr": "thisx.startsWith('x')" }] }
             """;
-        var validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
+        IJsonSchemaValidator validator = CreateFactory().GetOrCreate(CreateSchema(schemaText));
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() => validator.ValidateRules(
             "\"x\""u8.ToArray(),
             24,
             failFast: false));
@@ -2810,7 +2810,7 @@ public sealed class JsonSchemaValidationTests
             { "type": "object", "properties": { "latest": { "type": "string" } }, "required": ["latest"] }
             """;
         using var registry = new MockSchemaRegistryClient();
-        var writerSchemaId = await registry.RegisterSchemaAsync(
+        int writerSchemaId = await registry.RegisterSchemaAsync(
             "validation-value",
             CreateSchema(writerSchemaText));
         await registry.RegisterSchemaAsync(
@@ -2845,7 +2845,7 @@ public sealed class JsonSchemaValidationTests
             config: new SchemaRegistryDeserializerConfig { UseLatestVersion = true },
             ruleExecutor: new SchemaRegistryRuleExecutor([]));
 
-        var result = deserializer.Deserialize(
+        ValidationPayload result = deserializer.Deserialize(
             CreateWirePayload(writerSchemaId, """{"id":7}"""),
             Context);
 
@@ -2866,16 +2866,16 @@ public sealed class JsonSchemaValidationTests
             }
             """;
         using var registry = new MockSchemaRegistryClient();
-        var writerSchema = CreateSchema(writerSchemaText);
-        var writerSchemaId = await registry.RegisterSchemaAsync("validation-value", writerSchema);
-        var readerSchema = CreateSchema(readerSchemaText);
-        var readerSchemaId = await registry.RegisterSchemaAsync("validation-value", readerSchema);
+        Schema writerSchema = CreateSchema(writerSchemaText);
+        int writerSchemaId = await registry.RegisterSchemaAsync("validation-value", writerSchema);
+        Schema readerSchema = CreateSchema(readerSchemaText);
+        int readerSchemaId = await registry.RegisterSchemaAsync("validation-value", readerSchema);
         var runner = new SchemaRegistryMigrationRunner(
             registry,
             new ReplacingLegacyRuleExecutor("""{"latest":"ok"}"""u8.ToArray()),
             TimeSpan.FromSeconds(1));
 
-        var result = runner.TransformWithBeforeDomainValidation(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.TransformWithBeforeDomainValidation(
             """{"id":7}"""u8.ToArray(),
             writerSchemaId,
             "validation-value",
@@ -2908,8 +2908,8 @@ public sealed class JsonSchemaValidationTests
             }
             """;
         using var registry = new MockSchemaRegistryClient();
-        var writerSchema = CreateSchema(writerSchemaText);
-        var writerSchemaId = await registry.RegisterSchemaAsync("validation-value", writerSchema);
+        Schema writerSchema = CreateSchema(writerSchemaText);
+        int writerSchemaId = await registry.RegisterSchemaAsync("validation-value", writerSchema);
         var readerSchema = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -2977,8 +2977,8 @@ public sealed class JsonSchemaValidationTests
         const string writerSchemaText = """{ "required": ["id"] }""";
         const string readerSchemaText = """{ "required": ["latest"] }""";
         using var registry = new MockSchemaRegistryClient();
-        var writerSchema = CreateSchema(writerSchemaText);
-        var writerSchemaId = await registry.RegisterSchemaAsync("validation-value", writerSchema);
+        Schema writerSchema = CreateSchema(writerSchemaText);
+        int writerSchemaId = await registry.RegisterSchemaAsync("validation-value", writerSchema);
         var readerSchema = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -2993,9 +2993,9 @@ public sealed class JsonSchemaValidationTests
             registry,
             new SchemaRegistryRuleExecutor([new PassThroughRuleHandler("PASSTHROUGH", copyPayload)]),
             TimeSpan.FromSeconds(1));
-        var payload = """{"id":7}"""u8.ToArray();
+        byte[] payload = """{"id":7}"""u8.ToArray();
 
-        var result = validateBeforeDomain
+        SchemaRegistryMigrationRunner.MigrationResult result = validateBeforeDomain
             ? runner.TransformWithBeforeDomainValidation(
                 payload,
                 writerSchemaId,
@@ -3030,16 +3030,16 @@ public sealed class JsonSchemaValidationTests
         const string writerSchemaText = """{ "required": ["id"] }""";
         const string readerSchemaText = """{ "required": ["latest"] }""";
         using var registry = new MockSchemaRegistryClient();
-        var writerSchema = CreateSchema(writerSchemaText);
-        var writerSchemaId = await registry.RegisterSchemaAsync("validation-value", writerSchema);
+        Schema writerSchema = CreateSchema(writerSchemaText);
+        int writerSchemaId = await registry.RegisterSchemaAsync("validation-value", writerSchema);
         _ = await registry.RegisterSchemaAsync("validation-value", CreateSchema(readerSchemaText));
         var runner = new SchemaRegistryMigrationRunner(
             registry,
             new PassThroughLegacyRuleExecutor(copyPayload),
             TimeSpan.FromSeconds(1));
-        var payload = """{"id":7}"""u8.ToArray();
+        byte[] payload = """{"id":7}"""u8.ToArray();
 
-        var result = validateBeforeDomain
+        SchemaRegistryMigrationRunner.MigrationResult result = validateBeforeDomain
             ? runner.TransformWithBeforeDomainValidation(
                 payload,
                 writerSchemaId,
@@ -3092,19 +3092,19 @@ public sealed class JsonSchemaValidationTests
     {
         var json = new StringBuilder(depth * 48);
         json.Append("{\"left\":");
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             json.Append("{\"value\":");
         }
 
         json.Append('1');
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             json.Append(",\"tag\":1}");
         }
 
         json.Append(",\"right\":");
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             json.Append("{\"tag\":1,\"value\":");
         }
@@ -3125,7 +3125,7 @@ public sealed class JsonSchemaValidationTests
             ? "{\"properties\":{"
             : "{\"additionalProperties\":{\"confluent:rules\":[{\"name\":\"value\",\"expr\":\"this == 1\"}]}}");
         payload.Append('{');
-        for (var index = 0; index < propertyCount; index++)
+        for (int index = 0; index < propertyCount; index++)
         {
             if (index != 0)
             {
@@ -3152,7 +3152,7 @@ public sealed class JsonSchemaValidationTests
             schema.Append("}}");
         }
 
-        for (var index = 0; index < propertyCount; index++)
+        for (int index = 0; index < propertyCount; index++)
         {
             payload.Append(",\"p").Append(index).Append("\":1");
         }
@@ -3165,7 +3165,7 @@ public sealed class JsonSchemaValidationTests
     {
         var path = new StringBuilder("this");
         var payload = new StringBuilder(depth * 12);
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             path.Append(".child");
             payload.Append("{\"child\":");
@@ -3174,7 +3174,7 @@ public sealed class JsonSchemaValidationTests
         path.Append(".value");
         payload.Append("{\"value\":1}");
         payload.Append('}', depth);
-        var schema = $$"""
+        string schema = $$"""
             {
               "confluent:rules": [{ "name": "deep", "expr": "{{path}} == 1" }]
             }
@@ -3186,7 +3186,7 @@ public sealed class JsonSchemaValidationTests
     {
         var schema = new StringBuilder(branchCount * 112);
         schema.Append("{\"properties\":{\"value\":{\"anyOf\":[");
-        for (var index = 0; index < branchCount; index++)
+        for (int index = 0; index < branchCount; index++)
         {
             if (index != 0)
             {
@@ -3203,8 +3203,8 @@ public sealed class JsonSchemaValidationTests
 
     private static byte[] CreateWirePayload(int schemaId, string json)
     {
-        var payload = Encoding.UTF8.GetBytes(json);
-        var wire = new byte[payload.Length + 5];
+        byte[] payload = Encoding.UTF8.GetBytes(json);
+        byte[] wire = new byte[payload.Length + 5];
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), schemaId);
         payload.CopyTo(wire.AsSpan(5));
         return wire;

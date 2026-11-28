@@ -15,7 +15,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteInt16(0x0102);
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         await Assert.That(result).IsEquivalentTo(new byte[] { 0x01, 0x02 });
     }
 
@@ -27,7 +27,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteInt32(0x01020304);
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         await Assert.That(result).IsEquivalentTo(new byte[] { 0x01, 0x02, 0x03, 0x04 });
     }
 
@@ -39,7 +39,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteInt64(0x0102030405060708);
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         await Assert.That(result).IsEquivalentTo(new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08 });
     }
 
@@ -51,7 +51,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteVarInt(0);
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         await Assert.That(result).IsEquivalentTo(new byte[] { 0x00 });
     }
 
@@ -63,7 +63,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteVarInt(1);
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         await Assert.That(result).IsEquivalentTo(new byte[] { 0x02 }); // ZigZag encoded
     }
 
@@ -75,7 +75,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteVarInt(-1);
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         await Assert.That(result).IsEquivalentTo(new byte[] { 0x01 }); // ZigZag encoded
     }
 
@@ -87,7 +87,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteString(null);
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         await Assert.That(result).IsEquivalentTo(new byte[] { 0xFF, 0xFF }); // -1 as int16
     }
 
@@ -99,7 +99,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteString(string.Empty);
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         await Assert.That(result).IsEquivalentTo(new byte[] { 0x00, 0x00 }); // 0 length
     }
 
@@ -111,7 +111,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteString("test");
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         await Assert.That(result).IsEquivalentTo(new byte[] { 0x00, 0x04, (byte)'t', (byte)'e', (byte)'s', (byte)'t' });
     }
 
@@ -123,7 +123,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteCompactString("test");
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         // Length + 1 = 5, encoded as varint
         await Assert.That(result).IsEquivalentTo(new byte[] { 0x05, (byte)'t', (byte)'e', (byte)'s', (byte)'t' });
     }
@@ -131,7 +131,7 @@ public class KafkaProtocolWriterTests
     [Test]
     public async Task StackallocStringWriters_SkipLocalsInit()
     {
-        var methods = new[]
+        MethodInfo?[] methods = new[]
         {
             typeof(KafkaProtocolWriter).GetMethod(
                 nameof(KafkaProtocolWriter.WriteString),
@@ -155,10 +155,10 @@ public class KafkaProtocolWriterTests
                 [typeof(ReadOnlySpan<char>)])
         };
 
-        foreach (var method in methods)
+        foreach (MethodInfo? method in methods)
         {
             await Assert.That(method).IsNotNull();
-            var hasSkipLocalsInitAttribute = method!.GetCustomAttributes(inherit: false)
+            bool hasSkipLocalsInitAttribute = method!.GetCustomAttributes(inherit: false)
                 .Any(attribute => attribute.GetType().FullName == typeof(SkipLocalsInitAttribute).FullName);
 
             await Assert.That(hasSkipLocalsInitAttribute).IsTrue();
@@ -173,7 +173,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteBoolean(true);
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         await Assert.That(result).IsEquivalentTo(new byte[] { 0x01 });
     }
 
@@ -185,7 +185,7 @@ public class KafkaProtocolWriterTests
 
         writer.WriteBoolean(false);
 
-        var result = buffer.WrittenSpan.ToArray();
+        byte[] result = buffer.WrittenSpan.ToArray();
         await Assert.That(result).IsEquivalentTo(new byte[] { 0x00 });
     }
 

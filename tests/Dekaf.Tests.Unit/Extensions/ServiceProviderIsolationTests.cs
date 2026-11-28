@@ -16,16 +16,16 @@ public sealed class ServiceProviderIsolationTests
     public async Task ReusedDescriptors_DisposedProviderDoesNotLeakInterceptors(bool keyed)
     {
         var calls = new List<string>();
-        var services = CreateServices(keyed, calls);
+        ServiceCollection services = CreateServices(keyed, calls);
         ProviderInterceptor firstInterceptor;
-        await using (var first = services.BuildServiceProvider())
+        await using (ServiceProvider first = services.BuildServiceProvider())
         {
             firstInterceptor = first.GetRequiredService<ProviderInterceptor>();
             await AssertClientsAsync(first, keyed, calls);
         }
 
         await Assert.That(firstInterceptor.Disposed).IsTrue();
-        await using var second = services.BuildServiceProvider();
+        await using ServiceProvider second = services.BuildServiceProvider();
         await AssertClientsAsync(second, keyed, calls);
         await Assert.That(second.GetRequiredService<ProviderInterceptor>()).IsNotSameReferenceAs(firstInterceptor);
     }
@@ -36,7 +36,7 @@ public sealed class ServiceProviderIsolationTests
     public async Task ConcurrentProviders_KeepTheirOwnInterceptors(bool keyed)
     {
         var calls = new List<string>();
-        var services = CreateServices(keyed, calls);
+        ServiceCollection services = CreateServices(keyed, calls);
         using var barrier = new Barrier(2);
         services.AddSingleton(_ =>
         {
@@ -47,8 +47,8 @@ public sealed class ServiceProviderIsolationTests
 
             return new ProviderInterceptor(calls);
         });
-        await using var first = services.BuildServiceProvider();
-        await using var second = services.BuildServiceProvider();
+        await using ServiceProvider first = services.BuildServiceProvider();
+        await using ServiceProvider second = services.BuildServiceProvider();
 
         await Task.WhenAll(
             Task.Run(() => ResolveClients(first, keyed)),
@@ -66,9 +66,9 @@ public sealed class ServiceProviderIsolationTests
     public async Task CopiedDescriptors_UseProviderLoggerOrConfiguredFallback(bool keyed, bool configuredLogger)
     {
         using var fallback = new TestLoggerFactory();
-        var services = CreateServices(keyed, [], configuredLogger ? fallback : null);
+        ServiceCollection services = CreateServices(keyed, [], configuredLogger ? fallback : null);
         var firstServices = new ServiceCollection();
-        foreach (var descriptor in services)
+        foreach (ServiceDescriptor descriptor in services)
         {
             ((IServiceCollection)firstServices).Add(descriptor);
         }
@@ -76,17 +76,17 @@ public sealed class ServiceProviderIsolationTests
         firstServices.AddSingleton<ILoggerFactory, TestLoggerFactory>();
 
         TestLoggerFactory firstLogger;
-        await using (var first = firstServices.BuildServiceProvider())
+        await using (ServiceProvider first = firstServices.BuildServiceProvider())
         {
             firstLogger = (TestLoggerFactory)first.GetRequiredService<ILoggerFactory>();
-            var (producer, consumer) = ResolveClients(first, keyed);
+            (IKafkaProducer<string, string> producer, IKafkaConsumer<string, string> consumer) = ResolveClients(first, keyed);
             await AssertLoggerAsync(producer, firstLogger.Logger);
             await AssertLoggerAsync(consumer, firstLogger.Logger);
         }
 
         await Assert.That(firstLogger.Disposed).IsTrue();
-        await using var second = services.BuildServiceProvider();
-        var (secondProducer, secondConsumer) = ResolveClients(second, keyed);
+        await using ServiceProvider second = services.BuildServiceProvider();
+        (IKafkaProducer<string, string> secondProducer, IKafkaConsumer<string, string> secondConsumer) = ResolveClients(second, keyed);
         if (configuredLogger)
         {
             await AssertLoggerAsync(secondProducer, fallback.Logger);
@@ -155,21 +155,21 @@ public sealed class ServiceProviderIsolationTests
 
     private static async Task AssertClientsAsync(ServiceProvider provider, bool keyed, List<string> calls)
     {
-        var (producer, consumer) = ResolveClients(provider, keyed);
-        var expected = provider.GetRequiredService<ProviderInterceptor>();
-        var producerInterceptors = GetField<IProducerInterceptor<string, string>[]>(producer, "_interceptors");
-        var consumerInterceptors = GetField<IConsumerInterceptor<string, string>[]>(consumer, "_interceptors");
+        (IKafkaProducer<string, string> producer, IKafkaConsumer<string, string> consumer) = ResolveClients(provider, keyed);
+        ProviderInterceptor expected = provider.GetRequiredService<ProviderInterceptor>();
+        IProducerInterceptor<string, string>[] producerInterceptors = GetField<IProducerInterceptor<string, string>[]>(producer, "_interceptors");
+        IConsumerInterceptor<string, string>[] consumerInterceptors = GetField<IConsumerInterceptor<string, string>[]>(consumer, "_interceptors");
         await Assert.That(producerInterceptors).Count().IsEqualTo(2);
         await Assert.That(consumerInterceptors).Count().IsEqualTo(2);
         await Assert.That(producerInterceptors[0]).IsSameReferenceAs(expected);
         await Assert.That(consumerInterceptors[0]).IsSameReferenceAs(expected);
         calls.Clear();
-        foreach (var interceptor in producerInterceptors)
+        foreach (IProducerInterceptor<string, string> interceptor in producerInterceptors)
         {
             interceptor.OnSend(new ProducerMessage<string, string> { Topic = "test", Value = "value" });
         }
 
-        foreach (var interceptor in consumerInterceptors)
+        foreach (IConsumerInterceptor<string, string> interceptor in consumerInterceptors)
         {
             interceptor.OnConsume(default);
         }
@@ -183,7 +183,7 @@ public sealed class ServiceProviderIsolationTests
 
     private static async Task AssertLoggerAsync(object client, TestLogger expected)
     {
-        var checksBefore = expected.EnabledCheckCount;
+        int checksBefore = expected.EnabledCheckCount;
         GetField<ILogger>(client, "_logger").IsEnabled(LogLevel.Information);
         await Assert.That(expected.EnabledCheckCount).IsEqualTo(checksBefore + 1);
     }

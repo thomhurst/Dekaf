@@ -12,7 +12,7 @@ public sealed class OpenTelemetryExtensionTests
     {
         // Verify the extension method can be called and uses the correct source name
         // Building the provider would fail if the source name were wrong
-        using var provider = global::OpenTelemetry.Sdk.CreateTracerProviderBuilder()
+        using TracerProvider provider = global::OpenTelemetry.Sdk.CreateTracerProviderBuilder()
             .AddDekafInstrumentation()
             .Build();
 
@@ -22,7 +22,7 @@ public sealed class OpenTelemetryExtensionTests
     [Test]
     public async Task AddDekafInstrumentation_Metrics_RegistersCorrectMeter()
     {
-        using var provider = global::OpenTelemetry.Sdk.CreateMeterProviderBuilder()
+        using MeterProvider provider = global::OpenTelemetry.Sdk.CreateMeterProviderBuilder()
             .AddDekafInstrumentation()
             .Build();
 
@@ -33,14 +33,14 @@ public sealed class OpenTelemetryExtensionTests
     public async Task TracerExtension_UsesCorrectActivitySourceName()
     {
         // The extension method should use the same name as DekafDiagnostics
-        var expectedName = DekafDiagnostics.ActivitySourceName;
+        string expectedName = DekafDiagnostics.ActivitySourceName;
         await Assert.That(expectedName).IsEqualTo("Dekaf");
     }
 
     [Test]
     public async Task MeterExtension_UsesCorrectMeterName()
     {
-        var expectedName = DekafDiagnostics.MeterName;
+        string expectedName = DekafDiagnostics.MeterName;
         await Assert.That(expectedName).IsEqualTo("Dekaf");
     }
 }

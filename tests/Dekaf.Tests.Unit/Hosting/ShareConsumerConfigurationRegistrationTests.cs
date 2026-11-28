@@ -20,7 +20,7 @@ public class ShareConsumerConfigurationRegistrationTests
     [Arguments(true)]
     public async Task ConfigurationAndProviderOverload_BindsThenRunsCallback(bool keyed)
     {
-        var configuration = Configuration(new()
+        IConfiguration configuration = Configuration(new()
         {
             ["BootstrapServers"] = "config-1:9092, config-2:9092",
             ["GroupId"] = "configured",
@@ -45,9 +45,9 @@ public class ShareConsumerConfigurationRegistrationTests
                 builder.AddShareConsumerFromConfiguration<string, string>(configuration, Configure);
             }
         });
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var options = Options(keyed
+        ShareConsumerOptions options = Options(keyed
             ? provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("orders")
             : provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
 
@@ -61,7 +61,7 @@ public class ShareConsumerConfigurationRegistrationTests
     public async Task ConfigurationBinding_LeavesUnsetOptionsToTheBuilder()
     {
         // Only connection and security keys are configured; the group comes from code.
-        var configuration = Configuration(new()
+        IConfiguration configuration = Configuration(new()
         {
             ["BootstrapServers:0"] = "broker:9092",
             ["UseTls"] = "true",
@@ -73,9 +73,9 @@ public class ShareConsumerConfigurationRegistrationTests
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(configuration, consumer => consumer
             .WithGroupId("from-code")
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var options = Options(provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
+        ShareConsumerOptions options = Options(provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
 
         await Assert.That(options.GroupId).IsEqualTo("from-code");
         await Assert.That(options.AcknowledgementMode).IsEqualTo(ShareAcknowledgementMode.Explicit);
@@ -87,7 +87,7 @@ public class ShareConsumerConfigurationRegistrationTests
     [Test]
     public async Task ConfigurationBinding_BindsEveryShareConsumerSetting()
     {
-        var configuration = Configuration(new()
+        IConfiguration configuration = Configuration(new()
         {
             ["BootstrapServers"] = "broker:9092",
             ["ClientId"] = "client",
@@ -127,9 +127,9 @@ public class ShareConsumerConfigurationRegistrationTests
         });
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(configuration));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var options = Options(provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
+        ShareConsumerOptions options = Options(provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
 
         await Assert.That(options.BootstrapServers).IsEquivalentTo(["broker:9092"]);
         await Assert.That(options.ClientId).IsEqualTo("client");
@@ -172,7 +172,7 @@ public class ShareConsumerConfigurationRegistrationTests
     [Test]
     public async Task ConfigurationBinding_MapsNegativeIdleTimeoutAndDisabledKeepAlive()
     {
-        var configuration = Configuration(new()
+        IConfiguration configuration = Configuration(new()
         {
             ["BootstrapServers"] = "broker:9092",
             ["GroupId"] = "group",
@@ -181,9 +181,9 @@ public class ShareConsumerConfigurationRegistrationTests
         });
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(configuration));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var options = Options(provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
+        ShareConsumerOptions options = Options(provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
 
         await Assert.That(options.ConnectionsMaxIdleMs).IsEqualTo(-1);
         await Assert.That(options.EnableTcpKeepAlive).IsFalse();
@@ -195,7 +195,7 @@ public class ShareConsumerConfigurationRegistrationTests
     public async Task EmptyConfigurationSection_LeavesEverySettingToTheCallback(bool keyed)
     {
         // An empty section is valid: the callback supplies the required settings.
-        var configuration = Configuration([]);
+        IConfiguration configuration = Configuration([]);
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
@@ -213,9 +213,9 @@ public class ShareConsumerConfigurationRegistrationTests
                 builder.AddShareConsumerFromConfiguration<string, string>(configuration, Configure);
             }
         });
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var options = Options(keyed
+        ShareConsumerOptions options = Options(keyed
             ? provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("orders")
             : provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
 
@@ -229,8 +229,8 @@ public class ShareConsumerConfigurationRegistrationTests
     [Arguments(true)]
     public async Task ConfigurationAndProviderOverload_RunsLazilyOnceAndRegistersForInitialization(bool keyed)
     {
-        var configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "group" });
-        var calls = 0;
+        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "group" });
+        int calls = 0;
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
@@ -249,9 +249,9 @@ public class ShareConsumerConfigurationRegistrationTests
             }
         });
         await Assert.That(calls).IsEqualTo(0);
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var consumer = keyed
+        IKafkaShareConsumer<string, string> consumer = keyed
             ? provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("orders")
             : provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
 
@@ -268,7 +268,7 @@ public class ShareConsumerConfigurationRegistrationTests
     [Arguments(true)]
     public async Task ConfigurationAndProviderOverload_RegistersDeadLetterOptionsWithConfiguredServers(bool keyed)
     {
-        var configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["GroupId"] = "group" });
+        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["GroupId"] = "group" });
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
@@ -285,10 +285,10 @@ public class ShareConsumerConfigurationRegistrationTests
                 builder.AddShareConsumerFromConfiguration<string, string>(configuration, Configure, dlq => dlq.WithTopicSuffix(".dead"));
             }
         });
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var descriptor = services.Single(d => d.ServiceType == typeof(DeadLetterOptions));
-        var deadLetter = provider.GetRequiredKeyedService<DeadLetterOptions>(descriptor.ServiceKey);
+        ServiceDescriptor descriptor = services.Single(d => d.ServiceType == typeof(DeadLetterOptions));
+        DeadLetterOptions deadLetter = provider.GetRequiredKeyedService<DeadLetterOptions>(descriptor.ServiceKey);
 
         await Assert.That(deadLetter.TopicSuffix).IsEqualTo(".dead");
         await Assert.That(deadLetter.BootstrapServers).IsEqualTo("config:9092");
@@ -299,7 +299,7 @@ public class ShareConsumerConfigurationRegistrationTests
     [Arguments(true)]
     public async Task HostedConfigurationAndProviderOverload_ForwardsDeadLetterOptions(bool keyed)
     {
-        var configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["GroupId"] = "workers" });
+        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["GroupId"] = "workers" });
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
@@ -316,9 +316,9 @@ public class ShareConsumerConfigurationRegistrationTests
                 builder.AddShareConsumerServiceFromConfiguration<DeadLetterWorker, string, string>(configuration, Configure, dlq => dlq.WithMaxFailures(4));
             }
         });
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var worker = provider.GetServices<IHostedService>().OfType<DeadLetterWorker>().Single();
+        DeadLetterWorker worker = provider.GetServices<IHostedService>().OfType<DeadLetterWorker>().Single();
 
         await Assert.That(worker.DeadLetter!.MaxFailures).IsEqualTo(4);
         await Assert.That(worker.DeadLetter.BootstrapServers).IsEqualTo("config:9092");
@@ -340,7 +340,7 @@ public class ShareConsumerConfigurationRegistrationTests
             values["AcknowledgementMode"] = configured;
         }
 
-        var configuration = Configuration(values);
+        IConfiguration configuration = Configuration(values);
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumerServiceFromConfiguration<Worker, string, string>(
             configuration,
@@ -351,9 +351,9 @@ public class ShareConsumerConfigurationRegistrationTests
                     consumer.WithAcknowledgementMode(mode);
                 }
             }));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var worker = provider.GetServices<IHostedService>().OfType<Worker>().Single();
+        Worker worker = provider.GetServices<IHostedService>().OfType<Worker>().Single();
 
         await Assert.That(Options(worker.Consumer).AcknowledgementMode).IsEqualTo(expected);
     }
@@ -363,7 +363,7 @@ public class ShareConsumerConfigurationRegistrationTests
     [Arguments(true)]
     public async Task HostedConfigurationAndProviderOverload_RejectsDuplicateServiceAndKey(bool keyed)
     {
-        var configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
+        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
         var services = new ServiceCollection();
         DekafBuilder builder = null!;
         services.AddDekaf(dekaf =>
@@ -378,7 +378,7 @@ public class ShareConsumerConfigurationRegistrationTests
                 dekaf.AddShareConsumerService<Worker, string, string>(Configure);
             }
         });
-        var registered = services.ToArray();
+        ServiceDescriptor[] registered = services.ToArray();
 
         void Duplicate()
         {
@@ -406,8 +406,8 @@ public class ShareConsumerConfigurationRegistrationTests
         var services = new ServiceCollection();
         DekafBuilder builder = null!;
         services.AddDekaf(dekaf => builder = dekaf);
-        var registered = services.Count;
-        var configuration = Configuration([]);
+        int registered = services.Count;
+        IConfiguration configuration = Configuration([]);
         Action<IServiceProvider, ShareConsumerBuilder<string, string>> configure = (_, _) =>
         {
         };
@@ -444,7 +444,7 @@ public class ShareConsumerConfigurationRegistrationTests
     {
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumerService<Worker, string, string>("orders", Configure));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(provider.GetKeyedService<IKafkaShareConsumer<string, string>>(KafkaShareConsumerServiceKey.For<Worker>())).IsNull();
         await Assert.That(provider.GetKeyedService<IKafkaShareConsumer<string, string>>(KafkaShareConsumerServiceKey.For<OtherWorker>("orders"))).IsNull();
@@ -454,12 +454,12 @@ public class ShareConsumerConfigurationRegistrationTests
     [Test]
     public async Task ConfigurationBinding_WithoutClientId_UsesShareConsumerDefault()
     {
-        var configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
+        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(configuration));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var options = Options(provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
+        ShareConsumerOptions options = Options(provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
 
         await Assert.That(options.ClientId).IsEqualTo("dekaf-share-consumer");
     }
@@ -480,10 +480,10 @@ public class ShareConsumerConfigurationRegistrationTests
             values["AutoOffsetReset"] = policy;
         }
 
-        var configuration = Configuration(values);
+        IConfiguration configuration = Configuration(values);
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(configuration));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(() => provider.GetRequiredService<IKafkaShareConsumer<string, string>>())
             .Throws<InvalidOperationException>()
@@ -494,12 +494,12 @@ public class ShareConsumerConfigurationRegistrationTests
     public async Task ConfigurationOverload_AcceptsNullCallbackWithDeadLetterQueue()
     {
         // A null callback must bind to the nullable configuration overload, not a provider-aware one.
-        var configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
+        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder
             .AddShareConsumer<string, string>(configuration, null, dlq => dlq.WithTopicSuffix(".dlq"))
             .AddShareConsumer<string, string>("orders", configuration, null, dlq => dlq.WithTopicSuffix(".dlq")));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(Options(provider.GetRequiredService<IKafkaShareConsumer<string, string>>()).GroupId)
             .IsEqualTo("workers");
@@ -510,7 +510,7 @@ public class ShareConsumerConfigurationRegistrationTests
     [Arguments(true)]
     public async Task HostedConfigurationAndProviderOverload_DefaultsToExplicitAcknowledgement(bool keyed)
     {
-        var configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
+        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "broker:9092", ["GroupId"] = "workers" });
         var services = new ServiceCollection();
         services.AddSingleton(new Settings("worker-client"));
         services.AddDekaf(builder =>
@@ -529,10 +529,10 @@ public class ShareConsumerConfigurationRegistrationTests
                 builder.AddShareConsumerServiceFromConfiguration<Worker, string, string>(configuration, Configure);
             }
         });
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var worker = provider.GetServices<IHostedService>().OfType<Worker>().Single();
-        var options = Options(worker.Consumer);
+        Worker worker = provider.GetServices<IHostedService>().OfType<Worker>().Single();
+        ShareConsumerOptions options = Options(worker.Consumer);
 
         await Assert.That(options.AcknowledgementMode).IsEqualTo(ShareAcknowledgementMode.Explicit);
         await Assert.That(options.ClientId).IsEqualTo("worker-client");
@@ -547,12 +547,12 @@ public class ShareConsumerConfigurationRegistrationTests
             .AddShareConsumerService<Worker, string, string>(Configure)
             .AddShareConsumerService<OtherWorker, string, string>(Configure)
             .AddShareConsumerService<Worker, string, string>("orders", Configure));
-        await using var provider = services.BuildServiceProvider();
-        var hosted = provider.GetServices<IHostedService>().ToArray();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IHostedService[] hosted = provider.GetServices<IHostedService>().ToArray();
 
-        var worker = hosted.OfType<Worker>().Single(w => ReferenceEquals(w.Consumer, Own<Worker>(provider)));
-        var other = hosted.OfType<OtherWorker>().Single();
-        var keyed = hosted.OfType<Worker>().Single(w => !ReferenceEquals(w, worker));
+        Worker worker = hosted.OfType<Worker>().Single(w => ReferenceEquals(w.Consumer, Own<Worker>(provider)));
+        OtherWorker other = hosted.OfType<OtherWorker>().Single();
+        Worker keyed = hosted.OfType<Worker>().Single(w => !ReferenceEquals(w, worker));
 
         await Assert.That(other.Consumer).IsSameReferenceAs(Own<OtherWorker>(provider));
         await Assert.That(keyed.Consumer).IsSameReferenceAs(Own<Worker>(provider, "orders"));

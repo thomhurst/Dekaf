@@ -24,17 +24,17 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         await using var producer = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "writer" });
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using Dekaf.Producer.ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync([new("orders", 0, 19)], consumer.ConsumerGroupMetadata!);
-        var state = prepared ? await transaction.PrepareAsync() : default;
+        Dekaf.Producer.PreparedTransactionState state = prepared ? await transaction.PrepareAsync() : default;
         await using var recoveryProducer = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "writer" });
         await recoveryProducer.InitTransactionsAsync(keepPreparedTransaction: true);
-        var completionProducer = recoverWithReplacement ? recoveryProducer : producer;
+        InMemoryProducer<string, string> completionProducer = recoverWithReplacement ? recoveryProducer : producer;
         await using var replacement = new InMemoryConsumer<string, string>(cluster,
             new InMemoryConsumerOptions { GroupId = "group" });
         replacement.Subscribe("orders");
-        var pending = admin.ListConsumerGroupOffsetsAsync(Query("group"), new() { RequireStable = true });
+        ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(Query("group"), new() { RequireStable = true });
         await Assert.That(pending.IsCompleted).IsFalse();
         Exception? publicationFailure = null;
         producer.TransactionCompletionPublishedTestHook = () =>
@@ -49,7 +49,7 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
             }
         };
 
-        var failure = await Assert.ThrowsAsync<FatalTransactionException>(() => prepared
+        FatalTransactionException? failure = await Assert.ThrowsAsync<FatalTransactionException>(() => prepared
             ? completionProducer.CompletePreparedTransactionAsync(state, true).AsTask()
             : transaction.CommitAsync().AsTask());
 
@@ -68,9 +68,9 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         await using var admin = new InMemoryAdminClient(cluster);
         await admin.AlterConsumerGroupOffsetsAsync("group", [new("orders", 0, 17, 9) { Metadata = "old" }]);
         cluster.DeleteTopic("orders");
-        var results = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> results = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec> { ["group"] = new() });
-        var offset = results["group"].Offsets[new("orders", 0)];
+        StreamsGroupOffsetDescription offset = results["group"].Offsets[new("orders", 0)];
         await Assert.That(offset.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
         await Assert.That(offset.Offset).IsEqualTo(-1);
         await Assert.That(offset.LeaderEpoch).IsEqualTo(-1);
@@ -88,18 +88,18 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         await admin.AlterConsumerGroupOffsetsAsync("group", [new("orders", 0, 7, 2) { Metadata = "old" }]);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using Dekaf.Producer.ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync([new("orders", 0, 19, 5) { Metadata = "new" }], "group");
         var partition = new TopicPartition("orders", 0);
-        var specs = Query("group");
-        var pending = admin.ListConsumerGroupOffsetsAsync(specs, new() { RequireStable = true });
+        Dictionary<string, ListConsumerGroupOffsetsSpec> specs = Query("group");
+        ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(specs, new() { RequireStable = true });
         await Assert.That(pending.IsCompleted).IsFalse();
-        var unstable = await admin.ListConsumerGroupOffsetsAsync(specs);
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> unstable = await admin.ListConsumerGroupOffsetsAsync(specs);
         await Assert.That(unstable["group"].Offsets[partition].Offset!.Value.Offset).IsEqualTo(7);
-        var unrelated = admin.ListConsumerGroupOffsetsAsync(Query("group", [new("orders", 1)]), new() { RequireStable = true });
+        ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> unrelated = admin.ListConsumerGroupOffsetsAsync(Query("group", [new("orders", 1)]), new() { RequireStable = true });
         await Assert.That(unrelated.IsCompletedSuccessfully).IsTrue();
         await unrelated;
-        var empty = admin.ListConsumerGroupOffsetsAsync(Query("group", []), new() { RequireStable = true });
+        ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> empty = admin.ListConsumerGroupOffsetsAsync(Query("group", []), new() { RequireStable = true });
         await Assert.That(empty.IsCompletedSuccessfully).IsTrue();
         await empty;
 
@@ -112,7 +112,7 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
             await transaction.AbortAsync();
         }
 
-        var result = (await pending)["group"].Offsets[partition].Offset!.Value;
+        TopicPartitionOffset result = (await pending)["group"].Offsets[partition].Offset!.Value;
         await Assert.That(result.Offset).IsEqualTo(commit ? 19 : 7);
         await Assert.That(result.LeaderEpoch).IsEqualTo(commit ? 5 : 2);
         await Assert.That(result.Metadata).IsEqualTo(commit ? "new" : "old");
@@ -127,17 +127,17 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         await using var firstProducer = new InMemoryProducer<string, string>(cluster);
         await using var secondProducer = new InMemoryProducer<string, string>(cluster);
         await firstProducer.InitTransactionsAsync();
-        await using var first = firstProducer.BeginTransaction();
+        await using Dekaf.Producer.ITransaction<string, string> first = firstProducer.BeginTransaction();
         await secondProducer.InitTransactionsAsync();
-        await using var second = secondProducer.BeginTransaction();
+        await using Dekaf.Producer.ITransaction<string, string> second = secondProducer.BeginTransaction();
         await first.SendOffsetsToTransactionAsync([new("orders", 0, 10)], "group");
         await first.SendOffsetsToTransactionAsync([new("orders", 0, 11)], "group");
         await second.SendOffsetsToTransactionAsync([new("orders", 0, 20)], "group");
         var partition = new TopicPartition("orders", 0);
-        var pending = admin.ListConsumerGroupOffsetsAsync(Query("group", [partition]), new() { RequireStable = true });
+        ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(Query("group", [partition]), new() { RequireStable = true });
         await Assert.That(pending.IsCompleted).IsFalse();
         await first.CommitAsync();
-        await Assert.That(cluster.TryGetStableGroupOffsetDetails("group", [partition], out _, out var changed)).IsFalse();
+        await Assert.That(cluster.TryGetStableGroupOffsetDetails("group", [partition], out _, out Task? changed)).IsFalse();
         await Assert.That(changed!.IsCompleted).IsFalse();
         await Assert.That(pending.IsCompleted).IsFalse();
         await second.AbortAsync();
@@ -154,15 +154,15 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         await admin.AlterConsumerGroupOffsetsAsync("ready", [new("orders", 0, 7)]);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using Dekaf.Producer.ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync([new("orders", 0, 19)], "waiting");
-        var requests = Query("waiting");
+        Dictionary<string, ListConsumerGroupOffsetsSpec> requests = Query("waiting");
         requests.Add("ready", new());
-        var pending = admin.ListConsumerGroupOffsetsAsync(requests, new() { RequireStable = true });
+        ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(requests, new() { RequireStable = true });
         await Assert.That(pending.IsCompleted).IsFalse();
         await admin.AlterConsumerGroupOffsetsAsync("ready", [new("orders", 0, 99)]);
         await transaction.CommitAsync();
-        var results = await pending;
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await pending;
         await Assert.That(results.Keys.ToArray()).IsEquivalentTo(["waiting", "ready"]);
         await Assert.That(results.Keys.First()).IsEqualTo("waiting");
         await Assert.That(results["ready"].Offsets[new("orders", 0)].Offset!.Value.Offset).IsEqualTo(7);
@@ -181,26 +181,26 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         admin.ConfigureTimeoutSourceTestHook = source => timeoutSource = source;
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using Dekaf.Producer.ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync([new("orders", 0, 19)], "group");
-        var pending = admin.ListConsumerGroupOffsetsAsync(Query("group"), new() { RequireStable = true, TimeoutMs = 1234 }, caller.Token).AsTask();
+        Task<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(Query("group"), new() { RequireStable = true, TimeoutMs = 1234 }, caller.Token).AsTask();
         await Assert.That(pending.IsCompleted).IsFalse();
         if (timeout)
         {
             timeoutSource!.Cancel();
-            var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(() => pending);
+            KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(() => pending);
             await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
             await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(1234));
         }
         else
         {
             caller.Cancel();
-            var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
+            OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
             await Assert.That(exception!.CancellationToken.IsCancellationRequested).IsTrue();
         }
 
         await transaction.AbortAsync();
-        var next = admin.ListConsumerGroupOffsetsAsync(Query("group"), new() { RequireStable = true });
+        ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> next = admin.ListConsumerGroupOffsetsAsync(Query("group"), new() { RequireStable = true });
         await Assert.That(next.IsCompletedSuccessfully).IsTrue();
         await next;
     }
@@ -214,7 +214,7 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         await admin.AlterConsumerGroupOffsetsAsync("group", [new("orders", 0, 7)]);
         var partition = new TopicPartition("orders", 0);
         var unknown = new TopicPartition("orders", 1);
-        var snapshot = await admin.ListConsumerGroupOffsetsAsync(Query("group", [partition, unknown]));
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> snapshot = await admin.ListConsumerGroupOffsetsAsync(Query("group", [partition, unknown]));
         await admin.AlterConsumerGroupOffsetsAsync("group", [new("orders", 0, 99)]);
         await Assert.That(snapshot["group"].Offsets[partition].Offset!.Value.Offset).IsEqualTo(7);
         await Assert.That(snapshot["group"].Offsets[unknown].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
@@ -237,17 +237,17 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         await using var original = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "writer" });
         await original.InitTransactionsAsync();
-        await using var transaction = original.BeginTransaction();
+        await using Dekaf.Producer.ITransaction<string, string> transaction = original.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync([new("orders", 0, 19)], "group");
-        var prepared = await transaction.PrepareAsync();
+        Dekaf.Producer.PreparedTransactionState prepared = await transaction.PrepareAsync();
         await original.DisposeAsync();
-        var pending = admin.ListConsumerGroupOffsetsAsync(Query("group", [new("orders", 0)]), new() { RequireStable = true });
+        ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(Query("group", [new("orders", 0)]), new() { RequireStable = true });
         await Assert.That(pending.IsCompleted).IsFalse();
         await using var replacement = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "writer" });
         await replacement.InitTransactionsAsync(keepPreparedTransaction: true);
         await replacement.CompletePreparedTransactionAsync(prepared, committed: commit);
-        var checkpoint = (await pending)["group"].Offsets[new("orders", 0)].Offset;
+        TopicPartitionOffset? checkpoint = (await pending)["group"].Offsets[new("orders", 0)].Offset;
         await Assert.That(checkpoint?.Offset).IsEqualTo(commit ? (long?)19 : null);
     }
 
@@ -273,23 +273,23 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
     {
         var services = new ServiceCollection();
         services.AddDekafInMemory();
-        await using var provider = services.BuildServiceProvider();
-        var cluster = provider.GetRequiredService<InMemoryKafkaCluster>();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        InMemoryKafkaCluster cluster = provider.GetRequiredService<InMemoryKafkaCluster>();
         cluster.CreateTopic("orders", partitionCount: 2);
-        var admin = provider.GetRequiredService<IAdminClient>();
+        IAdminClient admin = provider.GetRequiredService<IAdminClient>();
         var partition = new TopicPartition("orders", 0);
         var absent = new TopicPartition("orders", 1);
         await admin.AlterConsumerGroupOffsetsAsync("group",
             [new TopicPartitionOffset("orders", 0, 17, 9) { Metadata = "checkpoint" }]);
 
-        var results = await admin.ListConsumerGroupOffsetsAsync(new Dictionary<string, ListConsumerGroupOffsetsSpec>
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await admin.ListConsumerGroupOffsetsAsync(new Dictionary<string, ListConsumerGroupOffsetsSpec>
         {
             ["group"] = new() { TopicPartitions = [partition, absent] },
             ["missing-group"] = new() { TopicPartitions = [partition] },
             ["empty-selection"] = new() { TopicPartitions = [] }
         });
 
-        var checkpoint = results["group"].Offsets[partition].Offset;
+        TopicPartitionOffset? checkpoint = results["group"].Offsets[partition].Offset;
         await Assert.That(checkpoint).IsNotNull();
         await Assert.That(checkpoint!.Value.Offset).IsEqualTo(17);
         await Assert.That(checkpoint.Value.LeaderEpoch).IsEqualTo(9);
@@ -308,16 +308,16 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         await using var admin = new InMemoryAdminClient(cluster);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using Dekaf.Producer.ITransaction<string, string> transaction = producer.BeginTransaction();
         var partition = new TopicPartition("orders", 0);
         await transaction.SendOffsetsToTransactionAsync([new TopicPartitionOffset("orders", 0, 19, 5)], "group");
-        var pending = admin.ListStreamsGroupOffsetsAsync(
+        ValueTask<IReadOnlyDictionary<string, StreamsGroupOffsetsResult>> pending = admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec> { ["group"] = new() { TopicPartitions = [partition] } },
             new ListStreamsGroupOffsetsOptions { RequireStable = true });
 
         await Assert.That(pending.IsCompleted).IsFalse();
         await transaction.CommitAsync();
-        var result = await pending;
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> result = await pending;
         await Assert.That(result["group"].Offsets[partition].Offset).IsEqualTo(19);
         await Assert.That(result["group"].Offsets[partition].LeaderEpoch).IsEqualTo(5);
     }

@@ -21,11 +21,11 @@ public sealed class OutboxCommitNotificationTests
         notifier.SetOwnedBuckets([7]);
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
-        var options = new DbContextOptionsBuilder<Context>().UseSqlite(connection)
+        DbContextOptions<Context> options = new DbContextOptionsBuilder<Context>().UseSqlite(connection)
             .UseDekafOutboxNotifications(notifier).Options;
         await using var context = new Context(options);
         await context.Database.EnsureCreatedAsync();
-        await using var transaction = await context.Database.BeginTransactionAsync();
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await context.Database.BeginTransactionAsync();
         context.AddOutboxMessage(new OutboxMessage { Topic = "test", MessageId = Guid.NewGuid(), CreatedAtUtc = DateTimeOffset.UnixEpoch, Bucket = 1 });
         await context.SaveChangesAsync();
         context.AddOutboxMessage(new OutboxMessage { Topic = "test", MessageId = Guid.NewGuid(), CreatedAtUtc = DateTimeOffset.UnixEpoch, Bucket = 2 });
@@ -33,7 +33,7 @@ public sealed class OutboxCommitNotificationTests
         // A later save must not clear the transaction's earlier bucket hint.
         notifier.SetOwnedBuckets([1]);
         using var cancellation = new CancellationTokenSource();
-        var waiting = notifier.WaitAsync(TimeSpan.FromSeconds(1), cancellation.Token);
+        ValueTask waiting = notifier.WaitAsync(TimeSpan.FromSeconds(1), cancellation.Token);
         await Assert.That(waiting.IsCompleted).IsFalse();
         if (rollback)
         {
@@ -57,12 +57,12 @@ public sealed class OutboxCommitNotificationTests
         notifier.SetOwnedBuckets([1]);
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
-        var options = new DbContextOptionsBuilder<Context>().UseSqlite(connection)
+        DbContextOptions<Context> options = new DbContextOptionsBuilder<Context>().UseSqlite(connection)
             .UseDekafOutboxNotifications(notifier).Options;
         await using var context = new Context(options);
         await context.Database.EnsureCreatedAsync();
         using var cancellation = new CancellationTokenSource();
-        var waiting = notifier.WaitAsync(TimeSpan.FromSeconds(1), cancellation.Token);
+        ValueTask waiting = notifier.WaitAsync(TimeSpan.FromSeconds(1), cancellation.Token);
         context.AddOutboxMessage(new OutboxMessage { Topic = "test", MessageId = Guid.NewGuid(), CreatedAtUtc = DateTimeOffset.UnixEpoch, Bucket = 2 });
         await context.SaveChangesAsync();
         await Assert.That(waiting.IsCompleted).IsFalse();
@@ -92,8 +92,8 @@ public sealed class OutboxCommitNotificationTests
     public async Task Saving_DetectsChangesOnlyOnce_WithOrWithoutOutboxRows(bool asynchronous, bool outboxRow)
     {
         using var database = new Database();
-        await using var context = database.CreateContext();
-        for (var index = 1; index <= 1024; index++)
+        await using Context context = database.CreateContext();
+        for (int index = 1; index <= 1024; index++)
         {
             context.Attach(new BusinessRow { Id = index });
         }
@@ -103,7 +103,7 @@ public sealed class OutboxCommitNotificationTests
             context.Set<OutboxMessage>().Add(Row());
         }
 
-        var detectionPasses = 0;
+        int detectionPasses = 0;
         context.ChangeTracker.DetectedAllChanges += (_, _) => detectionPasses++;
 
         await SaveAsync(context, asynchronous);
@@ -118,8 +118,8 @@ public sealed class OutboxCommitNotificationTests
     public async Task DirectAdd_NotifiesWithoutAcceptingTrackedChanges(bool asynchronous)
     {
         using var database = new Database();
-        await using var context = database.CreateContext();
-        var row = Row();
+        await using Context context = database.CreateContext();
+        OutboxMessage row = Row();
         context.Set<OutboxMessage>().Add(row);
         if (asynchronous)
         {
@@ -141,7 +141,7 @@ public sealed class OutboxCommitNotificationTests
     public async Task NavigationDiscoveredInsert_NotifiesAfterCommit(bool asynchronous)
     {
         using var database = new Database();
-        await using var context = database.CreateContext();
+        await using Context context = database.CreateContext();
         var business = new BusinessRow { Id = 1 };
         context.Add(business);
         await SaveAsync(context, asynchronous);
@@ -160,8 +160,8 @@ public sealed class OutboxCommitNotificationTests
     public async Task UnchangedOutboxRows_DoNotNotifyForUnrelatedInserts()
     {
         using var database = new Database();
-        await using var context = database.CreateContext();
-        for (var index = 0; index < 1024; index++)
+        await using Context context = database.CreateContext();
+        for (int index = 0; index < 1024; index++)
         {
             context.Attach(Row(index + 1));
         }
@@ -185,12 +185,12 @@ public sealed class OutboxCommitNotificationTests
         var services = new ServiceCollection();
         services.AddPooledDbContextFactory<Context>(options =>
             options.UseSqlite(connection).UseDekafOutboxNotifications(notifier), poolSize: 1);
-        await using var provider = services.BuildServiceProvider();
-        var factory = provider.GetRequiredService<IDbContextFactory<Context>>();
-        var previousLease = 0;
-        for (var iteration = 1; iteration <= 3; iteration++)
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IDbContextFactory<Context> factory = provider.GetRequiredService<IDbContextFactory<Context>>();
+        int previousLease = 0;
+        for (int iteration = 1; iteration <= 3; iteration++)
         {
-            await using var context = await factory.CreateDbContextAsync();
+            await using Context context = await factory.CreateDbContextAsync();
             if (iteration == 1)
             {
                 await context.Database.EnsureCreatedAsync();
@@ -240,8 +240,8 @@ public sealed class OutboxCommitNotificationTests
         var notifier = new CountingNotifier();
         services.AddSingleton<IOutboxNotifier>(notifier);
         services.AddDekafEntityFrameworkCoreOutboxStore<Context>((_, options) => options.UseSqlite(connection));
-        await using var provider = services.BuildServiceProvider();
-        await using var context = await provider.GetRequiredService<IDbContextFactory<Context>>().CreateDbContextAsync();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using Context context = await provider.GetRequiredService<IDbContextFactory<Context>>().CreateDbContextAsync();
         await context.Database.EnsureCreatedAsync();
         context.AddOutboxMessage(Row());
         await context.SaveChangesAsync();
@@ -255,7 +255,7 @@ public sealed class OutboxCommitNotificationTests
     public async Task ImplicitCommit_NotifiesOnceAfterRowsArePersisted(bool asynchronous)
     {
         using var database = new Database();
-        await using var context = database.CreateContext();
+        await using Context context = database.CreateContext();
         context.AddOutboxMessage(Row());
         context.AddOutboxMessage(Row());
         await SaveAsync(context, asynchronous);
@@ -273,9 +273,9 @@ public sealed class OutboxCommitNotificationTests
     public async Task ExplicitTransaction_NotifiesOnlyAfterCommit(bool asynchronous, bool rollback)
     {
         using var database = new Database();
-        await using var context = database.CreateContext();
-        await using var transaction = await context.Database.BeginTransactionAsync();
-        for (var index = 0; index < 2; index++)
+        await using Context context = database.CreateContext();
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await context.Database.BeginTransactionAsync();
+        for (int index = 0; index < 2; index++)
         {
             context.AddOutboxMessage(Row());
             await SaveAsync(context, asynchronous);
@@ -310,8 +310,8 @@ public sealed class OutboxCommitNotificationTests
     public async Task FailedSave_DoesNotNotify_AndLaterSaveCanNotify()
     {
         using var database = new Database();
-        await using var context = database.CreateContext();
-        var invalid = Row();
+        await using Context context = database.CreateContext();
+        OutboxMessage invalid = Row();
         context.AddOutboxMessage(invalid);
         context.Entry(invalid).Property(row => row.Topic).CurrentValue = null!;
         await Assert.That(async () => await context.SaveChangesAsync()).Throws<DbUpdateException>();
@@ -325,7 +325,7 @@ public sealed class OutboxCommitNotificationTests
     public async Task CanceledSave_DoesNotNotify_AndContextReuseDoesNotLeakPendingState()
     {
         using var database = new Database();
-        await using var context = database.CreateContext();
+        await using Context context = database.CreateContext();
         context.AddOutboxMessage(Row());
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -343,7 +343,7 @@ public sealed class OutboxCommitNotificationTests
     {
         var cancel = new CancelFirstSaveCommand();
         using var database = new Database(cancel);
-        await using var context = database.CreateContext();
+        await using Context context = database.CreateContext();
         context.AddOutboxMessage(Row());
         await Assert.That(async () => await SaveAsync(context, asynchronous)).Throws<OperationCanceledException>();
         await Assert.That(database.Notifier.Count).IsEqualTo(0);
@@ -361,8 +361,8 @@ public sealed class OutboxCommitNotificationTests
     public async Task SavedChangesHandler_CanSaveAgainWithoutLosingCommitNotification(bool asynchronous)
     {
         using var database = new Database();
-        await using var context = database.CreateContext();
-        var nested = false;
+        await using Context context = database.CreateContext();
+        bool nested = false;
         context.SavedChanges += (_, _) =>
         {
             if (nested)
@@ -384,7 +384,7 @@ public sealed class OutboxCommitNotificationTests
     public async Task DisabledAutomaticDetection_PreservesExplicitlyAddedNotification(bool asynchronous)
     {
         using var database = new Database();
-        await using var context = database.CreateContext();
+        await using Context context = database.CreateContext();
         context.ChangeTracker.AutoDetectChangesEnabled = false;
         context.Set<OutboxMessage>().Add(Row());
         await SaveAsync(context, asynchronous);
@@ -396,8 +396,8 @@ public sealed class OutboxCommitNotificationTests
     public async Task SharedOptions_KeepPendingSavesIndependentAcrossContexts()
     {
         using var database = new Database();
-        await using var first = database.CreateContext();
-        await using var second = database.CreateContext();
+        await using Context first = database.CreateContext();
+        await using Context second = database.CreateContext();
         first.AddOutboxMessage(Row());
         await second.SaveChangesAsync();
         await Assert.That(database.Notifier.Count).IsEqualTo(0);
@@ -443,7 +443,7 @@ public sealed class OutboxCommitNotificationTests
             _connection.Open();
             _options = new DbContextOptionsBuilder<Context>().UseSqlite(_connection)
                 .UseDekafOutboxNotifications(Notifier).AddInterceptors(interceptors).Options;
-            using var context = CreateContext();
+            using Context context = CreateContext();
             context.Database.EnsureCreated();
         }
 

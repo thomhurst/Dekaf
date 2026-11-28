@@ -23,7 +23,7 @@ public sealed class InMemoryPartitionExpansionTests
         await client.CreatePartitionsAsync(expansion, new CreatePartitionsOptions { ValidateOnly = true });
         await Assert.That(cluster.DescribeTopics(["orders"])["orders"].Partitions.Count).IsEqualTo(1);
         await client.CreatePartitionsAsync(expansion);
-        var partitions = cluster.DescribeTopics(["orders"])["orders"].Partitions;
+        IReadOnlyList<Dekaf.Metadata.PartitionInfo> partitions = cluster.DescribeTopics(["orders"])["orders"].Partitions;
         await Assert.That(partitions.Count).IsEqualTo(3);
         await Assert.That(partitions[2].ReplicaNodes).Count().IsEqualTo(1);
         await Assert.That(partitions[2].ReplicaNodes[0]).IsEqualTo(0);
@@ -38,9 +38,9 @@ public sealed class InMemoryPartitionExpansionTests
         cluster.CreateTopic("orders");
         await using var admin = new InMemoryAdminClient(cluster);
         IAdminClient client = admin;
-        foreach (var assignments in new IReadOnlyList<IReadOnlyList<int>>[] { [[0]], [[0], [1]], [[0, 1], [0, 1]] })
+        foreach (IReadOnlyList<IReadOnlyList<int>> assignments in new IReadOnlyList<IReadOnlyList<int>>[] { [[0]], [[0], [1]], [[0, 1], [0, 1]] })
         {
-            var error = await Assert.ThrowsAsync<KafkaException>(() => client.CreatePartitionsAsync(
+            KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() => client.CreatePartitionsAsync(
                 new Dictionary<string, NewPartitions> { ["orders"] = new() { TotalCount = 3, ReplicaAssignments = assignments } },
                 new CreatePartitionsOptions { ValidateOnly = validateOnly }).AsTask());
             await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidReplicaAssignment);
@@ -55,10 +55,10 @@ public sealed class InMemoryPartitionExpansionTests
         cluster.CreateTopic("orders");
         await using var admin = new InMemoryAdminClient(cluster);
         IAdminClient client = admin;
-        var replicas = new[] { 0 };
+        int[] replicas = new[] { 0 };
         var expansion = new Dictionary<string, NewPartitions> { ["orders"] = new() { TotalCount = 2, ReplicaAssignments = [replicas] } };
-        var barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin, topic: "orders"));
-        var pending = client.CreatePartitionsAsync(expansion).AsTask();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin, topic: "orders"));
+        Task pending = client.CreatePartitionsAsync(expansion).AsTask();
         await barrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         replicas[0] = 99;
         barrier.Release();
@@ -91,7 +91,7 @@ public sealed class InMemoryPartitionExpansionTests
             ["later"] = new() { TotalCount = 3, ReplicaAssignments = [[0, 0]] }
         }).AsTask());
         await Assert.That(cluster.DescribeTopics(["orders"])["orders"].Partitions.Count).IsEqualTo(1);
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => client.CreatePartitionsAsync(
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() => client.CreatePartitionsAsync(
             new Dictionary<string, NewPartitions> { ["orders"] = new() { TotalCount = 2 } }).AsTask());
         await Assert.That(actual).IsSameReferenceAs(failure);
     }
@@ -102,7 +102,7 @@ public sealed class InMemoryPartitionExpansionTests
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
         IAdminClient client = admin;
-        var error = await Assert.ThrowsAsync<KafkaException>(() => client.CreatePartitionsAsync(
+        KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() => client.CreatePartitionsAsync(
             new Dictionary<string, NewPartitions> { ["missing"] = new() { TotalCount = 2 } },
             new CreatePartitionsOptions { ValidateOnly = true }).AsTask());
         await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
@@ -118,7 +118,7 @@ public sealed class InMemoryPartitionExpansionTests
         cluster.CreateTopic("orders", partitionCount: 2);
         await using var admin = new InMemoryAdminClient(cluster);
         IAdminClient client = admin;
-        var error = await Assert.ThrowsAsync<KafkaException>(() => client.CreatePartitionsAsync(
+        KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() => client.CreatePartitionsAsync(
             new Dictionary<string, NewPartitions> { ["orders"] = new() { TotalCount = total } }).AsTask());
         await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidPartitions);
         await Assert.That(cluster.DescribeTopics(["orders"])["orders"].Partitions.Count).IsEqualTo(2);

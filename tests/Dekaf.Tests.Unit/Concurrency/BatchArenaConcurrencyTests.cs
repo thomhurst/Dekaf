@@ -22,17 +22,17 @@ public class BatchArenaConcurrencyTests
         const int allocsPerThread = 50;
         const int allocSize = 64;
         var arena = new BatchArena(threadCount * allocsPerThread * allocSize + 1024);
-        var gate = new object();
+        object gate = new object();
 
         var allocations = new ConcurrentBag<(int Offset, int Length)>();
 
-        var tasks = Enumerable.Range(0, threadCount).Select(i => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, threadCount).Select(i => Task.Run(() =>
         {
-            for (var j = 0; j < allocsPerThread; j++)
+            for (int j = 0; j < allocsPerThread; j++)
             {
                 lock (gate)
                 {
-                    if (arena.TryAllocate(allocSize, out _, out var offset))
+                    if (arena.TryAllocate(allocSize, out _, out int offset))
                     {
                         allocations.Add((offset, allocSize));
                     }
@@ -43,10 +43,10 @@ public class BatchArenaConcurrencyTests
         await Task.WhenAll(tasks);
 
         // Check that no two allocations overlap
-        var sorted = allocations.OrderBy(a => a.Offset).ToArray();
-        for (var i = 1; i < sorted.Length; i++)
+        (int Offset, int Length)[] sorted = allocations.OrderBy(a => a.Offset).ToArray();
+        for (int i = 1; i < sorted.Length; i++)
         {
-            var prevEnd = sorted[i - 1].Offset + sorted[i - 1].Length;
+            int prevEnd = sorted[i - 1].Offset + sorted[i - 1].Length;
             await Assert.That(sorted[i].Offset).IsGreaterThanOrEqualTo(prevEnd);
         }
 
@@ -65,14 +65,14 @@ public class BatchArenaConcurrencyTests
         const int allocSize = 128;
         // Arena that can hold exactly 4 allocations
         var arena = new BatchArena(allocSize * 4);
-        var gate = new object();
+        object gate = new object();
 
-        var successCount = 0;
-        var failCount = 0;
+        int successCount = 0;
+        int failCount = 0;
 
-        var tasks = Enumerable.Range(0, threadCount).Select(i => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, threadCount).Select(i => Task.Run(() =>
         {
-            for (var j = 0; j < 4; j++)
+            for (int j = 0; j < 4; j++)
             {
                 bool allocated;
                 lock (gate)
@@ -107,11 +107,11 @@ public class BatchArenaConcurrencyTests
         const int threadCount = 8;
         const int allocSize = 32;
         var arena = new BatchArena(threadCount * allocSize + 256);
-        var gate = new object();
+        object gate = new object();
 
         var offsets = new ConcurrentDictionary<int, byte>();
 
-        var tasks = Enumerable.Range(0, threadCount).Select(threadIndex => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, threadCount).Select(threadIndex => Task.Run(() =>
         {
             Span<byte> span;
             int offset;
@@ -124,7 +124,7 @@ public class BatchArenaConcurrencyTests
             if (allocated)
             {
                 // Fill with a thread-specific byte pattern
-                var pattern = (byte)(threadIndex + 1);
+                byte pattern = (byte)(threadIndex + 1);
                 span.Fill(pattern);
                 offsets[offset] = pattern;
             }
@@ -133,11 +133,11 @@ public class BatchArenaConcurrencyTests
         await Task.WhenAll(tasks);
 
         // Verify each allocated region contains its expected pattern
-        foreach (var (offset, pattern) in offsets)
+        foreach ((int offset, byte pattern) in offsets)
         {
             // Copy to array since ReadOnlySpan can't cross await boundaries
-            var data = arena.GetSpan(offset, allocSize).ToArray();
-            for (var i = 0; i < data.Length; i++)
+            byte[] data = arena.GetSpan(offset, allocSize).ToArray();
+            for (int i = 0; i < data.Length; i++)
             {
                 await Assert.That((int)data[i]).IsEqualTo((int)pattern);
             }
@@ -149,8 +149,8 @@ public class BatchArenaConcurrencyTests
     {
         var arena = new BatchArena(1024);
 
-        await Assert.That(arena.TryAllocate(100, out _, out var first)).IsTrue();
-        await Assert.That(arena.TryAllocate(50, out _, out var second)).IsTrue();
+        await Assert.That(arena.TryAllocate(100, out _, out int first)).IsTrue();
+        await Assert.That(arena.TryAllocate(50, out _, out int second)).IsTrue();
         await Assert.That(second).IsEqualTo(first + 100);
         await Assert.That(arena.Position).IsEqualTo(150);
 
@@ -161,7 +161,7 @@ public class BatchArenaConcurrencyTests
         // The last allocation rewinds and its offset is handed out again.
         await Assert.That(arena.TryRewindLastAllocation(second, 50)).IsTrue();
         await Assert.That(arena.Position).IsEqualTo(100);
-        await Assert.That(arena.TryAllocate(50, out _, out var reused)).IsTrue();
+        await Assert.That(arena.TryAllocate(50, out _, out int reused)).IsTrue();
         await Assert.That(reused).IsEqualTo(second);
     }
 
@@ -174,9 +174,9 @@ public class BatchArenaConcurrencyTests
         const int threadCount = 8;
         const int cyclesPerThread = 50;
 
-        var tasks = Enumerable.Range(0, threadCount).Select(i => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, threadCount).Select(i => Task.Run(() =>
         {
-            for (var j = 0; j < cyclesPerThread; j++)
+            for (int j = 0; j < cyclesPerThread; j++)
             {
                 var arena = BatchArena.RentOrCreate(1024);
                 // Use the arena briefly
@@ -191,7 +191,7 @@ public class BatchArenaConcurrencyTests
         // If we get here without exceptions, the pool is thread-safe.
         // Verify we can still rent from the pool after concurrent operations.
         var finalArena = BatchArena.RentOrCreate(1024);
-        var success = finalArena.TryAllocate(128, out _, out _);
+        bool success = finalArena.TryAllocate(128, out _, out _);
         await Assert.That(success).IsTrue();
         BatchArena.ReturnToPool(finalArena);
     }
@@ -199,7 +199,7 @@ public class BatchArenaConcurrencyTests
     [Test]
     public async Task ReturnToPool_OversizedArenaAbovePoolLimit_DropsBuffer()
     {
-        var dropsBefore = BatchArena.Drops;
+        long dropsBefore = BatchArena.Drops;
         var arena = new BatchArena(capacity: 4096, maxPooledCapacity: 1024);
 
         await Assert.That(arena.Capacity).IsEqualTo(4096);

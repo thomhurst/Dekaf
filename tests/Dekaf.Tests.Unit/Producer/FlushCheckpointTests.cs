@@ -23,8 +23,8 @@ public sealed class FlushCheckpointTests
 
         try
         {
-            var beforeFlush = pool.Rent();
-            var beforeFlushTask = beforeFlush.Task;
+            PooledValueTaskSource<RecordMetadata> beforeFlush = pool.Rent();
+            ValueTask<RecordMetadata> beforeFlushTask = beforeFlush.Task;
             await Assert.That(accumulator.TryAppendWithCompletion(
                 topic,
                 partition: 0,
@@ -38,8 +38,8 @@ public sealed class FlushCheckpointTests
             var checkpointCaptured = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
             accumulator.AfterFlushCheckpointCapturedForTest = checkpoint => checkpointCaptured.TrySetResult(checkpoint);
 
-            var flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
-            var flushCheckpoint = await checkpointCaptured.Task.WaitAsync(Bound);
+            Task flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
+            long flushCheckpoint = await checkpointCaptured.Task.WaitAsync(Bound);
 
             // Concurrent production after the checkpoint: a newer batch enters the pipeline.
             await Assert.That(await AccumulatorTestHelpers.AppendNullRecordAsync(
@@ -97,9 +97,9 @@ public sealed class FlushCheckpointTests
         try
         {
             var beforeFlush = new ValueTask<RecordMetadata>[recordsBeforeFlush];
-            for (var i = 0; i < recordsBeforeFlush; i++)
+            for (int i = 0; i < recordsBeforeFlush; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 beforeFlush[i] = completion.Task;
                 await Assert.That(accumulator.TryAppendWithCompletion(
                     topic,
@@ -115,7 +115,7 @@ public sealed class FlushCheckpointTests
             // One thread produces continuously to several partitions.
             producer = Task.Run(async () =>
             {
-                var partition = 0;
+                int partition = 0;
                 while (!stop.IsCancellationRequested)
                 {
                     await AccumulatorTestHelpers.AppendNullRecordAsync(
@@ -131,7 +131,7 @@ public sealed class FlushCheckpointTests
                 var inFlight = new Queue<ReadyBatch>();
                 while (!stop.IsCancellationRequested)
                 {
-                    if (!accumulator.TryDrainPublishedBatch(out var batch))
+                    if (!accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
                     {
                         Thread.Yield();
                         continue;
@@ -140,7 +140,7 @@ public sealed class FlushCheckpointTests
                     inFlight.Enqueue(batch);
                     while (inFlight.Count > 1)
                     {
-                        var completed = inFlight.Dequeue();
+                        ReadyBatch completed = inFlight.Dequeue();
                         CompleteAndReturn(accumulator, completed, Interlocked.Add(ref nextOffset, completed.RecordCount));
                     }
                 }
@@ -152,7 +152,7 @@ public sealed class FlushCheckpointTests
 
             await accumulator.FlushAsync(CancellationToken.None).AsTask().WaitAsync(Bound);
 
-            for (var i = 0; i < recordsBeforeFlush; i++)
+            for (int i = 0; i < recordsBeforeFlush; i++)
             {
                 await Assert.That(beforeFlush[i].IsCompletedSuccessfully).IsTrue()
                     .Because("every record appended before the flush started is delivered when it returns");
@@ -172,14 +172,14 @@ public sealed class FlushCheckpointTests
 
             if (sender is not null)
             {
-                foreach (var batch in await sender)
+                foreach (ReadyBatch batch in await sender)
                 {
                     CompleteAndReturn(accumulator, batch, Interlocked.Add(ref nextOffset, batch.RecordCount));
                 }
             }
 
             await AccumulatorTestHelpers.SealAllAsync(accumulator);
-            while (accumulator.TryDrainBatch(out var remaining))
+            while (accumulator.TryDrainBatch(out ReadyBatch? remaining))
             {
                 CompleteAndReturn(accumulator, remaining, Interlocked.Add(ref nextOffset, remaining.RecordCount));
             }
@@ -211,8 +211,8 @@ public sealed class FlushCheckpointTests
 
         try
         {
-            var completion = pool.Rent();
-            var handedOff = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> handedOff = completion.Task;
             accumulator.EnqueueAppend(
                 topic,
                 partition: 0,
@@ -227,7 +227,7 @@ public sealed class FlushCheckpointTests
 
             // Nothing is unsealed or in flight yet: before the handoff wait this took the
             // flush fast path and returned while the record was still queued.
-            var flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
+            Task flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
             await Assert.That(flushTask.IsCompleted).IsFalse();
 
             releaseWorker.Set();
@@ -270,7 +270,7 @@ public sealed class FlushCheckpointTests
         using var releaseLater = new ManualResetEventSlim(false);
         var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var laterEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var entries = 0;
+        int entries = 0;
         accumulator.BeforeAppendWorkerAppendForTest = () =>
         {
             // Blocks longer than Bound so the flush below cannot finish by outwaiting it.
@@ -291,18 +291,18 @@ public sealed class FlushCheckpointTests
         try
         {
             // Partition p goes to worker p % count, so partitions 0 and 1 use workers 0 and 1.
-            var first = pool.Rent();
-            var firstTask = first.Task;
+            PooledValueTaskSource<RecordMetadata> first = pool.Rent();
+            ValueTask<RecordMetadata> firstTask = first.Task;
             EnqueueNullRecord(accumulator, topic, partition: 0, first);
             await firstEntered.Task.WaitAsync(Bound);
 
             // FlushAsync runs synchronously up to its first wait, so it has taken its snapshot
             // when it returns; it is now waiting for worker 0.
-            var flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
+            Task flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
             await Assert.That(flushTask.IsCompleted).IsFalse();
 
-            var later = pool.Rent();
-            var laterTask = later.Task;
+            PooledValueTaskSource<RecordMetadata> later = pool.Rent();
+            ValueTask<RecordMetadata> laterTask = later.Task;
             EnqueueNullRecord(accumulator, topic, partition: 1, later);
             await laterEntered.Task.WaitAsync(Bound);
 
@@ -353,7 +353,7 @@ public sealed class FlushCheckpointTests
         // worker for that memory. Only the open batch's delivery releases it, so the flush must
         // seal that batch before waiting for the worker; otherwise both wait until linger expires.
         const string topic = "flush-checkpoint-handoff-memory";
-        var recordSize = PartitionBatch.EstimateRecordSize(0, 0, null, 0);
+        int recordSize = PartitionBatch.EstimateRecordSize(0, 0, null, 0);
         var accumulator = new RecordAccumulator(new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -372,8 +372,8 @@ public sealed class FlushCheckpointTests
 
         try
         {
-            var first = pool.Rent();
-            var firstTask = first.Task;
+            PooledValueTaskSource<RecordMetadata> first = pool.Rent();
+            ValueTask<RecordMetadata> firstTask = first.Task;
             await Assert.That(accumulator.TryAppendWithCompletion(
                 topic,
                 partition: 0,
@@ -384,8 +384,8 @@ public sealed class FlushCheckpointTests
                 headerCount: 0,
                 first)).IsTrue();
 
-            var handoff = pool.Rent();
-            var handoffTask = handoff.Task;
+            PooledValueTaskSource<RecordMetadata> handoff = pool.Rent();
+            ValueTask<RecordMetadata> handoffTask = handoff.Task;
             accumulator.EnqueueAppend(
                 topic,
                 partition: 0,
@@ -398,7 +398,7 @@ public sealed class FlushCheckpointTests
                 CancellationToken.None);
             await TestWait.UntilAsync(() => accumulator.PendingAppendCountForTest > 0, Bound);
 
-            var flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
+            Task flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
 
             // Before the fix the flush waited for the worker without sealing, so this batch
             // stayed open (linger is 60 s) and never drained.
@@ -438,8 +438,8 @@ public sealed class FlushCheckpointTests
         const string topic = "flush-checkpoint-counted";
         var accumulator = new RecordAccumulator(CreateOptions());
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
-        var countSeen = -1L;
-        var checkpointReached = true;
+        long countSeen = -1L;
+        bool checkpointReached = true;
         accumulator.AfterBatchCountedInFlightForTest = () =>
         {
             countSeen = accumulator.InFlightBatchCount;
@@ -484,12 +484,12 @@ public sealed class FlushCheckpointTests
         using var workerCts = new CancellationTokenSource();
         accumulator.StartAppendWorkers(workerCts.Token);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var starter = pool.Rent();
-        var starterTask = starter.Task;
-        var concurrent = pool.Rent();
-        var concurrentTask = concurrent.Task;
+        PooledValueTaskSource<RecordMetadata> starter = pool.Rent();
+        ValueTask<RecordMetadata> starterTask = starter.Task;
+        PooledValueTaskSource<RecordMetadata> concurrent = pool.Rent();
+        ValueTask<RecordMetadata> concurrentTask = concurrent.Task;
         Task? flushTask = null;
-        var flushCompletedBeforePublish = true;
+        bool flushCompletedBeforePublish = true;
         accumulator.BeforeAppendWorkerTasksPublishedForTest = () =>
         {
             accumulator.BeforeAppendWorkerTasksPublishedForTest = null;
@@ -497,7 +497,7 @@ public sealed class FlushCheckpointTests
             flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
             flushCompletedBeforePublish = flushTask.IsCompleted;
         };
-        var nextOffset = 0L;
+        long nextOffset = 0L;
 
         try
         {
@@ -520,7 +520,7 @@ public sealed class FlushCheckpointTests
                     continue;
                 }
 
-                var recordCount = batch.RecordCount;
+                int recordCount = batch.RecordCount;
                 CompleteAndReturn(accumulator, batch, nextOffset);
                 nextOffset += recordCount;
             }
@@ -534,7 +534,7 @@ public sealed class FlushCheckpointTests
             {
                 await TestWait.UntilAsync(() => accumulator.UnsealedBatchCount > 0, Bound);
                 await AccumulatorTestHelpers.SealAllAsync(accumulator);
-                var last = await DrainAsync(accumulator, new TopicPartition(topic, 0));
+                ReadyBatch last = await DrainAsync(accumulator, new TopicPartition(topic, 0));
                 CompleteAndReturn(accumulator, last, nextOffset);
             }
 
@@ -568,7 +568,7 @@ public sealed class FlushCheckpointTests
             workerEntered.TrySetResult();
             releaseWorker.Wait(Bound);
         };
-        var appendedBetweenChecks = false;
+        bool appendedBetweenChecks = false;
         accumulator.AfterFlushAppendWorkerBacklogCheckedForTest = () =>
         {
             accumulator.AfterFlushAppendWorkerBacklogCheckedForTest = null;
@@ -579,12 +579,12 @@ public sealed class FlushCheckpointTests
 
         try
         {
-            var completion = pool.Rent();
-            var handedOff = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> handedOff = completion.Task;
             EnqueueNullRecord(accumulator, topic, partition: 0, completion);
             await workerEntered.Task.WaitAsync(Bound);
 
-            var flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
+            Task flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
             await Assert.That(appendedBetweenChecks).IsTrue();
             await Assert.That(flushTask.IsCompleted).IsFalse()
                 .Because("the record was handed off before the flush started");
@@ -634,8 +634,8 @@ public sealed class FlushCheckpointTests
 
         try
         {
-            var completion = pool.Rent();
-            var beforeFlush = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> beforeFlush = completion.Task;
             await Assert.That(accumulator.TryAppendWithCompletion(
                 topic,
                 partition: 0,
@@ -657,7 +657,7 @@ public sealed class FlushCheckpointTests
             await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
             await Assert.That(accumulator.RotatingPartitionCountForTest).IsEqualTo(1);
 
-            var flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
+            Task flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
             await Assert.That(flushTask.IsCompleted).IsFalse()
                 .Because("the detached batch holds a record appended before the flush started");
 
@@ -711,7 +711,7 @@ public sealed class FlushCheckpointTests
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
         var topicPartition = new TopicPartition("flush-checkpoint-mid-rotation", 0);
-        var value = new byte[16];
+        byte[] value = new byte[16];
         using var releaseRotation = new ManualResetEventSlim(false);
         var rotationReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finalCheckpointCaptured = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -737,10 +737,10 @@ public sealed class FlushCheckpointTests
 
         try
         {
-            var firstCompletion = pool.Rent();
-            var secondCompletion = pool.Rent();
-            var firstTask = firstCompletion.Task;
-            var secondTask = secondCompletion.Task;
+            PooledValueTaskSource<RecordMetadata> firstCompletion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> secondCompletion = pool.Rent();
+            ValueTask<RecordMetadata> firstTask = firstCompletion.Task;
+            ValueTask<RecordMetadata> secondTask = secondCompletion.Task;
             await Assert.That(Append(firstCompletion)).IsTrue();
 
             // The second record does not fit: its append detaches and completes the first
@@ -864,8 +864,8 @@ public sealed class FlushCheckpointTests
             await Assert.That(await AccumulatorTestHelpers.AppendNullRecordAsync(
                 accumulator, topic, partition: 0, partitionCount: 2)).IsTrue();
 
-            var canceledFlush = accumulator.FlushAsync(cts.Token).AsTask();
-            var firstCheckpoint = await checkpointCaptured.Task.WaitAsync(Bound);
+            Task canceledFlush = accumulator.FlushAsync(cts.Token).AsTask();
+            long firstCheckpoint = await checkpointCaptured.Task.WaitAsync(Bound);
             accumulator.AfterFlushCheckpointCapturedForTest = null;
             await TestWait.UntilAsync(() => accumulator.FlushCheckpointWakeSequenceForTest == firstCheckpoint, Bound);
 
@@ -881,10 +881,10 @@ public sealed class FlushCheckpointTests
                 accumulator, topic, partition: 1, partitionCount: 2)).IsTrue();
             await AccumulatorTestHelpers.SealAllAsync(accumulator);
             secondBatch = await DrainAsync(accumulator, new TopicPartition(topic, 1));
-            var laterCheckpoint = accumulator.CaptureFlushCheckpointForTest();
+            long laterCheckpoint = accumulator.CaptureFlushCheckpointForTest();
             await Assert.That(laterCheckpoint).IsGreaterThan(firstCheckpoint);
 
-            var laterFlush = accumulator.FlushAsync(CancellationToken.None).AsTask();
+            Task laterFlush = accumulator.FlushAsync(CancellationToken.None).AsTask();
             await TestWait.UntilAsync(() => accumulator.FlushCheckpointWakeSequenceForTest == laterCheckpoint, Bound);
 
             CompleteAndReturn(accumulator, firstBatch, baseOffset: 0);
@@ -936,11 +936,11 @@ public sealed class FlushCheckpointTests
 
         try
         {
-            var completion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
             EnqueueNullRecord(accumulator, topic, partition: 0, completion);
             await workerEntered.Task.WaitAsync(Bound);
 
-            var flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
+            Task flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
             await Assert.That(flushTask.IsCompleted).IsFalse();
 
             // DisposeAsync itself waits (bounded) for the blocked worker, so it is not awaited

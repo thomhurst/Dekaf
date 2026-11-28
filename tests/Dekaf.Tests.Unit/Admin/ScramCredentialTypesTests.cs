@@ -12,21 +12,21 @@ public class ScramCredentialTypesTests
     [Test]
     public async Task ScramMechanism_Unknown_HasCorrectValue()
     {
-        var unknown = ScramMechanism.Unknown;
+        ScramMechanism unknown = ScramMechanism.Unknown;
         await Assert.That((int)unknown).IsEqualTo(0);
     }
 
     [Test]
     public async Task ScramMechanism_ScramSha256_HasCorrectValue()
     {
-        var sha256 = ScramMechanism.ScramSha256;
+        ScramMechanism sha256 = ScramMechanism.ScramSha256;
         await Assert.That((int)sha256).IsEqualTo(1);
     }
 
     [Test]
     public async Task ScramMechanism_ScramSha512_HasCorrectValue()
     {
-        var sha512 = ScramMechanism.ScramSha512;
+        ScramMechanism sha512 = ScramMechanism.ScramSha512;
         await Assert.That((int)sha512).IsEqualTo(2);
     }
 
@@ -85,7 +85,7 @@ public class ScramCredentialTypesTests
     [Test]
     public async Task UserScramCredentialUpsertion_WithSalt_CanBeCreated()
     {
-        var customSalt = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+        byte[] customSalt = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
 
         var upsertion = new UserScramCredentialUpsertion
         {

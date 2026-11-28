@@ -14,26 +14,26 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchResponses = new Queue<ShareFetchResponse>([CreateFetchResponse(0, 100), CreateFetchResponse(0, 200)])
         };
-        await using var fixture = CreateFixture(connection, maxPollRecords: 1,
+        await using Fixture fixture = CreateFixture(connection, maxPollRecords: 1,
             valueDeserializer: Dekaf.Serialization.Serializers.String);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
-        await using var poll = fixture.Consumer.PollBatchesAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> poll = fixture.Consumer.PollBatchesAsync().GetAsyncEnumerator();
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
-        var records = poll.Current.GetEnumerator();
+        ShareConsumeBatch<string, string>.Enumerator records = poll.Current.GetEnumerator();
         await Assert.That(records.MoveNext()).IsTrue();
         poll.Current.Acknowledge(records.Current, AcknowledgeType.Renew);
         await fixture.Consumer.CommitAsync();
 
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
-        var replay = poll.Current.GetEnumerator();
+        ShareConsumeBatch<string, string>.Enumerator replay = poll.Current.GetEnumerator();
         await Assert.That(replay.MoveNext()).IsTrue();
         await Assert.That(replay.Current.Offset).IsEqualTo(100);
         await Assert.That(connection.ShareFetchResponses.Count).IsEqualTo(1);
         poll.Current.Acknowledge(replay.Current);
 
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
-        var fresh = poll.Current.GetEnumerator();
+        ShareConsumeBatch<string, string>.Enumerator fresh = poll.Current.GetEnumerator();
         await Assert.That(fresh.MoveNext()).IsTrue();
         await Assert.That(fresh.Current.Offset).IsEqualTo(200);
         await Assert.That(fixture.Consumer.RenewedRecordReplayCount).IsEqualTo(1);
@@ -47,14 +47,14 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchResponse = CreateFetchResponse(0, 100, 3)
         };
-        await using var fixture = CreateFixture(connection,
+        await using Fixture fixture = CreateFixture(connection,
             acknowledgementCommitCallback: results => offsets = CopyOffsets(results[0].Offsets),
             valueDeserializer: Dekaf.Serialization.Serializers.String);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
-        await using var poll = fixture.Consumer.PollBatchesAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> poll = fixture.Consumer.PollBatchesAsync().GetAsyncEnumerator();
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
-        foreach (var record in poll.Current)
+        foreach (ShareBatchRecord<string, string> record in poll.Current)
         {
             if (record.Offset != 101)
             {
@@ -72,9 +72,9 @@ public sealed partial class ShareConsumerRenewalTests
         const int count = 64;
         var bytes = new List<byte>();
         var ranges = new ShareFetchAcquiredRecords[count];
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
-            var offset = 100 + index * 2;
+            int offset = 100 + index * 2;
             bytes.AddRange(CreateFetchResponse(0, offset).Responses[0].Partitions[0].RecordBytes.ToArray());
             ranges[index] = new ShareFetchAcquiredRecords { FirstOffset = offset, LastOffset = offset, DeliveryCount = 1 };
         }
@@ -99,14 +99,14 @@ public sealed partial class ShareConsumerRenewalTests
                 NodeEndpoints = []
             }
         };
-        await using var fixture = CreateFixture(connection, valueDeserializer: Dekaf.Serialization.Serializers.String);
+        await using Fixture fixture = CreateFixture(connection, valueDeserializer: Dekaf.Serialization.Serializers.String);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
-        await using var poll = fixture.Consumer.PollBatchesAsync().GetAsyncEnumerator();
-        for (var index = 0; index < count; index++)
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> poll = fixture.Consumer.PollBatchesAsync().GetAsyncEnumerator();
+        for (int index = 0; index < count; index++)
         {
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
-            var records = poll.Current.GetEnumerator();
+            ShareConsumeBatch<string, string>.Enumerator records = poll.Current.GetEnumerator();
             await Assert.That(records.MoveNext()).IsTrue();
             await Assert.That(records.Current.Offset).IsEqualTo(100 + index * 2);
             await Assert.That(records.Current.DeliveryCount).IsEqualTo((short)1);

@@ -28,19 +28,19 @@ public sealed class ScramConnectionPolicyTests
         });
         // Initial authentication and reauthentication use this same factory. Binding it
         // avoids a network fixture and checks both fixed and provider-based credentials.
-        var create = typeof(KafkaConnection)
+        Func<CancellationToken, ValueTask<ISaslAuthenticator>> create = typeof(KafkaConnection)
             .GetMethod("CreateSaslAuthenticatorAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Func<CancellationToken, ValueTask<ISaslAuthenticator>>>(connection);
 
-        for (var attempt = 0; attempt < 2; attempt++)
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            var rejected = await create(default);
-            var excessiveChallenge = CreateChallenge(rejected, 2);
+            ISaslAuthenticator rejected = await create(default);
+            byte[] excessiveChallenge = CreateChallenge(rejected, 2);
             await Assert.That(() => rejected.EvaluateChallenge(excessiveChallenge))
                 .Throws<AuthenticationException>();
 
-            var accepted = await create(default);
-            var validChallenge = CreateChallenge(accepted, 1);
+            ISaslAuthenticator accepted = await create(default);
+            byte[] validChallenge = CreateChallenge(accepted, 1);
             await Assert.That(accepted.EvaluateChallenge(validChallenge)).IsNotNull();
         }
     }
@@ -58,11 +58,11 @@ public sealed class ScramConnectionPolicyTests
                 ClientId = "test-client"
             }
         };
-        var clone = typeof(ConnectionPool)
+        CloneOptions clone = typeof(ConnectionPool)
             .GetMethod("ConfigureSharedOAuthBearerProvider", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<CloneOptions>();
 
-        var copied = clone(options, out var provider);
+        ConnectionOptions copied = clone(options, out OAuthBearerTokenProvider? provider);
         using (provider)
         {
             await Assert.That(ReferenceEquals(copied, options)).IsFalse();
@@ -73,8 +73,8 @@ public sealed class ScramConnectionPolicyTests
 
     private static byte[] CreateChallenge(ISaslAuthenticator authenticator, int iterations)
     {
-        var initial = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
-        var nonce = initial[(initial.IndexOf(",r=", StringComparison.Ordinal) + 3)..];
+        string initial = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
+        string nonce = initial[(initial.IndexOf(",r=", StringComparison.Ordinal) + 3)..];
         return Encoding.UTF8.GetBytes($"r={nonce}server,s=c2FsdA==,i={iterations}");
     }
 

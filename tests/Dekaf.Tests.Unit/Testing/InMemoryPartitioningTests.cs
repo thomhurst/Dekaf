@@ -18,12 +18,12 @@ public sealed class InMemoryPartitioningTests
         var defaultPartitioner = new DefaultPartitioner();
         var murmur2Partitioner = new Murmur2Partitioner();
 
-        for (var i = 0; i < 200; i++)
+        for (int i = 0; i < 200; i++)
         {
-            var key = "customer-" + i;
-            var keyBytes = Encoding.UTF8.GetBytes(key);
+            string key = "customer-" + i;
+            byte[] keyBytes = Encoding.UTF8.GetBytes(key);
 
-            var metadata = await producer.ProduceAsync("orders", key, "value");
+            RecordMetadata metadata = await producer.ProduceAsync("orders", key, "value");
 
             await Assert.That(metadata.Partition)
                 .IsEqualTo(defaultPartitioner.Partition("orders", keyBytes, keyIsNull: false, PartitionCount));
@@ -39,9 +39,9 @@ public sealed class InMemoryPartitioningTests
         cluster.CreateTopic("orders", 3);
         await using var producer = new InMemoryProducer<string?, string>(cluster);
 
-        var first = await producer.ProduceAsync("orders", null, "a");
-        var second = await producer.ProduceAsync("orders", "", "b");
-        var third = await producer.ProduceAsync("orders", null, "c");
+        RecordMetadata first = await producer.ProduceAsync("orders", null, "a");
+        RecordMetadata second = await producer.ProduceAsync("orders", "", "b");
+        RecordMetadata third = await producer.ProduceAsync("orders", null, "c");
 
         await Assert.That(first.Partition).IsEqualTo(0);
         await Assert.That(second.Partition).IsEqualTo(1);
@@ -57,11 +57,11 @@ public sealed class InMemoryPartitioningTests
         });
         cluster.CreateTopic("outbox", PartitionCount);
         await using var producer = new InMemoryProducer<string, string>(cluster);
-        var expected = new Murmur2Partitioner().Partition("outbox", [], keyIsNull: false, PartitionCount);
+        int expected = new Murmur2Partitioner().Partition("outbox", [], keyIsNull: false, PartitionCount);
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
-            var metadata = await producer.ProduceAsync("outbox", "", "value-" + i);
+            RecordMetadata metadata = await producer.ProduceAsync("outbox", "", "value-" + i);
             await Assert.That(metadata.Partition).IsEqualTo(expected);
         }
     }
@@ -74,8 +74,8 @@ public sealed class InMemoryPartitioningTests
         cluster.CreateTopic("orders", 3);
         await using var producer = new InMemoryProducer<string, string>(cluster);
 
-        var routed = await producer.ProduceAsync("orders", "key", "routed");
-        var explicitPartition = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata routed = await producer.ProduceAsync("orders", "key", "routed");
+        RecordMetadata explicitPartition = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "orders",
             Key = "key",
@@ -100,7 +100,7 @@ public sealed class InMemoryPartitioningTests
 
         await Assert.That(async () => await producer.ProduceAsync("orders", "key", "value"))
             .Throws<InvalidOperationException>();
-        for (var partition = 0; partition < 3; partition++)
+        for (int partition = 0; partition < 3; partition++)
         {
             await Assert.That(cluster.ReadRecords("orders", partition)).IsEmpty();
         }
@@ -115,10 +115,10 @@ public sealed class InMemoryPartitioningTests
             options.DefaultPartitionCount = 3;
             options.Partitioner = new FixedPartitioner(2);
         });
-        await using var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
 
-        var metadata = await producer.ProduceAsync("orders", "key", "value");
+        RecordMetadata metadata = await producer.ProduceAsync("orders", "key", "value");
 
         await Assert.That(metadata.Partition).IsEqualTo(2);
     }
@@ -142,7 +142,7 @@ public sealed class InMemoryPartitioningTests
 
         await Assert.That(async () => await producer.ProduceAsync("orders", key, "value"))
             .Throws<NotSupportedException>();
-        for (var partition = 0; partition < 3; partition++)
+        for (int partition = 0; partition < 3; partition++)
         {
             await Assert.That(cluster.ReadRecords("orders", partition)).IsEmpty();
         }
@@ -160,14 +160,14 @@ public sealed class InMemoryPartitioningTests
         cluster.CreateTopic("orders", PartitionCount);
         await using var producer = new InMemoryProducer<string, string>(cluster);
 
-        var keyed = await producer.ProduceAsync("orders", "key", "value");
+        RecordMetadata keyed = await producer.ProduceAsync("orders", "key", "value");
         await Assert.That(keyed.Partition).IsEqualTo(
             new Murmur2Partitioner().Partition("orders", Encoding.UTF8.GetBytes("key"), false, PartitionCount));
 
         options.Partitioner = useDefaultPartitioner
             ? new DefaultPartitioner(ignoreKeys: true)
             : new StickyPartitioner(ignoreKeys: true);
-        var explicitPartition = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata explicitPartition = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "orders",
             Key = "key",

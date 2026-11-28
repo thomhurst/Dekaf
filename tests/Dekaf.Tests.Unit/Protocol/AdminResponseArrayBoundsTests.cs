@@ -55,7 +55,7 @@ public sealed class AdminResponseArrayBoundsTests
     [Arguments(ArrayTarget.UpdateFeatureResults)]
     public async Task Read_HostileArrayCount_RejectsBeforeAllocation(ArrayTarget target)
     {
-        var payload = CreatePayload(target);
+        byte[] payload = CreatePayload(target);
 
         await Assert.That(() => ReadContiguous(payload, target))
             .ThrowsExactly<MalformedProtocolDataException>();
@@ -86,7 +86,7 @@ public sealed class AdminResponseArrayBoundsTests
         var response = (DescribeDelegationTokenResponse)DescribeDelegationTokenResponse.Read(
             ref reader,
             version: 2);
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(response.Tokens).Count().IsEqualTo(1);
         await Assert.That(remaining).IsEqualTo(0);
@@ -114,7 +114,7 @@ public sealed class AdminResponseArrayBoundsTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var result = DeleteAclsFilterResult.Read(ref reader, version: 3);
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(result.MatchingAcls).Count().IsEqualTo(1);
         await Assert.That(remaining).IsEqualTo(0);
@@ -311,7 +311,7 @@ public sealed class AdminResponseArrayBoundsTests
 
     private static void WriteHostileArray(ref KafkaProtocolWriter writer, ArrayTarget target)
     {
-        var count = target is ArrayTarget.TelemetryCompressionTypes
+        int count = target is ArrayTarget.TelemetryCompressionTypes
             ? 257
             : target is ArrayTarget.TelemetryRequestedMetrics
                 ? HostileOneByteElementCount
@@ -326,7 +326,7 @@ public sealed class AdminResponseArrayBoundsTests
             writer.WriteUnsignedVarInt(count + 1);
         }
 
-        var payloadLength = target is ArrayTarget.TelemetryCompressionTypes
+        int payloadLength = target is ArrayTarget.TelemetryCompressionTypes
             or ArrayTarget.TelemetryRequestedMetrics
                 ? count
                 : HostilePayloadLength;
@@ -353,7 +353,7 @@ public sealed class AdminResponseArrayBoundsTests
 
     private static void ReadSegmented(byte[] payload, ArrayTarget target)
     {
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(payload, payload.Length / 2);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(payload, payload.Length / 2);
         var reader = new KafkaProtocolReader(sequence);
         ReadTarget(ref reader, target);
     }

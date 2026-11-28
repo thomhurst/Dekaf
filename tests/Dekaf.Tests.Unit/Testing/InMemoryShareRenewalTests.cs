@@ -33,8 +33,8 @@ public sealed class InMemoryShareRenewalTests
                 DeadLetterQueueTopic = "dead-letters"
             });
         consumer.Subscribe("orders");
-        var record = await consumer.PollAsync().FirstAsync();
-        for (var attempt = 0; attempt < 2; attempt++)
+        ShareConsumeResult<string, string> record = await consumer.PollAsync().FirstAsync();
+        for (int attempt = 0; attempt < 2; attempt++)
         {
             consumer.Acknowledge(record, AcknowledgeType.Renew);
             if (withFault)
@@ -43,7 +43,7 @@ public sealed class InMemoryShareRenewalTests
             }
 
             await consumer.CommitAsync();
-            var replay = await consumer.PollAsync().FirstAsync();
+            ShareConsumeResult<string, string> replay = await consumer.PollAsync().FirstAsync();
             await Assert.That(replay).IsSameReferenceAs(record);
             await Assert.That(replay.DeliveryCount).IsEqualTo(1);
             await Assert.That(cluster.GetCommittedShareOffset("group", new("orders", 0))).IsEqualTo(0);
@@ -70,11 +70,11 @@ public sealed class InMemoryShareRenewalTests
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "value");
-        await using var consumer = ExplicitConsumer(cluster);
-        await using var other = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> other = ExplicitConsumer(cluster);
         consumer.Subscribe("orders");
         other.Subscribe("orders");
-        var record = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await consumer.PollAsync().FirstAsync();
         consumer.Acknowledge(record, AcknowledgeType.Renew);
         if (withFault)
         {
@@ -100,24 +100,24 @@ public sealed class InMemoryShareRenewalTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "first");
         await producer.ProduceAsync("orders", "key", "second");
-        await using var consumer = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster);
         consumer.Subscribe("orders");
-        var records = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> records = await consumer.PollAsync().ToListAsync();
         consumer.Acknowledge(records[0], AcknowledgeType.Renew);
         consumer.Acknowledge(records[1]);
-        var replay = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> replay = await consumer.PollAsync().ToListAsync();
         await Assert.That(replay.Count).IsEqualTo(1);
         await Assert.That(replay[0].Offset).IsEqualTo(records[0].Offset);
         await Assert.That(replay[0].Value).IsEqualTo("first");
         await Assert.That(replay[0].DeliveryCount).IsEqualTo(records[0].DeliveryCount);
         // A commit with no new disposition must not implicitly accept the renewal.
         await consumer.CommitAsync();
-        var repeated = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> repeated = await consumer.PollAsync().ToListAsync();
         await Assert.That(repeated.Count).IsEqualTo(1);
         await Assert.That(repeated[0].DeliveryCount).IsEqualTo(records[0].DeliveryCount);
         consumer.Acknowledge(replay[0], finalType);
         await consumer.CommitAsync();
-        var remaining = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> remaining = await consumer.PollAsync().ToListAsync();
         if (finalType == AcknowledgeType.Release)
         {
             await Assert.That(remaining.Count).IsEqualTo(1);
@@ -143,9 +143,9 @@ public sealed class InMemoryShareRenewalTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "first");
         await producer.ProduceAsync("orders", "key", "second");
-        await using var consumer = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster);
         consumer.Subscribe("orders");
-        var records = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> records = await consumer.PollAsync().ToListAsync();
         consumer.Acknowledge(records[0], AcknowledgeType.Renew);
         consumer.Acknowledge(records[1]);
         await consumer.CommitAsync();
@@ -158,9 +158,9 @@ public sealed class InMemoryShareRenewalTests
             consumer.Unsubscribe();
         }
 
-        await using var other = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> other = ExplicitConsumer(cluster);
         other.Subscribe("orders");
-        var redelivered = await other.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> redelivered = await other.PollAsync().ToListAsync();
         await Assert.That(redelivered.Count).IsEqualTo(1);
         await Assert.That(redelivered[0].Value).IsEqualTo("first");
         await Assert.That(redelivered[0].DeliveryCount).IsEqualTo(2);
@@ -196,10 +196,10 @@ public sealed class InMemoryShareRenewalTests
                 MaxPollRecords = maxPollRecords
             });
         consumer.Subscribe("orders");
-        var record = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await consumer.PollAsync().FirstAsync();
         consumer.Acknowledge(record, AcknowledgeType.Renew);
         await producer.ProduceAsync("orders", "key", "second");
-        var next = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> next = await consumer.PollAsync().ToListAsync();
         await Assert.That(next.Count).IsEqualTo(maxPollRecords);
         await Assert.That(next[0].Value).IsEqualTo("second");
         consumer.Acknowledge(next[0]);
@@ -222,10 +222,10 @@ public sealed class InMemoryShareRenewalTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "first");
         await producer.ProduceAsync("orders", "key", "second");
-        await using (var consumer = ExplicitConsumer(cluster))
+        await using (InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster))
         {
             consumer.Subscribe("orders");
-            var records = await consumer.PollAsync().ToListAsync();
+            List<ShareConsumeResult<string, string>> records = await consumer.PollAsync().ToListAsync();
             consumer.Acknowledge(records[0], AcknowledgeType.Renew);
             consumer.Acknowledge(records[1]);
             await consumer.CommitAsync();
@@ -236,12 +236,12 @@ public sealed class InMemoryShareRenewalTests
         {
             if (delete)
             {
-                var results = await admin.DeleteShareGroupOffsetsDetailedAsync("group", ["orders"]);
+                IReadOnlyDictionary<string, Dekaf.Admin.AdminMutationResult> results = await admin.DeleteShareGroupOffsetsDetailedAsync("group", ["orders"]);
                 await Assert.That(results["orders"].IsSuccess).IsTrue();
             }
             else
             {
-                var results = await admin.AlterShareGroupOffsetsDetailedAsync("group", [new() { TopicPartition = new("orders", 0), StartOffset = 0 }]);
+                IReadOnlyDictionary<TopicPartition, Dekaf.Admin.AdminMutationResult> results = await admin.AlterShareGroupOffsetsDetailedAsync("group", [new() { TopicPartition = new("orders", 0), StartOffset = 0 }]);
                 await Assert.That(results[new("orders", 0)].IsSuccess).IsTrue();
             }
         }
@@ -254,7 +254,7 @@ public sealed class InMemoryShareRenewalTests
             await admin.AlterShareGroupOffsetsAsync("group", [new() { TopicPartition = new("orders", 0), StartOffset = 0 }]);
         }
 
-        await using var restarted = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> restarted = ExplicitConsumer(cluster);
         restarted.Subscribe("orders");
         await Assert.That(await restarted.PollAsync().ToListAsync()).Count().IsEqualTo(2);
     }
@@ -268,9 +268,9 @@ public sealed class InMemoryShareRenewalTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "first");
         await producer.ProduceAsync("orders", "key", "second");
-        await using var consumer = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster);
         consumer.Subscribe("orders");
-        var records = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> records = await consumer.PollAsync().ToListAsync();
         consumer.Acknowledge(records[0], AcknowledgeType.Release);
         consumer.Acknowledge(records[1], AcknowledgeType.Renew);
         await consumer.CommitAsync();
@@ -279,7 +279,7 @@ public sealed class InMemoryShareRenewalTests
             cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareConsume, "orders", 0, "group")).Release();
         }
 
-        var next = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> next = await consumer.PollAsync().ToListAsync();
         await Assert.That(next.Count).IsEqualTo(2);
         await Assert.That(next[0].Offset).IsEqualTo(records[0].Offset);
         await Assert.That(next[0].DeliveryCount).IsEqualTo(2);
@@ -301,10 +301,10 @@ public sealed class InMemoryShareRenewalTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "old-first");
         await producer.ProduceAsync("orders", "key", "old-second");
-        await using (var consumer = ExplicitConsumer(cluster))
+        await using (InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster))
         {
             consumer.Subscribe("orders");
-            var records = await consumer.PollAsync().ToListAsync();
+            List<ShareConsumeResult<string, string>> records = await consumer.PollAsync().ToListAsync();
             consumer.Acknowledge(records[0], AcknowledgeType.Renew);
             consumer.Acknowledge(records[1]);
             await consumer.CommitAsync();
@@ -323,15 +323,15 @@ public sealed class InMemoryShareRenewalTests
         cluster.CreateTopic("orders");
         await producer.ProduceAsync("orders", "key", "new-first");
         await producer.ProduceAsync("orders", "key", "new-second");
-        await using var restarted = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> restarted = ExplicitConsumer(cluster);
         restarted.Subscribe("orders");
-        var recreated = await restarted.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> recreated = await restarted.PollAsync().ToListAsync();
         await Assert.That(recreated.Count).IsEqualTo(2);
         await Assert.That(recreated[0].Value).IsEqualTo("new-first");
         await Assert.That(recreated[1].Value).IsEqualTo("new-second");
         await Assert.That(recreated[0].DeliveryCount).IsEqualTo(1);
         await Assert.That(recreated[1].DeliveryCount).IsEqualTo(1);
-        foreach (var record in recreated)
+        foreach (ShareConsumeResult<string, string> record in recreated)
         {
             restarted.Acknowledge(record);
         }
@@ -349,27 +349,27 @@ public sealed class InMemoryShareRenewalTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "first");
         await producer.ProduceAsync("orders", "key", "second");
-        await using var consumer = ExplicitConsumer(cluster);
-        await using var other = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> other = ExplicitConsumer(cluster);
         consumer.Subscribe("orders");
         other.Subscribe("orders");
-        var records = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> records = await consumer.PollAsync().ToListAsync();
         consumer.Acknowledge(records[0], AcknowledgeType.Release);
         consumer.Acknowledge(records[1], AcknowledgeType.Renew);
         await consumer.CommitAsync();
-        var peerRecord = await other.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> peerRecord = await other.PollAsync().FirstAsync();
         await producer.ProduceAsync("orders", "key", "third");
         if (withFault)
         {
             cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareConsume, "orders", 0, "group")).Release();
         }
 
-        var next = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> next = await consumer.PollAsync().ToListAsync();
 
         await Assert.That(next.Count).IsEqualTo(2);
         await Assert.That(next[0].Value).IsEqualTo("third");
         await Assert.That(next[1]).IsSameReferenceAs(records[1]);
-        foreach (var record in next)
+        foreach (ShareConsumeResult<string, string> record in next)
         {
             consumer.Acknowledge(record);
         }
@@ -390,9 +390,9 @@ public sealed class InMemoryShareRenewalTests
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "old");
-        await using var consumer = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster);
         consumer.Subscribe("orders");
-        var old = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> old = await consumer.PollAsync().FirstAsync();
         consumer.Acknowledge(old, AcknowledgeType.Renew);
         await consumer.CommitAsync();
         await using var admin = new InMemoryAdminClient(cluster);
@@ -413,7 +413,7 @@ public sealed class InMemoryShareRenewalTests
         cluster.CreateTopic("orders");
         await producer.ProduceAsync("orders", "key", "new");
 
-        var next = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> next = await consumer.PollAsync().ToListAsync();
 
         await Assert.That(next.Count).IsEqualTo(1);
         await Assert.That(next[0].Value).IsEqualTo("new");
@@ -432,14 +432,14 @@ public sealed class InMemoryShareRenewalTests
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "old");
-        await using var consumer = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster);
         consumer.Subscribe("orders");
-        var old = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> old = await consumer.PollAsync().FirstAsync();
         consumer.Acknowledge(old, AcknowledgeType.Renew);
         await consumer.CommitAsync();
         consumer.Acknowledge(old);
-        var barrier = withFault ? cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareAcknowledge)) : null;
-        var commit = withFault ? consumer.CommitAsync().AsTask() : Task.CompletedTask;
+        KafkaFaultBarrier? barrier = withFault ? cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareAcknowledge)) : null;
+        Task commit = withFault ? consumer.CommitAsync().AsTask() : Task.CompletedTask;
         if (barrier is not null)
         {
             await barrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
@@ -465,7 +465,7 @@ public sealed class InMemoryShareRenewalTests
             await consumer.CommitAsync();
         }
 
-        var next = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> next = await consumer.PollAsync().ToListAsync();
 
         await Assert.That(next.Count).IsEqualTo(1);
         await Assert.That(next[0].Value).IsEqualTo("new");
@@ -478,10 +478,10 @@ public sealed class InMemoryShareRenewalTests
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "old");
-        await using var consumer = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster);
         consumer.Subscribe("orders");
-        var barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareConsume));
-        var poll = consumer.PollAsync().ToListAsync();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareConsume));
+        ValueTask<List<ShareConsumeResult<string, string>>> poll = consumer.PollAsync().ToListAsync();
         await barrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         ShareConsumeResult<string, string> current;
         try
@@ -512,7 +512,7 @@ public sealed class InMemoryShareRenewalTests
         await producer.ProduceAsync("orders", "key", "value");
         await using var consumer = new InMemoryShareConsumer<string, string>(cluster, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
         consumer.Subscribe("orders");
-        var record = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await consumer.PollAsync().FirstAsync();
         await Assert.That(() => consumer.Acknowledge(record, AcknowledgeType.Renew))
             .Throws<InvalidOperationException>().WithMessage("Renew acknowledgements require explicit acknowledgement mode.");
         await consumer.CommitAsync();
@@ -525,15 +525,15 @@ public sealed class InMemoryShareRenewalTests
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "value");
-        await using var consumer = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster);
         consumer.Subscribe("orders");
-        var record = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await consumer.PollAsync().FirstAsync();
         await consumer.CommitAsync();
         await Assert.That(await consumer.PollAsync().ToListAsync()).IsEmpty();
         await consumer.CloseAsync();
-        await using var other = ExplicitConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> other = ExplicitConsumer(cluster);
         other.Subscribe("orders");
-        var redelivered = await other.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> redelivered = await other.PollAsync().FirstAsync();
         await Assert.That(redelivered.Offset).IsEqualTo(record.Offset);
         await Assert.That(redelivered.DeliveryCount).IsEqualTo(record.DeliveryCount + 1);
     }
@@ -544,10 +544,10 @@ public sealed class InMemoryShareRenewalTests
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("orders", "key", "value");
-        await using var consumer = ExplicitConsumer(cluster);
-        var renewal = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareAcknowledge));
+        await using InMemoryShareConsumer<string, string> consumer = ExplicitConsumer(cluster);
+        KafkaFaultBarrier renewal = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareAcknowledge));
         var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var processed = 0;
+        int processed = 0;
         await using var service = new KafkaShareConsumerServiceTests.TestService(consumer, (_, _) =>
         {
             Interlocked.Increment(ref processed);

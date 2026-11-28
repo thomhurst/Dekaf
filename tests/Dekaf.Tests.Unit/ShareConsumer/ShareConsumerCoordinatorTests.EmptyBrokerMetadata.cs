@@ -16,7 +16,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task EnsureActiveGroupAsync_EmptyBrokerMetadata_RefreshesBootstrapAndJoins()
     {
-        var refreshes = 0;
+        int refreshes = 0;
         await using var harness = EmptyMetadataHarness.Create(
             _ => ValueTask.FromResult(Interlocked.Increment(ref refreshes) == 1
                 ? new MetadataResponse { Brokers = [], Topics = [] }
@@ -33,7 +33,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task EnsureActiveGroupAsync_PersistentEmptyBrokerMetadata_UsesExistingJoinDeadline()
     {
-        var refreshes = 0;
+        int refreshes = 0;
         await using var harness = EmptyMetadataHarness.Create(
             _ =>
             {
@@ -42,7 +42,7 @@ public sealed partial class ShareConsumerCoordinatorTests
             },
             sessionTimeoutMs: 100);
 
-        var failure = await Assert.That(async () =>
+        KafkaTimeoutException? failure = await Assert.That(async () =>
                 await harness.Coordinator.EnsureActiveGroupAsync(CancellationToken.None)
                     .AsTask().WaitAsync(TimeSpan.FromSeconds(10)))
             .Throws<KafkaTimeoutException>();
@@ -70,7 +70,7 @@ public sealed partial class ShareConsumerCoordinatorTests
             sessionTimeoutMs: 30_000);
         using var cancellation = new CancellationTokenSource();
 
-        var join = harness.Coordinator.EnsureActiveGroupAsync(cancellation.Token).AsTask();
+        Task join = harness.Coordinator.EnsureActiveGroupAsync(cancellation.Token).AsTask();
         try
         {
             // Also observe an unexpected early fault instead of waiting for a test timeout.
@@ -99,7 +99,7 @@ public sealed partial class ShareConsumerCoordinatorTests
             _ => ValueTask.FromException<MetadataResponse>(authorization),
             sessionTimeoutMs: 30_000);
 
-        var failure = await Assert.That(async () =>
+        KafkaException? failure = await Assert.That(async () =>
                 await harness.Coordinator.EnsureActiveGroupAsync(CancellationToken.None))
             .Throws<KafkaException>();
 
@@ -161,8 +161,8 @@ public sealed partial class ShareConsumerCoordinatorTests
                 RetryBackoffMs = 1,
                 RetryBackoffMaxMs = 5
             };
-            var pool = Substitute.For<IConnectionPool>();
-            var connection = Substitute.For<IKafkaConnection>();
+            IConnectionPool pool = Substitute.For<IConnectionPool>();
+            IKafkaConnection connection = Substitute.For<IKafkaConnection>();
             pool.GetConnectionAsync("broker-0", 9092, Arg.Any<CancellationToken>())
                 .Returns(ValueTask.FromResult(connection));
             pool.GetConnectionByIndexAsync(Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>())

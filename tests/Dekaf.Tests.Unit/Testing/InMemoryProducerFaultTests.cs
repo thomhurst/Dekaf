@@ -19,13 +19,13 @@ public sealed class InMemoryProducerFaultTests
         cluster.CreateTopic("orders");
         await using var producer = new InMemoryProducer<string, string>(cluster);
 
-        var produce = producer.ProduceAsync("orders", "k", "v");
+        ValueTask<RecordMetadata> produce = producer.ProduceAsync("orders", "k", "v");
         await Assert.That(produce.IsCompletedSuccessfully).IsTrue();
         _ = await produce;
 
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
-        var transactionProduce = transaction.ProduceAsync("orders", "k", "v");
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        ValueTask<RecordMetadata> transactionProduce = transaction.ProduceAsync("orders", "k", "v");
         await Assert.That(transactionProduce.IsCompletedSuccessfully).IsTrue();
         _ = await transactionProduce;
     }
@@ -46,10 +46,10 @@ public sealed class InMemoryProducerFaultTests
             new InvalidOperationException("other transaction topic"));
         await using var producer = new InMemoryProducer<string, string>(cluster);
 
-        var produce = producer.ProduceAsync("orders", "k", "v");
+        ValueTask<RecordMetadata> produce = producer.ProduceAsync("orders", "k", "v");
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
-        var transactionProduce = transaction.ProduceAsync("orders", "k", "v");
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        ValueTask<RecordMetadata> transactionProduce = transaction.ProduceAsync("orders", "k", "v");
 
         await Assert.That(produce.IsCompletedSuccessfully).IsTrue();
         await Assert.That(transactionProduce.IsCompletedSuccessfully).IsTrue();
@@ -71,16 +71,16 @@ public sealed class InMemoryProducerFaultTests
         plan.Fail(scope, retriable);
         plan.Fail(scope, nonRetriable);
 
-        var first = await Assert.ThrowsAsync<ProduceException>(() => ProduceToPartitionAsync(producer, 1));
-        var second = await Assert.ThrowsAsync<ProduceException>(() => ProduceToPartitionAsync(producer, 1));
-        var otherPartition = await producer.ProduceAsync(new ProducerMessage<string, string>
+        ProduceException? first = await Assert.ThrowsAsync<ProduceException>(() => ProduceToPartitionAsync(producer, 1));
+        ProduceException? second = await Assert.ThrowsAsync<ProduceException>(() => ProduceToPartitionAsync(producer, 1));
+        RecordMetadata otherPartition = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "orders",
             Partition = 0,
             Key = "k",
             Value = "other"
         });
-        var recovered = await ProduceToPartitionAsync(producer, 1);
+        RecordMetadata recovered = await ProduceToPartitionAsync(producer, 1);
 
         await Assert.That(first).IsSameReferenceAs(retriable);
         await Assert.That(first!.IsRetriable).IsTrue();
@@ -102,9 +102,9 @@ public sealed class InMemoryProducerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Produce, "orders", partition: 0),
             failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             producer.ProduceAsync("orders", key: null, "first").AsTask());
-        var recovered = await producer.ProduceAsync("orders", key: null, "second");
+        RecordMetadata recovered = await producer.ProduceAsync("orders", key: null, "second");
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(recovered.Partition).IsEqualTo(1);
@@ -116,7 +116,7 @@ public sealed class InMemoryProducerFaultTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders", partitionCount: 2);
         var producer = new InMemoryProducer<string, string>(cluster);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Produce, "orders", partition: 1));
         var message = new ProducerMessage<string, string>
         {
@@ -126,17 +126,17 @@ public sealed class InMemoryProducerFaultTests
             Value = "v"
         };
 
-        var pending = producer.ProduceAsync(message).AsTask();
+        Task<RecordMetadata> pending = producer.ProduceAsync(message).AsTask();
         await barrier.WaitUntilEnteredAsync();
         await Assert.That(cluster.DeleteTopic("orders")).IsTrue();
         await Assert.That(barrier.Release()).IsTrue();
 
-        var failure = await Assert.ThrowsAsync<ProduceException>(() => pending);
+        ProduceException? failure = await Assert.ThrowsAsync<ProduceException>(() => pending);
         await Assert.That(failure!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(failure.Topic).IsEqualTo("orders");
         await Assert.That(failure.Partition).IsEqualTo(1);
 
-        var recovered = await producer.ProduceAsync("orders", "k", "recovered");
+        RecordMetadata recovered = await producer.ProduceAsync("orders", "k", "recovered");
         await Assert.That(recovered.Offset).IsEqualTo(0);
     }
 
@@ -151,10 +151,10 @@ public sealed class InMemoryProducerFaultTests
         cluster.FailProduces("orders", legacy);
         plan.Fail(new KafkaFaultScope(KafkaFaultOperation.Produce, "orders"), scripted);
 
-        var first = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? first = await Assert.ThrowsAsync<InvalidOperationException>(
             () => producer.ProduceAsync("orders", "k", "v").AsTask());
         cluster.ClearProduceFailure("orders");
-        var second = await Assert.ThrowsAsync<TimeoutException>(
+        TimeoutException? second = await Assert.ThrowsAsync<TimeoutException>(
             () => producer.ProduceAsync("orders", "k", "v").AsTask());
 
         await Assert.That(first).IsSameReferenceAs(legacy);
@@ -171,7 +171,7 @@ public sealed class InMemoryProducerFaultTests
             new InvalidOperationException("delivery failed"));
 
         await producer.FireAsync("events", "k", "first");
-        var metadata = await producer.ProduceAsync("events", "k", "second");
+        RecordMetadata metadata = await producer.ProduceAsync("events", "k", "second");
 
         await Assert.That(metadata.Offset).IsEqualTo(0);
         await Assert.That(cluster.ReadRecords("events")).Count().IsEqualTo(1);
@@ -183,7 +183,7 @@ public sealed class InMemoryProducerFaultTests
         var plan = new KafkaFaultPlan();
         var cluster = new InMemoryKafkaCluster(plan);
         var producer = new InMemoryProducer<string, string>(cluster);
-        var barrier = plan.PauseNext(
+        KafkaFaultBarrier barrier = plan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Produce, "orders", partition: 0));
         using var cancellation = new CancellationTokenSource();
         var message = new ProducerMessage<string, string>
@@ -194,14 +194,14 @@ public sealed class InMemoryProducerFaultTests
             Value = "v"
         };
 
-        var pending = producer.ProduceAsync(message, cancellation.Token).AsTask();
+        Task<RecordMetadata> pending = producer.ProduceAsync(message, cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         cancellation.Cancel();
 
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
         await Assert.That(barrier.Release()).IsTrue();
         await Assert.That(cluster.ReadRecords("orders")).IsEmpty();
-        var recovered = await producer.ProduceAsync(message);
+        RecordMetadata recovered = await producer.ProduceAsync(message);
         await Assert.That(recovered.Offset).IsEqualTo(0);
     }
 
@@ -215,7 +215,7 @@ public sealed class InMemoryProducerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.InitializeTransactions),
             failure);
 
-        var actual = await Assert.ThrowsAsync<KafkaTimeoutException>(
+        KafkaTimeoutException? actual = await Assert.ThrowsAsync<KafkaTimeoutException>(
             () => producer.InitTransactionsAsync().AsTask());
         await producer.InitTransactionsAsync();
 
@@ -233,7 +233,7 @@ public sealed class InMemoryProducerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.TransactionProduce, "orders", partition: 1),
             failure);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         var message = new ProducerMessage<string, string>
         {
             Topic = "orders",
@@ -242,9 +242,9 @@ public sealed class InMemoryProducerFaultTests
             Value = "v"
         };
 
-        var actual = await Assert.ThrowsAsync<ProduceException>(
+        ProduceException? actual = await Assert.ThrowsAsync<ProduceException>(
             () => transaction.ProduceAsync(message).AsTask());
-        var recovered = await transaction.ProduceAsync(message);
+        RecordMetadata recovered = await transaction.ProduceAsync(message);
         await transaction.CommitAsync();
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -263,19 +263,19 @@ public sealed class InMemoryProducerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.TransactionProduce, "orders"),
             abortable);
         await producer.InitTransactionsAsync();
-        var transaction = producer.BeginTransaction();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
 
-        var initial = await Assert.ThrowsAsync<AbortableTransactionException>(() =>
+        AbortableTransactionException? initial = await Assert.ThrowsAsync<AbortableTransactionException>(() =>
             transaction.ProduceAsync("orders", "k", "v").AsTask());
-        var produce = await Assert.ThrowsAsync<AbortableTransactionException>(() =>
+        AbortableTransactionException? produce = await Assert.ThrowsAsync<AbortableTransactionException>(() =>
             transaction.ProduceAsync("orders", "k", "retry").AsTask());
-        var offsets = await Assert.ThrowsAsync<AbortableTransactionException>(() =>
+        AbortableTransactionException? offsets = await Assert.ThrowsAsync<AbortableTransactionException>(() =>
             transaction.SendOffsetsToTransactionAsync(
                 [new TopicPartitionOffset("orders", 0, 1)],
                 "billing").AsTask());
-        var prepare = await Assert.ThrowsAsync<AbortableTransactionException>(() =>
+        AbortableTransactionException? prepare = await Assert.ThrowsAsync<AbortableTransactionException>(() =>
             transaction.PrepareAsync().AsTask());
-        var commit = await Assert.ThrowsAsync<AbortableTransactionException>(() =>
+        AbortableTransactionException? commit = await Assert.ThrowsAsync<AbortableTransactionException>(() =>
             transaction.CommitAsync().AsTask());
 
         await Assert.That(initial).IsSameReferenceAs(abortable);
@@ -285,7 +285,7 @@ public sealed class InMemoryProducerFaultTests
         await Assert.That(commit).IsSameReferenceAs(abortable);
 
         await transaction.AbortAsync();
-        await using var recovered = producer.BeginTransaction();
+        await using ITransaction<string, string> recovered = producer.BeginTransaction();
         await recovered.AbortAsync();
     }
 
@@ -295,11 +295,11 @@ public sealed class InMemoryProducerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        var transaction = producer.BeginTransaction();
-        var barrier = cluster.FaultPlan.PauseNext(
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.TransactionProduce, "orders"));
 
-        var pendingProduce = transaction.ProduceAsync("orders", "k", "v").AsTask();
+        Task<RecordMetadata> pendingProduce = transaction.ProduceAsync("orders", "k", "v").AsTask();
         await barrier.WaitUntilEnteredAsync();
         _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             transaction.CommitAsync().AsTask());
@@ -316,11 +316,11 @@ public sealed class InMemoryProducerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        var transaction = producer.BeginTransaction();
-        var barrier = cluster.FaultPlan.PauseNext(
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.SendOffsetsToTransaction, groupId: "billing"));
 
-        var pendingOffsets = transaction.SendOffsetsToTransactionAsync(
+        Task pendingOffsets = transaction.SendOffsetsToTransactionAsync(
             [new TopicPartitionOffset("orders", 0, 17)],
             "billing").AsTask();
         await barrier.WaitUntilEnteredAsync();
@@ -349,13 +349,13 @@ public sealed class InMemoryProducerFaultTests
         plan.Fail(new KafkaFaultScope(KafkaFaultOperation.AbortTransaction), abortFailure);
 
         await producer.InitTransactionsAsync();
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
-            var offsets = new[] { new TopicPartitionOffset("orders", 0, 17) };
-            var actualOffsetFailure = await Assert.ThrowsAsync<KafkaTimeoutException>(
+            TopicPartitionOffset[] offsets = new[] { new TopicPartitionOffset("orders", 0, 17) };
+            KafkaTimeoutException? actualOffsetFailure = await Assert.ThrowsAsync<KafkaTimeoutException>(
                 () => transaction.SendOffsetsToTransactionAsync(offsets, "billing").AsTask());
             await transaction.SendOffsetsToTransactionAsync(offsets, "billing");
-            var actualCommitFailure = await Assert.ThrowsAsync<KafkaTimeoutException>(
+            KafkaTimeoutException? actualCommitFailure = await Assert.ThrowsAsync<KafkaTimeoutException>(
                 () => transaction.CommitAsync().AsTask());
 
             await Assert.That(actualOffsetFailure).IsSameReferenceAs(offsetFailure);
@@ -366,15 +366,15 @@ public sealed class InMemoryProducerFaultTests
 
         await Assert.That(cluster.GetCommittedOffset("billing", new TopicPartition("orders", 0))).IsEqualTo(17);
 
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
-            var actualAbortFailure = await Assert.ThrowsAsync<KafkaTimeoutException>(
+            KafkaTimeoutException? actualAbortFailure = await Assert.ThrowsAsync<KafkaTimeoutException>(
                 () => transaction.AbortAsync().AsTask());
             await Assert.That(actualAbortFailure).IsSameReferenceAs(abortFailure);
             await transaction.AbortAsync();
         }
 
-        await using var recoveredTransaction = producer.BeginTransaction();
+        await using ITransaction<string, string> recoveredTransaction = producer.BeginTransaction();
         await recoveredTransaction.AbortAsync();
     }
 
@@ -385,14 +385,14 @@ public sealed class InMemoryProducerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
 
         await producer.InitTransactionsAsync();
-        await using (var committed = producer.BeginTransaction())
+        await using (ITransaction<string, string> committed = producer.BeginTransaction())
         {
             _ = await committed.ProduceAsync("orders", "k", "committed");
             await Assert.That(cluster.ReadRecords("orders")).IsEmpty();
             await committed.CommitAsync();
         }
 
-        await using (var aborted = producer.BeginTransaction())
+        await using (ITransaction<string, string> aborted = producer.BeginTransaction())
         {
             _ = await aborted.ProduceAsync("orders", "k", "aborted");
             await Assert.That(cluster.ReadRecords("orders")).Count().IsEqualTo(1);
@@ -401,7 +401,7 @@ public sealed class InMemoryProducerFaultTests
 
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
         _ = await ordinaryProducer.ProduceAsync("orders", "k", "ordinary");
-        var visible = cluster.ReadRecords("orders");
+        IReadOnlyList<InMemoryRecord> visible = cluster.ReadRecords("orders");
 
         await Assert.That(visible.Select(static record => Encoding.UTF8.GetString(record.Value)))
             .IsEquivalentTo(["committed", "ordinary"]);
@@ -416,8 +416,8 @@ public sealed class InMemoryProducerFaultTests
                 IsolationLevel = IsolationLevel.ReadCommitted
             });
         consumer.Subscribe("orders");
-        var first = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var second = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? second = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(first!.Value.Offset).IsEqualTo(0);
         await Assert.That(second!.Value.Offset).IsEqualTo(4);
@@ -429,13 +429,13 @@ public sealed class InMemoryProducerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        var transaction = producer.BeginTransaction();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
 
         _ = await Assert.ThrowsAsync<TransactionException>(() =>
             producer.ProduceAsync("orders", "k", "outside").AsTask());
         await transaction.AbortAsync();
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
-        var metadata = await ordinaryProducer.ProduceAsync("orders", "k", "after");
+        RecordMetadata metadata = await ordinaryProducer.ProduceAsync("orders", "k", "after");
 
         await Assert.That(metadata.Offset).IsEqualTo(0);
     }
@@ -447,16 +447,16 @@ public sealed class InMemoryProducerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         _ = await producer.ProduceAsync("orders", "k", "before");
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         _ = await transaction.ProduceAsync("orders", "k", "pending");
         var otherProducer = new InMemoryProducer<string, string>(cluster);
         _ = await otherProducer.ProduceAsync("orders", "k", "after");
 
-        var blocked = cluster.ReadRecords("orders");
+        IReadOnlyList<InMemoryRecord> blocked = cluster.ReadRecords("orders");
         await Assert.That(blocked.Select(static record => record.Offset)).IsEquivalentTo([0L]);
 
         await transaction.CommitAsync();
-        var committed = cluster.ReadRecords("orders");
+        IReadOnlyList<InMemoryRecord> committed = cluster.ReadRecords("orders");
         await Assert.That(committed.Select(static record => record.Offset))
             .IsEquivalentTo([0L, 1L, 2L]);
     }
@@ -468,7 +468,7 @@ public sealed class InMemoryProducerFaultTests
         cluster.CreateTopic("orders");
         await using var transactionalProducer = new InMemoryProducer<string, string>(cluster);
         await transactionalProducer.InitTransactionsAsync();
-        await using var transaction = transactionalProducer.BeginTransaction();
+        await using ITransaction<string, string> transaction = transactionalProducer.BeginTransaction();
         _ = await transaction.ProduceAsync("orders", "k", "pending");
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
         _ = await ordinaryProducer.ProduceAsync("orders", "k", "following");
@@ -477,8 +477,8 @@ public sealed class InMemoryProducerFaultTests
             new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
         consumer.Assign(new TopicPartition("orders", 0));
 
-        var pending = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var following = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? pending = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? following = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(pending).IsNotNull();
         await Assert.That(pending!.Value.Value).IsEqualTo("pending");
@@ -493,7 +493,7 @@ public sealed class InMemoryProducerFaultTests
         cluster.CreateTopic("orders");
         await using var transactionalProducer = new InMemoryProducer<string, string>(cluster);
         await transactionalProducer.InitTransactionsAsync();
-        await using var transaction = transactionalProducer.BeginTransaction();
+        await using ITransaction<string, string> transaction = transactionalProducer.BeginTransaction();
         _ = await transaction.ProduceAsync("orders", "k", "pending");
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
         _ = await ordinaryProducer.ProduceAsync("orders", "k", "following");
@@ -510,8 +510,8 @@ public sealed class InMemoryProducerFaultTests
 
         await transaction.CommitAsync();
 
-        var pending = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var following = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? pending = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? following = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(pending).IsNotNull();
         await Assert.That(pending!.Value.Value).IsEqualTo("pending");
         await Assert.That(following).IsNotNull();
@@ -524,14 +524,14 @@ public sealed class InMemoryProducerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        var transaction = producer.BeginTransaction();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.AbortTransaction),
             new InvalidOperationException("injected abort failure"));
 
         await transaction.DisposeAsync();
 
-        await using var recovered = producer.BeginTransaction();
+        await using ITransaction<string, string> recovered = producer.BeginTransaction();
         await recovered.AbortAsync();
     }
 
@@ -542,10 +542,10 @@ public sealed class InMemoryProducerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
         _ = producer.BeginTransaction();
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.AbortTransaction));
 
-        var pendingDispose = producer.DisposeAsync().AsTask();
+        Task pendingDispose = producer.DisposeAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
         await Assert.That(() => producer.BeginTransaction()).Throws<ObjectDisposedException>();
         await Assert.That(barrier.Release()).IsTrue();
@@ -560,15 +560,15 @@ public sealed class InMemoryProducerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        var transaction = producer.BeginTransaction();
-        var barrier = cluster.FaultPlan.PauseNext(
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.SendOffsetsToTransaction, groupId: "billing"));
-        var pendingOffsets = transaction.SendOffsetsToTransactionAsync(
+        Task pendingOffsets = transaction.SendOffsetsToTransactionAsync(
             [new TopicPartitionOffset("orders", 0, 17)],
             "billing").AsTask();
 
         await barrier.WaitUntilEnteredAsync();
-        var pendingDispose = producer.DisposeAsync().AsTask();
+        Task pendingDispose = producer.DisposeAsync().AsTask();
         await Assert.That(pendingDispose.IsCompleted).IsFalse();
         await Assert.That(barrier.Release()).IsTrue();
         await pendingOffsets;
@@ -583,13 +583,13 @@ public sealed class InMemoryProducerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        var transaction = producer.BeginTransaction();
-        var barrier = cluster.FaultPlan.PauseNext(
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.TransactionProduce, "orders"));
-        var pendingProduce = transaction.ProduceAsync("orders", "k", "v").AsTask();
+        Task<RecordMetadata> pendingProduce = transaction.ProduceAsync("orders", "k", "v").AsTask();
 
         await barrier.WaitUntilEnteredAsync();
-        var pendingDispose = producer.DisposeAsync().AsTask();
+        Task pendingDispose = producer.DisposeAsync().AsTask();
         await Assert.That(pendingDispose.IsCompleted).IsFalse();
         await Assert.That(barrier.Release()).IsTrue();
         _ = await pendingProduce;
@@ -604,20 +604,20 @@ public sealed class InMemoryProducerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        var transaction = producer.BeginTransaction();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
         _ = await transaction.ProduceAsync("orders", "k", "committed");
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.CommitTransaction));
-        var pendingCommit = transaction.CommitAsync().AsTask();
+        Task pendingCommit = transaction.CommitAsync().AsTask();
 
         await barrier.WaitUntilEnteredAsync();
-        var pendingDispose = producer.DisposeAsync().AsTask();
+        Task pendingDispose = producer.DisposeAsync().AsTask();
         await Assert.That(pendingDispose.IsCompleted).IsFalse();
         await Assert.That(barrier.Release()).IsTrue();
         await pendingCommit;
         await pendingDispose;
 
-        var visible = cluster.ReadRecords("orders");
+        IReadOnlyList<InMemoryRecord> visible = cluster.ReadRecords("orders");
         await Assert.That(visible).Count().IsEqualTo(1);
         await Assert.That(Encoding.UTF8.GetString(visible[0].Value)).IsEqualTo("committed");
     }
@@ -628,7 +628,7 @@ public sealed class InMemoryProducerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        var transaction = producer.BeginTransaction();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
         var completionPublished = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         using var releaseCompletion = new ManualResetEventSlim();
@@ -673,11 +673,11 @@ public sealed class InMemoryProducerFaultTests
     {
         var producer = new InMemoryProducer<string, string>(new InMemoryKafkaCluster());
         await producer.InitTransactionsAsync();
-        var transaction = producer.BeginTransaction();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.AbortAsync();
 
-        var componentwiseOperation = transaction.ProduceAsync("orders", "k", "v");
-        var messageOperation = transaction.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> componentwiseOperation = transaction.ProduceAsync("orders", "k", "v");
+        ValueTask<RecordMetadata> messageOperation = transaction.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "orders",
             Key = "k",
@@ -695,16 +695,16 @@ public sealed class InMemoryProducerFaultTests
     {
         var producer = new InMemoryProducer<string, string>(new InMemoryKafkaCluster());
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
-        var componentwiseOperation = transaction.ProduceAsync(
+        ValueTask<RecordMetadata> componentwiseOperation = transaction.ProduceAsync(
             "orders",
             "k",
             "v",
             cancellation.Token);
-        var messageOperation = transaction.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> messageOperation = transaction.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "orders",
             Key = "k",
@@ -725,10 +725,10 @@ public sealed class InMemoryProducerFaultTests
             Serializers.String,
             ThrowingSerializer<string>.Instance);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
 
-        var componentwiseOperation = transaction.ProduceAsync("orders", "k", "v");
-        var messageOperation = transaction.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> componentwiseOperation = transaction.ProduceAsync("orders", "k", "v");
+        ValueTask<RecordMetadata> messageOperation = transaction.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "orders",
             Key = "k",
@@ -750,10 +750,10 @@ public sealed class InMemoryProducerFaultTests
             cluster,
             new InMemoryConsumerOptions { GroupId = "billing" });
         consumer.Subscribe("orders");
-        var metadata = consumer.ConsumerGroupMetadata!;
+        ConsumerGroupMetadata metadata = consumer.ConsumerGroupMetadata!;
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync(
             [new TopicPartitionOffset("orders", 0, 17)],
             metadata);
@@ -763,9 +763,9 @@ public sealed class InMemoryProducerFaultTests
             new InMemoryConsumerOptions { GroupId = "billing" });
         replacement.Subscribe("orders");
 
-        var failure = await Assert.ThrowsAsync<FatalTransactionException>(
+        FatalTransactionException? failure = await Assert.ThrowsAsync<FatalTransactionException>(
             () => transaction.CommitAsync().AsTask());
-        var poisoned = await Assert.ThrowsAsync<FatalTransactionException>(
+        FatalTransactionException? poisoned = await Assert.ThrowsAsync<FatalTransactionException>(
             () => producer.ProduceAsync("orders", "k", "v").AsTask());
 
         await Assert.That(failure!.ErrorCode).IsEqualTo(ErrorCode.IllegalGeneration);
@@ -783,10 +783,10 @@ public sealed class InMemoryProducerFaultTests
             cluster,
             new InMemoryConsumerOptions { GroupId = "billing" });
         firstConsumer.Subscribe("orders");
-        var staleMetadata = firstConsumer.ConsumerGroupMetadata!;
+        ConsumerGroupMetadata staleMetadata = firstConsumer.ConsumerGroupMetadata!;
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync(
             [new TopicPartitionOffset("orders", 0, 17)],
             staleMetadata);
@@ -798,7 +798,7 @@ public sealed class InMemoryProducerFaultTests
             [new TopicPartitionOffset("orders", 1, 23)],
             secondConsumer.ConsumerGroupMetadata!);
 
-        var failure = await Assert.ThrowsAsync<FatalTransactionException>(
+        FatalTransactionException? failure = await Assert.ThrowsAsync<FatalTransactionException>(
             () => transaction.CommitAsync().AsTask());
 
         await Assert.That(failure!.ErrorCode).IsEqualTo(ErrorCode.IllegalGeneration);
@@ -818,19 +818,19 @@ public sealed class InMemoryProducerFaultTests
         };
         var firstConsumer = new InMemoryConsumer<string, string>(cluster, options);
         firstConsumer.Subscribe("orders");
-        var staleMetadata = firstConsumer.ConsumerGroupMetadata!;
+        ConsumerGroupMetadata staleMetadata = firstConsumer.ConsumerGroupMetadata!;
         await firstConsumer.DisposeAsync();
         await using var replacement = new InMemoryConsumer<string, string>(cluster, options);
         replacement.Subscribe("orders");
-        var currentMetadata = replacement.ConsumerGroupMetadata!;
+        ConsumerGroupMetadata currentMetadata = replacement.ConsumerGroupMetadata!;
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync(
             [new TopicPartitionOffset("orders", 0, 17)],
             staleMetadata);
 
-        var failure = await Assert.ThrowsAsync<FatalTransactionException>(
+        FatalTransactionException? failure = await Assert.ThrowsAsync<FatalTransactionException>(
             () => transaction.CommitAsync().AsTask());
 
         await Assert.That(currentMetadata.MemberId).IsEqualTo(staleMetadata.MemberId);
@@ -851,7 +851,7 @@ public sealed class InMemoryProducerFaultTests
         };
         var staleConsumer = new InMemoryConsumer<string, string>(cluster, options);
         staleConsumer.Subscribe("orders");
-        var staleGeneration = staleConsumer.ConsumerGroupMetadata!.GenerationId;
+        int staleGeneration = staleConsumer.ConsumerGroupMetadata!.GenerationId;
         await staleConsumer.DisposeAsync();
 
         await using var replacement = new InMemoryConsumer<string, string>(cluster, options);
@@ -873,10 +873,10 @@ public sealed class InMemoryProducerFaultTests
         };
         var displaced = new InMemoryConsumer<string, string>(cluster, options);
         displaced.Subscribe("orders");
-        var displacedGeneration = displaced.ConsumerGroupMetadata!.GenerationId;
+        int displacedGeneration = displaced.ConsumerGroupMetadata!.GenerationId;
         await using var replacement = new InMemoryConsumer<string, string>(cluster, options);
         replacement.Subscribe("orders");
-        var replacementGeneration = replacement.ConsumerGroupMetadata!.GenerationId;
+        int replacementGeneration = replacement.ConsumerGroupMetadata!.GenerationId;
 
         _ = displaced.Assignment;
 
@@ -885,7 +885,7 @@ public sealed class InMemoryProducerFaultTests
         await Assert.That(replacementGeneration).IsGreaterThan(displacedGeneration);
 
         await displaced.DisposeAsync();
-        var replacementAssignment = replacement.Assignment;
+        IReadOnlySet<TopicPartition> replacementAssignment = replacement.Assignment;
 
         await Assert.That(replacementAssignment).Contains(new TopicPartition("orders", 0));
         await Assert.That(replacement.ConsumerGroupMetadata!.GenerationId)
@@ -899,12 +899,12 @@ public sealed class InMemoryProducerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         var scope = new KafkaFaultScope(
             KafkaFaultOperation.SendOffsetsToTransaction,
             groupId: "billing");
-        var barriers = CreateOffsetBarriers(cluster, scope, operationCount);
-        var operations = StageOffsets(transaction, operationCount);
+        KafkaFaultBarrier[] barriers = CreateOffsetBarriers(cluster, scope, operationCount);
+        Task[] operations = StageOffsets(transaction, operationCount);
         await WaitUntilEnteredAsync(barriers);
         await ReleaseAsync(barriers);
         await Task.WhenAll(operations);
@@ -918,7 +918,7 @@ public sealed class InMemoryProducerFaultTests
         int operationCount)
     {
         var barriers = new KafkaFaultBarrier[operationCount];
-        for (var index = 0; index < barriers.Length; index++)
+        for (int index = 0; index < barriers.Length; index++)
         {
             barriers[index] = cluster.FaultPlan.PauseNext(scope);
         }
@@ -931,7 +931,7 @@ public sealed class InMemoryProducerFaultTests
         int operationCount)
     {
         var operations = new Task[operationCount];
-        for (var index = 0; index < operations.Length; index++)
+        for (int index = 0; index < operations.Length; index++)
         {
             operations[index] = transaction.SendOffsetsToTransactionAsync(
                 [new TopicPartitionOffset($"orders-{index}", 0, index + 1)],
@@ -943,7 +943,7 @@ public sealed class InMemoryProducerFaultTests
 
     private static async Task WaitUntilEnteredAsync(KafkaFaultBarrier[] barriers)
     {
-        for (var index = 0; index < barriers.Length; index++)
+        for (int index = 0; index < barriers.Length; index++)
         {
             await barriers[index].WaitUntilEnteredAsync();
         }
@@ -951,7 +951,7 @@ public sealed class InMemoryProducerFaultTests
 
     private static async Task ReleaseAsync(KafkaFaultBarrier[] barriers)
     {
-        for (var index = 0; index < barriers.Length; index++)
+        for (int index = 0; index < barriers.Length; index++)
         {
             await Assert.That(barriers[index].Release()).IsTrue();
         }
@@ -961,7 +961,7 @@ public sealed class InMemoryProducerFaultTests
         InMemoryKafkaCluster cluster,
         int operationCount)
     {
-        for (var index = 0; index < operationCount; index++)
+        for (int index = 0; index < operationCount; index++)
         {
             await Assert.That(cluster.GetCommittedOffset(
                     "billing",
@@ -979,9 +979,9 @@ public sealed class InMemoryProducerFaultTests
         var secondTransactionalProducer = new InMemoryProducer<string, string>(cluster);
         var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
         await firstTransactionalProducer.InitTransactionsAsync();
-        await using var firstTransaction = firstTransactionalProducer.BeginTransaction();
+        await using ITransaction<string, string> firstTransaction = firstTransactionalProducer.BeginTransaction();
         await secondTransactionalProducer.InitTransactionsAsync();
-        await using var secondTransaction = secondTransactionalProducer.BeginTransaction();
+        await using ITransaction<string, string> secondTransaction = secondTransactionalProducer.BeginTransaction();
         _ = await firstTransaction.ProduceAsync("orders", "k", "first-pending");
         _ = await secondTransaction.ProduceAsync("orders", "k", "second-pending");
         _ = await ordinaryProducer.ProduceAsync("orders", "k", "later");
@@ -997,7 +997,7 @@ public sealed class InMemoryProducerFaultTests
             topicPartition,
             2,
             out _,
-            out var blockedByOngoingTransaction)).IsFalse();
+            out bool blockedByOngoingTransaction)).IsFalse();
         await Assert.That(blockedByOngoingTransaction).IsTrue();
 
         await firstTransaction.CommitAsync();
@@ -1011,7 +1011,7 @@ public sealed class InMemoryProducerFaultTests
 
         await secondTransaction.CommitAsync();
 
-        await Assert.That(cluster.TryRead(topicPartition, 2, out var visible)).IsTrue();
+        await Assert.That(cluster.TryRead(topicPartition, 2, out InMemoryRecord visible)).IsTrue();
         await Assert.That(Encoding.UTF8.GetString(visible.Value)).IsEqualTo("later");
     }
 
@@ -1024,7 +1024,7 @@ public sealed class InMemoryProducerFaultTests
             cluster,
             new InMemoryConsumerOptions { GroupId = "billing" });
         consumer.Subscribe("orders");
-        var current = consumer.ConsumerGroupMetadata!;
+        ConsumerGroupMetadata current = consumer.ConsumerGroupMetadata!;
         var staticMetadata = new ConsumerGroupMetadata
         {
             GroupId = current.GroupId,
@@ -1034,7 +1034,7 @@ public sealed class InMemoryProducerFaultTests
         };
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync(
             [new TopicPartitionOffset("orders", 0, 17)],
             staticMetadata);
@@ -1051,20 +1051,20 @@ public sealed class InMemoryProducerFaultTests
         var producer = new InMemoryProducer<string, string>(new InMemoryKafkaCluster());
 
         await producer.InitTransactionsAsync();
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
-            var prepared = await transaction.PrepareAsync();
+            PreparedTransactionState prepared = await transaction.PrepareAsync();
             await Assert.That(prepared.HasTransaction).IsTrue();
             await producer.CompletePreparedTransactionAsync(prepared, committed: true);
         }
 
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
-            var prepared = await transaction.PrepareAsync();
+            PreparedTransactionState prepared = await transaction.PrepareAsync();
             await producer.CompletePreparedTransactionAsync(prepared, committed: false);
         }
 
-        await using var recovered = producer.BeginTransaction();
+        await using ITransaction<string, string> recovered = producer.BeginTransaction();
         await recovered.AbortAsync();
     }
 
@@ -1075,9 +1075,9 @@ public sealed class InMemoryProducerFaultTests
         var original = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "orders-writer" });
         await original.InitTransactionsAsync();
-        var committedTransaction = original.BeginTransaction();
+        ITransaction<string, string> committedTransaction = original.BeginTransaction();
         _ = await committedTransaction.ProduceAsync("orders", "k", "committed");
-        var committedState = await committedTransaction.PrepareAsync();
+        PreparedTransactionState committedState = await committedTransaction.PrepareAsync();
         await original.DisposeAsync();
 
         var replacement = new InMemoryProducer<string, string>(cluster,
@@ -1085,9 +1085,9 @@ public sealed class InMemoryProducerFaultTests
         await replacement.InitTransactionsAsync(keepPreparedTransaction: true);
         await replacement.CompletePreparedTransactionAsync(committedState, committed: true);
 
-        var abortedTransaction = replacement.BeginTransaction();
+        ITransaction<string, string> abortedTransaction = replacement.BeginTransaction();
         _ = await abortedTransaction.ProduceAsync("orders", "k", "aborted");
-        var abortedState = await abortedTransaction.PrepareAsync();
+        PreparedTransactionState abortedState = await abortedTransaction.PrepareAsync();
         await replacement.DisposeAsync();
 
         var secondReplacement = new InMemoryProducer<string, string>(cluster,
@@ -1095,7 +1095,7 @@ public sealed class InMemoryProducerFaultTests
         await secondReplacement.InitTransactionsAsync(keepPreparedTransaction: true);
         await secondReplacement.CompletePreparedTransactionAsync(abortedState, committed: false);
 
-        var visible = cluster.ReadRecords("orders");
+        IReadOnlyList<InMemoryRecord> visible = cluster.ReadRecords("orders");
         await Assert.That(visible).Count().IsEqualTo(1);
         await Assert.That(Encoding.UTF8.GetString(visible[0].Value)).IsEqualTo("committed");
         await committedTransaction.DisposeAsync();
@@ -1108,9 +1108,9 @@ public sealed class InMemoryProducerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        var transaction = producer.BeginTransaction();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
         _ = await transaction.ProduceAsync("orders", "k", "prepared");
-        var prepared = await transaction.PrepareAsync();
+        PreparedTransactionState prepared = await transaction.PrepareAsync();
 
         await transaction.DisposeAsync();
         await producer.CompletePreparedTransactionAsync(prepared, committed: true);
@@ -1125,15 +1125,15 @@ public sealed class InMemoryProducerFaultTests
         var original = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "orders-writer" });
         await original.InitTransactionsAsync();
-        var preparedTransaction = original.BeginTransaction();
+        ITransaction<string, string> preparedTransaction = original.BeginTransaction();
         _ = await preparedTransaction.ProduceAsync("orders", "k", "prepared");
-        var prepared = await preparedTransaction.PrepareAsync();
+        PreparedTransactionState prepared = await preparedTransaction.PrepareAsync();
         await original.DisposeAsync();
 
         var replacement = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "orders-writer" });
         await replacement.InitTransactionsAsync(keepPreparedTransaction: true);
-        var exception = Assert.Throws<InvalidOperationException>(() => replacement.BeginTransaction());
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => replacement.BeginTransaction());
         await Assert.That(exception!.Message).IsEqualTo(
             "A prepared transaction is waiting for completion. Complete, commit, or abort it before starting a new one.");
         await replacement.CompletePreparedTransactionAsync(prepared, committed: true);
@@ -1147,17 +1147,17 @@ public sealed class InMemoryProducerFaultTests
         var original = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "orders-writer" });
         await original.InitTransactionsAsync();
-        var transaction = original.BeginTransaction();
+        ITransaction<string, string> transaction = original.BeginTransaction();
         _ = await transaction.ProduceAsync("orders", "k", "prepared");
-        var prepared = await transaction.PrepareAsync();
+        PreparedTransactionState prepared = await transaction.PrepareAsync();
         await original.DisposeAsync();
 
         var replacement = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "orders-writer" });
         await replacement.InitTransactionsAsync(keepPreparedTransaction: true);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.CommitTransaction));
-        var pendingRecovery = replacement
+        Task pendingRecovery = replacement
             .CompletePreparedTransactionAsync(prepared, committed: true)
             .AsTask();
 
@@ -1166,7 +1166,7 @@ public sealed class InMemoryProducerFaultTests
         await Assert.That(barrier.Release()).IsTrue();
         await pendingRecovery;
 
-        await using var recovered = replacement.BeginTransaction();
+        await using ITransaction<string, string> recovered = replacement.BeginTransaction();
         await recovered.AbortAsync();
         await Assert.That(cluster.ReadRecords("orders")).Count().IsEqualTo(1);
     }
@@ -1178,23 +1178,23 @@ public sealed class InMemoryProducerFaultTests
         var original = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "orders-writer" });
         await original.InitTransactionsAsync();
-        var transaction = original.BeginTransaction();
+        ITransaction<string, string> transaction = original.BeginTransaction();
         _ = await transaction.ProduceAsync("orders", "k", "prepared");
-        var prepared = await transaction.PrepareAsync();
+        PreparedTransactionState prepared = await transaction.PrepareAsync();
         await original.DisposeAsync();
 
         var replacement = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "orders-writer" });
         await replacement.InitTransactionsAsync(keepPreparedTransaction: true);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.CommitTransaction));
-        var pendingRecovery = replacement
+        Task pendingRecovery = replacement
             .CompletePreparedTransactionAsync(prepared, committed: true)
             .AsTask();
         await barrier.WaitUntilEnteredAsync();
 
-        var firstDispose = replacement.DisposeAsync().AsTask();
-        var concurrentDispose = replacement.DisposeAsync().AsTask();
+        Task firstDispose = replacement.DisposeAsync().AsTask();
+        Task concurrentDispose = replacement.DisposeAsync().AsTask();
         await Assert.That(firstDispose.IsCompleted).IsFalse();
         await Assert.That(concurrentDispose.IsCompleted).IsFalse();
         await Assert.That(barrier.Release()).IsTrue();
@@ -1222,13 +1222,13 @@ public sealed class InMemoryProducerFaultTests
             Serializers.String,
             new InMemoryProducerOptions { TransactionalId = "second-writer" });
         await firstProducer.InitTransactionsAsync();
-        var firstTransaction = firstProducer.BeginTransaction();
+        ITransaction<ProducerKeyA, string> firstTransaction = firstProducer.BeginTransaction();
         await secondProducer.InitTransactionsAsync();
-        var secondTransaction = secondProducer.BeginTransaction();
+        ITransaction<ProducerKeyB, string> secondTransaction = secondProducer.BeginTransaction();
         _ = await firstTransaction.ProduceAsync("strings", new ProducerKeyA(), "value");
         _ = await secondTransaction.ProduceAsync("ints", new ProducerKeyB(), "value");
-        var firstState = await firstTransaction.PrepareAsync();
-        var secondState = await secondTransaction.PrepareAsync();
+        PreparedTransactionState firstState = await firstTransaction.PrepareAsync();
+        PreparedTransactionState secondState = await secondTransaction.PrepareAsync();
         await firstProducer.DisposeAsync();
         await secondProducer.DisposeAsync();
 
@@ -1262,9 +1262,9 @@ public sealed class InMemoryProducerFaultTests
         var original = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "orders-writer" });
         await original.InitTransactionsAsync();
-        var transaction = original.BeginTransaction();
+        ITransaction<string, string> transaction = original.BeginTransaction();
         _ = await transaction.ProduceAsync("orders", "k", "committed");
-        var prepared = await transaction.PrepareAsync();
+        PreparedTransactionState prepared = await transaction.PrepareAsync();
         await original.DisposeAsync();
 
         var replacement = new InMemoryProducer<int, int>(cluster,
@@ -1272,7 +1272,7 @@ public sealed class InMemoryProducerFaultTests
         await replacement.InitTransactionsAsync(keepPreparedTransaction: true);
         await replacement.CompletePreparedTransactionAsync(prepared, committed: true);
 
-        var visible = cluster.ReadRecords("orders");
+        IReadOnlyList<InMemoryRecord> visible = cluster.ReadRecords("orders");
         await Assert.That(visible).Count().IsEqualTo(1);
         await Assert.That(Encoding.UTF8.GetString(visible[0].Value)).IsEqualTo("committed");
         await transaction.DisposeAsync();
@@ -1285,9 +1285,9 @@ public sealed class InMemoryProducerFaultTests
         var original = new InMemoryProducer<string, string>(cluster,
             new InMemoryProducerOptions { TransactionalId = "orders-writer" });
         await original.InitTransactionsAsync();
-        var transaction = original.BeginTransaction();
+        ITransaction<string, string> transaction = original.BeginTransaction();
         _ = await transaction.ProduceAsync("orders", "k", "v");
-        var prepared = await transaction.PrepareAsync();
+        PreparedTransactionState prepared = await transaction.PrepareAsync();
         var fenced = new FatalTransactionException(ErrorCode.ProducerFenced, "original fenced");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.CommitTransaction),
@@ -1315,15 +1315,15 @@ public sealed class InMemoryProducerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.TransactionProduce, "orders"),
             fenced);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
 
-        var initial = await Assert.ThrowsAsync<FatalTransactionException>(
+        FatalTransactionException? initial = await Assert.ThrowsAsync<FatalTransactionException>(
             () => transaction.ProduceAsync("orders", "k", "v").AsTask());
-        var commit = await Assert.ThrowsAsync<FatalTransactionException>(
+        FatalTransactionException? commit = await Assert.ThrowsAsync<FatalTransactionException>(
             () => transaction.CommitAsync().AsTask());
-        var initialize = await Assert.ThrowsAsync<FatalTransactionException>(
+        FatalTransactionException? initialize = await Assert.ThrowsAsync<FatalTransactionException>(
             () => producer.InitTransactionsAsync().AsTask());
-        var produce = await Assert.ThrowsAsync<FatalTransactionException>(
+        FatalTransactionException? produce = await Assert.ThrowsAsync<FatalTransactionException>(
             () => producer.ProduceAsync("orders", "k", "v").AsTask());
 
         await Assert.That(initial).IsSameReferenceAs(fenced);
@@ -1333,7 +1333,7 @@ public sealed class InMemoryProducerFaultTests
         await Assert.That(() => producer.BeginTransaction()).Throws<FatalTransactionException>();
 
         var replacement = new InMemoryProducer<string, string>(cluster);
-        var metadata = await replacement.ProduceAsync("orders", "k", "recovered");
+        RecordMetadata metadata = await replacement.ProduceAsync("orders", "k", "recovered");
         await Assert.That(metadata.Offset).IsEqualTo(0);
     }
 

@@ -24,9 +24,9 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_AliasedEncodingThenDomainOutput_SelectsReaderPayloadSchema(
         string ruleType, bool validateBeforeDomain)
     {
-        var result = await Task.Factory.StartNew(() =>
+        (string Payload, int PayloadSchemaId, Schema PayloadSchema, Schema Reader, int ReaderId, RegisteredSchema ReaderSchema) result = await Task.Factory.StartNew(() =>
         {
-            var handler = ruleType == "JSONATA"
+            ISchemaRegistryRuleHandler handler = ruleType == "JSONATA"
                 ? (ISchemaRegistryRuleHandler)new JsonataSchemaRegistryRuleHandler()
                 : new CelSchemaRegistryRuleHandler();
             var writer = new Schema
@@ -48,14 +48,14 @@ public sealed class SchemaRegistryMigrationTests
                 }
             };
             using var registry = new MigrationRegistryClient();
-            var writerId = registry.Register("orders-value", writer);
-            var readerId = registry.Register("orders-value", reader);
+            int writerId = registry.Register("orders-value", writer);
+            int readerId = registry.Register("orders-value", reader);
 
             // Fill all CEL slots on this fresh thread. The encoding rule then hits
             // slot zero, which the reader domain rule evicts without resizing it.
             if (ruleType == "CEL")
             {
-                for (var value = 1; value <= 8; value++)
+                for (int value = 1; value <= 8; value++)
                 {
                     _ = handler.TransformDeserializedPayload(ReadOnlyMemory<byte>.Empty,
                         new SchemaRegistryRuleHandlerContext
@@ -76,8 +76,8 @@ public sealed class SchemaRegistryMigrationTests
 
             var runner = new SchemaRegistryMigrationRunner(
                 registry, new SchemaRegistryRuleExecutor([handler]), TimeSpan.FromSeconds(1));
-            var input = "{}"u8.ToArray();
-            var transformed = validateBeforeDomain
+            byte[] input = "{}"u8.ToArray();
+            SchemaRegistryMigrationRunner.MigrationResult transformed = validateBeforeDomain
                 ? runner.TransformWithBeforeDomainValidation(
                     input, writerId, "orders-value", writer, SerializationContext,
                     SchemaRegistryPayloadFormat.Json,
@@ -100,21 +100,21 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_UpgradePath_UsesHigherSchemasAndForwardRuleOrder()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema(
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema(
             "v2",
             CreateRule("v2-up", SchemaRuleMode.Upgrade),
             CreateRule("v2-both", SchemaRuleMode.UpDown),
             CreateRule("v2-disabled", SchemaRuleMode.Upgrade, disabled: true));
-        var v3 = CreateSchema("v3", CreateRule("v3-up", SchemaRuleMode.Upgrade));
-        var v1Id = registry.Register("orders-value", v1);
+        Schema v3 = CreateSchema("v3", CreateRule("v3-up", SchemaRuleMode.Upgrade));
+        int v1Id = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
-        var v3Id = registry.Register("orders-value", v3);
+        int v3Id = registry.Register("orders-value", v3);
         var calls = new List<string>();
         var executor = new SchemaRegistryRuleExecutor([new CapturingMigrationHandler(calls)]);
         var runner = new SchemaRegistryMigrationRunner(registry, executor, TimeSpan.FromSeconds(1));
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             "payload"u8.ToArray(),
             v1Id,
             "orders-value",
@@ -134,10 +134,10 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_UpgradeTaggedFields_UsesPayloadLayoutAndTargetRuleOwner()
     {
         var registry = new MigrationRegistryClient();
-        var writer = CreateSchema("v1");
-        var intermediate = CreateSchema("v2", CreateRule("v2-up", SchemaRuleMode.Upgrade));
-        var target = CreateSchema("v3", CreateRule("v3-up", SchemaRuleMode.Upgrade));
-        var writerId = registry.Register("orders-value", writer);
+        Schema writer = CreateSchema("v1");
+        Schema intermediate = CreateSchema("v2", CreateRule("v2-up", SchemaRuleMode.Upgrade));
+        Schema target = CreateSchema("v3", CreateRule("v3-up", SchemaRuleMode.Upgrade));
+        int writerId = registry.Register("orders-value", writer);
         registry.Register("orders-value", intermediate);
         registry.Register("orders-value", target);
         var provider = new CapturingTaggedFieldTransformerProvider();
@@ -169,22 +169,22 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_DowngradePath_ReversesVersionsAndRulesAndSelectsSecondAction()
     {
         var registry = new MigrationRegistryClient { LatestVersion = 1 };
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema("v2", CreateRule("v2-down", SchemaRuleMode.Downgrade));
-        var v3 = CreateSchema(
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema("v2", CreateRule("v2-down", SchemaRuleMode.Downgrade));
+        Schema v3 = CreateSchema(
             "v3",
             CreateRule("v3-down", SchemaRuleMode.Downgrade),
             CreateRule("v3-both", SchemaRuleMode.UpDown, onSuccess: "NONE,CAPTURE"));
-        var v1Id = registry.Register("orders-value", v1);
+        int v1Id = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
-        var v3Id = registry.Register("orders-value", v3);
+        int v3Id = registry.Register("orders-value", v3);
         var calls = new List<string>();
         var executor = new SchemaRegistryRuleExecutor(
             [new CapturingMigrationHandler(calls)],
             [new CapturingAction(calls)]);
         var runner = new SchemaRegistryMigrationRunner(registry, executor, TimeSpan.FromSeconds(1));
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             "payload"u8.ToArray(),
             v3Id,
             "orders-value",
@@ -205,18 +205,18 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_UpgradeWithUntransformedTail_ReturnsLastTransformedSchema()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema("v2", CreateRule("v2-up", SchemaRuleMode.Upgrade));
-        var v3 = CreateSchema("v3");
-        var v1Id = registry.Register("orders-value", v1);
-        var v2Id = registry.Register("orders-value", v2);
-        var v3Id = registry.Register("orders-value", v3);
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema("v2", CreateRule("v2-up", SchemaRuleMode.Upgrade));
+        Schema v3 = CreateSchema("v3");
+        int v1Id = registry.Register("orders-value", v1);
+        int v2Id = registry.Register("orders-value", v2);
+        int v3Id = registry.Register("orders-value", v3);
         var runner = new SchemaRegistryMigrationRunner(
             registry,
             new SchemaRegistryRuleExecutor([new CapturingMigrationHandler([])]),
             TimeSpan.FromSeconds(1));
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             "payload"u8.ToArray(),
             v1Id,
             "orders-value",
@@ -232,18 +232,18 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_MissingHandlerWithSuppressedFailure_KeepsSourcePayloadSchema()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema(
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema(
             "v2",
             CreateRule("v2-up", SchemaRuleMode.Upgrade, "MISSING", onFailure: "NONE"));
-        var v1Id = registry.Register("orders-value", v1);
-        var v2Id = registry.Register("orders-value", v2);
+        int v1Id = registry.Register("orders-value", v1);
+        int v2Id = registry.Register("orders-value", v2);
         var runner = new SchemaRegistryMigrationRunner(
             registry,
             new SchemaRegistryRuleExecutor([]),
             TimeSpan.FromSeconds(1));
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             "payload"u8.ToArray(),
             v1Id,
             "orders-value",
@@ -260,22 +260,22 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_ThrowingHandlerWithSuppressedFailure_KeepsSourcePayloadSchema()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema(
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema(
             "v2",
             CreateRule(
                 "v2-up",
                 SchemaRuleMode.Upgrade,
                 ThrowingMigrationHandler.RuleType,
                 onFailure: "NONE"));
-        var v1Id = registry.Register("orders-value", v1);
-        var v2Id = registry.Register("orders-value", v2);
+        int v1Id = registry.Register("orders-value", v1);
+        int v2Id = registry.Register("orders-value", v2);
         var runner = new SchemaRegistryMigrationRunner(
             registry,
             new SchemaRegistryRuleExecutor([new ThrowingMigrationHandler()]),
             TimeSpan.FromSeconds(1));
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             "payload"u8.ToArray(),
             v1Id,
             "orders-value",
@@ -292,21 +292,21 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_SuppressedFailedStep_StopsDependentMigrationChain()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema(
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema(
             "v2",
             CreateRule("v2-up", SchemaRuleMode.Upgrade, "MISSING", onFailure: "NONE"));
-        var v3 = CreateSchema("v3", CreateRule("v3-up", SchemaRuleMode.Upgrade));
-        var v1Id = registry.Register("orders-value", v1);
+        Schema v3 = CreateSchema("v3", CreateRule("v3-up", SchemaRuleMode.Upgrade));
+        int v1Id = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
-        var v3Id = registry.Register("orders-value", v3);
+        int v3Id = registry.Register("orders-value", v3);
         var calls = new List<string>();
         var runner = new SchemaRegistryMigrationRunner(
             registry,
             new SchemaRegistryRuleExecutor([new CapturingMigrationHandler(calls)]),
             TimeSpan.FromSeconds(1));
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             "payload"u8.ToArray(),
             v1Id,
             "orders-value",
@@ -324,9 +324,9 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_ConditionOnlyStep_StopsDependentMigrationChain()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
+        Schema v1 = CreateSchema("v1");
         var conditionHandler = new PassThroughConditionHandler();
-        var v2 = CreateSchema(
+        Schema v2 = CreateSchema(
             "v2",
             new SchemaRule
             {
@@ -335,10 +335,10 @@ public sealed class SchemaRegistryMigrationTests
                 Mode = SchemaRuleMode.Upgrade,
                 Type = PassThroughConditionHandler.RuleType
             });
-        var v3 = CreateSchema("v3", CreateRule("v3-up", SchemaRuleMode.Upgrade));
-        var v1Id = registry.Register("orders-value", v1);
+        Schema v3 = CreateSchema("v3", CreateRule("v3-up", SchemaRuleMode.Upgrade));
+        int v1Id = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
-        var v3Id = registry.Register("orders-value", v3);
+        int v3Id = registry.Register("orders-value", v3);
         var migrationCalls = new List<string>();
         var runner = new SchemaRegistryMigrationRunner(
             registry,
@@ -346,7 +346,7 @@ public sealed class SchemaRegistryMigrationTests
                 [conditionHandler, new CapturingMigrationHandler(migrationCalls)]),
             TimeSpan.FromSeconds(1));
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             "payload"u8.ToArray(),
             v1Id,
             "orders-value",
@@ -366,8 +366,8 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_UpgradeGap_StopsBeforeLaterMigrationStep()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema("v2");
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema("v2");
         var v3 = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -384,9 +384,9 @@ public sealed class SchemaRegistryMigrationTests
                 ]
             }
         };
-        var v1Id = registry.Register("orders-value", v1);
+        int v1Id = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
-        var v3Id = registry.Register("orders-value", v3);
+        int v3Id = registry.Register("orders-value", v3);
         var calls = new List<string>();
         var domainHandler = new PassThroughConditionHandler();
         var runner = new SchemaRegistryMigrationRunner(
@@ -394,7 +394,7 @@ public sealed class SchemaRegistryMigrationTests
             new SchemaRegistryRuleExecutor([new CapturingMigrationHandler(calls), domainHandler]),
             TimeSpan.FromSeconds(1));
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             "payload"u8.ToArray(),
             v1Id,
             "orders-value",
@@ -428,11 +428,11 @@ public sealed class SchemaRegistryMigrationTests
                 ]
             }
         };
-        var v2 = CreateSchema("v2", CreateRule("v2-down", SchemaRuleMode.Downgrade));
-        var v3 = CreateSchema("v3");
-        var v1Id = registry.Register("orders-value", v1);
+        Schema v2 = CreateSchema("v2", CreateRule("v2-down", SchemaRuleMode.Downgrade));
+        Schema v3 = CreateSchema("v3");
+        int v1Id = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
-        var v3Id = registry.Register("orders-value", v3);
+        int v3Id = registry.Register("orders-value", v3);
         var calls = new List<string>();
         var domainHandler = new PassThroughConditionHandler();
         var runner = new SchemaRegistryMigrationRunner(
@@ -440,7 +440,7 @@ public sealed class SchemaRegistryMigrationTests
             new SchemaRegistryRuleExecutor([new CapturingMigrationHandler(calls), domainHandler]),
             TimeSpan.FromSeconds(1));
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             "payload"u8.ToArray(),
             v3Id,
             "orders-value",
@@ -459,7 +459,7 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_SuppressedFailedStep_SkipsTargetDomainRules()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
+        Schema v1 = CreateSchema("v1");
         var v2 = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -476,15 +476,15 @@ public sealed class SchemaRegistryMigrationTests
                 ]
             }
         };
-        var v1Id = registry.Register("orders-value", v1);
-        var v2Id = registry.Register("orders-value", v2);
+        int v1Id = registry.Register("orders-value", v1);
+        int v2Id = registry.Register("orders-value", v2);
         var calls = new List<string>();
         var runner = new SchemaRegistryMigrationRunner(
             registry,
             new SchemaRegistryRuleExecutor([new ReplacingRuleHandler(calls)]),
             TimeSpan.FromSeconds(1));
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             "payload"u8.ToArray(),
             v1Id,
             "orders-value",
@@ -502,8 +502,8 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_PartiallySuccessfulStepWithSuppressedFailure_FailsClosed()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema(
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema(
             "v2",
             CreateRule("successful", SchemaRuleMode.Upgrade),
             CreateRule(
@@ -511,7 +511,7 @@ public sealed class SchemaRegistryMigrationTests
                 SchemaRuleMode.Upgrade,
                 ThrowingMigrationHandler.RuleType,
                 onFailure: "NONE"));
-        var v1Id = registry.Register("orders-value", v1);
+        int v1Id = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
         var runner = new SchemaRegistryMigrationRunner(
             registry,
@@ -534,10 +534,10 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_MissingIntermediateVersion_ThrowsAndDoesNotCacheFailure()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema("v2", CreateRule("v2-up", SchemaRuleMode.Upgrade));
-        var v3 = CreateSchema("v3", CreateRule("v3-up", SchemaRuleMode.Upgrade));
-        var v1Id = registry.Register("orders-value", v1);
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema("v2", CreateRule("v2-up", SchemaRuleMode.Upgrade));
+        Schema v3 = CreateSchema("v3", CreateRule("v3-up", SchemaRuleMode.Upgrade));
+        int v1Id = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
         registry.Register("orders-value", v3);
         registry.RemoveVersion(2);
@@ -571,15 +571,15 @@ public sealed class SchemaRegistryMigrationTests
         CancellationToken testTimeout)
     {
         var registry = new MigrationRegistryClient();
-        var schema = CreateSchema("v1");
-        var schemaId = registry.Register("orders-value", schema);
+        Schema schema = CreateSchema("v1");
+        int schemaId = registry.Register("orders-value", schema);
         registry.BlockNextLookup();
         var runner = new SchemaRegistryMigrationRunner(
             registry,
             ruleExecutor: null,
             TimeSpan.FromMilliseconds(100));
 
-        var preparation = runner.PrepareAsync(
+        Task<SchemaRegistryMigrationRunner.PreparedTargetEnumerator> preparation = runner.PrepareAsync(
             schemaId,
             "orders-value",
             schema,
@@ -601,10 +601,10 @@ public sealed class SchemaRegistryMigrationTests
     public async Task TryUsePreparedPlan_InterleavedSchemas_UsesKeyedPlanCache()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema("v2");
-        var v1Id = registry.Register("orders-value", v1);
-        var v2Id = registry.Register("orders-value", v2);
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema("v2");
+        int v1Id = registry.Register("orders-value", v1);
+        int v2Id = registry.Register("orders-value", v2);
         var runner = new SchemaRegistryMigrationRunner(registry, ruleExecutor: null, TimeSpan.FromSeconds(1));
 
         await runner.PrepareAsync(v1Id, "orders-value", v1, CancellationToken.None);
@@ -619,23 +619,23 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_NoMigration_CachesNeutralPlanAndReturnsOriginalPayload()
     {
         var registry = new MigrationRegistryClient();
-        var schema = CreateSchema("v1");
-        var schemaId = registry.Register("orders-value", schema);
+        Schema schema = CreateSchema("v1");
+        int schemaId = registry.Register("orders-value", schema);
         var calls = new List<string>();
         var runner = new SchemaRegistryMigrationRunner(
             registry,
             new SchemaRegistryRuleExecutor([new CapturingMigrationHandler(calls)]),
             TimeSpan.FromSeconds(1));
-        var payload = "payload"u8.ToArray();
+        byte[] payload = "payload"u8.ToArray();
 
-        var first = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult first = runner.Transform(
             payload,
             schemaId,
             "orders-value",
             schema,
             SerializationContext,
             SchemaRegistryPayloadFormat.Json);
-        var second = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult second = runner.Transform(
             payload,
             schemaId,
             "orders-value",
@@ -656,22 +656,22 @@ public sealed class SchemaRegistryMigrationTests
     public async Task Transform_ExpiredLatestPlan_RefreshesReaderSchema()
     {
         var registry = new MigrationRegistryClient { LatestCacheTtlSecs = 0 };
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema("v2");
-        var v1Id = registry.Register("orders-value", v1);
-        var v2Id = registry.Register("orders-value", v2);
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema("v2");
+        int v1Id = registry.Register("orders-value", v1);
+        int v2Id = registry.Register("orders-value", v2);
         var runner = new SchemaRegistryMigrationRunner(registry, ruleExecutor: null, TimeSpan.FromSeconds(1));
 
-        var first = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult first = runner.Transform(
             "payload"u8.ToArray(),
             v1Id,
             "orders-value",
             v1,
             SerializationContext,
             SchemaRegistryPayloadFormat.Json);
-        var v3 = CreateSchema("v3");
-        var v3Id = registry.Register("orders-value", v3);
-        var second = runner.Transform(
+        Schema v3 = CreateSchema("v3");
+        int v3Id = registry.Register("orders-value", v3);
+        SchemaRegistryMigrationRunner.MigrationResult second = runner.Transform(
             "payload"u8.ToArray(),
             v1Id,
             "orders-value",
@@ -690,26 +690,26 @@ public sealed class SchemaRegistryMigrationTests
     public async Task LatestPlanRefresh_DoesNotRetainExpiredBookkeeping(int ttlSeconds)
     {
         var registry = new MigrationRegistryClient { LatestCacheTtlSecs = ttlSeconds };
-        var schema = CreateSchema("v1");
-        var schemaId = registry.Register("orders-value", schema);
+        Schema schema = CreateSchema("v1");
+        int schemaId = registry.Register("orders-value", schema);
         var runner = new SchemaRegistryMigrationRunner(registry, ruleExecutor: null, TimeSpan.FromSeconds(1));
-        var payload = "payload"u8.ToArray();
-        var lastPlanField = typeof(SchemaRegistryMigrationRunner).GetField(
+        byte[] payload = "payload"u8.ToArray();
+        System.Reflection.FieldInfo lastPlanField = typeof(SchemaRegistryMigrationRunner).GetField(
             "_lastPlan", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        for (var index = 0; index < 100; index++)
+        for (int index = 0; index < 100; index++)
         {
             runner.Transform(payload, schemaId, "orders-value", schema, SerializationContext, SchemaRegistryPayloadFormat.Json);
             if (ttlSeconds != 0)
             {
                 // Move the existing plan's timestamp past expiry without timing-dependent waits.
-                var plan = lastPlanField.GetValue(runner)!;
+                object plan = lastPlanField.GetValue(runner)!;
                 plan.GetType().GetField("<CreatedAtMilliseconds>k__BackingField",
                         System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                     .SetValue(plan, Environment.TickCount64 - ttlSeconds * 1_000L - 1);
             }
         }
 
-        var plans = typeof(SchemaRegistryMigrationRunner).GetField(
+        object plans = typeof(SchemaRegistryMigrationRunner).GetField(
             "_plans", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(runner)!;
         await Assert.That(registry.LatestCount).IsEqualTo(100);
         await Assert.That(SchemaResolutionCacheLifetimeTests.BookkeepingCount(plans)).IsEqualTo(ttlSeconds == 0 ? 0 : 1);
@@ -756,7 +756,7 @@ public sealed class SchemaRegistryMigrationTests
                 DomainRules = [CreateRule("domain", SchemaRuleMode.Read, ReplacingRuleHandler.RuleType)]
             }
         };
-        var writerId = registry.Register("orders-value", v1);
+        int writerId = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
         var calls = new List<string>();
         var executor = new SchemaRegistryRuleExecutor([new ReplacingRuleHandler(calls)]);
@@ -765,12 +765,12 @@ public sealed class SchemaRegistryMigrationTests
             jsonOptions: null,
             new SchemaRegistryDeserializerConfig { UseLatestVersion = true },
             ruleExecutor: executor);
-        var json = "{\"name\":\"encoded\"}"u8;
-        var wire = new byte[5 + json.Length];
+        ReadOnlySpan<byte> json = "{\"name\":\"encoded\"}"u8;
+        byte[] wire = new byte[5 + json.Length];
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
         json.CopyTo(wire.AsSpan(5));
 
-        var result = deserializer.Deserialize(wire, SerializationContext);
+        MigrationPayload result = deserializer.Deserialize(wire, SerializationContext);
 
         await Assert.That(result.Name).IsEqualTo("final");
         await Assert.That(string.Join('|', calls)).IsEqualTo(
@@ -781,9 +781,9 @@ public sealed class SchemaRegistryMigrationTests
     public async Task GenericDeserializer_UseLatestWithoutRules_SelectsReaderSchemaWithoutExecutor()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema("v2");
-        var writerId = registry.Register("orders-value", v1);
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema("v2");
+        int writerId = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
         Schema? observedSchema = null;
         await using var deserializer = SchemaRegistryDeserializer.Create(
@@ -794,12 +794,12 @@ public sealed class SchemaRegistryMigrationTests
                 return Encoding.UTF8.GetString(payload.Span);
             },
             new SchemaRegistryDeserializerConfig { UseLatestVersion = true });
-        var payload = "payload"u8;
-        var wire = new byte[5 + payload.Length];
+        ReadOnlySpan<byte> payload = "payload"u8;
+        byte[] wire = new byte[5 + payload.Length];
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
         payload.CopyTo(wire.AsSpan(5));
 
-        var result = deserializer.Deserialize(wire, SerializationContext);
+        string result = deserializer.Deserialize(wire, SerializationContext);
 
         await Assert.That(result).IsEqualTo("payload");
         await Assert.That(observedSchema).IsSameReferenceAs(v2);
@@ -809,15 +809,15 @@ public sealed class SchemaRegistryMigrationTests
     public async Task GenericDeserializer_ActiveMigrationWithoutBuiltInExecutor_FailsClosed()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
-        var v2 = CreateSchema("v2", CreateRule("upgrade", SchemaRuleMode.Upgrade));
-        var writerId = registry.Register("orders-value", v1);
+        Schema v1 = CreateSchema("v1");
+        Schema v2 = CreateSchema("v2", CreateRule("upgrade", SchemaRuleMode.Upgrade));
+        int writerId = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
         await using var deserializer = SchemaRegistryDeserializer.Create(
             registry,
             static (ReadOnlyMemory<byte> payload, Schema _) => payload,
             new SchemaRegistryDeserializerConfig { UseLatestVersion = true });
-        var wire = new byte[6];
+        byte[] wire = new byte[6];
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
 
         await Assert.That(() => deserializer.Deserialize(wire, SerializationContext))
@@ -829,7 +829,7 @@ public sealed class SchemaRegistryMigrationTests
     public async Task GenericDeserializer_ServerMigrationWithoutExecutor_SelectsLatest()
     {
         var registry = new MigrationRegistryClient();
-        var v1 = CreateSchema("v1");
+        Schema v1 = CreateSchema("v1");
         var v2 = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -840,7 +840,7 @@ public sealed class SchemaRegistryMigrationTests
                 MigrationRules = [CreateRule("upgrade", SchemaRuleMode.Upgrade)]
             }
         };
-        var writerId = registry.Register("orders-value", v1);
+        int writerId = registry.Register("orders-value", v1);
         registry.Register("orders-value", v2);
         Schema? observedSchema = null;
         await using var deserializer = SchemaRegistryDeserializer.Create(
@@ -851,7 +851,7 @@ public sealed class SchemaRegistryMigrationTests
                 return payload;
             },
             new SchemaRegistryDeserializerConfig { UseLatestVersion = true });
-        var wire = new byte[6];
+        byte[] wire = new byte[6];
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
 
         _ = deserializer.Deserialize(wire, SerializationContext);
@@ -934,11 +934,11 @@ public sealed class SchemaRegistryMigrationTests
             ReadOnlyMemory<byte> payload,
             SchemaRegistryRuleHandlerContext context)
         {
-            var migration = context.PayloadContext;
+            SchemaRegistryRuleContext migration = context.PayloadContext;
             calls.Add(
                 $"{context.Rule.Name}:{migration.RuleMode}:{context.Direction}:{migration.SourceSchema!.SchemaString}->{migration.TargetSchema!.SchemaString}");
-            var suffix = Encoding.UTF8.GetBytes($"|{context.Rule.Name}");
-            var result = new byte[payload.Length + suffix.Length];
+            byte[] suffix = Encoding.UTF8.GetBytes($"|{context.Rule.Name}");
+            byte[] result = new byte[payload.Length + suffix.Length];
             payload.Span.CopyTo(result);
             suffix.CopyTo(result.AsSpan(payload.Length));
             return result;
@@ -1065,8 +1065,8 @@ public sealed class SchemaRegistryMigrationTests
             SchemaRegistryRuleHandlerContext context)
         {
             calls.Add($"{context.Rule.Name}:{context.Direction}:{context.PayloadContext.RuleMode?.ToString() ?? "null"}");
-            var json = Encoding.UTF8.GetString(payload.Span);
-            var transformed = context.Rule.Name switch
+            string json = Encoding.UTF8.GetString(payload.Span);
+            string transformed = context.Rule.Name switch
             {
                 "decode" => json.Replace("encoded", "writer", StringComparison.Ordinal),
                 "migrate" => json.Replace("writer", "migrated", StringComparison.Ordinal),
@@ -1122,14 +1122,14 @@ public sealed class SchemaRegistryMigrationTests
 
         internal Task WaitForBlockedLookupAsync()
         {
-            var entered = _lookupEntered
+            TaskCompletionSource entered = _lookupEntered
                 ?? throw new InvalidOperationException("No blocked schema lookup was configured.");
             return entered.Task;
         }
 
         internal int Register(string subject, Schema schema)
         {
-            var id = _nextId++;
+            int id = _nextId++;
             var registered = new RegisteredSchema
             {
                 Id = id,
@@ -1170,10 +1170,10 @@ public sealed class SchemaRegistryMigrationTests
                 LatestCount++;
             }
 
-            var requestedVersion = version == "latest"
+            int requestedVersion = version == "latest"
                 ? LatestVersion == 0 ? _byVersion.Keys.Max() : LatestVersion
                 : int.Parse(version, System.Globalization.CultureInfo.InvariantCulture);
-            if (!_byVersion.TryGetValue(requestedVersion, out var schema))
+            if (!_byVersion.TryGetValue(requestedVersion, out RegisteredSchema? schema))
             {
                 throw new SchemaRegistryException(40402, $"Version {requestedVersion} not found.");
             }
@@ -1199,14 +1199,14 @@ public sealed class SchemaRegistryMigrationTests
         {
             LookupCount++;
             LastLookupCancellationToken = cancellationToken;
-            var release = Interlocked.Exchange(ref _lookupRelease, null);
+            TaskCompletionSource? release = Interlocked.Exchange(ref _lookupRelease, null);
             if (release is not null)
             {
                 _lookupEntered!.TrySetResult();
                 await release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            var registered = _byId.Values.SingleOrDefault(candidate => ReferenceEquals(candidate.Schema, schema))
+            RegisteredSchema registered = _byId.Values.SingleOrDefault(candidate => ReferenceEquals(candidate.Schema, schema))
                 ?? throw new SchemaRegistryException(40403, "Schema not found.");
             return registered;
         }

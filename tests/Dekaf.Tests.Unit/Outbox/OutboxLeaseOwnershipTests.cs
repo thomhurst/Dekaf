@@ -15,7 +15,7 @@ public sealed class OutboxLeaseOwnershipTests
     {
         var time = new ManualTimeProvider();
         var store = new OwnershipStore();
-        using var relay = CreateRelay(store, new GatedPublisher(), time);
+        using OutboxRelayService relay = CreateRelay(store, new GatedPublisher(), time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -37,7 +37,7 @@ public sealed class OutboxLeaseOwnershipTests
     {
         var time = new ManualTimeProvider();
         var store = new OwnershipStore { FailingAcquisition = 2 };
-        using var relay = CreateRelay(store, new GatedPublisher(), time);
+        using OutboxRelayService relay = CreateRelay(store, new GatedPublisher(), time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -64,7 +64,7 @@ public sealed class OutboxLeaseOwnershipTests
     {
         var time = new ManualTimeProvider();
         var store = new OwnershipStore { FailFirstPendingProbe = true };
-        using var relay = CreateRelay(store, new GatedPublisher(), time);
+        using OutboxRelayService relay = CreateRelay(store, new GatedPublisher(), time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -90,11 +90,11 @@ public sealed class OutboxLeaseOwnershipTests
         var events = new ConcurrentQueue<string>();
         var store = new OwnershipStore { HasPending = true, Events = events, BatchSize = 5 };
         var publisher = new GatedPublisher { Events = events, AckedCount = 3 };
-        using var relay = CreateRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         await publisher.Entered.Task.WaitAsync(SignalTimeout);
 
-        var stop = relay.StopAsync(CancellationToken.None);
+        Task stop = relay.StopAsync(CancellationToken.None);
         publisher.Gate.SetResult();
         await stop.WaitAsync(SignalTimeout);
 
@@ -117,7 +117,7 @@ public sealed class OutboxLeaseOwnershipTests
         };
         var publisher = new GatedPublisher { Events = events };
         publisher.Gate.SetResult();
-        using var relay = CreateRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         await store.MarkEntered.Task.WaitAsync(SignalTimeout);
 
@@ -136,7 +136,7 @@ public sealed class OutboxLeaseOwnershipTests
         var events = new ConcurrentQueue<string>();
         var store = new OwnershipStore { HasPending = true, Events = events, BatchSize = 5 };
         var publisher = new GatedPublisher { Events = events, AckedCount = 3 };
-        using var relay = CreateRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         await publisher.Entered.Task.WaitAsync(SignalTimeout);
 
@@ -153,7 +153,7 @@ public sealed class OutboxLeaseOwnershipTests
     {
         var time = new ManualTimeProvider();
         var store = new OwnershipStore();
-        using var relay = CreateRelay(store, new GatedPublisher(), time);
+        using OutboxRelayService relay = CreateRelay(store, new GatedPublisher(), time);
         await relay.StartAsync(CancellationToken.None);
         await NextAcquisitionAsync(store);
         await time.WaitForTimerAsync(RenewInterval);
@@ -176,11 +176,11 @@ public sealed class OutboxLeaseOwnershipTests
         var events = new ConcurrentQueue<string>();
         var store = new OwnershipStore { HasPending = true, Events = events };
         var publisher = new GatedPublisher { Events = events };
-        using var relay = CreateRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         await publisher.Entered.Task.WaitAsync(SignalTimeout);
 
-        var stop = relay.StopAsync(CancellationToken.None);
+        Task stop = relay.StopAsync(CancellationToken.None);
         await Assert.That(store.ReleaseCount).IsEqualTo(0);
         publisher.Gate.SetResult();
         await stop.WaitAsync(SignalTimeout);
@@ -197,7 +197,7 @@ public sealed class OutboxLeaseOwnershipTests
         var time = new ManualTimeProvider();
         var store = new OwnershipStore { HasPending = true };
         var publisher = new GatedPublisher();
-        using var relay = CreateRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         await publisher.Entered.Task.WaitAsync(SignalTimeout);
 
@@ -217,7 +217,7 @@ public sealed class OutboxLeaseOwnershipTests
     {
         var time = new ManualTimeProvider();
         var store = new OwnershipStore { ReleaseThrows = true };
-        using var relay = CreateRelay(store, new GatedPublisher(), time);
+        using OutboxRelayService relay = CreateRelay(store, new GatedPublisher(), time);
         await relay.StartAsync(CancellationToken.None);
         await NextAcquisitionAsync(store);
 
@@ -252,12 +252,12 @@ public sealed class OutboxLeaseOwnershipTests
     {
         var time = new ManualTimeProvider();
         var store = new OwnershipStore { ReleaseNeverCompletes = true };
-        using var relay = CreateRelay(store, new GatedPublisher(), time);
+        using OutboxRelayService relay = CreateRelay(store, new GatedPublisher(), time);
         await relay.StartAsync(CancellationToken.None);
         await NextAcquisitionAsync(store);
         using var shutdownDeadline = new CancellationTokenSource();
 
-        var stop = relay.StopAsync(shutdownDeadline.Token);
+        Task stop = relay.StopAsync(shutdownDeadline.Token);
         await store.ReleaseEntered.Task.WaitAsync(SignalTimeout);
         shutdownDeadline.Cancel();
 
@@ -271,7 +271,7 @@ public sealed class OutboxLeaseOwnershipTests
         var time = new ManualTimeProvider();
         var store = new OwnershipStore();
         var publisher = new GatedPublisher { BlockInitialization = true };
-        using var relay = CreateRelay(store, publisher, time);
+        using OutboxRelayService relay = CreateRelay(store, publisher, time);
         await relay.StartAsync(CancellationToken.None);
         await publisher.Entered.Task.WaitAsync(SignalTimeout);
 
@@ -473,7 +473,7 @@ public sealed class OutboxLeaseOwnershipTests
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
             CancellationToken cancellationToken = default)
         {
-            var probe = Interlocked.Increment(ref _pendingProbeCount);
+            int probe = Interlocked.Increment(ref _pendingProbeCount);
             if (probe == 2)
             {
                 SecondProbe.TrySetResult();
@@ -491,7 +491,7 @@ public sealed class OutboxLeaseOwnershipTests
             CancellationToken cancellationToken = default)
         {
             var batch = new OutboxMessage[Math.Min(BatchSize, maxCount)];
-            for (var index = 0; index < batch.Length; index++)
+            for (int index = 0; index < batch.Length; index++)
             {
                 batch[index] = new OutboxMessage
                 {

@@ -481,7 +481,7 @@ public sealed class ShareAcknowledgeMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ShareAcknowledgeResponse)ShareAcknowledgeResponse.Read(ref reader, version: 1);
 
-        var partition = response.Responses[0].Partitions[0];
+        ShareAcknowledgeResponsePartition partition = response.Responses[0].Partitions[0];
         await Assert.That(partition.CurrentLeader.LeaderId).IsEqualTo(2);
         await Assert.That(partition.CurrentLeader.LeaderEpoch).IsEqualTo(10);
     }
@@ -516,7 +516,7 @@ public sealed class ShareAcknowledgeMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ShareAcknowledgeResponse)ShareAcknowledgeResponse.Read(ref reader, version: 1);
 
-        var partition = response.Responses[0].Partitions[0];
+        ShareAcknowledgeResponsePartition partition = response.Responses[0].Partitions[0];
         await Assert.That(partition.CurrentLeader.LeaderId).IsEqualTo(-1);
         await Assert.That(partition.CurrentLeader.LeaderEpoch).IsEqualTo(-1);
     }

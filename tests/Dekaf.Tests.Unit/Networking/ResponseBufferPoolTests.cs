@@ -30,7 +30,7 @@ public class ResponseBufferPoolTests
         const int defaultFetchMaxBytes = 52428800;
         var pool = ResponseBufferPool.Create(defaultFetchMaxBytes);
 
-        var expected = defaultFetchMaxBytes + ResponseBufferPool.ProtocolOverheadBytes;
+        int expected = defaultFetchMaxBytes + ResponseBufferPool.ProtocolOverheadBytes;
 
         await Assert.That(pool.MaxArrayLength).IsEqualTo(expected);
     }
@@ -42,7 +42,7 @@ public class ResponseBufferPoolTests
         const int fetchMaxBytes = 24 * 1024 * 1024;
         var pool = ResponseBufferPool.Create(fetchMaxBytes);
 
-        var expected = fetchMaxBytes + ResponseBufferPool.ProtocolOverheadBytes;
+        int expected = fetchMaxBytes + ResponseBufferPool.ProtocolOverheadBytes;
 
         await Assert.That(pool.MaxArrayLength).IsEqualTo(expected);
     }
@@ -83,7 +83,7 @@ public class ResponseBufferPoolTests
     public async Task Create_WithExactDefaultThreshold_UsesDefault()
     {
         // FetchMaxBytes such that fetchMaxBytes + overhead == DefaultMaxArrayLength
-        var fetchMaxBytes = ResponseBufferPool.DefaultMaxArrayLength - ResponseBufferPool.ProtocolOverheadBytes;
+        int fetchMaxBytes = ResponseBufferPool.DefaultMaxArrayLength - ResponseBufferPool.ProtocolOverheadBytes;
         var pool = ResponseBufferPool.Create(fetchMaxBytes);
 
         await Assert.That(pool.MaxArrayLength)
@@ -94,7 +94,7 @@ public class ResponseBufferPoolTests
     public async Task Pool_CanRentAndReturnArrays()
     {
         var pool = ResponseBufferPool.Create(20 * 1024 * 1024);
-        var array = pool.Pool.Rent(1024);
+        byte[] array = pool.Pool.Rent(1024);
 
         await Assert.That(array).IsNotNull();
         await Assert.That(array.Length).IsGreaterThanOrEqualTo(1024);
@@ -110,7 +110,7 @@ public class ResponseBufferPoolTests
         var pool = ResponseBufferPool.Create(fetchMaxBytes);
 
         // Should be able to rent an array at the max size without falling back to new byte[]
-        var array = pool.Pool.Rent(pool.MaxArrayLength);
+        byte[] array = pool.Pool.Rent(pool.MaxArrayLength);
 
         await Assert.That(array).IsNotNull();
         await Assert.That(array.Length).IsGreaterThanOrEqualTo(pool.MaxArrayLength);
@@ -122,15 +122,15 @@ public class ResponseBufferPoolTests
     public async Task NativePool_ReusesReturnedLargeBuffer()
     {
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
-        var first = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
-        var address = first.Address;
+        NativeResponseBuffer first = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        nint address = first.Address;
         first.GetSpan()[0] = 42;
 
         var response = new PooledResponseBuffer(first, ResponseBufferPool.NativeMemoryThresholdBytes);
         await Assert.That(response.Data.Span[0]).IsEqualTo((byte)42);
         response.Dispose();
 
-        var second = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer second = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
         await Assert.That(second.Address).IsEqualTo(address);
         second.Return();
     }
@@ -142,8 +142,8 @@ public class ResponseBufferPoolTests
             1024 * 1024,
             managedArraysPerBucket: 4,
             maxRetainedNativeBuffers: 1);
-        var first = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
-        var second = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes * 2);
+        NativeResponseBuffer first = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer second = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes * 2);
 
         first.Return();
         second.Return();
@@ -156,12 +156,12 @@ public class ResponseBufferPoolTests
     public async Task NativePool_TrimReleasesAllDormantBuffers()
     {
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 4);
-        var first = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
-        var second = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes * 2);
+        NativeResponseBuffer first = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer second = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes * 2);
         first.Return();
         second.Return();
 
-        var released = pool.TrimNativeBuffers();
+        int released = pool.TrimNativeBuffers();
 
         await Assert.That(released).IsEqualTo(2);
         await Assert.That(pool.RetainedNativeBufferCount).IsEqualTo(0);
@@ -187,18 +187,18 @@ public class ResponseBufferPoolTests
     public async Task NativePool_MemoryPressureTrimsAndSuspendsRetention()
     {
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 2);
-        var dormant = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer dormant = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
         dormant.Return();
 
         pool.UpdateNativeMemoryPressure(memoryLoadBytes: 90, highMemoryLoadThresholdBytes: 90);
 
         await Assert.That(pool.RetainedNativeBufferCount).IsEqualTo(0);
-        var underPressure = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer underPressure = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
         underPressure.Return();
         await Assert.That(pool.RetainedNativeBufferCount).IsEqualTo(0);
 
         pool.UpdateNativeMemoryPressure(memoryLoadBytes: 89, highMemoryLoadThresholdBytes: 90);
-        var recovered = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer recovered = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
         recovered.Return();
         await Assert.That(pool.RetainedNativeBufferCount).IsEqualTo(1);
         pool.TrimNativeBuffers();
@@ -208,17 +208,17 @@ public class ResponseBufferPoolTests
     public async Task NativeBuffer_TransferOwnershipReturnsBufferOnce()
     {
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
-        var native = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
-        var address = native.Address;
+        NativeResponseBuffer native = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        nint address = native.Address;
         native.GetSpan()[0] = 99;
         var response = new PooledResponseBuffer(native, ResponseBufferPool.NativeMemoryThresholdBytes);
 
-        var memory = response.TransferOwnership();
+        PooledResponseMemory memory = response.TransferOwnership();
         await Assert.That(memory.Memory.Span[0]).IsEqualTo((byte)99);
         memory.Dispose();
         memory.Dispose();
 
-        var reused = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer reused = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
         await Assert.That(reused.Address).IsEqualTo(address);
         reused.Return();
     }
@@ -227,9 +227,9 @@ public class ResponseBufferPoolTests
     public async Task NativeBuffer_SlicedMemoryCopyPreservesOffset()
     {
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
-        var native = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer native = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
         native.GetSpan().Clear();
-        var source = new byte[] { 10, 20, 30, 40 };
+        byte[] source = new byte[] { 10, 20, 30, 40 };
 
         source.AsMemory().CopyTo(native.Memory.Slice(4092, source.Length));
 
@@ -242,7 +242,7 @@ public class ResponseBufferPoolTests
     public async Task PooledResponseBuffer_ReturnsToCorrectPool()
     {
         var pool = ResponseBufferPool.Create(20 * 1024 * 1024);
-        var array = pool.Pool.Rent(1024);
+        byte[] array = pool.Pool.Rent(1024);
 
         var buffer = new PooledResponseBuffer(array, 1024, isPooled: true, pool: pool);
 
@@ -250,7 +250,7 @@ public class ResponseBufferPoolTests
         buffer.Dispose();
 
         // Verify the pool is functional after return
-        var array2 = pool.Pool.Rent(1024);
+        byte[] array2 = pool.Pool.Rent(1024);
         await Assert.That(array2).IsNotNull();
         pool.Pool.Return(array2);
     }
@@ -259,13 +259,13 @@ public class ResponseBufferPoolTests
     public async Task PooledResponseBuffer_SlicePreservesPool()
     {
         var pool = ResponseBufferPool.Create(20 * 1024 * 1024);
-        var array = pool.Pool.Rent(1024);
+        byte[] array = pool.Pool.Rent(1024);
 
         // Write test data
         array[10] = 42;
 
         var buffer = new PooledResponseBuffer(array, 1024, isPooled: true, pool: pool);
-        var sliced = buffer.Slice(10);
+        PooledResponseBuffer sliced = buffer.Slice(10);
 
         await Assert.That(sliced.Data.Span[0]).IsEqualTo((byte)42);
 
@@ -277,11 +277,11 @@ public class ResponseBufferPoolTests
     public async Task PooledResponseBuffer_TransferOwnershipPreservesPool()
     {
         var pool = ResponseBufferPool.Create(20 * 1024 * 1024);
-        var array = pool.Pool.Rent(1024);
+        byte[] array = pool.Pool.Rent(1024);
         array[0] = 99;
 
         var buffer = new PooledResponseBuffer(array, 1024, isPooled: true, pool: pool);
-        var memory = buffer.TransferOwnership();
+        PooledResponseMemory memory = buffer.TransferOwnership();
 
         await Assert.That(memory.Memory.Span[0]).IsEqualTo((byte)99);
 
@@ -293,17 +293,17 @@ public class ResponseBufferPoolTests
     public async Task PooledResponseBuffer_TransferOwnershipReusesMemoryWrapper()
     {
         var pool = ResponseBufferPool.Create(20 * 1024 * 1024);
-        var firstArray = pool.Pool.Rent(1024);
+        byte[] firstArray = pool.Pool.Rent(1024);
         var firstBuffer = new PooledResponseBuffer(firstArray, 1024, isPooled: true, pool: pool);
-        var firstMemory = firstBuffer.TransferOwnership();
+        PooledResponseMemory firstMemory = firstBuffer.TransferOwnership();
 
         firstMemory.Dispose();
         firstMemory.Dispose();
 
-        var secondArray = pool.Pool.Rent(1024);
+        byte[] secondArray = pool.Pool.Rent(1024);
         secondArray[0] = 123;
         var secondBuffer = new PooledResponseBuffer(secondArray, 1024, isPooled: true, pool: pool);
-        var secondMemory = secondBuffer.TransferOwnership();
+        PooledResponseMemory secondMemory = secondBuffer.TransferOwnership();
 
         await Assert.That(secondMemory.Memory.Span[0]).IsEqualTo((byte)123);
 
@@ -318,10 +318,10 @@ public class ResponseBufferPoolTests
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
         using var release = new ManualResetEventSlim();
         var reservation = new BlockingReservation(release);
-        var frame = nativeStorage
+        PooledResponseBuffer frame = nativeStorage
             ? new PooledResponseBuffer(pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes), 1024)
             : new PooledResponseBuffer(pool.Pool.Rent(1024), 1024, true, pool: pool);
-        var owner = frame.TransferOwnership(reservation);
+        PooledResponseMemory owner = frame.TransferOwnership(reservation);
         var firstDisposal = Task.Run(owner.Dispose);
         try
         {
@@ -364,7 +364,7 @@ public class ResponseBufferPoolTests
     [Test]
     public async Task PooledResponseBuffer_UnpooledBuffer_DoesNotReturnToPool()
     {
-        var array = new byte[100];
+        byte[] array = new byte[100];
 
         // isPooled: false means Dispose is a no-op, no pool reference needed
         var buffer = new PooledResponseBuffer(array, 100, isPooled: false);
@@ -377,7 +377,7 @@ public class ResponseBufferPoolTests
     public async Task PooledResponseBuffer_UnpooledBuffer_NullPoolDoesNotThrow()
     {
         // Unpooled buffers never call Return, so null pool is fine
-        var array = new byte[1024];
+        byte[] array = new byte[1024];
 
         var buffer = new PooledResponseBuffer(array, 1024, isPooled: false);
         buffer.Dispose(); // Should not throw — isPooled is false so Return is never called
@@ -397,8 +397,8 @@ public class ResponseBufferPoolTests
     [Test]
     public async Task Default_IsSingletonInstance()
     {
-        var default1 = ResponseBufferPool.Default;
-        var default2 = ResponseBufferPool.Default;
+        ResponseBufferPool default1 = ResponseBufferPool.Default;
+        ResponseBufferPool default2 = ResponseBufferPool.Default;
 
         await Assert.That(default1).IsSameReferenceAs(default2);
     }

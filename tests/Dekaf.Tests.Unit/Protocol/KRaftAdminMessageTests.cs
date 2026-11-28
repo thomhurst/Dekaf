@@ -57,12 +57,12 @@ public sealed class KRaftAdminMessageTests
         long remaining;
         {
             var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-            var topics = reader.ReadCompactArray(static (ref KafkaProtocolReader r) =>
+            (string name, int[] partitionIds)[] topics = reader.ReadCompactArray(static (ref KafkaProtocolReader r) =>
             {
-                var name = r.ReadCompactString() ?? string.Empty;
-                var partitionIds = r.ReadCompactArray(static (ref KafkaProtocolReader pr) =>
+                string name = r.ReadCompactString() ?? string.Empty;
+                int[] partitionIds = r.ReadCompactArray(static (ref KafkaProtocolReader pr) =>
                 {
-                    var partitionId = pr.ReadInt32();
+                    int partitionId = pr.ReadInt32();
                     pr.SkipTaggedFields();
                     return partitionId;
                 });
@@ -122,9 +122,9 @@ public sealed class KRaftAdminMessageTests
             parsedDirectoryId = reader.ReadUuid();
             listeners = reader.ReadCompactArray(static (ref KafkaProtocolReader r) =>
             {
-                var name = r.ReadCompactString() ?? string.Empty;
-                var host = r.ReadCompactString() ?? string.Empty;
-                var port = r.ReadUInt16();
+                string name = r.ReadCompactString() ?? string.Empty;
+                string host = r.ReadCompactString() ?? string.Empty;
+                ushort port = r.ReadUInt16();
                 r.SkipTaggedFields();
                 return new ListenerData(name, host, port);
             });
@@ -137,7 +137,7 @@ public sealed class KRaftAdminMessageTests
         await Assert.That(timeoutMs).IsEqualTo(1234);
         await Assert.That(voterId).IsEqualTo(2);
         await Assert.That(parsedDirectoryId).IsEqualTo(directoryId);
-        var listener = listeners.Single();
+        ListenerData listener = listeners.Single();
         await Assert.That(listener.Name).IsEqualTo("CONTROLLER");
         await Assert.That(listener.Host).IsEqualTo("localhost");
         await Assert.That(listener.Port).IsEqualTo((ushort)9093);
@@ -186,15 +186,15 @@ public sealed class KRaftAdminMessageTests
             remaining = reader.Remaining;
         }
 
-        var partition = response.Topics.Single().Partitions.Single();
+        DescribeQuorumResponsePartition partition = response.Topics.Single().Partitions.Single();
         await Assert.That(response.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(partition.LeaderId).IsEqualTo(3);
         await Assert.That(partition.LeaderEpoch).IsEqualTo(7);
         await Assert.That(partition.HighWatermark).IsEqualTo(42);
-        var voter = partition.CurrentVoters.Single();
+        DescribeQuorumReplicaState voter = partition.CurrentVoters.Single();
         await Assert.That(voter.ReplicaDirectoryId).IsEqualTo(directoryId);
         await Assert.That(voter.LastFetchTimestamp).IsEqualTo(100);
-        var nodeListener = response.Nodes.Single().Listeners.Single();
+        RaftVoterEndpointData nodeListener = response.Nodes.Single().Listeners.Single();
         await Assert.That(nodeListener.Port).IsEqualTo((ushort)9093);
         await Assert.That(remaining).IsEqualTo(0);
     }

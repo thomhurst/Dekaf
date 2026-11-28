@@ -49,12 +49,12 @@ public class LingerDeadlineWaitTests
 
     private static void ExpireCurrentBatch(RecordAccumulator accumulator, int partition)
     {
-        if (!accumulator.TryGetBatch("test-topic", partition, out var batch))
+        if (!accumulator.TryGetBatch("test-topic", partition, out PartitionBatch? batch))
         {
             throw new InvalidOperationException("Expected an open batch.");
         }
 
-        var expiredTicks = Stopwatch.GetTimestamp() - Stopwatch.Frequency * 120;
+        long expiredTicks = Stopwatch.GetTimestamp() - Stopwatch.Frequency * 120;
         AccumulatorTestHelpers.SetPrivateField(batch!, "_createdStopwatchTimestamp", expiredTicks);
         AccumulatorTestHelpers.SetPrivateField(accumulator, "_oldestBatchCreatedTicks", expiredTicks);
     }
@@ -101,7 +101,7 @@ public class LingerDeadlineWaitTests
         await Assert.That(accumulator.TryGetBatch("test-topic", 0, out _)).IsFalse();
         await Assert.That(accumulator.TryGetBatch("test-topic", 1, out _)).IsTrue();
         await Assert.That(accumulator.GetMillisUntilEarliestLingerDeadline(120_000)).IsGreaterThan(30_000);
-        await Assert.That(accumulator.TryDrainBatch(out var reactivated)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? reactivated)).IsTrue();
         LeakGateHarness.RetireBatch(accumulator, reactivated!, offset: 1);
     }
 
@@ -111,7 +111,7 @@ public class LingerDeadlineWaitTests
         await using var accumulator = new RecordAccumulator(CreateOptions(lingerMs: 60_000));
         await AppendAsync(accumulator);
         await AccumulatorTestHelpers.SealAllAsync(accumulator);
-        await Assert.That(accumulator.TryDrainBatch(out var predecessor)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? predecessor)).IsTrue();
         await AppendAsync(accumulator);
         ExpireCurrentBatch(accumulator, partition: 0);
         await AppendAsync(accumulator, partition: 1);
@@ -135,7 +135,7 @@ public class LingerDeadlineWaitTests
         await accumulator.ExpireLingerAsync(CancellationToken.None);
         await Assert.That(accumulator.TryGetBatch("test-topic", 0, out _)).IsFalse();
         await Assert.That(accumulator.TryGetBatch("test-topic", 1, out _)).IsTrue();
-        while (accumulator.TryDrainBatch(out var batch))
+        while (accumulator.TryDrainBatch(out ReadyBatch? batch))
         {
             LeakGateHarness.RetireBatch(accumulator, batch!, offset: 0);
         }
@@ -167,7 +167,7 @@ public class LingerDeadlineWaitTests
         {
             await AppendAsync(accumulator);
 
-            var waitMs = accumulator.GetMillisUntilEarliestLingerDeadline(maxWaitMs: 120_000);
+            int waitMs = accumulator.GetMillisUntilEarliestLingerDeadline(maxWaitMs: 120_000);
 
             // Fresh batch: remaining linger is the full window minus scheduling slop.
             await Assert.That(waitMs).IsGreaterThan(30_000);
@@ -189,7 +189,7 @@ public class LingerDeadlineWaitTests
         {
             await AppendAsync(accumulator, pool.Rent());
 
-            var waitMs = accumulator.GetMillisUntilEarliestLingerDeadline(maxWaitMs: 120_000);
+            int waitMs = accumulator.GetMillisUntilEarliestLingerDeadline(maxWaitMs: 120_000);
 
             // An awaited produce seals on min(2ms, LingerMs/2), so the wait must not
             // exceed the 2 ms awaited window.
@@ -231,7 +231,7 @@ public class LingerDeadlineWaitTests
             await AppendAsync(accumulator);
             await Assert.That(await accumulator.WaitForLingerWakeupAsync(5_000)).IsTrue();
 
-            var wakeup = accumulator.WaitForLingerWakeupAsync(10_000).AsTask();
+            Task<bool> wakeup = accumulator.WaitForLingerWakeupAsync(10_000).AsTask();
             await Assert.That(wakeup.IsCompleted).IsFalse();
 
             // First awaited produce lands in the existing batch: the partition is already
@@ -257,7 +257,7 @@ public class LingerDeadlineWaitTests
             await AppendAsync(accumulator, partition: 0);
             await Assert.That(await accumulator.WaitForLingerWakeupAsync(5_000)).IsTrue();
 
-            var wakeup = accumulator.WaitForLingerWakeupAsync(100).AsTask();
+            Task<bool> wakeup = accumulator.WaitForLingerWakeupAsync(100).AsTask();
 
             // A newer batch cannot shorten the existing batch's linger deadline, so it
             // must not interrupt an active wait that is already armed for that deadline.
@@ -285,7 +285,7 @@ public class LingerDeadlineWaitTests
             // Batch B (partition 1): fire-and-forget, survives the sweep for 60 s.
             await AppendAsync(accumulator, partition: 1);
 
-            var hintBeforeSweep = GetOldestBatchHint(accumulator);
+            long hintBeforeSweep = GetOldestBatchHint(accumulator);
             await Assert.That(hintBeforeSweep).IsNotEqualTo(long.MaxValue);
 
             // Run linger sweeps until batch A expires and seals, leaving only batch B.

@@ -167,13 +167,13 @@ public sealed class AvroWriterSchemaTests
     public async Task SchemaEquals_MatchesApacheAvro()
     {
         var mismatches = new List<string>();
-        foreach (var (label, left, right) in EqualityCases)
+        foreach ((string label, string left, string right) in EqualityCases)
         {
-            var expected = ApacheSchema.Parse(left).Equals(ApacheSchema.Parse(right));
+            bool expected = ApacheSchema.Parse(left).Equals(ApacheSchema.Parse(right));
             var leftModel = AvroWriterSchema.Parse(left);
             var rightModel = AvroWriterSchema.Parse(right);
-            var forward = AvroWriterSchemaComparer.SchemaEquals(leftModel, rightModel);
-            var backward = AvroWriterSchemaComparer.SchemaEquals(rightModel, leftModel);
+            bool forward = AvroWriterSchemaComparer.SchemaEquals(leftModel, rightModel);
+            bool backward = AvroWriterSchemaComparer.SchemaEquals(rightModel, leftModel);
             if (forward != expected || backward != expected)
             {
                 mismatches.Add($"{label}: Apache.Avro {expected}, model {forward}/{backward}");
@@ -192,7 +192,7 @@ public sealed class AvroWriterSchemaTests
     public async Task Parse_AcceptsAndRejectsTheSameSchemasAsApacheAvro()
     {
         var mismatches = new List<string>();
-        foreach (var json in ParseCases)
+        foreach (string json in ParseCases)
         {
             ApacheSchema? expected = null;
             try
@@ -278,7 +278,7 @@ public sealed class AvroWriterSchemaTests
 
     private static bool SameShape(ApacheSchema expected, AvroWriterSchema actual, HashSet<AvroWriterSchema> visited)
     {
-        var expectedTag = expected.Tag == ApacheSchema.Type.Error ? "Record" : expected.Tag.ToString();
+        string expectedTag = expected.Tag == ApacheSchema.Type.Error ? "Record" : expected.Tag.ToString();
         if (!string.Equals(expectedTag, actual.Tag.ToString(), StringComparison.Ordinal))
         {
             return false;
@@ -298,7 +298,7 @@ public sealed class AvroWriterSchemaTests
                     return true;
                 }
 
-                for (var index = 0; index < record.Count; index++)
+                for (int index = 0; index < record.Count; index++)
                 {
                     if (!string.Equals(record.Fields[index].Name, actual.Fields[index].Name, StringComparison.Ordinal) ||
                         !SameShape(record.Fields[index].Schema, actual.Fields[index].Schema, visited))
@@ -324,7 +324,7 @@ public sealed class AvroWriterSchemaTests
                     return false;
                 }
 
-                for (var index = 0; index < union.Count; index++)
+                for (int index = 0; index < union.Count; index++)
                 {
                     if (!SameShape(union[index], actual.Branches[index], visited))
                     {

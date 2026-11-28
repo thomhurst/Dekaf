@@ -10,7 +10,7 @@ public class ShareSessionManagerTests
     {
         var manager = new ShareSessionManager();
 
-        var epoch = manager.GetSessionEpoch(brokerId: 1);
+        int epoch = manager.GetSessionEpoch(brokerId: 1);
 
         await Assert.That(epoch).IsEqualTo(0);
     }
@@ -22,7 +22,7 @@ public class ShareSessionManagerTests
 
         manager.IncrementEpoch(brokerId: 1);
 
-        var epoch = manager.GetSessionEpoch(brokerId: 1);
+        int epoch = manager.GetSessionEpoch(brokerId: 1);
 
         await Assert.That(epoch).IsEqualTo(1);
     }
@@ -36,7 +36,7 @@ public class ShareSessionManagerTests
         manager.IncrementEpoch(brokerId: 1);
         manager.IncrementEpoch(brokerId: 1);
 
-        var epoch = manager.GetSessionEpoch(brokerId: 1);
+        int epoch = manager.GetSessionEpoch(brokerId: 1);
 
         await Assert.That(epoch).IsEqualTo(3);
     }
@@ -51,7 +51,7 @@ public class ShareSessionManagerTests
 
         manager.ResetSession(brokerId: 1);
 
-        var epoch = manager.GetSessionEpoch(brokerId: 1);
+        int epoch = manager.GetSessionEpoch(brokerId: 1);
 
         await Assert.That(epoch).IsEqualTo(0);
     }
@@ -59,7 +59,7 @@ public class ShareSessionManagerTests
     [Test]
     public async Task CloseEpoch_ReturnsMinusOne()
     {
-        var closeEpoch = ShareSessionManager.CloseEpoch;
+        int closeEpoch = ShareSessionManager.CloseEpoch;
         await Assert.That(closeEpoch).IsEqualTo(-1);
     }
 
@@ -139,7 +139,7 @@ public class ShareSessionManagerTests
         var epochs = (System.Collections.IDictionary)typeof(ShareSessionManager)
             .GetField("_sessionEpochs", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(manager)!;
-        var slot = epochs[1]!;
+        object slot = epochs[1]!;
         slot.GetType().GetField("Epoch")!.SetValue(slot, int.MaxValue);
         await Assert.That(manager.GetSessionEpoch(brokerId: 1)).IsEqualTo(int.MaxValue);
 
@@ -160,13 +160,13 @@ public class ShareSessionManagerTests
         using var start = new Barrier(brokers);
 
         var tasks = new Task[brokers];
-        for (var broker = 0; broker < brokers; broker++)
+        for (int broker = 0; broker < brokers; broker++)
         {
-            var brokerId = broker;
+            int brokerId = broker;
             tasks[broker] = Task.Factory.StartNew(() =>
             {
                 start.SignalAndWait();
-                for (var i = 0; i < updates; i++)
+                for (int i = 0; i < updates; i++)
                 {
                     manager.IncrementEpoch(brokerId);
                     if (i % 97 == 0)
@@ -182,7 +182,7 @@ public class ShareSessionManagerTests
 
         // The last reset is followed by one increment, then one per remaining iteration.
         const int expected = 1 + (updates - 1 - lastReset);
-        for (var broker = 0; broker < brokers; broker++)
+        for (int broker = 0; broker < brokers; broker++)
         {
             await Assert.That(manager.GetSessionEpoch(broker)).IsEqualTo(expected);
         }
@@ -194,7 +194,7 @@ public class ShareSessionManagerTests
         var manager = new ShareSessionManager();
         var oldTopicId = Guid.NewGuid();
         var newTopicId = Guid.NewGuid();
-        var session = manager.GetSessionPartitions(1);
+        Dictionary<TopicPartition, Guid> session = manager.GetSessionPartitions(1);
         ShareSessionManager.UpdateSessionPartitions(session, newSession: true, SentTopics(("old", oldTopicId, [0, 1])), null);
 
         ShareSessionManager.UpdateSessionPartitions(session, newSession: true, SentTopics(("new", newTopicId, [2])), null);
@@ -209,7 +209,7 @@ public class ShareSessionManagerTests
         var manager = new ShareSessionManager();
         var oldTopicId = Guid.NewGuid();
         var recreatedTopicId = Guid.NewGuid();
-        var session = manager.GetSessionPartitions(1);
+        Dictionary<TopicPartition, Guid> session = manager.GetSessionPartitions(1);
         ShareSessionManager.UpdateSessionPartitions(session, newSession: true, SentTopics(("topic", oldTopicId, [0, 1])), null);
 
         // The topic was recreated: partition 0 is forgotten under its old ID and sent under the new one.
@@ -229,9 +229,9 @@ public class ShareSessionManagerTests
         var manager = new ShareSessionManager();
         var topicId = Guid.NewGuid();
         // A request captures the session, then Unsubscribe resets every session before its reply.
-        var abandoned = manager.GetSessionPartitions(1);
+        Dictionary<TopicPartition, Guid> abandoned = manager.GetSessionPartitions(1);
         manager.ResetAll();
-        var current = manager.GetSessionPartitions(1);
+        Dictionary<TopicPartition, Guid> current = manager.GetSessionPartitions(1);
         ShareSessionManager.UpdateSessionPartitions(current, newSession: true, SentTopics(("new", topicId, [0])), null);
 
         ShareSessionManager.UpdateSessionPartitions(abandoned, newSession: true, SentTopics(("old", topicId, [1])), null);
@@ -263,7 +263,7 @@ public class ShareSessionManagerTests
         manager.ResetSession(1);
         manager.GetSessionPartitions(3);
 
-        var brokers = manager.GetSessionBrokers();
+        List<int> brokers = manager.GetSessionBrokers();
 
         await Assert.That(brokers).IsEquivalentTo([1, 2]);
         manager.ResetAll();

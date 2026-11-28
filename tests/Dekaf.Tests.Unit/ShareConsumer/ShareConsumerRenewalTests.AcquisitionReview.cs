@@ -24,9 +24,9 @@ public sealed partial class ShareConsumerRenewalTests
     public async Task Poll_ParseFailure_ReleasesAcquisitionsAfterAssignmentChange(
         bool prepared, bool revoke, bool failFirstCommit)
     {
-        var nextPartition = revoke ? 1 : 0;
-        var attempts = 0;
-        var failReleaseCommit = false;
+        int nextPartition = revoke ? 1 : 0;
+        int attempts = 0;
+        bool failReleaseCommit = false;
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
         {
             ShareFetchResponses = new([CreateFetchResponse(0, 100, 3), CreateFetchResponse(nextPartition, 200)]),
@@ -35,18 +35,18 @@ public sealed partial class ShareConsumerRenewalTests
         };
         WindowCountingDeserializer deserializer = prepared
             ? new PreparedWindowCountingDeserializer(2) : new WindowCountingDeserializer(2);
-        await using var fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
+        await using Fixture fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
             maxPollRecords: 1, valueDeserializer: deserializer);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using (var first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
             await Assert.That(await first.MoveNextAsync()).IsTrue();
             await Assert.That(first.Current.Offset).IsEqualTo(100);
         }
 
-        await using (var failedParse = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> failedParse = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
             await Assert.That(async () => await failedParse.MoveNextAsync()).Throws<FormatException>();
         }
@@ -57,19 +57,19 @@ public sealed partial class ShareConsumerRenewalTests
         PrepareForPoll(fixture.Consumer, new TopicPartition("topic", nextPartition));
         if (failFirstCommit)
         {
-            await using var failedCommit = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+            await using IAsyncEnumerator<ShareConsumeResult<string, string>> failedCommit = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
             await Assert.That(async () => await failedCommit.MoveNextAsync()).Throws<KafkaException>();
             await Assert.That(connection.ShareFetchRequests).HasSingleItem();
         }
 
-        await using var next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
         await Assert.That(await next.MoveNextAsync()).IsTrue();
         await Assert.That(next.Current.Offset).IsEqualTo(200);
         await Assert.That(attempts).IsEqualTo(revoke ? (failFirstCommit ? 2 : 1) : 0);
-        var released = revoke
+        ShareAcknowledgeBatch? released = revoke
             ? connection.ShareAcknowledgeRequests[^1].Topics[0].Partitions[0].AcknowledgementBatches[0]
             : null;
-        var inline = revoke ? null
+        ShareFetchAcknowledgementBatch? inline = revoke ? null
             : connection.ShareFetchRequests[^1].Topics[0].Partitions[0].AcknowledgementBatches?[0]
                 ?? throw new InvalidOperationException("Expected inline acknowledgements for the retained partition.");
         // The first window committed offset 100 before parsing the remaining buffer.
@@ -85,30 +85,30 @@ public sealed partial class ShareConsumerRenewalTests
     [Arguments(true)]
     public async Task Poll_LaterPartitionFailure_PreservesEarlierDeliveredDisposition(bool prepared)
     {
-        var response = TwoPartitionResponse(2, 2);
+        ShareFetchResponse response = TwoPartitionResponse(2, 2);
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
         {
             ShareFetchResponses = new([response])
         };
         WindowCountingDeserializer deserializer = prepared
             ? new PreparedWindowCountingDeserializer(3) : new WindowCountingDeserializer(3);
-        await using var fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
+        await using Fixture fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
             maxPollRecords: 4, valueDeserializer: deserializer);
         PrepareForPoll(fixture.Consumer, new("topic", 0), new("topic", 1));
         fixture.Consumer.Subscribe("topic");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var poll = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
-        for (var offset = 100L; offset < 102; offset++)
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+        for (long offset = 100L; offset < 102; offset++)
         {
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
             await Assert.That(poll.Current.Offset).IsEqualTo(offset);
         }
 
         await Assert.That(async () => await poll.MoveNextAsync()).Throws<FormatException>();
-        var outcomes = FlushPendingAcknowledgements(fixture.Consumer);
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> outcomes = FlushPendingAcknowledgements(fixture.Consumer);
         await Assert.That(outcomes[new("topic", 0)][0].AcknowledgeTypes)
             .IsEquivalentTo([(byte)AcknowledgeType.Accept, (byte)AcknowledgeType.Accept]);
-        var undisclosed = outcomes[new("topic", 1)][0];
+        AcknowledgementBatchData undisclosed = outcomes[new("topic", 1)][0];
         await Assert.That(ExpandAcknowledgementTypes(undisclosed.FirstOffset, undisclosed.LastOffset, undisclosed.AcknowledgeTypes))
             .IsEquivalentTo([(byte)AcknowledgeType.Release, (byte)AcknowledgeType.Release]);
     }
@@ -123,23 +123,23 @@ public sealed partial class ShareConsumerRenewalTests
             ShareFetchResponses = new([TwoPartitionResponse(3, 2)]),
             ShareAcknowledgeResponse = CreateAcknowledgeResponse((0, ErrorCode.None))
         };
-        await using var fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
+        await using Fixture fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
             maxPollRecords: maxPollRecords, valueDeserializer: Serializers.String);
         PrepareForPoll(fixture.Consumer, new("topic", 0), new("topic", 1));
         fixture.Consumer.Subscribe("topic");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using (var first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
             await Assert.That(await first.MoveNextAsync()).IsTrue();
             await Assert.That(first.Current.Offset).IsEqualTo(100);
         }
 
         PrepareForPoll(fixture.Consumer, new TopicPartition("topic", 1));
-        await using var next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
         await Assert.That(await next.MoveNextAsync()).IsTrue();
         await Assert.That(next.Current.Offset).IsEqualTo(200);
         await Assert.That(connection.ShareAcknowledgeRequests).HasSingleItem();
-        var released = connection.ShareAcknowledgeRequests[0].Topics[0].Partitions[0];
+        ShareAcknowledgePartition released = connection.ShareAcknowledgeRequests[0].Topics[0].Partitions[0];
         await Assert.That(released.PartitionIndex).IsEqualTo(0);
         await Assert.That(released.AcknowledgementBatches).HasSingleItem();
         await Assert.That(released.AcknowledgementBatches[0].FirstOffset).IsEqualTo(100);
@@ -155,7 +155,7 @@ public sealed partial class ShareConsumerRenewalTests
     public async Task Poll_RevokedAcquisition_RetriesReleaseAfterCommitFailure(bool emptyAssignment)
     {
         var acknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var attempts = 0;
+        int attempts = 0;
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
         {
             ShareFetchResponses = new([CreateFetchResponse(0, 100, 3), CreateFetchResponse(1, 200)]),
@@ -170,12 +170,12 @@ public sealed partial class ShareConsumerRenewalTests
                 return new(CreateAcknowledgeResponse((0, ErrorCode.None)));
             }
         };
-        await using var fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
+        await using Fixture fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
             maxPollRecords: 4, valueDeserializer: Serializers.String);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using (var first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
             await Assert.That(await first.MoveNextAsync()).IsTrue();
         }
@@ -183,19 +183,19 @@ public sealed partial class ShareConsumerRenewalTests
         PrepareForPoll(fixture.Consumer, new TopicPartition("topic", 1));
         if (emptyAssignment)
         {
-            var coordinator = typeof(KafkaShareConsumer<string, string>)
+            object coordinator = typeof(KafkaShareConsumer<string, string>)
                 .GetField("_coordinator", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Consumer)!;
             typeof(ShareConsumerCoordinator).GetField("_assignedPartitions", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(coordinator, new HashSet<TopicPartition>());
         }
 
-        await using (var failed = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> failed = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
             await Assert.That(async () => await failed.MoveNextAsync()).Throws<KafkaException>();
         }
 
-        await using var retry = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
-        var pending = retry.MoveNextAsync().AsTask();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> retry = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+        Task<bool> pending = retry.MoveNextAsync().AsTask();
         await acknowledged.Task.WaitAsync(stop.Token);
         if (emptyAssignment)
         {
@@ -209,7 +209,7 @@ public sealed partial class ShareConsumerRenewalTests
         }
 
         await Assert.That(attempts).IsEqualTo(2);
-        var released = connection.ShareAcknowledgeRequests[1].Topics[0].Partitions[0].AcknowledgementBatches[0];
+        ShareAcknowledgeBatch released = connection.ShareAcknowledgeRequests[1].Topics[0].Partitions[0].AcknowledgementBatches[0];
         await Assert.That(released.AcknowledgeTypes)
             .IsEquivalentTo([(byte)AcknowledgeType.Accept, (byte)AcknowledgeType.Release, (byte)AcknowledgeType.Release]);
     }
@@ -227,24 +227,24 @@ public sealed partial class ShareConsumerRenewalTests
             ShareAcknowledgeHandler = (_, _) => new(CreateAcknowledgeResponse((0, errorCode)))
         };
         var outcomes = new List<ShareAcknowledgementCommitResult>();
-        await using var fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
+        await using Fixture fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
             maxPollRecords: 4, acknowledgementCommitCallback: results => outcomes.AddRange(results.ToArray()),
             valueDeserializer: Serializers.String);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using (var first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
             await Assert.That(await first.MoveNextAsync()).IsTrue();
         }
 
         PrepareForPoll(fixture.Consumer, new TopicPartition("topic", 1));
-        await using var next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
 
         await Assert.That(await next.MoveNextAsync()).IsTrue();
         await Assert.That(next.Current.Offset).IsEqualTo(200);
         await Assert.That(connection.ShareAcknowledgeRequests).HasSingleItem();
-        var lost = outcomes.Single(static outcome => outcome.TopicPartition.Partition == 0);
+        ShareAcknowledgementCommitResult lost = outcomes.Single(static outcome => outcome.TopicPartition.Partition == 0);
         await Assert.That(((KafkaException)lost.Exception!).ErrorCode).IsEqualTo(errorCode);
     }
 
@@ -256,19 +256,19 @@ public sealed partial class ShareConsumerRenewalTests
     public async Task Poll_Resubscribe_CommitsPreviousAcquisitionsBeforeNewFetch(
         int maxPollRecords, bool failFirstCommit)
     {
-        var attempts = 0;
+        int attempts = 0;
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
         {
             ShareFetchResponses = new([CreateFetchResponse(0, 100, 3), CreateFetchResponse(1, 200)]),
             ShareAcknowledgeHandler = (_, _) => new(CreateAcknowledgeResponse((0,
                 ++attempts == 1 && failFirstCommit ? ErrorCode.TopicAuthorizationFailed : ErrorCode.None)))
         };
-        await using var fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
+        await using Fixture fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
             maxPollRecords: maxPollRecords, valueDeserializer: Serializers.String);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using (var first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
             await Assert.That(await first.MoveNextAsync()).IsTrue();
             await Assert.That(first.Current.Offset).IsEqualTo(100);
@@ -280,17 +280,17 @@ public sealed partial class ShareConsumerRenewalTests
         PrepareForPoll(fixture.Consumer, new TopicPartition("topic", 1));
         if (failFirstCommit)
         {
-            await using var failed = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+            await using IAsyncEnumerator<ShareConsumeResult<string, string>> failed = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
             await Assert.That(async () => await failed.MoveNextAsync()).Throws<KafkaException>();
             await Assert.That(connection.ShareFetchRequests).HasSingleItem();
         }
 
-        await using var next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
         await Assert.That(await next.MoveNextAsync()).IsTrue();
         await Assert.That(next.Current.Offset).IsEqualTo(200);
         await Assert.That(attempts).IsEqualTo(failFirstCommit ? 2 : 1);
         await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(2);
-        var released = connection.ShareAcknowledgeRequests[^1].Topics[0].Partitions[0];
+        ShareAcknowledgePartition released = connection.ShareAcknowledgeRequests[^1].Topics[0].Partitions[0];
         await Assert.That(released.PartitionIndex).IsEqualTo(0);
         await Assert.That(released.AcknowledgementBatches[0].FirstOffset).IsEqualTo(100);
         await Assert.That(released.AcknowledgementBatches[0].LastOffset).IsEqualTo(102);
@@ -307,22 +307,22 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchResponses = new([CreateFetchResponse(0, 100, 3), CreateFetchResponse(0, 200)])
         };
-        await using var fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
+        await using Fixture fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
             maxPollRecords: maxPollRecords, valueDeserializer: Serializers.String);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using (var first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
             await Assert.That(await first.MoveNextAsync()).IsTrue();
         }
 
         fixture.Consumer.Subscribe("topic", "additional-topic");
-        await using var next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
         await Assert.That(await next.MoveNextAsync()).IsTrue();
         await Assert.That(next.Current.Offset).IsEqualTo(200);
         await Assert.That(connection.ShareAcknowledgeRequests).IsEmpty();
-        var inline = connection.ShareFetchRequests[1].Topics[0].Partitions[0].AcknowledgementBatches
+        IReadOnlyList<ShareFetchAcknowledgementBatch> inline = connection.ShareFetchRequests[1].Topics[0].Partitions[0].AcknowledgementBatches
             ?? throw new InvalidOperationException("Expected inline acknowledgements for the retained partition.");
         await Assert.That(inline).HasSingleItem();
         await Assert.That(inline[0].AcknowledgeTypes)
@@ -335,7 +335,7 @@ public sealed partial class ShareConsumerRenewalTests
     public async Task Poll_Resubscribe_RetriesFailedInlineReleaseAfterAssignmentChange(bool transportFailure)
     {
         var failedFetch = new TaskCompletionSource<ShareFetchResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var fetches = 0;
+        int fetches = 0;
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
         {
             ShareFetchHandler = (request, _) => ++fetches switch
@@ -348,19 +348,19 @@ public sealed partial class ShareConsumerRenewalTests
             },
             ShareAcknowledgeResponse = CreateAcknowledgeResponse((0, ErrorCode.None))
         };
-        await using var fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
+        await using Fixture fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
             maxPollRecords: 1, valueDeserializer: Serializers.String);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using (var first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> first = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
             await Assert.That(await first.MoveNextAsync()).IsTrue();
         }
 
         fixture.Consumer.Subscribe("topic", "additional-topic");
-        await using var next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
-        var pending = next.MoveNextAsync().AsTask();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+        Task<bool> pending = next.MoveNextAsync().AsTask();
         await Assert.That(pending.IsCompleted).IsFalse();
         await Assert.That(connection.ShareFetchRequests[1].Topics[0].Partitions[0].AcknowledgementBatches)
             .IsNotNull();
@@ -394,7 +394,7 @@ public sealed partial class ShareConsumerRenewalTests
 
         await Assert.That(connection.ShareAcknowledgeRequests).HasSingleItem();
         await Assert.That(connection.ShareAcknowledgeRequests[0].ShareSessionEpoch).IsNotEqualTo(0);
-        var released = connection.ShareAcknowledgeRequests[0].Topics[0].Partitions[0];
+        ShareAcknowledgePartition released = connection.ShareAcknowledgeRequests[0].Topics[0].Partitions[0];
         await Assert.That(released.PartitionIndex).IsEqualTo(0);
         await Assert.That(released.AcknowledgementBatches[0].FirstOffset).IsEqualTo(100);
         await Assert.That(released.AcknowledgementBatches[0].LastOffset).IsEqualTo(102);

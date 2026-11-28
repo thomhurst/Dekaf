@@ -13,7 +13,7 @@ public sealed class ConsumerConnectionScalingTests
     public async Task ConsumerBuilder_AboveDefaultMaximum_RaisesImplicitMaximum(
         bool adaptiveConnections, bool setConnectionsFirst)
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092");
 
         if (setConnectionsFirst)
@@ -31,8 +31,8 @@ public sealed class ConsumerConnectionScalingTests
             builder.WithConnectionsPerBroker(6);
         }
 
-        await using var consumer = builder.Build();
-        var options = ((KafkaConsumer<string, string>)consumer).Options;
+        await using IKafkaConsumer<string, string> consumer = builder.Build();
+        ConsumerOptions options = ((KafkaConsumer<string, string>)consumer).Options;
 
         await Assert.That(options.ConnectionsPerBroker).IsEqualTo(6);
         await Assert.That(options.MaxConnectionsPerBroker).IsEqualTo(6);
@@ -47,7 +47,7 @@ public sealed class ConsumerConnectionScalingTests
     public async Task ConsumerBuilder_ExplicitMaximum_IsEnforcedOnlyWhenAdaptiveConnectionsEnabled(
         bool adaptiveConnections, bool setMaximumFirst)
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092");
 
         if (setMaximumFirst)
@@ -68,8 +68,8 @@ public sealed class ConsumerConnectionScalingTests
             return;
         }
 
-        await using var consumer = builder.WithoutAdaptiveConnections().Build();
-        var options = ((KafkaConsumer<string, string>)consumer).Options;
+        await using IKafkaConsumer<string, string> consumer = builder.WithoutAdaptiveConnections().Build();
+        ConsumerOptions options = ((KafkaConsumer<string, string>)consumer).Options;
         await Assert.That(options.ConnectionsPerBroker).IsEqualTo(6);
         await Assert.That(options.MaxConnectionsPerBroker).IsEqualTo(4);
         await Assert.That(options.EnableAdaptiveConnections).IsFalse();
@@ -81,13 +81,13 @@ public sealed class ConsumerConnectionScalingTests
     public async Task ConsumerBuilder_LowerConnectionOverride_PreservesImplicitMaximum(
         int initialConnections, int expectedMaximum)
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithConnectionsPerBroker(initialConnections)
             .WithConnectionsPerBroker(2)
             .Build();
 
-        var options = ((KafkaConsumer<string, string>)consumer).Options;
+        ConsumerOptions options = ((KafkaConsumer<string, string>)consumer).Options;
         await Assert.That(options.ConnectionsPerBroker).IsEqualTo(2);
         await Assert.That(options.MaxConnectionsPerBroker).IsEqualTo(expectedMaximum);
     }
@@ -167,7 +167,7 @@ public sealed class ConsumerConnectionScalingTests
     [Test]
     public async Task ConsumerBuilder_WithAdaptiveConnections_SetsMaxAndEnables()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithAdaptiveConnections(3);
 
@@ -177,7 +177,7 @@ public sealed class ConsumerConnectionScalingTests
     [Test]
     public async Task ConsumerBuilder_WithoutAdaptiveConnections_Compiles()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithoutAdaptiveConnections();
 
@@ -187,7 +187,7 @@ public sealed class ConsumerConnectionScalingTests
     [Test]
     public async Task ConsumerBuilder_WithConnectionsPerBroker3_Allowed()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithConnectionsPerBroker(3);
 
@@ -201,7 +201,7 @@ public sealed class ConsumerConnectionScalingTests
     [Arguments(4, 3)]  // 4 connections: coordination uses 3
     public async Task CoordinationConnectionIndex_IsLastIndex(int connectionsPerBroker, int expectedIndex)
     {
-        var result = ConsumerCoordinator.GetCoordinationConnectionIndex(connectionsPerBroker);
+        int result = ConsumerCoordinator.GetCoordinationConnectionIndex(connectionsPerBroker);
         await Assert.That(result).IsEqualTo(expectedIndex);
     }
 
@@ -212,7 +212,7 @@ public sealed class ConsumerConnectionScalingTests
     [Arguments(4, 3)]  // 4 connections: 3 fetch connections
     public async Task FetchConnectionCount_CorrectForConnectionsPerBroker(int connectionsPerBroker, int expectedFetchCount)
     {
-        var result = ConsumerConnectionScaler.GetFetchConnectionCount(connectionsPerBroker);
+        int result = ConsumerConnectionScaler.GetFetchConnectionCount(connectionsPerBroker);
         await Assert.That(result).IsEqualTo(expectedFetchCount);
     }
 }

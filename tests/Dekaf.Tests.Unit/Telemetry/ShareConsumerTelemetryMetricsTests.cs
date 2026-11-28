@@ -35,14 +35,14 @@ public sealed class ShareConsumerTelemetryMetricsTests
         metrics.FetchStarted(1);
         clock.Advance(20);
         metrics.FetchCompleted(1, 7);
-        var sample = metrics.GetFetchSample(1)!;
+        ShareConsumerTelemetryMetrics.FetchSample sample = metrics.GetFetchSample(1)!;
         metrics.Parsed(sample, 80, 2);
         metrics.Parsed(sample, 160, 4);
         metrics.FetchStarted(2);
         clock.Advance(40);
         metrics.FetchCompleted(2, 3);
         clock.Advance(940);
-        var snapshot = Collect(metrics);
+        List<ClientTelemetryMetric> snapshot = Collect(metrics);
         await Assert.That(Value(snapshot, Fetch + "fetch.total")).IsEqualTo(2d);
         await Assert.That(Value(snapshot, Fetch + "bytes.consumed.total")).IsEqualTo(240d);
         await Assert.That(Value(snapshot, Fetch + "records.consumed.total")).IsEqualTo(6d);
@@ -66,8 +66,8 @@ public sealed class ShareConsumerTelemetryMetricsTests
         var metrics = new ShareConsumerTelemetryMetrics(clock.Read, 1000);
         metrics.Subscribe([Prefix]);
         metrics.PollStarted();
-        var waiting = metrics.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll);
-        var heartbeat = metrics.HeartbeatStarted();
+        long waiting = metrics.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll);
+        long heartbeat = metrics.HeartbeatStarted();
         clock.Advance(20);
         metrics.HeartbeatCompleted(heartbeat);
         metrics.Rebalanced();
@@ -76,7 +76,7 @@ public sealed class ShareConsumerTelemetryMetricsTests
         clock.Advance(300);
         metrics.PollStarted();
         clock.Advance(600);
-        var snapshot = Collect(metrics);
+        List<ClientTelemetryMetric> snapshot = Collect(metrics);
         await Assert.That(snapshot.Count).IsEqualTo(28);
         await Assert.That(snapshot.All(metric => metric.Attributes.Count == 0)).IsTrue();
         await Assert.That(Value(snapshot, Prefix + "last.poll.seconds.ago")).IsEqualTo(.6d);
@@ -107,10 +107,10 @@ public sealed class ShareConsumerTelemetryMetricsTests
         metrics.AcknowledgementsSent(3);
         metrics.Disable();
         metrics.AcknowledgementsSent(5);
-        var snapshot = Collect(metrics);
+        List<ClientTelemetryMetric> snapshot = Collect(metrics);
         await Assert.That(Value(snapshot, Coordinator + "heartbeat.total")).IsEqualTo(1d);
         await Assert.That(Value(snapshot, Fetch + "acknowledgements.send.total")).IsEqualTo(3d);
-        var filtered = Collect(metrics, prefixes: [Coordinator + "heartbeat.total"]);
+        List<ClientTelemetryMetric> filtered = Collect(metrics, prefixes: [Coordinator + "heartbeat.total"]);
         await Assert.That(filtered.Count).IsEqualTo(1);
     }
 
@@ -125,10 +125,10 @@ public sealed class ShareConsumerTelemetryMetricsTests
         metrics.AcknowledgementsSent(10);
         metrics.AcknowledgementsFailed(4);
         clock.Advance(1000);
-        var first = Collect(metrics, delta);
+        List<ClientTelemetryMetric> first = Collect(metrics, delta);
         metrics.AcknowledgementsSent(4);
         clock.Advance(2000);
-        var second = Collect(metrics, delta);
+        List<ClientTelemetryMetric> second = Collect(metrics, delta);
         await Assert.That(Value(first, Fetch + "acknowledgements.send.total")).IsEqualTo(10d);
         await Assert.That(Value(first, Fetch + "acknowledgements.error.total")).IsEqualTo(4d);
         await Assert.That(Value(first, Fetch + "acknowledgements.send.rate")).IsEqualTo(10d);
@@ -153,19 +153,19 @@ public sealed class ShareConsumerTelemetryMetricsTests
         var subscription = new ClientTelemetrySubscription(Guid.NewGuid(), 1, 0, 1000, 8192, delta,
             [Fetch + "acknowledgements.send.total", Prefix + "last.poll.seconds.ago", "com.example.share."]);
         var provider = new ClientTelemetryPayloadProvider();
-        var payload = provider.Collect(subscription, collector.Collect(subscription), false);
-        var decoded = Dekaf.Tools.Telemetry.MetricsData.Parser.ParseFrom(payload.ToArray())
+        ReadOnlyMemory<byte> payload = provider.Collect(subscription, collector.Collect(subscription), false);
+        Tools.Telemetry.Metric[] decoded = Dekaf.Tools.Telemetry.MetricsData.Parser.ParseFrom(payload.ToArray())
             .ResourceMetrics.SelectMany(resource => resource.ScopeMetrics).SelectMany(scope => scope.Metrics).ToArray();
         await Assert.That(decoded.Length).IsEqualTo(3);
-        var counter = decoded.Single(metric => metric.Name == Fetch + "acknowledgements.send.total");
+        Tools.Telemetry.Metric counter = decoded.Single(metric => metric.Name == Fetch + "acknowledgements.send.total");
         await Assert.That(counter.Sum.IsMonotonic).IsTrue();
         await Assert.That((int)counter.Sum.AggregationTemporality).IsEqualTo(delta ? 1 : 2);
         await Assert.That(counter.Sum.DataPoints.Single().AsDouble).IsEqualTo(3d);
         await Assert.That(counter.Sum.DataPoints.Single().Attributes.Count).IsEqualTo(0);
-        var gauge = decoded.Single(metric => metric.Name == Prefix + "last.poll.seconds.ago");
+        Tools.Telemetry.Metric gauge = decoded.Single(metric => metric.Name == Prefix + "last.poll.seconds.ago");
         await Assert.That(gauge.Gauge.DataPoints.Count).IsEqualTo(1);
         await Assert.That(gauge.Gauge.DataPoints.Single().AsDouble).IsEqualTo(-1d);
-        var application = decoded.Single(metric => metric.Name == "com.example.share.depth");
+        Tools.Telemetry.Metric application = decoded.Single(metric => metric.Name == "com.example.share.depth");
         await Assert.That(application.Gauge.DataPoints.Single().AsDouble).IsEqualTo(42d);
         await Assert.That(application.Gauge.DataPoints.Single().Attributes.Single().Value.StringValue).IsEqualTo("north");
     }
@@ -186,7 +186,7 @@ public sealed class ShareConsumerTelemetryMetricsTests
         metrics.Subscribe([Coordinator]);
         metrics.HeartbeatStarted();
         clock.Advance(1000);
-        var snapshot = Collect(metrics);
+        List<ClientTelemetryMetric> snapshot = Collect(metrics);
         await Assert.That(Value(snapshot, Coordinator + "heartbeat.rate")).IsEqualTo(1d);
         await Assert.That(Value(snapshot, Coordinator + "heartbeat.total")).IsEqualTo(3d);
     }
@@ -201,7 +201,7 @@ public sealed class ShareConsumerTelemetryMetricsTests
         metrics.Subscribe([Fetch + "acknowledgements."]);
         metrics.FetchCompleted(1, 0);
         metrics.AcknowledgementRequestCompleted(1, true);
-        var snapshot = Collect(metrics);
+        List<ClientTelemetryMetric> snapshot = Collect(metrics);
         await Assert.That(Value(snapshot, Fetch + "acknowledgements.send.total")).IsEqualTo(5d);
         await Assert.That(Value(snapshot, Fetch + "acknowledgements.error.total")).IsEqualTo(3d);
         metrics.Subscribe([Prefix]);
@@ -219,7 +219,7 @@ public sealed class ShareConsumerTelemetryMetricsTests
         metrics.StartFetch(1, 7);
         metrics.Subscribe([Prefix]);
         metrics.FetchCompleted(1, 0);
-        var snapshot = Collect(metrics);
+        List<ClientTelemetryMetric> snapshot = Collect(metrics);
         await Assert.That(Value(snapshot, Fetch + "fetch.total")).IsEqualTo(1d);
         await Assert.That(Value(snapshot, Fetch + "acknowledgements.send.total")).IsEqualTo(2d);
     }
@@ -266,7 +266,7 @@ public sealed class ShareConsumerTelemetryMetricsTests
             metrics.FetchCompleted(1, 0);
         }
 
-        var snapshot = Collect(metrics);
+        List<ClientTelemetryMetric> snapshot = Collect(metrics);
         await Assert.That(Value(snapshot, Fetch + "fetch.total")).IsEqualTo(5d);
         await Assert.That(Value(snapshot, Fetch + "fetch.size.avg")).IsEqualTo(400d / 3);
         await Assert.That(Value(snapshot, Fetch + "records.per.request.avg")).IsEqualTo(4d);
@@ -281,7 +281,7 @@ public sealed class ShareConsumerTelemetryMetricsTests
         var metrics = new ShareConsumerTelemetryMetrics(clock.Read, 1000);
         metrics.Subscribe([Prefix]);
         metrics.PollStarted();
-        var waiting = metrics.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll);
+        long waiting = metrics.Timestamp(ShareConsumerTelemetryMetrics.Groups.Poll);
         clock.Advance(100);
         metrics.Subscribe(["com.example."]);
         clock.Advance(100);

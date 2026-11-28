@@ -38,7 +38,7 @@ public class CompressionCodecRegistryTests
     public async Task GetCodec_RegisteredType_ReturnsCodec()
     {
         var registry = new CompressionCodecRegistry();
-        var codec = registry.GetCodec(CompressionType.None);
+        ICompressionCodec codec = registry.GetCodec(CompressionType.None);
         await Assert.That(codec).IsNotNull();
         await Assert.That(codec.Type).IsEqualTo(CompressionType.None);
     }
@@ -47,7 +47,7 @@ public class CompressionCodecRegistryTests
     public async Task GetCodec_RegisteredGzip_ReturnsGzipCodec()
     {
         var registry = new CompressionCodecRegistry();
-        var codec = registry.GetCodec(CompressionType.Gzip);
+        ICompressionCodec codec = registry.GetCodec(CompressionType.Gzip);
         await Assert.That(codec).IsNotNull();
         await Assert.That(codec).IsTypeOf<GzipCompressionCodec>();
     }
@@ -57,7 +57,7 @@ public class CompressionCodecRegistryTests
     {
         var registry = new CompressionCodecRegistry();
 
-        var act = () => registry.GetCodec(CompressionType.Snappy);
+        Func<ICompressionCodec> act = () => registry.GetCodec(CompressionType.Snappy);
 
         await Assert.That(act).Throws<NotSupportedException>();
     }
@@ -70,7 +70,7 @@ public class CompressionCodecRegistryTests
         // Create a wrapper to simulate a custom type
         registry.Register(customCodec);
 
-        var codec = registry.GetCodec(CompressionType.None);
+        ICompressionCodec codec = registry.GetCodec(CompressionType.None);
         await Assert.That(codec).IsSameReferenceAs(customCodec);
     }
 
@@ -78,12 +78,12 @@ public class CompressionCodecRegistryTests
     public async Task Register_OverwritesExistingCodec()
     {
         var registry = new CompressionCodecRegistry();
-        var originalCodec = registry.GetCodec(CompressionType.None);
+        ICompressionCodec originalCodec = registry.GetCodec(CompressionType.None);
 
         var newCodec = new NoneCompressionCodec();
         registry.Register(newCodec);
 
-        var codec = registry.GetCodec(CompressionType.None);
+        ICompressionCodec codec = registry.GetCodec(CompressionType.None);
         await Assert.That(codec).IsSameReferenceAs(newCodec);
         await Assert.That(codec).IsNotSameReferenceAs(originalCodec);
     }
@@ -112,9 +112,9 @@ public class CompressionCodecRegistryTests
         var registry = new CompressionCodecRegistry { DefaultCompressionLevel = 3 };
         var original = new ConfigurableCodec(3);
         registry.Register(original);
-        var gzip = registry.GetCodec(CompressionType.Gzip);
+        ICompressionCodec gzip = registry.GetCodec(CompressionType.Gzip);
 
-        var configured = registry.WithCompressionLevel(CompressionType.Lz4, 9);
+        CompressionCodecRegistry configured = registry.WithCompressionLevel(CompressionType.Lz4, 9);
 
         await Assert.That(((ConfigurableCodec)configured.GetCodec(CompressionType.Lz4)).Level).IsEqualTo(9);
         await Assert.That(registry.GetCodec(CompressionType.Lz4)).IsSameReferenceAs(original);
@@ -128,9 +128,9 @@ public class CompressionCodecRegistryTests
     public async Task WithCompressionLevel_CodecWithoutLevels_DoesNotChangeRegistry()
     {
         var registry = new CompressionCodecRegistry();
-        var codec = registry.GetCodec(CompressionType.None);
+        ICompressionCodec codec = registry.GetCodec(CompressionType.None);
 
-        var configured = registry.WithCompressionLevel(CompressionType.None, 9);
+        CompressionCodecRegistry configured = registry.WithCompressionLevel(CompressionType.None, 9);
 
         await Assert.That(configured).IsSameReferenceAs(registry);
         await Assert.That(configured.GetCodec(CompressionType.None)).IsSameReferenceAs(codec);

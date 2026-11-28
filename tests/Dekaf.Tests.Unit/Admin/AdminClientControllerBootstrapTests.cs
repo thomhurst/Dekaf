@@ -15,7 +15,7 @@ public sealed class AdminClientControllerBootstrapTests
     public async Task DescribeClusterAsync_WithOptions_QueriesControllerAndLeavesFencingUnknown()
     {
         await using var context = new ControllerAdminContext();
-        var result = await context.Client.DescribeClusterAsync(new DescribeClusterOptions());
+        ClusterDescriptionSnapshot result = await context.Client.DescribeClusterAsync(new DescribeClusterOptions());
         await Assert.That(result.EndpointType).IsEqualTo(DescribeClusterEndpointType.Controller);
         await Assert.That(result.Nodes.Count).IsEqualTo(2);
         await Assert.That(result.Nodes.All(node => node.IsFenced is null)).IsTrue();
@@ -39,8 +39,8 @@ public sealed class AdminClientControllerBootstrapTests
     public async Task DescribeFeaturesAsync_SelectedController_UsesItsIdentity(int nodeId)
     {
         await using var context = new ControllerAdminContext();
-        var target = nodeId == 1 ? context.OtherController : context.ActiveController;
-        var other = nodeId == 1 ? context.ActiveController : context.OtherController;
+        IKafkaConnection target = nodeId == 1 ? context.OtherController : context.ActiveController;
+        IKafkaConnection other = nodeId == 1 ? context.ActiveController : context.OtherController;
         var response = new ApiVersionsResponse
         {
             ErrorCode = ErrorCode.None,
@@ -53,7 +53,7 @@ public sealed class AdminClientControllerBootstrapTests
             Arg.Any<ApiVersionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(response));
 
-        var result = await context.Client.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = nodeId });
+        FeatureMetadata result = await context.Client.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = nodeId });
 
         await Assert.That(result.FinalizedFeaturesEpoch).IsEqualTo(42L);
         await Assert.That(result.SupportedFeatures["metadata.version"].MaxVersion).IsEqualTo((short)(19 + nodeId));
@@ -85,12 +85,12 @@ public sealed class AdminClientControllerBootstrapTests
 
         if (describeFeaturesForNode)
         {
-            var features = await context.Client.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = 2 });
+            FeatureMetadata features = await context.Client.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = 2 });
             await Assert.That(features.FinalizedFeaturesEpoch).IsEqualTo(7L);
         }
         else
         {
-            var cluster = await context.Client.DescribeClusterAsync();
+            ClusterDescription cluster = await context.Client.DescribeClusterAsync();
             await Assert.That(cluster.ControllerId).IsEqualTo(2);
         }
 
@@ -101,7 +101,7 @@ public sealed class AdminClientControllerBootstrapTests
     public async Task DescribeFeaturesAsync_UnknownController_DoesNotQueryActiveController()
     {
         await using var context = new ControllerAdminContext();
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await context.Client.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = 99 }));
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownControllerId);
         await context.ActiveController.DidNotReceiveWithAnyArgs()
@@ -113,9 +113,9 @@ public sealed class AdminClientControllerBootstrapTests
     {
         await using var context = new ControllerAdminContext();
 
-        var result = await context.Client.DescribeClusterAsync();
-        var status = context.Client.GetStatus();
-        var activeControllerStatus = status.Brokers.Single(static broker => broker.BrokerId == 2);
+        ClusterDescription result = await context.Client.DescribeClusterAsync();
+        KafkaClientStatus status = context.Client.GetStatus();
+        BrokerConnectionStatus activeControllerStatus = status.Brokers.Single(static broker => broker.BrokerId == 2);
 
         await Assert.That(result.ClusterId).IsEqualTo("cluster-a");
         await Assert.That(context.Client.ClusterId).IsEqualTo("cluster-a");
@@ -147,9 +147,9 @@ public sealed class AdminClientControllerBootstrapTests
                 controllerOnePort: 9093));
 
         _ = await context.Client.DescribeClusterAsync();
-        var status = context.Client.GetStatus();
-        var follower = status.Brokers.Single(static broker => broker.BrokerId == 1);
-        var active = status.Brokers.Single(static broker => broker.BrokerId == 2);
+        KafkaClientStatus status = context.Client.GetStatus();
+        BrokerConnectionStatus follower = status.Brokers.Single(static broker => broker.BrokerId == 1);
+        BrokerConnectionStatus active = status.Brokers.Single(static broker => broker.BrokerId == 2);
 
         await Assert.That(follower.ConnectionCount).IsEqualTo(1);
         await Assert.That(active.ConnectionCount).IsEqualTo(0);
@@ -168,9 +168,9 @@ public sealed class AdminClientControllerBootstrapTests
 
         _ = await context.Client.DescribeClusterAsync();
         _ = await context.Client.DescribeClusterAsync();
-        var status = context.Client.GetStatus();
-        var follower = status.Brokers.Single(static broker => broker.BrokerId == 1);
-        var active = status.Brokers.Single(static broker => broker.BrokerId == 2);
+        KafkaClientStatus status = context.Client.GetStatus();
+        BrokerConnectionStatus follower = status.Brokers.Single(static broker => broker.BrokerId == 1);
+        BrokerConnectionStatus active = status.Brokers.Single(static broker => broker.BrokerId == 2);
 
         await Assert.That(follower.ConnectionCount).IsEqualTo(1);
         await Assert.That(active.ConnectionCount).IsEqualTo(1);
@@ -182,8 +182,8 @@ public sealed class AdminClientControllerBootstrapTests
         await using var context = new ControllerAdminContext(refreshInterval: TimeSpan.Zero);
         context.EnqueueDiscovery(CreateDiscoveryResponse(activeControllerId: 1));
 
-        var initial = await context.Client.DescribeClusterAsync();
-        var refreshed = await context.Client.DescribeClusterAsync();
+        ClusterDescription initial = await context.Client.DescribeClusterAsync();
+        ClusterDescription refreshed = await context.Client.DescribeClusterAsync();
 
         await Assert.That(initial.ControllerId).IsEqualTo(2);
         await Assert.That(refreshed.ControllerId).IsEqualTo(1);
@@ -205,7 +205,7 @@ public sealed class AdminClientControllerBootstrapTests
         _ = await context.Client.DescribeClusterAsync();
         _ = await context.Client.DescribeClusterAsync();
         _ = await context.Client.DescribeClusterAsync();
-        var controller = context.Client.GetStatus().Brokers.Single(static broker => broker.BrokerId == 1);
+        BrokerConnectionStatus controller = context.Client.GetStatus().Brokers.Single(static broker => broker.BrokerId == 1);
 
         await Assert.That(controller.ConnectionCount).IsEqualTo(2);
         await Assert.That(controller.ConnectedConnectionCount).IsEqualTo(2);
@@ -254,7 +254,7 @@ public sealed class AdminClientControllerBootstrapTests
 
         _ = await context.Client.DescribeClusterAsync();
         _ = await context.Client.DescribeClusterAsync();
-        var replacement = context.Client.GetStatus().Brokers.Single(static broker => broker.BrokerId == 3);
+        BrokerConnectionStatus replacement = context.Client.GetStatus().Brokers.Single(static broker => broker.BrokerId == 3);
 
         await Assert.That(replacement.ConnectionCount).IsEqualTo(1);
         await Assert.That(replacement.ConnectedConnectionCount).IsEqualTo(1);
@@ -267,7 +267,7 @@ public sealed class AdminClientControllerBootstrapTests
             CreateDiscoveryResponse(activeControllerId: -1));
         context.EnqueueDiscovery(CreateDiscoveryResponse(activeControllerId: 1));
 
-        var result = await context.Client.DescribeClusterAsync();
+        ClusterDescription result = await context.Client.DescribeClusterAsync();
 
         await Assert.That(result.ControllerId).IsEqualTo(1);
         await Assert.That(context.DiscoveryRequests).IsEqualTo(2);
@@ -281,7 +281,7 @@ public sealed class AdminClientControllerBootstrapTests
         context.EnqueueDiscovery(new KafkaException(ErrorCode.RequestTimedOut, "Controller unavailable"));
         context.EnqueueDiscovery(CreateDiscoveryResponse(activeControllerId: 1));
 
-        var result = await context.Client.DescribeClusterAsync();
+        ClusterDescription result = await context.Client.DescribeClusterAsync();
 
         await Assert.That(result.ControllerId).IsEqualTo(1);
         await Assert.That(context.DiscoveryRequests).IsEqualTo(3);
@@ -295,7 +295,7 @@ public sealed class AdminClientControllerBootstrapTests
             initTimeoutMs: 250);
         context.EnqueueDiscovery(WaitForDiscoveryCancellationAsync);
 
-        var exception = await Assert.That(async () => await context.Client.DescribeClusterAsync())
+        KafkaTimeoutException? exception = await Assert.That(async () => await context.Client.DescribeClusterAsync())
             .Throws<KafkaTimeoutException>();
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Metadata);
@@ -315,19 +315,19 @@ public sealed class AdminClientControllerBootstrapTests
             return await WaitForDiscoveryCancellationAsync(cancellationToken);
         });
         using var cancellation = new CancellationTokenSource();
-        var operation = context.Client.DescribeClusterAsync(cancellation.Token).AsTask();
+        Task<ClusterDescription> operation = context.Client.DescribeClusterAsync(cancellation.Token).AsTask();
         await discoveryStarted.Task;
 
         cancellation.Cancel();
 
-        var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => operation);
+        OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(() => operation);
         await Assert.That(exception).IsNotTypeOf<KafkaTimeoutException>();
     }
 
     [Test]
     public async Task RefreshAsync_InitializationDeadlineIncludesRefreshLockWait()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         await using var versionManager = new MetadataManager(pool, []);
         using var manager = new ControllerMetadataManager(
             pool,
@@ -338,11 +338,11 @@ public sealed class AdminClientControllerBootstrapTests
             .GetField("_refreshLock", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(manager)!;
         await refreshLock.WaitAsync();
-        var lockHeld = true;
+        bool lockHeld = true;
 
         try
         {
-            var operation = manager.RefreshAsync(CancellationToken.None);
+            ValueTask operation = manager.RefreshAsync(CancellationToken.None);
 
             await Assert.That(operation.IsCompleted).IsTrue();
             refreshLock.Release();
@@ -368,7 +368,7 @@ public sealed class AdminClientControllerBootstrapTests
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(CreateQuorumResponse(leaderId: 2)));
 
-        var result = await context.Client.DescribeMetadataQuorumAsync();
+        MetadataQuorumDescription result = await context.Client.DescribeMetadataQuorumAsync();
 
         await Assert.That(result.LeaderId).IsEqualTo(2);
         await context.ActiveController.Received(1).SendAsync<DescribeQuorumRequest, DescribeQuorumResponse>(
@@ -384,7 +384,7 @@ public sealed class AdminClientControllerBootstrapTests
     {
         await using var context = new ControllerAdminContext();
 
-        var exception = await Assert.That(async () => await context.Client.CreateTopicsAsync(
+        KafkaException? exception = await Assert.That(async () => await context.Client.CreateTopicsAsync(
                 [new NewTopic { Name = "unsupported" }]))
             .Throws<KafkaException>();
 
@@ -398,7 +398,7 @@ public sealed class AdminClientControllerBootstrapTests
     {
         await using var context = new ControllerAdminContext();
 
-        var exception = await Assert.That(async () =>
+        KafkaException? exception = await Assert.That(async () =>
                 await context.Client.ForceTerminateTransactionAsync("tx-controller"))
             .Throws<KafkaException>();
 
@@ -414,7 +414,7 @@ public sealed class AdminClientControllerBootstrapTests
     {
         await using var context = new ControllerAdminContext();
 
-        var exception = await Assert.That(async () => await context.Client.ListTopicsAsync())
+        KafkaException? exception = await Assert.That(async () => await context.Client.ListTopicsAsync())
             .Throws<KafkaException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnsupportedEndpointType);
@@ -426,7 +426,7 @@ public sealed class AdminClientControllerBootstrapTests
     {
         await using var context = new ControllerAdminContext();
 
-        var exception = await Assert.That(async () =>
+        KafkaException? exception = await Assert.That(async () =>
                 await context.Client.AlterUserScramCredentialsAsync([]))
             .Throws<KafkaException>();
 
@@ -437,10 +437,10 @@ public sealed class AdminClientControllerBootstrapTests
     [Test]
     public async Task ControllerMetadataManager_InvalidBootstrapEntry_FailsFast()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         await using var metadataManager = new MetadataManager(pool, []);
 
-        var exception = await Assert.That(() => new ControllerMetadataManager(
+        ArgumentException? exception = await Assert.That(() => new ControllerMetadataManager(
                 pool,
                 metadataManager,
                 ["controller-1:9093", "invalid"],
@@ -463,7 +463,7 @@ public sealed class AdminClientControllerBootstrapTests
             Nodes = []
         });
 
-        var exception = await Assert.That(async () => await context.Client.DescribeClusterAsync())
+        KafkaException? exception = await Assert.That(async () => await context.Client.DescribeClusterAsync())
             .Throws<KafkaException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MismatchedEndpointType);
@@ -489,7 +489,7 @@ public sealed class AdminClientControllerBootstrapTests
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(CreateQuorumResponse(leaderId: 1)));
 
-        var result = await context.Client.DescribeMetadataQuorumAsync();
+        MetadataQuorumDescription result = await context.Client.DescribeMetadataQuorumAsync();
 
         await Assert.That(result.LeaderId).IsEqualTo(1);
         await Assert.That(context.DiscoveryRequests).IsGreaterThanOrEqualTo(2);
@@ -554,7 +554,7 @@ public sealed class AdminClientControllerBootstrapTests
     public async Task DescribeMetadataQuorumAsync_TransportFailuresBeyondRetryCount_SucceedsWithinApiTimeout()
     {
         await using var context = new ControllerAdminContext();
-        var calls = 0;
+        int calls = 0;
         context.ActiveController.SendAsync<DescribeQuorumRequest, DescribeQuorumResponse>(
                 Arg.Any<DescribeQuorumRequest>(),
                 Arg.Any<short>(),
@@ -569,7 +569,7 @@ public sealed class AdminClientControllerBootstrapTests
                 return ValueTask.FromResult(CreateQuorumResponse(leaderId: 2));
             });
 
-        var result = await context.Client.DescribeMetadataQuorumAsync();
+        MetadataQuorumDescription result = await context.Client.DescribeMetadataQuorumAsync();
 
         await Assert.That(result.LeaderId).IsEqualTo(2);
         await Assert.That(calls).IsEqualTo(6);
@@ -597,7 +597,7 @@ public sealed class AdminClientControllerBootstrapTests
                 ]
             }));
 
-        var result = await context.Client.DescribeConfigsAsync([ConfigResource.BrokerLogger(1)]);
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> result = await context.Client.DescribeConfigsAsync([ConfigResource.BrokerLogger(1)]);
 
         await Assert.That(result.ContainsKey(ConfigResource.BrokerLogger(1))).IsTrue();
         await context.OtherController.Received(1).SendAsync<DescribeConfigsRequest, DescribeConfigsResponse>(
@@ -629,7 +629,7 @@ public sealed class AdminClientControllerBootstrapTests
         var broker = ConfigResource.Broker(1);
         var logger = ConfigResource.BrokerLogger(1);
         var topic = ConfigResource.Topic("orders");
-        var results = await AdminClientDetailedConfigTests.Invoke(context.Client, incremental, broker, logger, topic);
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await AdminClientDetailedConfigTests.Invoke(context.Client, incremental, broker, logger, topic);
         await Assert.That(results.Values.All(static result => result.IsSuccess)).IsTrue();
         await Assert.That(activeResources!).IsEquivalentTo([broker, topic]);
         await Assert.That(physicalResources!).IsEquivalentTo([logger]);
@@ -837,7 +837,7 @@ public sealed class AdminClientControllerBootstrapTests
                     DiscoveryRequests++;
                     LastDiscoveryRequest = callInfo.ArgAt<DescribeClusterRequest>(0);
                     LastDiscoveryVersion = callInfo.ArgAt<short>(1);
-                    var outcome = _discoveryOutcomes.Count > 1
+                    object outcome = _discoveryOutcomes.Count > 1
                         ? _discoveryOutcomes.Dequeue()
                         : _discoveryOutcomes.Peek();
                     return outcome switch
@@ -853,7 +853,7 @@ public sealed class AdminClientControllerBootstrapTests
 
         private static IKafkaConnection CreateConnection(string host, int port)
         {
-            var connection = Substitute.For<IKafkaConnection>();
+            IKafkaConnection connection = Substitute.For<IKafkaConnection>();
             connection.Host.Returns(host);
             connection.Port.Returns(port);
             connection.IsConnected.Returns(true);

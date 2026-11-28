@@ -12,7 +12,7 @@ public class PoolSizingTests
     public async Task ForProducer_DefaultConfig_ReturnsReasonableSizes()
     {
         // Default: 256MB buffer, 1MB batch
-        var sizes = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 1024 * 1024);
+        PoolSizing.ProducerPoolSizes sizes = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 1024 * 1024);
 
         await Assert.That(sizes.MaxRetainedBufferSize).IsEqualTo(1024 * 1024);
         await Assert.That(sizes.InflightEntries).IsGreaterThanOrEqualTo(128);
@@ -21,7 +21,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForProducer_SmallBuffer_ClampsToMinimum()
     {
-        var sizes = PoolSizing.ForProducer(bufferMemory: 1UL * 1024 * 1024, batchSize: 1024 * 1024);
+        PoolSizing.ProducerPoolSizes sizes = PoolSizing.ForProducer(bufferMemory: 1UL * 1024 * 1024, batchSize: 1024 * 1024);
 
         await Assert.That(sizes.MaxRetainedBufferSize).IsEqualTo(1024 * 1024);
         // bufferDerived = 1*32 = 32, peak (default maxConns=10, maxInFlight=5) = 1600.
@@ -32,7 +32,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForProducer_SmallBufferTinyConcurrency_ClampsToMinimum()
     {
-        var sizes = PoolSizing.ForProducer(
+        PoolSizing.ProducerPoolSizes sizes = PoolSizing.ForProducer(
             bufferMemory: 1UL * 1024 * 1024,
             batchSize: 1024 * 1024,
             maxInFlightRequestsPerConnection: 1,
@@ -46,7 +46,7 @@ public class PoolSizingTests
     public async Task ForProducer_SmallBatch_ClampsToMinRetainedBufferSize()
     {
         // batchSize (128KB) < floor (256KB), so MaxRetainedBufferSize should be clamped to 256KB
-        var sizes = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 128 * 1024);
+        PoolSizing.ProducerPoolSizes sizes = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 128 * 1024);
 
         await Assert.That(sizes.MaxRetainedBufferSize).IsEqualTo(256 * 1024);
     }
@@ -54,7 +54,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForProducer_LargeBatch_ScalesRetainedBufferUp()
     {
-        var sizes = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 4 * 1024 * 1024);
+        PoolSizing.ProducerPoolSizes sizes = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 4 * 1024 * 1024);
 
         await Assert.That(sizes.MaxRetainedBufferSize).IsEqualTo(4 * 1024 * 1024);
     }
@@ -69,7 +69,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForProducer_ValueTaskSources_MatchesExistingCalculation()
     {
-        var sizes = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 1024 * 1024);
+        PoolSizing.ProducerPoolSizes sizes = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 1024 * 1024);
 
         // Original: (256MB / 1MB) * 1024 = 262144, clamped to [256, 65536] = 65536
         await Assert.That(sizes.ValueTaskSources).IsEqualTo(65536);
@@ -80,10 +80,10 @@ public class PoolSizingTests
     {
         // Default maxConns=10, maxInFlight=5 → peak = 10*5*32 = 1600.
         // bufferDerived (256MB / 16KB clamped at 64 batches) * 32 = 2048. max(1600,2048) = 2048.
-        var smallBatch = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 16 * 1024);
+        PoolSizing.ProducerPoolSizes smallBatch = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 16 * 1024);
         await Assert.That(smallBatch.InflightEntries).IsEqualTo(2048);
 
-        var largeBatch = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 1024 * 1024);
+        PoolSizing.ProducerPoolSizes largeBatch = PoolSizing.ForProducer(bufferMemory: 256UL * 1024 * 1024, batchSize: 1024 * 1024);
         await Assert.That(largeBatch.InflightEntries).IsGreaterThanOrEqualTo(128);
     }
 
@@ -93,7 +93,7 @@ public class PoolSizingTests
         // High maxConnectionsPerBroker → larger peak working set must be reflected in pool size.
         // Single-broker idempotent stress concentrates all in-flight on one BrokerSender,
         // so the cap must cover maxConns * maxInFlight * partitionsPerBatch even at high values.
-        var sizes = PoolSizing.ForProducer(
+        PoolSizing.ProducerPoolSizes sizes = PoolSizing.ForProducer(
             bufferMemory: 256UL * 1024 * 1024,
             batchSize: 1024 * 1024,
             maxInFlightRequestsPerConnection: 5,
@@ -106,7 +106,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForProducer_InflightEntries_RespectsHardCeiling()
     {
-        var sizes = PoolSizing.ForProducer(
+        PoolSizing.ProducerPoolSizes sizes = PoolSizing.ForProducer(
             bufferMemory: 256UL * 1024 * 1024,
             batchSize: 1024 * 1024,
             maxInFlightRequestsPerConnection: 1000,
@@ -119,7 +119,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForProducer_PathologicalMaxInFlight_ClampsPendingAppendsWithoutOverflow()
     {
-        var sizes = PoolSizing.ForProducer(
+        PoolSizing.ProducerPoolSizes sizes = PoolSizing.ForProducer(
             bufferMemory: 256UL * 1024 * 1024,
             batchSize: 1024 * 1024,
             maxInFlightRequestsPerConnection: int.MaxValue);
@@ -132,7 +132,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForConnection_DefaultMaxInFlight_ReturnsReasonableSize()
     {
-        var sizes = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 5);
+        PoolSizing.ConnectionPoolSizes sizes = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 5);
 
         await Assert.That(sizes.PendingRequests).IsGreaterThanOrEqualTo(64);
     }
@@ -140,7 +140,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForConnection_HighMaxInFlight_ScalesUp()
     {
-        var sizes = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 100);
+        PoolSizing.ConnectionPoolSizes sizes = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 100);
 
         await Assert.That(sizes.PendingRequests).IsEqualTo(400);
     }
@@ -148,7 +148,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForConnection_VeryHighMaxInFlight_ClampsToMax()
     {
-        var sizes = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 500);
+        PoolSizing.ConnectionPoolSizes sizes = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 500);
 
         await Assert.That(sizes.PendingRequests).IsLessThanOrEqualTo(1024);
     }
@@ -156,7 +156,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForConnection_PathologicalMaxInFlight_ClampsWithoutOverflow()
     {
-        var sizes = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: int.MaxValue);
+        PoolSizing.ConnectionPoolSizes sizes = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: int.MaxValue);
 
         await Assert.That(sizes.PendingRequests).IsEqualTo(1024);
         await Assert.That(sizes.CancellationTokenSources).IsEqualTo(2048);
@@ -165,8 +165,8 @@ public class PoolSizingTests
     [Test]
     public async Task ForConnection_CtsPool_ScalesWithInFlight()
     {
-        var small = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 5);
-        var large = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 100);
+        PoolSizing.ConnectionPoolSizes small = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 5);
+        PoolSizing.ConnectionPoolSizes large = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 100);
 
         await Assert.That(large.CancellationTokenSources)
             .IsGreaterThanOrEqualTo(small.CancellationTokenSources);
@@ -177,7 +177,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForConsumer_SmallPartitionCount_ClampsToMinimum()
     {
-        var sizes = PoolSizing.ForConsumer(maxPartitionCount: 4);
+        PoolSizing.ConsumerPoolSizes sizes = PoolSizing.ForConsumer(maxPartitionCount: 4);
 
         await Assert.That(sizes.FetchDataPool).IsGreaterThanOrEqualTo(32);
     }
@@ -185,7 +185,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForConsumer_LargePartitionCount_ScalesUp()
     {
-        var sizes = PoolSizing.ForConsumer(maxPartitionCount: 200);
+        PoolSizing.ConsumerPoolSizes sizes = PoolSizing.ForConsumer(maxPartitionCount: 200);
 
         await Assert.That(sizes.FetchDataPool).IsGreaterThan(128);
     }
@@ -193,7 +193,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForConsumer_VeryLargePartitionCount_ClampsToMax()
     {
-        var sizes = PoolSizing.ForConsumer(maxPartitionCount: 10000);
+        PoolSizing.ConsumerPoolSizes sizes = PoolSizing.ForConsumer(maxPartitionCount: 10000);
 
         await Assert.That(sizes.FetchDataPool).IsEqualTo(512);
         await Assert.That(sizes.ParsedRecordSlabsPerBucket).IsEqualTo(64);
@@ -203,7 +203,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForConsumer_PathologicalPartitionCount_ClampsWithoutOverflow()
     {
-        var sizes = PoolSizing.ForConsumer(maxPartitionCount: int.MaxValue);
+        PoolSizing.ConsumerPoolSizes sizes = PoolSizing.ForConsumer(maxPartitionCount: int.MaxValue);
 
         await Assert.That(sizes.FetchDataPool).IsEqualTo(512);
         await Assert.That(sizes.ParsedRecordSlabsPerBucket).IsEqualTo(64);
@@ -235,7 +235,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForConsumerPrefetchBuffer_PathologicalPipelineInputs_ClampsToMax()
     {
-        var capacity = PoolSizing.ForConsumerPrefetchBuffer(
+        int capacity = PoolSizing.ForConsumerPrefetchBuffer(
             queuedMaxMessagesKbytes: 1,
             maxPartitionFetchBytes: 1,
             fetchMaxBytes: int.MaxValue,
@@ -257,7 +257,7 @@ public class PoolSizingTests
         int connectionsPerBroker,
         int expected)
     {
-        var capacity = PoolSizing.ForConsumerResponseBuffers(
+        int capacity = PoolSizing.ForConsumerResponseBuffers(
             brokerCount,
             prefetchPipelineDepth,
             connectionsPerBroker);
@@ -270,7 +270,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForSharedPools_SingleBroker_DefaultBatch_ReturnsDepthForAdaptiveScaling()
     {
-        var sizes = PoolSizing.ForSharedPools(brokerCount: 1);
+        PoolSizing.SharedPoolSizes sizes = PoolSizing.ForSharedPools(brokerCount: 1);
 
         // Default: 1MB batch, maxConnections=10
         // estimatedMessagesPerBatch = clamp(1048576/256, 8, 512) = 512
@@ -291,7 +291,7 @@ public class PoolSizingTests
     public async Task ForSharedPools_SingleBroker_SmallBatch_ScalesForHighBatchChurn()
     {
         // 16KB batch with adaptive scaling to 10 connections
-        var sizes = PoolSizing.ForSharedPools(brokerCount: 1, batchSize: 16384, maxConnectionsPerBroker: 10);
+        PoolSizing.SharedPoolSizes sizes = PoolSizing.ForSharedPools(brokerCount: 1, batchSize: 16384, maxConnectionsPerBroker: 10);
 
         // estimatedMessagesPerBatch = clamp(16384/256, 8, 512) = 64
         // peakInFlightBatches = 1 * 10 * 5 = 50
@@ -304,7 +304,7 @@ public class PoolSizingTests
     public async Task ForSharedPools_SingleBroker_NoAdaptiveScaling_SmallerPool()
     {
         // Single connection, no adaptive scaling
-        var sizes = PoolSizing.ForSharedPools(brokerCount: 1, batchSize: 16384, maxConnectionsPerBroker: 1);
+        PoolSizing.SharedPoolSizes sizes = PoolSizing.ForSharedPools(brokerCount: 1, batchSize: 16384, maxConnectionsPerBroker: 1);
 
         // estimatedMessagesPerBatch = 64, peakInFlightBatches = 1 * 1 * 5 = 5
         // producerDataArrays = clamp(64 * 5, 64, 4096) = 320
@@ -316,10 +316,10 @@ public class PoolSizingTests
     [Test]
     public async Task ForSharedPools_ThreeBrokers_ScalesUp()
     {
-        var sizes = PoolSizing.ForSharedPools(brokerCount: 3);
+        PoolSizing.SharedPoolSizes sizes = PoolSizing.ForSharedPools(brokerCount: 3);
 
         // More brokers = deeper pool
-        var singleBroker = PoolSizing.ForSharedPools(brokerCount: 1);
+        PoolSizing.SharedPoolSizes singleBroker = PoolSizing.ForSharedPools(brokerCount: 1);
         await Assert.That(sizes.ProducerDataArraysPerBucket)
             .IsGreaterThanOrEqualTo(singleBroker.ProducerDataArraysPerBucket);
         // 3 brokers * max 10 conns * 32 = 960
@@ -331,7 +331,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForSharedPools_ThreeBrokers_MultipleConnections_ScalesFurther()
     {
-        var sizes = PoolSizing.ForSharedPools(brokerCount: 3, connectionsPerBroker: 3);
+        PoolSizing.SharedPoolSizes sizes = PoolSizing.ForSharedPools(brokerCount: 3, connectionsPerBroker: 3);
 
         // 3 brokers * max 10 conns * 32 = 960
         await Assert.That(sizes.PipeMemoryArraysPerBucket).IsEqualTo(960);
@@ -342,7 +342,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForSharedPools_ManyBrokers_ScalesSharedDepthsAndClampsBoundedPools()
     {
-        var sizes = PoolSizing.ForSharedPools(brokerCount: 20, connectionsPerBroker: 10);
+        PoolSizing.SharedPoolSizes sizes = PoolSizing.ForSharedPools(brokerCount: 20, connectionsPerBroker: 10);
 
         await Assert.That(sizes.ProducerDataArraysPerBucket).IsEqualTo(4096);
         await Assert.That(sizes.HeaderArraysPerBucket).IsEqualTo(4096);
@@ -357,7 +357,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForSharedPools_ZeroBrokerCount_ClampsToOne()
     {
-        var sizes = PoolSizing.ForSharedPools(brokerCount: 0);
+        PoolSizing.SharedPoolSizes sizes = PoolSizing.ForSharedPools(brokerCount: 0);
 
         await Assert.That(sizes.ProducerDataArraysPerBucket).IsGreaterThanOrEqualTo(64);
         await Assert.That(sizes.PipeMemoryArraysPerBucket).IsEqualTo(320);
@@ -366,8 +366,8 @@ public class PoolSizingTests
     [Test]
     public async Task ForSharedPools_SerializationBuffers_ScalesWithMaxConnections()
     {
-        var smallConns = PoolSizing.ForSharedPools(brokerCount: 1, maxConnectionsPerBroker: 1);
-        var largeConns = PoolSizing.ForSharedPools(brokerCount: 1, maxConnectionsPerBroker: 10);
+        PoolSizing.SharedPoolSizes smallConns = PoolSizing.ForSharedPools(brokerCount: 1, maxConnectionsPerBroker: 1);
+        PoolSizing.SharedPoolSizes largeConns = PoolSizing.ForSharedPools(brokerCount: 1, maxConnectionsPerBroker: 10);
 
         await Assert.That(largeConns.SerializationArraysPerBucket)
             .IsGreaterThan(smallConns.SerializationArraysPerBucket);
@@ -376,7 +376,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForSharedPools_SingleBrokerHighMaxConnections_ExceedsLegacySharedPoolCap()
     {
-        var sizes = PoolSizing.ForSharedPools(
+        PoolSizing.SharedPoolSizes sizes = PoolSizing.ForSharedPools(
             brokerCount: 1,
             connectionsPerBroker: 1,
             maxConnectionsPerBroker: 40);
@@ -388,7 +388,7 @@ public class PoolSizingTests
     [Test]
     public async Task ForSharedPools_PathologicalMaxConnections_ClampsSharedArrayPools()
     {
-        var sizes = PoolSizing.ForSharedPools(
+        PoolSizing.SharedPoolSizes sizes = PoolSizing.ForSharedPools(
             brokerCount: 16,
             connectionsPerBroker: 1,
             maxConnectionsPerBroker: 100_000);
@@ -400,11 +400,11 @@ public class PoolSizingTests
     [Test]
     public async Task ForSharedPools_HeaderArrays_ScalesWithInFlightMessages()
     {
-        var smallConns = PoolSizing.ForSharedPools(
+        PoolSizing.SharedPoolSizes smallConns = PoolSizing.ForSharedPools(
             brokerCount: 1,
             batchSize: 16 * 1024,
             maxConnectionsPerBroker: 1);
-        var largeConns = PoolSizing.ForSharedPools(
+        PoolSizing.SharedPoolSizes largeConns = PoolSizing.ForSharedPools(
             brokerCount: 1,
             batchSize: 16 * 1024,
             maxConnectionsPerBroker: 10);
@@ -417,7 +417,7 @@ public class PoolSizingTests
     [NotInParallel("ProducerContainerPools")]
     public async Task HeaderPool_RatchetBucketCapacity_GrowsMonotonically()
     {
-        var target = ProducerContainerPools.CurrentHeaderArraysPerBucket + 16;
+        int target = ProducerContainerPools.CurrentHeaderArraysPerBucket + 16;
 
         ProducerContainerPools.RatchetHeaderBucketCapacity(target);
 
@@ -436,17 +436,17 @@ public class PoolSizingTests
     {
         // Ratchet up to 48 (3 brokers)
         ProducerDataPool.RatchetBucketCapacity(48);
-        var poolAfterFirst = ProducerDataPool.BytePool;
+        System.Buffers.ArrayPool<byte> poolAfterFirst = ProducerDataPool.BytePool;
 
         // Same size — should be a no-op
         ProducerDataPool.RatchetBucketCapacity(48);
-        var poolAfterSame = ProducerDataPool.BytePool;
+        System.Buffers.ArrayPool<byte> poolAfterSame = ProducerDataPool.BytePool;
 
         await Assert.That(poolAfterSame).IsSameReferenceAs(poolAfterFirst);
 
         // Smaller size — should also be a no-op (ratchet only goes up)
         ProducerDataPool.RatchetBucketCapacity(16);
-        var poolAfterSmaller = ProducerDataPool.BytePool;
+        System.Buffers.ArrayPool<byte> poolAfterSmaller = ProducerDataPool.BytePool;
 
         await Assert.That(poolAfterSmaller).IsSameReferenceAs(poolAfterFirst);
     }
@@ -457,10 +457,10 @@ public class PoolSizingTests
     {
         const int sizeAboveLegacyCap = 5 * 1024 * 1024;
 
-        var first = DekafPools.SerializationBuffers.Rent(sizeAboveLegacyCap);
+        byte[] first = DekafPools.SerializationBuffers.Rent(sizeAboveLegacyCap);
         DekafPools.SerializationBuffers.Return(first, clearArray: false);
 
-        var second = DekafPools.SerializationBuffers.Rent(sizeAboveLegacyCap);
+        byte[] second = DekafPools.SerializationBuffers.Rent(sizeAboveLegacyCap);
         try
         {
             await Assert.That(second).IsSameReferenceAs(first);
@@ -478,15 +478,15 @@ public class PoolSizingTests
         // This test must use the HIGHEST values across all DekafPools tests
         // to guarantee replacement regardless of execution order (ratchet is monotonic).
         DekafPools.RatchetSerializationBucketCapacity(8192);
-        var poolBefore = DekafPools.SerializationBuffers;
+        System.Buffers.ArrayPool<byte> poolBefore = DekafPools.SerializationBuffers;
 
         DekafPools.RatchetSerializationBucketCapacity(16384);
-        var poolAfter = DekafPools.SerializationBuffers;
+        System.Buffers.ArrayPool<byte> poolAfter = DekafPools.SerializationBuffers;
         await Assert.That(poolAfter).IsNotSameReferenceAs(poolBefore);
 
         // Same value — should be a no-op (pool reference unchanged)
         DekafPools.RatchetSerializationBucketCapacity(16384);
-        var afterSame = DekafPools.SerializationBuffers;
+        System.Buffers.ArrayPool<byte> afterSame = DekafPools.SerializationBuffers;
         await Assert.That(afterSame).IsSameReferenceAs(poolAfter);
     }
 
@@ -498,10 +498,10 @@ public class PoolSizingTests
         // If RatchetUp already ran (pool at 16384), ratchet(4096) is a no-op — fine,
         // we capture the current pool and verify ratchet(16) doesn't change it.
         DekafPools.RatchetSerializationBucketCapacity(4096);
-        var afterHigh = DekafPools.SerializationBuffers;
+        System.Buffers.ArrayPool<byte> afterHigh = DekafPools.SerializationBuffers;
 
         DekafPools.RatchetSerializationBucketCapacity(16);
-        var afterSmaller = DekafPools.SerializationBuffers;
+        System.Buffers.ArrayPool<byte> afterSmaller = DekafPools.SerializationBuffers;
 
         await Assert.That(afterSmaller).IsSameReferenceAs(afterHigh);
     }

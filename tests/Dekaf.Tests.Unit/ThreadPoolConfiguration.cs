@@ -30,7 +30,7 @@ internal static class ThreadPoolConfiguration
     [ModuleInitializer]
     internal static void EnsureAdequateThreadPool()
     {
-        ThreadPool.GetMinThreads(out var workerThreads, out var completionPortThreads);
+        ThreadPool.GetMinThreads(out int workerThreads, out int completionPortThreads);
         ThreadPool.SetMinThreads(
             Math.Max(workerThreads, 128),
             Math.Max(completionPortThreads, 128));

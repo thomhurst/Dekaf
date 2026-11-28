@@ -21,9 +21,9 @@ public sealed class ProduceRequestFramingGuardTests
     [Test]
     public async Task PartitionData_Write_BatchGrowsBetweenSizeAndWritePass_ThrowsBeforeWire()
     {
-        var caught = WriteWithMutation(static batch =>
+        KafkaException? caught = WriteWithMutation(static batch =>
         {
-            var originalRecordsLength = batch.GetEncodedSize() - RecordBatch.TotalBatchHeaderSize;
+            int originalRecordsLength = batch.GetEncodedSize() - RecordBatch.TotalBatchHeaderSize;
             batch.SetPreEncodedRecords(new byte[originalRecordsLength + 64]);
         });
 
@@ -36,9 +36,9 @@ public sealed class ProduceRequestFramingGuardTests
     [Test]
     public async Task PartitionData_Write_BatchShrinksBetweenSizeAndWritePass_ThrowsBeforeWire()
     {
-        var caught = WriteWithMutation(static batch =>
+        KafkaException? caught = WriteWithMutation(static batch =>
         {
-            var originalRecordsLength = batch.GetEncodedSize() - RecordBatch.TotalBatchHeaderSize;
+            int originalRecordsLength = batch.GetEncodedSize() - RecordBatch.TotalBatchHeaderSize;
             batch.SetPreEncodedRecords(new byte[originalRecordsLength - 1]);
         });
 
@@ -49,7 +49,7 @@ public sealed class ProduceRequestFramingGuardTests
     [Test]
     public async Task PartitionData_Write_StableBatch_DeclaredLengthMatchesEmittedBytes()
     {
-        var batch = CreateBatch();
+        RecordBatch batch = CreateBatch();
         var partitionData = new ProduceRequestPartitionData
         {
             Index = 0,
@@ -62,10 +62,10 @@ public sealed class ProduceRequestFramingGuardTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         reader.ReadInt32(); // partition index
-        var declaredRecordsLength = reader.ReadUnsignedVarInt() - 1;
+        int declaredRecordsLength = reader.ReadUnsignedVarInt() - 1;
         reader.ReadRawBytes(declaredRecordsLength);
         reader.ReadUnsignedVarInt(); // tagged fields
-        var readerEnd = reader.End;
+        bool readerEnd = reader.End;
 
         // Tracked writer count must equal the actual buffer bytes — this is the outer frame
         // size prefix consistency that keeps the connection frame-aligned.
@@ -80,7 +80,7 @@ public sealed class ProduceRequestFramingGuardTests
     /// </summary>
     private static KafkaException? WriteWithMutation(Action<RecordBatch> mutate)
     {
-        var batch = CreateBatch();
+        RecordBatch batch = CreateBatch();
         var partitionData = new ProduceRequestPartitionData
         {
             Index = 7,

@@ -27,12 +27,12 @@ public class RequestWireFormatSnapshotTests
     [MethodDataSource(nameof(RequestVersions))]
     public async Task SerializedRequestFrame_MatchesGoldenSnapshot(string requestType, short version)
     {
-        var type = RequestTypes[requestType];
-        var request = DeterministicRequestFactory.Create(type);
-        var serialized = KafkaRequestSerializer.Serialize(type, request, version);
-        var apiKey = GetStaticProperty<ApiKey>(type, "ApiKey");
+        Type type = RequestTypes[requestType];
+        object request = DeterministicRequestFactory.Create(type);
+        KafkaRequestSerializer.SerializedRequest serialized = KafkaRequestSerializer.Serialize(type, request, version);
+        ApiKey apiKey = GetStaticProperty<ApiKey>(type, "ApiKey");
 
-        var snapshot = $$"""
+        string snapshot = $$"""
             Request: {{type.FullName}}
             API key: {{apiKey}} ({{(short)apiKey}})
             Version: {{version}}
@@ -57,12 +57,12 @@ public class RequestWireFormatSnapshotTests
     public async Task DeterministicProduceRequest_IncludesEncodedRecord()
     {
         var request = (ProduceRequest)DeterministicRequestFactory.Create(typeof(ProduceRequest));
-        var partition = request.TopicData.Single().PartitionData.Single();
+        ProduceRequestPartitionData partition = request.TopicData.Single().PartitionData.Single();
 
         await Assert.That(partition.Records.Count).IsEqualTo(1);
         await Assert.That(partition.Compression).IsEqualTo(CompressionType.None);
 
-        var record = partition.Records[0].Records.Single();
+        Record record = partition.Records[0].Records.Single();
         await Assert.That(record.Key.IsEmpty).IsFalse();
         await Assert.That(record.Value.IsEmpty).IsFalse();
         await Assert.That(record.HeaderCount).IsEqualTo(1);
@@ -70,12 +70,12 @@ public class RequestWireFormatSnapshotTests
 
     public static IEnumerable<(string RequestType, short Version)> RequestVersions()
     {
-        foreach (var (name, type) in RequestTypes)
+        foreach ((string name, Type type) in RequestTypes)
         {
-            var lowestVersion = GetStaticProperty<short>(type, "LowestSupportedVersion");
-            var highestVersion = GetStaticProperty<short>(type, "HighestSupportedVersion");
+            short lowestVersion = GetStaticProperty<short>(type, "LowestSupportedVersion");
+            short highestVersion = GetStaticProperty<short>(type, "HighestSupportedVersion");
 
-            for (var version = lowestVersion; version <= highestVersion; version++)
+            for (short version = lowestVersion; version <= highestVersion; version++)
             {
                 yield return (name, version);
             }
@@ -89,9 +89,9 @@ public class RequestWireFormatSnapshotTests
 
         public static SerializedRequest Serialize(Type requestType, object request, short version)
         {
-            var requestInterface = GetRequestInterface(requestType)
+            Type requestInterface = GetRequestInterface(requestType)
                 ?? throw new InvalidOperationException($"{requestType.FullName} is not a Kafka request.");
-            var responseType = requestInterface.GetGenericArguments()[0];
+            Type responseType = requestInterface.GetGenericArguments()[0];
 
             try
             {
@@ -112,7 +112,7 @@ public class RequestWireFormatSnapshotTests
         {
             var payload = new ArrayBufferWriter<byte>();
             var writer = new KafkaProtocolWriter(payload);
-            var headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(version);
+            short headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(version);
             var header = new RequestHeader
             {
                 ApiKey = KafkaMessageMetadata<TRequest, TResponse>.ApiKey,
@@ -125,7 +125,7 @@ public class RequestWireFormatSnapshotTests
             header.Write(ref writer);
             ((TRequest)request).Write(ref writer, version);
 
-            var frame = new byte[sizeof(int) + payload.WrittenCount];
+            byte[] frame = new byte[sizeof(int) + payload.WrittenCount];
             BinaryPrimitives.WriteInt32BigEndian(frame, payload.WrittenCount);
             payload.WrittenSpan.CopyTo(frame.AsSpan(sizeof(int)));
             return new SerializedRequest(frame, headerVersion);
@@ -240,7 +240,7 @@ public class RequestWireFormatSnapshotTests
 
             if (type.IsEnum)
             {
-                var values = Enum.GetValues(type);
+                Array values = Enum.GetValues(type);
                 return values.Length > 1 ? values.GetValue(1) : values.GetValue(0);
             }
 
@@ -271,16 +271,16 @@ public class RequestWireFormatSnapshotTests
 
             try
             {
-                var instance = CreateInstance(type);
-                foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+                object instance = CreateInstance(type);
+                foreach (PropertyInfo property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
                 {
-                    var setter = property.GetSetMethod(nonPublic: true);
+                    MethodInfo? setter = property.GetSetMethod(nonPublic: true);
                     if (setter is null || property.GetIndexParameters().Length != 0)
                     {
                         continue;
                     }
 
-                    var value = CreateValue(property.PropertyType, property.Name, depth + 1, ancestors);
+                    object? value = CreateValue(property.PropertyType, property.Name, depth + 1, ancestors);
                     setter.Invoke(instance, [value]);
                 }
 
@@ -344,7 +344,7 @@ public class RequestWireFormatSnapshotTests
                 return null;
             }
 
-            var definition = type.GetGenericTypeDefinition();
+            Type definition = type.GetGenericTypeDefinition();
             return definition == typeof(IReadOnlyList<>) ||
                    definition == typeof(IList<>) ||
                    definition == typeof(ICollection<>) ||

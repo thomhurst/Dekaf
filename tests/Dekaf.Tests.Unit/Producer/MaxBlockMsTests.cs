@@ -59,7 +59,7 @@ public sealed class MaxBlockMsTests
     [Arguments(-1)]
     public async Task MaxBlockMs_NonPositiveValue_ThrowsArgumentOutOfRangeException(int maxBlockMs)
     {
-        var act = () => new ProducerOptions
+        Func<ProducerOptions> act = () => new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
             MaxBlockMs = maxBlockMs
@@ -75,15 +75,15 @@ public sealed class MaxBlockMsTests
     [Test]
     public async Task WithMaxBlock_Milliseconds_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateProducer<string, string>();
-        var result = builder.WithMaxBlock(TimeSpan.FromMilliseconds(5000));
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> result = builder.WithMaxBlock(TimeSpan.FromMilliseconds(5000));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithMaxBlock_Milliseconds_BuildSucceeds()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMaxBlock(TimeSpan.FromMilliseconds(5000))
             .Build();
@@ -94,9 +94,9 @@ public sealed class MaxBlockMsTests
     [Test]
     public async Task WithMaxBlock_ZeroMilliseconds_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithMaxBlock(TimeSpan.FromMilliseconds(0));
+        Func<ProducerBuilder<string, string>> act = () => builder.WithMaxBlock(TimeSpan.FromMilliseconds(0));
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -104,9 +104,9 @@ public sealed class MaxBlockMsTests
     [Test]
     public async Task WithMaxBlock_NegativeMilliseconds_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithMaxBlock(TimeSpan.FromMilliseconds(-1));
+        Func<ProducerBuilder<string, string>> act = () => builder.WithMaxBlock(TimeSpan.FromMilliseconds(-1));
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -114,9 +114,9 @@ public sealed class MaxBlockMsTests
     [Test]
     public async Task WithMaxBlock_NegativeLargeMilliseconds_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithMaxBlock(TimeSpan.FromMilliseconds(-60000));
+        Func<ProducerBuilder<string, string>> act = () => builder.WithMaxBlock(TimeSpan.FromMilliseconds(-60000));
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -128,15 +128,15 @@ public sealed class MaxBlockMsTests
     [Test]
     public async Task WithMaxBlock_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateProducer<string, string>();
-        var result = builder.WithMaxBlock(TimeSpan.FromSeconds(5));
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> result = builder.WithMaxBlock(TimeSpan.FromSeconds(5));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithMaxBlock_BuildSucceeds()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMaxBlock(TimeSpan.FromSeconds(30))
             .Build();
@@ -147,9 +147,9 @@ public sealed class MaxBlockMsTests
     [Test]
     public async Task WithMaxBlock_Zero_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithMaxBlock(TimeSpan.Zero);
+        Func<ProducerBuilder<string, string>> act = () => builder.WithMaxBlock(TimeSpan.Zero);
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -157,9 +157,9 @@ public sealed class MaxBlockMsTests
     [Test]
     public async Task WithMaxBlock_Negative_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var act = () => builder.WithMaxBlock(TimeSpan.FromSeconds(-1));
+        Func<ProducerBuilder<string, string>> act = () => builder.WithMaxBlock(TimeSpan.FromSeconds(-1));
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -171,7 +171,7 @@ public sealed class MaxBlockMsTests
     [Test]
     public async Task WithMaxBlock_ChainsWithOtherBuilderMethods_Milliseconds()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMaxBlock(TimeSpan.FromMilliseconds(10000))
             .WithBufferMemory(1024 * 1024)
@@ -184,7 +184,7 @@ public sealed class MaxBlockMsTests
     [Test]
     public async Task WithMaxBlock_ChainsWithOtherBuilderMethods()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMaxBlock(TimeSpan.FromSeconds(10))
             .WithBufferMemory(1024 * 1024)
@@ -214,7 +214,7 @@ public sealed class MaxBlockMsTests
         await using var accumulator = new RecordAccumulator(options);
 
         // Try to reserve more memory than available - should timeout with MaxBlockMs
-        var ex = await Assert.ThrowsAsync<KafkaTimeoutException>(
+        KafkaTimeoutException? ex = await Assert.ThrowsAsync<KafkaTimeoutException>(
             async () => await accumulator.ReserveMemoryAsync(1024, CancellationToken.None)
                 .ConfigureAwait(false));
 
@@ -228,7 +228,7 @@ public sealed class MaxBlockMsTests
     {
         // Use a generous MaxBlockMs to give timer callbacks headroom on CI runners
         // where thread pool starvation can delay async callbacks significantly.
-        var maxBlockMs = 5000;
+        int maxBlockMs = 5000;
         var options = new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],

@@ -16,26 +16,26 @@ public sealed class MutationProjectLinkTests
     [Test]
     public async Task EveryMutationProject_LinksEveryUnitTestModuleInitializer()
     {
-        var root = FindRepositoryRoot();
-        var unitDirectory = Path.Combine(root, "tests", "Dekaf.Tests.Unit");
-        var initializers = Directory.EnumerateFiles(unitDirectory, "*.cs", SearchOption.AllDirectories)
+        string root = FindRepositoryRoot();
+        string unitDirectory = Path.Combine(root, "tests", "Dekaf.Tests.Unit");
+        string[] initializers = Directory.EnumerateFiles(unitDirectory, "*.cs", SearchOption.AllDirectories)
             .Where(path => !Path.GetRelativePath(unitDirectory, path).Split(Path.DirectorySeparatorChar)
                 .Any(part => part is "bin" or "obj"))
             .Where(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot()
                 .DescendantNodes().OfType<AttributeSyntax>().Any(IsModuleInitializer))
             .Select(path => Path.GetRelativePath(unitDirectory, path).Replace('\\', '/'))
             .ToArray();
-        var projects = Directory.GetFiles(Path.Combine(root, "tests"), "Dekaf.Tests.Mutation.*.csproj", SearchOption.AllDirectories);
+        string[] projects = Directory.GetFiles(Path.Combine(root, "tests"), "Dekaf.Tests.Mutation.*.csproj", SearchOption.AllDirectories);
 
         await Assert.That(initializers).Contains("Producer/AccumulatorTestHooks.cs");
         await Assert.That(projects.Length).IsGreaterThanOrEqualTo(4);
         var missing = new List<string>();
-        foreach (var project in projects)
+        foreach (string project in projects)
         {
             var linked = Regex.Matches(File.ReadAllText(project), @"<Compile\s+Include=""\.\.[\\/]Dekaf\.Tests\.Unit[\\/]([^""]+)""")
                 .Select(match => match.Groups[1].Value.Replace('\\', '/'))
                 .ToHashSet(StringComparer.Ordinal);
-            foreach (var initializer in initializers)
+            foreach (string initializer in initializers)
             {
                 if (!linked.Contains(initializer))
                 {
@@ -50,7 +50,7 @@ public sealed class MutationProjectLinkTests
 
     private static bool IsModuleInitializer(AttributeSyntax attribute)
     {
-        var name = attribute.Name switch
+        string name = attribute.Name switch
         {
             QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
             SimpleNameSyntax simple => simple.Identifier.ValueText,

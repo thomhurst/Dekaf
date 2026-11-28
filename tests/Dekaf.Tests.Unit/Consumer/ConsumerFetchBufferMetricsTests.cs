@@ -16,10 +16,10 @@ public sealed class ConsumerFetchBufferMetricsTests
     {
         const string clientId = "fetch-buffer-metrics-test";
         var samples = new List<Sample>();
-        using var listener = CreateListener(samples);
-        await using var consumer = CreateConsumer(clientId);
-        var pool = GetPool(consumer);
-        using var reservation = await pool.ReserveAsync(40, CancellationToken.None);
+        using MeterListener listener = CreateListener(samples);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(clientId);
+        FetchBufferMemoryPool pool = GetPool(consumer);
+        using Dekaf.Protocol.IResponseMemoryReservation reservation = await pool.ReserveAsync(40, CancellationToken.None);
 
         listener.RecordObservableInstruments();
 
@@ -39,8 +39,8 @@ public sealed class ConsumerFetchBufferMetricsTests
     {
         const string clientId = "disposed-fetch-buffer-metrics-test";
         var samples = new List<Sample>();
-        using var listener = CreateListener(samples);
-        var consumer = CreateConsumer(clientId);
+        using MeterListener listener = CreateListener(samples);
+        KafkaConsumer<string, string> consumer = CreateConsumer(clientId);
 
         listener.RecordObservableInstruments();
         await Assert.That(samples.Any(sample => sample.ClientId == clientId)).IsTrue();
@@ -67,7 +67,7 @@ public sealed class ConsumerFetchBufferMetricsTests
         listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
         {
             string? clientId = null;
-            foreach (var tag in tags)
+            foreach (KeyValuePair<string, object?> tag in tags)
             {
                 if (tag.Key == DekafDiagnostics.MessagingClientId)
                 {

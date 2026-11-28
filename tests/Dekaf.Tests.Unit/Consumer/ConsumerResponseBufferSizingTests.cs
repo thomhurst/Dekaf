@@ -11,9 +11,9 @@ public sealed class ConsumerResponseBufferSizingTests
     [Test]
     public async Task QueuedPrefetchBudget_DoesNotRaiseConfiguredLimit()
     {
-        var configured = 64UL * 1024 * 1024;
+        ulong configured = 64UL * 1024 * 1024;
 
-        var effective = KafkaConsumer<string, string>.CalculatePrefetchMaxBytes(configured);
+        long effective = KafkaConsumer<string, string>.CalculatePrefetchMaxBytes(configured);
 
         await Assert.That(effective).IsEqualTo(64L * 1024 * 1024);
     }
@@ -28,7 +28,7 @@ public sealed class ConsumerResponseBufferSizingTests
             MaxPartitionFetchBytes = 4 * 1024 * 1024
         };
 
-        var maximumPayload = KafkaConsumer<string, string>
+        int maximumPayload = KafkaConsumer<string, string>
             .CalculateMaximumFetchResponsePayloadBytes(options);
 
         await Assert.That(maximumPayload).IsEqualTo(54 * 1024 * 1024);
@@ -52,7 +52,7 @@ public sealed class ConsumerResponseBufferSizingTests
             }
         };
 
-        var maximumPayload = KafkaConsumer<string, string>
+        int maximumPayload = KafkaConsumer<string, string>
             .CalculateMaximumFetchResponsePayloadBytes(options);
         var responsePool = ResponseBufferPool.Create(maximumPayload);
 
@@ -71,7 +71,7 @@ public sealed class ConsumerResponseBufferSizingTests
             MaxPartitionFetchBytes = 1_024
         };
 
-        var maximumPayload = KafkaConsumer<string, string>
+        int maximumPayload = KafkaConsumer<string, string>
             .CalculateMaximumFetchResponsePayloadBytes(options);
 
         await Assert.That(maximumPayload).IsEqualTo(int.MaxValue);
@@ -93,10 +93,10 @@ public sealed class ConsumerResponseBufferSizingTests
             Serializers.String,
             Serializers.String);
 
-        var connectionPool = GetField<ConnectionPool>(consumer, "_connectionPool");
-        var responsePool = GetField<ResponseBufferPool>(connectionPool, "_responseBufferPool");
+        ConnectionPool connectionPool = GetField<ConnectionPool>(consumer, "_connectionPool");
+        ResponseBufferPool responsePool = GetField<ResponseBufferPool>(connectionPool, "_responseBufferPool");
 
-        var expectedWorkingSet = PoolSizing.ForConsumerResponseBuffers(
+        int expectedWorkingSet = PoolSizing.ForConsumerResponseBuffers(
             options.BootstrapServers.Count,
             options.PrefetchPipelineDepth,
             options.MaxConnectionsPerBroker);

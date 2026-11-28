@@ -45,11 +45,11 @@ public class CachingStringDeserializerTests
         SerializationContext context,
         ReadOnlyMemory<byte>[] keys)
     {
-        var maxPasses = 8 * CachingStringDeserializer.ObserveSampleStride
+        int maxPasses = 8 * CachingStringDeserializer.ObserveSampleStride
             * CachingStringDeserializer.PromoteSampledHits / keys.Length + 16;
-        for (var pass = 0; pass < maxPasses && !deserializer.IsCacheEnabled; pass++)
+        for (int pass = 0; pass < maxPasses && !deserializer.IsCacheEnabled; pass++)
         {
-            for (var i = 0; i < keys.Length; i++)
+            for (int i = 0; i < keys.Length; i++)
             {
                 deserializer.Deserialize(keys[i], context);
             }
@@ -64,7 +64,7 @@ public class CachingStringDeserializerTests
     private static ReadOnlyMemory<byte>[] CreateKeys(string prefix, int count)
     {
         var keys = new ReadOnlyMemory<byte>[count];
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             keys[i] = ToUtf8($"{prefix}-{i}");
         }
@@ -76,7 +76,7 @@ public class CachingStringDeserializerTests
         IKafkaConsumer<string, string> consumer,
         string fieldName)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             fieldName,
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{fieldName} field not found.");
@@ -87,18 +87,18 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task Cache_Uses128BitHashKeys()
     {
-        var cacheField = typeof(CachingStringDeserializer).GetField(
+        FieldInfo cacheField = typeof(CachingStringDeserializer).GetField(
             "_cache",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_cache field not found.");
-        var entriesField = cacheField.FieldType.GetField(
+        FieldInfo entriesField = cacheField.FieldType.GetField(
             "Entries",
             BindingFlags.Public | BindingFlags.Instance)
             ?? throw new InvalidOperationException("Cache entries field not found.");
 
-        var keyType = entriesField.FieldType.GetGenericArguments()[0];
+        Type keyType = entriesField.FieldType.GetGenericArguments()[0];
 
-        var keyWords = keyType
+        FieldInfo[] keyWords = keyType
             .GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
             .Where(field => field.FieldType == typeof(ulong))
             .ToArray();
@@ -109,12 +109,12 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task NewDeserializer_StartsDisabled_PlainDecodes()
     {
-        var sut = CreateKeyCache();
-        var context = KeyContext();
-        var data = ToUtf8("my-key");
+        CachingStringDeserializer sut = CreateKeyCache();
+        SerializationContext context = KeyContext();
+        ReadOnlyMemory<byte> data = ToUtf8("my-key");
 
-        var first = sut.Deserialize(data, context);
-        var second = sut.Deserialize(data, context);
+        string first = sut.Deserialize(data, context);
+        string second = sut.Deserialize(data, context);
 
         await Assert.That(sut.IsCacheEnabled).IsFalse();
         await Assert.That(first).IsEqualTo("my-key");
@@ -126,21 +126,21 @@ public class CachingStringDeserializerTests
     public async Task BoundedReuse_PromotesCache_ThenReturnsCachedReferences()
     {
         const int keyCount = 1_000;
-        var sut = CreateKeyCache();
-        var context = KeyContext();
-        var keys = CreateKeys("bounded", keyCount);
+        CachingStringDeserializer sut = CreateKeyCache();
+        SerializationContext context = KeyContext();
+        ReadOnlyMemory<byte>[] keys = CreateKeys("bounded", keyCount);
 
         PromoteWithBoundedKeys(sut, context, keys);
 
         // One pass fills the freshly promoted cache; the next pass must hit it.
-        var references = new string[keyCount];
-        for (var i = 0; i < keyCount; i++)
+        string[] references = new string[keyCount];
+        for (int i = 0; i < keyCount; i++)
         {
             references[i] = sut.Deserialize(keys[i], context);
         }
 
-        var allReferencesCached = true;
-        for (var i = 0; i < keyCount; i++)
+        bool allReferencesCached = true;
+        for (int i = 0; i < keyCount; i++)
         {
             allReferencesCached &= ReferenceEquals(references[i], sut.Deserialize(keys[i], context));
         }
@@ -155,9 +155,9 @@ public class CachingStringDeserializerTests
         // 16,384-entry capacity. The reuse-detection table is sized to capacity, so
         // this working set must produce promotion evidence.
         const int keyCount = 8_000;
-        var sut = CreateKeyCache();
-        var context = KeyContext();
-        var keys = CreateKeys("mid", keyCount);
+        CachingStringDeserializer sut = CreateKeyCache();
+        SerializationContext context = KeyContext();
+        ReadOnlyMemory<byte>[] keys = CreateKeys("mid", keyCount);
 
         PromoteWithBoundedKeys(sut, context, keys);
 
@@ -167,10 +167,10 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task UniqueKeys_NeverPromote()
     {
-        var sut = CreateKeyCache();
-        var context = KeyContext();
+        CachingStringDeserializer sut = CreateKeyCache();
+        SerializationContext context = KeyContext();
 
-        for (var i = 0; i < 50_000; i++)
+        for (int i = 0; i < 50_000; i++)
         {
             sut.Deserialize(ToUtf8($"unique-{i}"), context);
         }
@@ -181,15 +181,15 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task ReuseDisappearing_DemotesCache()
     {
-        var sut = CreateKeyCache();
-        var context = KeyContext();
+        CachingStringDeserializer sut = CreateKeyCache();
+        SerializationContext context = KeyContext();
         PromoteWithBoundedKeys(sut, context, CreateKeys("demote-warm", 64));
 
         // Admissions count as productive, so unique traffic must exhaust the cache
         // capacity before a window can score unproductive; then one more window
         // demotes, with slack.
-        var uniqueLookups = KeyCacheMaxEntries + 3 * CachingStringDeserializer.DemoteWindowLookups;
-        for (var i = 0; i < uniqueLookups; i++)
+        int uniqueLookups = KeyCacheMaxEntries + 3 * CachingStringDeserializer.DemoteWindowLookups;
+        for (int i = 0; i < uniqueLookups; i++)
         {
             sut.Deserialize(ToUtf8($"demote-unique-{i}"), context);
         }
@@ -200,13 +200,13 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task DemotedCache_RepromotesWhenReuseReturns()
     {
-        var sut = CreateKeyCache();
-        var context = KeyContext();
-        var keys = CreateKeys("cycle", 64);
+        CachingStringDeserializer sut = CreateKeyCache();
+        SerializationContext context = KeyContext();
+        ReadOnlyMemory<byte>[] keys = CreateKeys("cycle", 64);
         PromoteWithBoundedKeys(sut, context, keys);
 
-        var uniqueLookups = KeyCacheMaxEntries + 3 * CachingStringDeserializer.DemoteWindowLookups;
-        for (var i = 0; i < uniqueLookups; i++)
+        int uniqueLookups = KeyCacheMaxEntries + 3 * CachingStringDeserializer.DemoteWindowLookups;
+        for (int i = 0; i < uniqueLookups; i++)
         {
             sut.Deserialize(ToUtf8($"cycle-unique-{i}"), context);
         }
@@ -228,12 +228,12 @@ public class CachingStringDeserializerTests
             Serializers.String,
             maxCachedBytes: 128,
             maxCachedEntries: 16);
-        var context = KeyContext();
-        var keys = CreateKeys("starved", 500);
+        SerializationContext context = KeyContext();
+        ReadOnlyMemory<byte>[] keys = CreateKeys("starved", 500);
 
-        for (var pass = 0; pass < 100; pass++)
+        for (int pass = 0; pass < 100; pass++)
         {
-            for (var i = 0; i < keys.Length; i++)
+            for (int i = 0; i < keys.Length; i++)
             {
                 sut.Deserialize(keys[i], context);
             }
@@ -250,28 +250,28 @@ public class CachingStringDeserializerTests
             Serializers.String,
             maxCachedBytes: 128,
             maxCachedEntries: maxEntries);
-        var context = KeyContext();
-        var keys = CreateKeys("cap", 8);
+        SerializationContext context = KeyContext();
+        ReadOnlyMemory<byte>[] keys = CreateKeys("cap", 8);
 
         PromoteWithBoundedKeys(sut, context, keys);
 
         // Promotion can land mid-pass, so admit the warm set explicitly, then fill
         // the remaining capacity with a second batch of distinct keys.
-        for (var i = 0; i < keys.Length; i++)
+        for (int i = 0; i < keys.Length; i++)
         {
             sut.Deserialize(keys[i], context);
         }
 
-        for (var i = 0; i < 8; i++)
+        for (int i = 0; i < 8; i++)
         {
-            var data = ToUtf8($"cap-fill-{i}");
+            ReadOnlyMemory<byte> data = ToUtf8($"cap-fill-{i}");
             sut.Deserialize(data, context);
         }
 
         // The next unique key should still return the correct value but not be cached.
-        var overflow = ToUtf8("overflow-key");
-        var first = sut.Deserialize(overflow, context);
-        var second = sut.Deserialize(overflow, context);
+        ReadOnlyMemory<byte> overflow = ToUtf8("overflow-key");
+        string first = sut.Deserialize(overflow, context);
+        string second = sut.Deserialize(overflow, context);
 
         await Assert.That(first).IsEqualTo("overflow-key");
         await Assert.That(second).IsEqualTo("overflow-key");
@@ -281,13 +281,13 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task KeyLongerThan128Bytes_BypassesCache()
     {
-        var sut = CreateKeyCache();
-        var context = KeyContext();
-        var longKey = new string('x', 129); // 129 ASCII chars = 129 UTF-8 bytes
-        var data = ToUtf8(longKey);
+        CachingStringDeserializer sut = CreateKeyCache();
+        SerializationContext context = KeyContext();
+        string longKey = new string('x', 129); // 129 ASCII chars = 129 UTF-8 bytes
+        ReadOnlyMemory<byte> data = ToUtf8(longKey);
 
-        var first = sut.Deserialize(data, context);
-        var second = sut.Deserialize(data, context);
+        string first = sut.Deserialize(data, context);
+        string second = sut.Deserialize(data, context);
 
         await Assert.That(first).IsEqualTo(longKey);
         // Oversized payloads are never observed or cached; plain decode each time.
@@ -297,11 +297,11 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task OversizedKeys_DoNotContributePromotionEvidence()
     {
-        var sut = CreateKeyCache();
-        var context = KeyContext();
-        var oversized = ToUtf8(new string('x', 129));
+        CachingStringDeserializer sut = CreateKeyCache();
+        SerializationContext context = KeyContext();
+        ReadOnlyMemory<byte> oversized = ToUtf8(new string('x', 129));
 
-        for (var i = 0; i < 20_000; i++)
+        for (int i = 0; i < 20_000; i++)
         {
             sut.Deserialize(oversized, context);
         }
@@ -312,10 +312,10 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task EmptyData_BypassesCache()
     {
-        var sut = CreateKeyCache();
-        var context = KeyContext();
+        CachingStringDeserializer sut = CreateKeyCache();
+        SerializationContext context = KeyContext();
 
-        var result = sut.Deserialize(ReadOnlyMemory<byte>.Empty, context);
+        string result = sut.Deserialize(ReadOnlyMemory<byte>.Empty, context);
 
         await Assert.That(result).IsEqualTo(string.Empty);
     }
@@ -323,26 +323,26 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task ObserveMode_AllocatesOnlyTheDecodedString()
     {
-        var sut = CreateKeyCache();
-        var context = KeyContext();
+        CachingStringDeserializer sut = CreateKeyCache();
+        SerializationContext context = KeyContext();
         // Distinct warmup and measurement key ranges: replaying the warmup keys would
         // be genuine reuse and could legitimately promote the cache mid-measurement.
-        var warmupKeys = CreateKeys("alloc-warm", 8_192);
-        var keys = CreateKeys("alloc", 8_192);
+        ReadOnlyMemory<byte>[] warmupKeys = CreateKeys("alloc-warm", 8_192);
+        ReadOnlyMemory<byte>[] keys = CreateKeys("alloc", 8_192);
 
         // Warm the code paths so JIT/tiering allocations do not pollute the measurement.
-        for (var i = 0; i < warmupKeys.Length; i++)
+        for (int i = 0; i < warmupKeys.Length; i++)
         {
             sut.Deserialize(warmupKeys[i], context);
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < keys.Length; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < keys.Length; i++)
         {
             sut.Deserialize(keys[i], context);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         // Each lookup allocates one short string (~40 B); sampling and the recent-hash
         // table must add nothing per lookup.
@@ -352,9 +352,9 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task ConcurrentAccess_ReturnsCorrectValues()
     {
-        var sut = CreateKeyCache();
-        var context = KeyContext();
-        var keys = Enumerable.Range(0, 100).Select(i => $"concurrent-key-{i}").ToArray();
+        CachingStringDeserializer sut = CreateKeyCache();
+        SerializationContext context = KeyContext();
+        string[] keys = Enumerable.Range(0, 100).Select(i => $"concurrent-key-{i}").ToArray();
 
         // Run concurrent deserialization from multiple threads.
         await Parallel.ForEachAsync(
@@ -362,9 +362,9 @@ public class CachingStringDeserializerTests
             new ParallelOptions { MaxDegreeOfParallelism = 8 },
             (i, _) =>
             {
-                var key = keys[i % keys.Length];
-                var data = ToUtf8(key);
-                var result = sut.Deserialize(data, context);
+                string key = keys[i % keys.Length];
+                ReadOnlyMemory<byte> data = ToUtf8(key);
+                string result = sut.Deserialize(data, context);
                 if (result != key)
                 {
                     throw new InvalidOperationException($"Expected '{key}' but got '{result}'");
@@ -374,9 +374,9 @@ public class CachingStringDeserializerTests
             });
 
         // Verify all keys still decode correctly after concurrent access.
-        foreach (var key in keys)
+        foreach (string key in keys)
         {
-            var result = sut.Deserialize(ToUtf8(key), context);
+            string result = sut.Deserialize(ToUtf8(key), context);
             await Assert.That(result).IsEqualTo(key);
         }
     }
@@ -384,15 +384,15 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task ValueCache_RepeatedPayload_CachesAfterPromotion()
     {
-        var sut = CreateValueCache();
-        var context = ValueContext();
-        var payload = new string('x', 1000);
-        var data = ToUtf8(payload);
+        CachingStringDeserializer sut = CreateValueCache();
+        SerializationContext context = ValueContext();
+        string payload = new string('x', 1000);
+        ReadOnlyMemory<byte> data = ToUtf8(payload);
 
         PromoteWithBoundedKeys(sut, context, [data]);
 
-        var first = sut.Deserialize(data, context);
-        var second = sut.Deserialize(data, context);
+        string first = sut.Deserialize(data, context);
+        string second = sut.Deserialize(data, context);
 
         await Assert.That(first).IsEqualTo(payload);
         await Assert.That(ReferenceEquals(first, second)).IsTrue();
@@ -401,13 +401,13 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task ValueLongerThan4096Bytes_BypassesCache()
     {
-        var sut = CreateValueCache();
-        var context = ValueContext();
-        var payload = new string('x', 4097);
-        var data = ToUtf8(payload);
+        CachingStringDeserializer sut = CreateValueCache();
+        SerializationContext context = ValueContext();
+        string payload = new string('x', 4097);
+        ReadOnlyMemory<byte> data = ToUtf8(payload);
 
-        var first = sut.Deserialize(data, context);
-        var second = sut.Deserialize(data, context);
+        string first = sut.Deserialize(data, context);
+        string second = sut.Deserialize(data, context);
 
         await Assert.That(first).IsEqualTo(payload);
         await Assert.That(ReferenceEquals(first, second)).IsFalse();
@@ -416,12 +416,12 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task ConsumerBuilder_DefaultStringKeyDeserializer_StartsInObserveMode()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("cache-test")
             .Build();
 
-        var deserializer = GetDeserializerField(consumer, "_keyDeserializer");
+        IDeserializer<string> deserializer = GetDeserializerField(consumer, "_keyDeserializer");
 
         var caching = deserializer as CachingStringDeserializer;
         await Assert.That(caching).IsNotNull();
@@ -431,18 +431,18 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task ConsumerBuilder_DefaultStringValueDeserializer_DoesNotCacheValues()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("cache-test")
             .Build();
 
-        var deserializer = GetDeserializerField(consumer, "_valueDeserializer");
-        var context = ValueContext();
-        var payload = new string('x', 1000);
-        var data = ToUtf8(payload);
+        IDeserializer<string> deserializer = GetDeserializerField(consumer, "_valueDeserializer");
+        SerializationContext context = ValueContext();
+        string payload = new string('x', 1000);
+        ReadOnlyMemory<byte> data = ToUtf8(payload);
 
-        var first = deserializer.Deserialize(data, context);
-        var second = deserializer.Deserialize(data, context);
+        string first = deserializer.Deserialize(data, context);
+        string second = deserializer.Deserialize(data, context);
 
         await Assert.That(first).IsEqualTo(payload);
         await Assert.That(ReferenceEquals(first, second)).IsFalse();
@@ -451,21 +451,21 @@ public class CachingStringDeserializerTests
     [Test]
     public async Task ConsumerBuilder_WithCachedStringValues_CachesAfterPromotion()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("cache-test")
             .WithCachedStringValues()
             .Build();
 
         var deserializer = (CachingStringDeserializer)GetDeserializerField(consumer, "_valueDeserializer");
-        var context = ValueContext();
-        var payload = new string('x', 1000);
-        var data = ToUtf8(payload);
+        SerializationContext context = ValueContext();
+        string payload = new string('x', 1000);
+        ReadOnlyMemory<byte> data = ToUtf8(payload);
 
         PromoteWithBoundedKeys(deserializer, context, [data]);
 
-        var first = deserializer.Deserialize(data, context);
-        var second = deserializer.Deserialize(data, context);
+        string first = deserializer.Deserialize(data, context);
+        string second = deserializer.Deserialize(data, context);
 
         await Assert.That(first).IsEqualTo(payload);
         await Assert.That(ReferenceEquals(first, second)).IsTrue();

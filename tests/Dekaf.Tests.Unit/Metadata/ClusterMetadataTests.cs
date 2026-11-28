@@ -62,9 +62,9 @@ public sealed class ClusterMetadataTests
     public async Task Update_SetsLastRefreshed()
     {
         var metadata = new ClusterMetadata();
-        var before = DateTimeOffset.UtcNow;
+        DateTimeOffset before = DateTimeOffset.UtcNow;
         metadata.Update(CreateMetadataResponse());
-        var after = DateTimeOffset.UtcNow;
+        DateTimeOffset after = DateTimeOffset.UtcNow;
 
         await Assert.That(metadata.LastRefreshed).IsGreaterThanOrEqualTo(before);
         await Assert.That(metadata.LastRefreshed).IsLessThanOrEqualTo(after);
@@ -80,7 +80,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var broker = metadata.GetBroker(1);
+        BrokerNode? broker = metadata.GetBroker(1);
 
         await Assert.That(broker).IsNotNull();
         await Assert.That(broker!.NodeId).IsEqualTo(1);
@@ -94,7 +94,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var broker = metadata.GetBroker(999);
+        BrokerNode? broker = metadata.GetBroker(999);
 
         await Assert.That(broker).IsNull();
     }
@@ -109,7 +109,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var brokers = metadata.GetBrokers();
+        IReadOnlyList<BrokerNode> brokers = metadata.GetBrokers();
 
         await Assert.That(brokers).Count().IsEqualTo(3);
     }
@@ -124,7 +124,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var topic = metadata.GetTopic("test-topic");
+        TopicInfo? topic = metadata.GetTopic("test-topic");
 
         await Assert.That(topic).IsNotNull();
         await Assert.That(topic!.Name).IsEqualTo("test-topic");
@@ -136,7 +136,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var topic = metadata.GetTopic("nonexistent");
+        TopicInfo? topic = metadata.GetTopic("nonexistent");
 
         await Assert.That(topic).IsNull();
     }
@@ -147,7 +147,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var topic = metadata.GetTopic("test-topic");
+        TopicInfo? topic = metadata.GetTopic("test-topic");
 
         await Assert.That(topic!.Partitions).Count().IsEqualTo(3);
         await Assert.That(topic.PartitionCount).IsEqualTo(3);
@@ -164,7 +164,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse(topicId: topicId));
 
-        var topic = metadata.GetTopic(topicId);
+        TopicInfo? topic = metadata.GetTopic(topicId);
 
         await Assert.That(topic).IsNotNull();
         await Assert.That(topic!.TopicId).IsEqualTo(topicId);
@@ -176,7 +176,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var topic = metadata.GetTopic(Guid.NewGuid());
+        TopicInfo? topic = metadata.GetTopic(Guid.NewGuid());
 
         await Assert.That(topic).IsNull();
     }
@@ -187,7 +187,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var topic = metadata.GetTopic(Guid.Empty);
+        TopicInfo? topic = metadata.GetTopic(Guid.Empty);
 
         await Assert.That(topic).IsNull();
     }
@@ -222,7 +222,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponseMultipleTopics());
 
-        var topics = metadata.GetTopics();
+        IReadOnlyList<TopicInfo> topics = metadata.GetTopics();
 
         await Assert.That(topics).Count().IsEqualTo(2);
     }
@@ -237,7 +237,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var leader = metadata.GetPartitionLeader("test-topic", 0);
+        BrokerNode? leader = metadata.GetPartitionLeader("test-topic", 0);
 
         await Assert.That(leader).IsNotNull();
         await Assert.That(leader!.NodeId).IsEqualTo(1);
@@ -249,7 +249,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var leader = metadata.GetPartitionLeader("nonexistent", 0);
+        BrokerNode? leader = metadata.GetPartitionLeader("nonexistent", 0);
 
         await Assert.That(leader).IsNull();
     }
@@ -260,7 +260,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var leader = metadata.GetPartitionLeader("test-topic", 999);
+        BrokerNode? leader = metadata.GetPartitionLeader("test-topic", 999);
 
         await Assert.That(leader).IsNull();
     }
@@ -295,7 +295,7 @@ public sealed class ClusterMetadataTests
         };
         metadata.Update(response);
 
-        var leader = metadata.GetPartitionLeader("test-topic", 0);
+        BrokerNode? leader = metadata.GetPartitionLeader("test-topic", 0);
 
         await Assert.That(leader).IsNull();
     }
@@ -306,15 +306,15 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var updated = metadata.TryUpdatePartitionLeader(
+        bool updated = metadata.TryUpdatePartitionLeader(
             "test-topic",
             partition: 0,
             leaderId: 4,
             leaderEpoch: 6,
             new BrokerNode { NodeId = 4, Host = "broker4", Port = 9094, Rack = "rack-b" });
 
-        var leader = metadata.GetPartitionLeader("test-topic", 0);
-        var partition = metadata.GetPartitionInfo("test-topic", 0);
+        BrokerNode? leader = metadata.GetPartitionLeader("test-topic", 0);
+        PartitionInfo? partition = metadata.GetPartitionInfo("test-topic", 0);
 
         await Assert.That(updated).IsTrue();
         await Assert.That(leader).IsNotNull();
@@ -331,15 +331,15 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var updated = metadata.TryUpdatePartitionLeader(
+        bool updated = metadata.TryUpdatePartitionLeader(
             "test-topic",
             partition: 0,
             leaderId: 2,
             leaderEpoch: 4,
             new BrokerNode { NodeId = 2, Host = "broker2", Port = 9092 });
 
-        var leader = metadata.GetPartitionLeader("test-topic", 0);
-        var partition = metadata.GetPartitionInfo("test-topic", 0);
+        BrokerNode? leader = metadata.GetPartitionLeader("test-topic", 0);
+        PartitionInfo? partition = metadata.GetPartitionInfo("test-topic", 0);
 
         await Assert.That(updated).IsFalse();
         await Assert.That(leader!.NodeId).IsEqualTo(1);
@@ -360,8 +360,8 @@ public sealed class ClusterMetadataTests
 
         metadata.Update(CreateMetadataResponse());
 
-        var leader = metadata.GetPartitionLeader("test-topic", 0);
-        var partition = metadata.GetPartitionInfo("test-topic", 0);
+        BrokerNode? leader = metadata.GetPartitionLeader("test-topic", 0);
+        PartitionInfo? partition = metadata.GetPartitionInfo("test-topic", 0);
 
         await Assert.That(leader).IsNotNull();
         await Assert.That(leader!.NodeId).IsEqualTo(4);
@@ -383,8 +383,8 @@ public sealed class ClusterMetadataTests
 
         metadata.Update(CreateMetadataResponse(partition0LeaderId: 1, partition0LeaderEpoch: -1));
 
-        var leader = metadata.GetPartitionLeader("test-topic", 0);
-        var partition = metadata.GetPartitionInfo("test-topic", 0);
+        BrokerNode? leader = metadata.GetPartitionLeader("test-topic", 0);
+        PartitionInfo? partition = metadata.GetPartitionInfo("test-topic", 0);
 
         await Assert.That(leader).IsNotNull();
         await Assert.That(leader!.NodeId).IsEqualTo(4);
@@ -397,7 +397,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateLargePartitionMetadataResponse(partitionCount: 1024));
 
-        var partition = metadata.GetPartitionInfo("large-topic", 1023);
+        PartitionInfo? partition = metadata.GetPartitionInfo("large-topic", 1023);
 
         await Assert.That(partition).IsNotNull();
         await Assert.That(partition!.PartitionIndex).IsEqualTo(1023);
@@ -410,7 +410,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateLargePartitionMetadataResponse(partitionCount: 1024));
 
-        var leader = metadata.GetPartitionLeader("large-topic", 1023);
+        BrokerNode? leader = metadata.GetPartitionLeader("large-topic", 1023);
 
         await Assert.That(leader).IsNotNull();
         await Assert.That(leader!.NodeId).IsEqualTo(2);
@@ -439,7 +439,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var partitions = metadata.GetPartitionsForBroker(1);
+        IReadOnlyList<TopicPartition> partitions = metadata.GetPartitionsForBroker(1);
 
         await Assert.That(partitions).Count().IsEqualTo(1);
         await Assert.That(partitions[0].Topic).IsEqualTo("test-topic");
@@ -452,7 +452,7 @@ public sealed class ClusterMetadataTests
         var metadata = new ClusterMetadata();
         metadata.Update(CreateMetadataResponse());
 
-        var partitions = metadata.GetPartitionsForBroker(999);
+        IReadOnlyList<TopicPartition> partitions = metadata.GetPartitionsForBroker(999);
 
         await Assert.That(partitions).Count().IsEqualTo(0);
     }
@@ -464,7 +464,7 @@ public sealed class ClusterMetadataTests
         metadata.Update(CreateMetadataResponseMultipleTopics());
 
         // Both topics have partition 0 led by broker 1
-        var partitions = metadata.GetPartitionsForBroker(1);
+        IReadOnlyList<TopicPartition> partitions = metadata.GetPartitionsForBroker(1);
 
         await Assert.That(partitions).Count().IsEqualTo(2);
     }
@@ -474,7 +474,7 @@ public sealed class ClusterMetadataTests
     {
         var metadata = new ClusterMetadata();
 
-        var partitions = metadata.GetPartitionsForBroker(1);
+        IReadOnlyList<TopicPartition> partitions = metadata.GetPartitionsForBroker(1);
 
         await Assert.That(partitions).Count().IsEqualTo(0);
     }
@@ -591,7 +591,7 @@ public sealed class ClusterMetadataTests
     public async Task GetAvailablePartitions_IgnoresOutOfRangePartitionIndex()
     {
         var metadata = new ClusterMetadata();
-        var partitions = CreateLeaderPartitions(1, 1);
+        PartitionMetadata[] partitions = CreateLeaderPartitions(1, 1);
         partitions[1] = new PartitionMetadata
         {
             ErrorCode = ErrorCode.None,
@@ -634,19 +634,19 @@ public sealed class ClusterMetadataTests
     {
         var metadata = new ClusterMetadata();
         metadata.Update(CreateLeaderResponse(1, -1));
-        var snapshot = metadata.CaptureSnapshot();
+        ClusterMetadataSnapshot snapshot = metadata.CaptureSnapshot();
 
         await Assert.That(snapshot.HasLeaderIndexCacheForTest).IsFalse();
 
-        var first = snapshot.GetLeaderIndex("leader-topic");
-        var second = snapshot.GetLeaderIndex("leader-topic");
+        TopicLeaderIndex? first = snapshot.GetLeaderIndex("leader-topic");
+        TopicLeaderIndex? second = snapshot.GetLeaderIndex("leader-topic");
 
         await Assert.That(snapshot.HasLeaderIndexCacheForTest).IsTrue();
         await Assert.That(first).IsNotNull();
         await Assert.That(second).IsSameReferenceAs(first);
         await Assert.That(first!.IsPartitionsByRackBuiltForTest).IsFalse();
 
-        var partitionsByRack = first.PartitionsByRack;
+        Dictionary<string, int[]> partitionsByRack = first.PartitionsByRack;
 
         await Assert.That(first.IsPartitionsByRackBuiltForTest).IsTrue();
         await Assert.That(first.PartitionsByRack).IsSameReferenceAs(partitionsByRack);
@@ -661,7 +661,7 @@ public sealed class ClusterMetadataTests
     private static PartitionMetadata[] CreateLeaderPartitions(params int[] leaderIds)
     {
         var partitions = new PartitionMetadata[leaderIds.Length];
-        for (var i = 0; i < leaderIds.Length; i++)
+        for (int i = 0; i < leaderIds.Length; i++)
         {
             partitions[i] = new PartitionMetadata
             {
@@ -771,7 +771,7 @@ public sealed class ClusterMetadataTests
 
         // Initial update with topic-a (3 partitions)
         metadata.Update(CreateMetadataResponse());
-        var topic = metadata.GetTopic("test-topic");
+        TopicInfo? topic = metadata.GetTopic("test-topic");
         await Assert.That(topic).IsNotNull();
         await Assert.That(topic!.PartitionCount).IsEqualTo(3);
 
@@ -842,7 +842,7 @@ public sealed class ClusterMetadataTests
 
         // Initial update: broker 1 leads test-topic partition 0
         metadata.Update(CreateMetadataResponse());
-        var partitions = metadata.GetPartitionsForBroker(1);
+        IReadOnlyList<TopicPartition> partitions = metadata.GetPartitionsForBroker(1);
         await Assert.That(partitions).Count().IsEqualTo(1); // test-topic p0
 
         // Merge in topic-new also led by broker 1
@@ -970,7 +970,7 @@ public sealed class ClusterMetadataTests
     private static MetadataResponse CreateLargePartitionMetadataResponse(int partitionCount)
     {
         var partitions = new List<PartitionMetadata>(partitionCount);
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             partitions.Add(new PartitionMetadata
             {

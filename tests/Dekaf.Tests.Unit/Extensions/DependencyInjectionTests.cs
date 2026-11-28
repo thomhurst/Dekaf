@@ -28,7 +28,7 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddProducer<string, string>(p => p.WithBootstrapServers("localhost:9092")));
 
         // Verify producer registration exists
-        var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, string>));
+        ServiceDescriptor? descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, string>));
         await Assert.That(descriptor).IsNotNull();
     }
 
@@ -37,7 +37,7 @@ public class DependencyInjectionTests
     {
         var services = new ServiceCollection();
 
-        var result = services.AddDekaf(_ =>
+        IServiceCollection result = services.AddDekaf(_ =>
         {
         });
 
@@ -67,7 +67,7 @@ public class DependencyInjectionTests
             builder.AddProducer<string, string>((serviceProvider, producer) =>
             {
                 producerProvider = serviceProvider;
-                var registration = serviceProvider.GetRequiredService<RegistrationSettings>();
+                RegistrationSettings registration = serviceProvider.GetRequiredService<RegistrationSettings>();
                 producer
                     .WithBootstrapServers(registration.BootstrapServers)
                     .WithClientId(registration.ProducerClientId);
@@ -76,7 +76,7 @@ public class DependencyInjectionTests
                 (serviceProvider, consumer) =>
                 {
                     consumerProvider = serviceProvider;
-                    var registration = serviceProvider.GetRequiredService<RegistrationSettings>();
+                    RegistrationSettings registration = serviceProvider.GetRequiredService<RegistrationSettings>();
                     consumer
                         .WithBootstrapServers(registration.BootstrapServers)
                         .WithGroupId(registration.ConsumerGroupId);
@@ -85,7 +85,7 @@ public class DependencyInjectionTests
             builder.AddAdminClient((serviceProvider, admin) =>
             {
                 adminProvider = serviceProvider;
-                var registration = serviceProvider.GetRequiredService<RegistrationSettings>();
+                RegistrationSettings registration = serviceProvider.GetRequiredService<RegistrationSettings>();
                 admin
                     .WithBootstrapServers(registration.BootstrapServers)
                     .WithClientId(registration.AdminClientId);
@@ -96,11 +96,11 @@ public class DependencyInjectionTests
         await Assert.That(consumerProvider).IsNull();
         await Assert.That(adminProvider).IsNull();
 
-        await using var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
-        var admin = provider.GetRequiredService<IAdminClient>();
-        var deadLetterOptions = provider.GetRequiredKeyedService<DeadLetterOptions>(
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        IAdminClient admin = provider.GetRequiredService<IAdminClient>();
+        DeadLetterOptions deadLetterOptions = provider.GetRequiredKeyedService<DeadLetterOptions>(
             typeof(IKafkaConsumer<string, string>));
 
         await Assert.That(producerProvider!.GetRequiredService<RegistrationSettings>())
@@ -131,23 +131,23 @@ public class DependencyInjectionTests
         {
             builder.AddProducer<string, string>("orders", (serviceProvider, producer) =>
             {
-                var registration = serviceProvider.GetRequiredService<RegistrationSettings>();
+                RegistrationSettings registration = serviceProvider.GetRequiredService<RegistrationSettings>();
                 producer
                     .WithBootstrapServers(registration.BootstrapServers)
                     .WithClientId(registration.ProducerClientId);
             });
             builder.AddConsumer<string, string>("orders", (serviceProvider, consumer) =>
             {
-                var registration = serviceProvider.GetRequiredService<RegistrationSettings>();
+                RegistrationSettings registration = serviceProvider.GetRequiredService<RegistrationSettings>();
                 consumer
                     .WithBootstrapServers(registration.BootstrapServers)
                     .WithGroupId(registration.ConsumerGroupId);
             });
         });
 
-        await using var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
-        var consumer = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders");
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders");
 
         await Assert.That(GetProducerOptions(producer).ClientId).IsEqualTo(settings.ProducerClientId);
         await Assert.That(GetConsumerOptions(consumer).GroupId).IsEqualTo(settings.ConsumerGroupId);
@@ -184,12 +184,12 @@ public class DependencyInjectionTests
                     serviceProvider.GetRequiredService<RegistrationSettings>().AdminClientId));
         });
 
-        await using var provider = services.BuildServiceProvider();
-        var producerOptions = GetProducerOptions(
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions producerOptions = GetProducerOptions(
             provider.GetRequiredService<IKafkaProducer<string, string>>());
-        var consumerOptions = GetConsumerOptions(
+        ConsumerOptions consumerOptions = GetConsumerOptions(
             provider.GetRequiredService<IKafkaConsumer<string, string>>());
-        var adminOptions = GetAdminOptions(provider.GetRequiredService<IAdminClient>());
+        AdminClientOptions adminOptions = GetAdminOptions(provider.GetRequiredService<IAdminClient>());
 
         await Assert.That(producerOptions.BootstrapServers[0]).IsEqualTo(settings.BootstrapServers);
         await Assert.That(producerOptions.ClientId).IsEqualTo(settings.ProducerClientId);
@@ -208,7 +208,7 @@ public class DependencyInjectionTests
             "configured-provider-producer",
             "configured-provider-consumer",
             "configured-provider-admin");
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:Producer:BootstrapServers"] = "producer:9092",
             ["Kafka:Consumer:BootstrapServers"] = "consumer:9092",
@@ -233,12 +233,12 @@ public class DependencyInjectionTests
                     serviceProvider.GetRequiredService<RegistrationSettings>().AdminClientId));
         });
 
-        await using var provider = services.BuildServiceProvider();
-        var producerOptions = GetProducerOptions(
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions producerOptions = GetProducerOptions(
             provider.GetRequiredService<IKafkaProducer<string, string>>());
-        var consumerOptions = GetConsumerOptions(
+        ConsumerOptions consumerOptions = GetConsumerOptions(
             provider.GetRequiredService<IKafkaConsumer<string, string>>());
-        var adminOptions = GetAdminOptions(provider.GetRequiredService<IAdminClient>());
+        AdminClientOptions adminOptions = GetAdminOptions(provider.GetRequiredService<IAdminClient>());
 
         await Assert.That(producerOptions.BootstrapServers[0]).IsEqualTo("producer:9092");
         await Assert.That(producerOptions.ClientId).IsEqualTo(settings.ProducerClientId);
@@ -252,32 +252,32 @@ public class DependencyInjectionTests
     public async Task ProviderConfiguredConsumer_StateIsIsolatedPerServiceProvider()
     {
         var services = new ServiceCollection();
-        var settingsSequence = 0;
+        int settingsSequence = 0;
         services.AddSingleton(_ =>
         {
-            var id = Interlocked.Increment(ref settingsSequence);
+            int id = Interlocked.Increment(ref settingsSequence);
             return new RegistrationSettings($"broker{id}:9092", $"producer-{id}", $"consumer-{id}", $"admin-{id}");
         });
 
         services.AddDekaf(builder => builder.AddConsumer<string, string>(
             (serviceProvider, consumer) =>
             {
-                var settings = serviceProvider.GetRequiredService<RegistrationSettings>();
+                RegistrationSettings settings = serviceProvider.GetRequiredService<RegistrationSettings>();
                 consumer
                     .WithBootstrapServers(settings.BootstrapServers)
                     .WithGroupId(settings.ConsumerGroupId);
             },
             deadLetterQueue => deadLetterQueue.WithTopicSuffix(".provider-dlq")));
 
-        await using var firstProvider = services.BuildServiceProvider();
-        await using var secondProvider = services.BuildServiceProvider();
+        await using ServiceProvider firstProvider = services.BuildServiceProvider();
+        await using ServiceProvider secondProvider = services.BuildServiceProvider();
 
         _ = firstProvider.GetRequiredService<IKafkaConsumer<string, string>>();
         _ = secondProvider.GetRequiredService<IKafkaConsumer<string, string>>();
 
-        var firstDeadLetterOptions = firstProvider.GetRequiredKeyedService<DeadLetterOptions>(
+        DeadLetterOptions firstDeadLetterOptions = firstProvider.GetRequiredKeyedService<DeadLetterOptions>(
             typeof(IKafkaConsumer<string, string>));
-        var secondDeadLetterOptions = secondProvider.GetRequiredKeyedService<DeadLetterOptions>(
+        DeadLetterOptions secondDeadLetterOptions = secondProvider.GetRequiredKeyedService<DeadLetterOptions>(
             typeof(IKafkaConsumer<string, string>));
 
         await Assert.That(firstDeadLetterOptions.BootstrapServers)
@@ -297,7 +297,7 @@ public class DependencyInjectionTests
             "provider-producer",
             "provider-consumer",
             "unused-admin");
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Producer:BootstrapServers"] = "configured-producer:9092",
             ["Consumer:BootstrapServers"] = "configured-consumer:9092",
@@ -333,14 +333,14 @@ public class DependencyInjectionTests
                     serviceProvider.GetRequiredService<RegistrationSettings>().ConsumerGroupId));
         });
 
-        await using var provider = services.BuildServiceProvider();
-        var typedProducer = GetProducerOptions(
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions typedProducer = GetProducerOptions(
             provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("typed"));
-        var typedConsumer = GetConsumerOptions(
+        ConsumerOptions typedConsumer = GetConsumerOptions(
             provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("typed"));
-        var configuredProducer = GetProducerOptions(
+        ProducerOptions configuredProducer = GetProducerOptions(
             provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("configured"));
-        var configuredConsumer = GetConsumerOptions(
+        ConsumerOptions configuredConsumer = GetConsumerOptions(
             provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("configured"));
 
         await Assert.That(typedProducer.BootstrapServers[0]).IsEqualTo("typed-producer:9092");
@@ -362,7 +362,7 @@ public class DependencyInjectionTests
             "provider-producer",
             "provider-consumer",
             "unused-admin");
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Producer:BootstrapServers"] = "confluent-producer:9092",
             ["Producer:ClientId"] = "initial-producer",
@@ -383,9 +383,9 @@ public class DependencyInjectionTests
                     serviceProvider.GetRequiredService<RegistrationSettings>().ConsumerGroupId));
         });
 
-        await using var provider = services.BuildServiceProvider();
-        var producer = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
-        var consumer = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions producer = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        ConsumerOptions consumer = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
 
         await Assert.That(producer.BootstrapServers[0]).IsEqualTo("confluent-producer:9092");
         await Assert.That(producer.ClientId).IsEqualTo(settings.ProducerClientId);
@@ -404,12 +404,12 @@ public class DependencyInjectionTests
             GroupId = "group"
         };
         var adminOptions = new AdminClientOptions { BootstrapServers = ["localhost:9092"] };
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["BootstrapServers"] = "localhost:9092",
             ["GroupId"] = "group"
         });
-        var confluentProducerConfiguration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot confluentProducerConfiguration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["BootstrapServers"] = "localhost:9092"
         });
@@ -454,7 +454,7 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddProducer<string, string>(p => p.WithBootstrapServers("localhost:9092")));
 
-        var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, string>));
+        ServiceDescriptor? descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, string>));
         await Assert.That(descriptor).IsNotNull();
         await Assert.That(descriptor!.Lifetime).IsEqualTo(ServiceLifetime.Singleton);
     }
@@ -472,8 +472,8 @@ public class DependencyInjectionTests
                 .WithValueSerializer(Dekaf.Serialization.Serializers.Int32));
         });
 
-        var stringDescriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, string>));
-        var intDescriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, int>));
+        ServiceDescriptor? stringDescriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, string>));
+        ServiceDescriptor? intDescriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, int>));
         await Assert.That(stringDescriptor).IsNotNull();
         await Assert.That(intDescriptor).IsNotNull();
     }
@@ -493,9 +493,9 @@ public class DependencyInjectionTests
                 .WithClientId("payments-producer"));
         });
 
-        var provider = services.BuildServiceProvider();
-        var orders = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
-        var payments = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("payments");
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> orders = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
+        IKafkaProducer<string, string> payments = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("payments");
 
         await Assert.That(orders).IsNotSameReferenceAs(payments);
         await Assert.That(GetProducerOptions(orders).ClientId).IsEqualTo("orders-producer");
@@ -518,9 +518,9 @@ public class DependencyInjectionTests
                 .WithClientId("orders-producer"));
         });
 
-        var provider = services.BuildServiceProvider();
-        var defaultProducer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var ordersProducer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> defaultProducer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> ordersProducer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
 
         await Assert.That(defaultProducer).IsNotSameReferenceAs(ordersProducer);
         await Assert.That(GetProducerOptions(defaultProducer).ClientId).IsEqualTo("default-producer");
@@ -531,7 +531,7 @@ public class DependencyInjectionTests
     public async Task AddProducer_WithServiceKeyAndConfigurationSection_BindsOptions()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:Producers:Orders:BootstrapServers"] = "broker1:9092",
             ["Kafka:Producers:Orders:ClientId"] = "orders-producer"
@@ -544,9 +544,9 @@ public class DependencyInjectionTests
                 configuration.GetSection("Kafka:Producers:Orders"));
         });
 
-        var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
-        var options = GetProducerOptions(producer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
+        ProducerOptions options = GetProducerOptions(producer);
 
         await Assert.That(options.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(options.ClientId).IsEqualTo("orders-producer");
@@ -556,7 +556,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_TranslatesProducerAndSecurityOptions()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Aspire:Confluent:Kafka:Producer:Config:BootstrapServers"] = "broker1:9092,broker2:9092",
             ["Aspire:Confluent:Kafka:Producer:Config:ClientId"] = "aspire-producer",
@@ -587,8 +587,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
             configuration.GetSection("Aspire:Confluent:Kafka:Producer:Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
 
         await Assert.That(options.BootstrapServers).IsEquivalentTo(["broker1:9092", "broker2:9092"]);
         await Assert.That(options.ClientId).IsEqualTo("aspire-producer");
@@ -618,7 +618,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_FluentConfigurationWins()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:ClientId"] = "json-client"
@@ -628,8 +628,8 @@ public class DependencyInjectionTests
             configuration.GetSection("Config"),
             producer => producer.WithClientId("fluent-client")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.ClientId).IsEqualTo("fluent-client");
     }
 
@@ -637,7 +637,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_KeyedRegistration_BindsOptions()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:ClientId"] = "keyed-client"
@@ -647,8 +647,8 @@ public class DependencyInjectionTests
             "orders",
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
         await Assert.That(GetProducerOptions(producer).ClientId).IsEqualTo("keyed-client");
     }
 
@@ -656,7 +656,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_UsesConfluentIdempotenceDefault()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:Acks"] = "None"
@@ -665,8 +665,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.EnableIdempotence).IsFalse();
     }
 
@@ -678,11 +678,11 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_UsesConfluentPartitionerDefault(bool keyed, bool providerAware)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092"
         });
-        var section = configuration.GetSection("Config");
+        IConfigurationSection section = configuration.GetSection("Config");
 
         services.AddDekaf(builder =>
         {
@@ -708,8 +708,8 @@ public class DependencyInjectionTests
             }
         });
 
-        await using var provider = services.BuildServiceProvider();
-        var producer = keyed
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = keyed
             ? provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders")
             : provider.GetRequiredService<IKafkaProducer<string, string>>();
         await Assert.That(GetProducerOptions(producer).Partitioner).IsEqualTo(PartitionerType.ConsistentRandom);
@@ -719,7 +719,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_FluentPartitionerOverridesConfluentDefault()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092"
         });
@@ -728,8 +728,8 @@ public class DependencyInjectionTests
             configuration.GetSection("Config"),
             producer => producer.WithPartitioner(PartitionerType.Default)));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.Partitioner).IsEqualTo(PartitionerType.Default);
     }
 
@@ -743,7 +743,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_TranslatesAcks(string configuredValue, Acks expected)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:Acks"] = configuredValue,
@@ -753,8 +753,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.Acks).IsEqualTo(expected);
     }
 
@@ -766,7 +766,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_InvalidNumericAcks_FailsFast(string configuredValue)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:Acks"] = configuredValue
@@ -782,7 +782,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_NumericAcksAllowsFluentOverride()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:Acks"] = "-1",
@@ -793,8 +793,8 @@ public class DependencyInjectionTests
             configuration.GetSection("Config"),
             (_, producer) => producer.WithAcks(Acks.Leader)));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.Acks).IsEqualTo(Acks.Leader);
     }
 
@@ -802,7 +802,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_TransactionalIdEnablesIdempotenceByDefault()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:TransactionalId"] = "transactional-producer"
@@ -811,8 +811,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.EnableIdempotence).IsTrue();
         await Assert.That(options.TransactionalId).IsEqualTo("transactional-producer");
     }
@@ -821,7 +821,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_DefaultCompressionLevelUsesCodecDefault()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:CompressionType"] = "Gzip",
@@ -831,8 +831,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.CompressionType).IsEqualTo(CompressionType.Gzip);
         await Assert.That(options.CompressionLevel).IsNull();
     }
@@ -846,7 +846,7 @@ public class DependencyInjectionTests
         PartitionerType expected)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:Partitioner"] = configuredValue
@@ -855,8 +855,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.Partitioner).IsEqualTo(expected);
     }
 
@@ -864,7 +864,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_UnsupportedProperty_FailsFast()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:EnableBackgroundPoll"] = "false"
@@ -886,7 +886,7 @@ public class DependencyInjectionTests
         string value)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             [$"Config:{property}"] = value
@@ -902,7 +902,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_ZeroConnectionIdle_DisablesReaping()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:ConnectionsMaxIdleMs"] = "0"
@@ -911,8 +911,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.ConnectionsMaxIdleMs).IsEqualTo(-1);
     }
 
@@ -920,7 +920,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_TranslatesOidcSecurity()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:SecurityProtocol"] = "SaslSsl",
@@ -936,8 +936,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.SaslMechanism).IsEqualTo(SaslMechanism.OAuthBearer);
         await Assert.That(options.OAuthBearerConfig!.TokenEndpointUrl)
             .IsEqualTo("https://identity.example/token");
@@ -962,7 +962,7 @@ public class DependencyInjectionTests
         SaslMechanism expected)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:SecurityProtocol"] = "SaslPlaintext",
@@ -977,8 +977,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.SaslMechanism).IsEqualTo(expected);
     }
 
@@ -990,7 +990,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_UnsupportedSaslMechanism_FailsFast(string configuredValue)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:SecurityProtocol"] = "SaslPlaintext",
@@ -1016,7 +1016,7 @@ public class DependencyInjectionTests
         bool expected)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:SecurityProtocol"] = "Ssl",
@@ -1026,8 +1026,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddProducerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions options = GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(options.TlsConfig!.ValidateServerCertificateHostName).IsEqualTo(expected);
     }
 
@@ -1039,7 +1039,7 @@ public class DependencyInjectionTests
         string configuredValue)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:SecurityProtocol"] = "Ssl",
@@ -1062,7 +1062,7 @@ public class DependencyInjectionTests
         string expectedMessage)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             [$"Config:{property}"] = value
@@ -1079,7 +1079,7 @@ public class DependencyInjectionTests
     public async Task AddProducerFromConfluentConfig_CertificateAndKeystore_FailsFast()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:SecurityProtocol"] = "Ssl",
@@ -1102,7 +1102,7 @@ public class DependencyInjectionTests
         string value)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:SecurityProtocol"] = "SaslPlaintext",
@@ -1145,9 +1145,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddProducer<string, string>(options, producer => producer.WithClientId("override-producer")));
 
-        var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var boundOptions = GetProducerOptions(producer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        ProducerOptions boundOptions = GetProducerOptions(producer);
 
         await Assert.That(boundOptions.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(boundOptions.ClientId).IsEqualTo("override-producer");
@@ -1179,9 +1179,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddProducer<string, string>(options));
 
-        var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var boundOptions = GetProducerOptions(producer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        ProducerOptions boundOptions = GetProducerOptions(producer);
 
         await Assert.That(boundOptions.ReconnectBackoffMs).IsEqualTo(125);
         await Assert.That(boundOptions.ReconnectBackoffMaxMs).IsEqualTo(125);
@@ -1209,11 +1209,11 @@ public class DependencyInjectionTests
             builder.AddAdminClient(adminOptions);
         });
 
-        var provider = services.BuildServiceProvider();
-        var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
-        var admin = provider.GetRequiredService<IAdminClient>();
-        var boundConsumerOptions = GetConsumerOptions(consumer);
-        var boundAdminOptions = GetAdminOptions(admin);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        IAdminClient admin = provider.GetRequiredService<IAdminClient>();
+        ConsumerOptions boundConsumerOptions = GetConsumerOptions(consumer);
+        AdminClientOptions boundAdminOptions = GetAdminOptions(admin);
 
         await Assert.That(boundConsumerOptions.ReconnectBackoffMs).IsEqualTo(145);
         await Assert.That(boundConsumerOptions.ReconnectBackoffMaxMs).IsEqualTo(145);
@@ -1245,7 +1245,7 @@ public class DependencyInjectionTests
             });
         });
 
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(GetProducerOptions(provider.GetRequiredService<IKafkaProducer<string, string>>())
             .BootstrapResolveTimeoutMs).IsEqualTo(11000);
@@ -1267,9 +1267,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddProducer<string, string>(options));
 
-        var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var boundOptions = GetProducerOptions(producer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        ProducerOptions boundOptions = GetProducerOptions(producer);
 
         await Assert.That(boundOptions.MaxInFlightRequestsPerConnection)
             .IsEqualTo(ProducerOptions.NonIdempotentDefaultMaxInFlightRequestsPerConnection);
@@ -1288,9 +1288,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddProducer<string, string>(options));
 
-        var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var boundOptions = GetProducerOptions(producer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        ProducerOptions boundOptions = GetProducerOptions(producer);
 
         await Assert.That(boundOptions.MaxInFlightRequestsPerConnection)
             .IsEqualTo(ProducerOptions.IdempotentMaxInFlightRequestsPerConnection);
@@ -1319,7 +1319,7 @@ public class DependencyInjectionTests
     public async Task AddConsumerFromConfluentConfig_TranslatesAspireConsumerAndSecurityOptions()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Aspire:Confluent:Kafka:Consumer:Config:BootstrapServers"] = "broker1:9092,broker2:9092",
             ["Aspire:Confluent:Kafka:Consumer:Config:ClientId"] = "aspire-consumer",
@@ -1352,8 +1352,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddConsumerFromConfluentConfig<string, string>(
             configuration.GetSection("Aspire:Confluent:Kafka:Consumer:Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ConsumerOptions options = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
 
         await Assert.That(options.BootstrapServers).IsEquivalentTo(["broker1:9092", "broker2:9092"]);
         await Assert.That(options.ClientId).IsEqualTo("aspire-consumer");
@@ -1387,7 +1387,7 @@ public class DependencyInjectionTests
     public async Task AddConsumerFromConfluentConfig_UsesConfluentConsumerDefaults()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:GroupId"] = "orders"
@@ -1396,8 +1396,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddConsumerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ConsumerOptions options = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
 
         await Assert.That(options.OffsetCommitMode).IsEqualTo(OffsetCommitMode.Auto);
         await Assert.That(options.EnableAutoOffsetStore).IsTrue();
@@ -1422,7 +1422,7 @@ public class DependencyInjectionTests
         AutoOffsetReset expected)
     {
         var services = new ServiceCollection();
-        var json = $$"""
+        string json = $$"""
             {
               "Config": {
                 "BootstrapServers": "broker1:9092",
@@ -1432,13 +1432,13 @@ public class DependencyInjectionTests
             }
             """;
         using var jsonStream = new MemoryStream(Encoding.UTF8.GetBytes(json));
-        var configuration = new ConfigurationBuilder().AddJsonStream(jsonStream).Build();
+        IConfigurationRoot configuration = new ConfigurationBuilder().AddJsonStream(jsonStream).Build();
 
         services.AddDekaf(builder => builder.AddConsumerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ConsumerOptions options = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
         await Assert.That(options.AutoOffsetReset).IsEqualTo(expected);
     }
 
@@ -1446,7 +1446,7 @@ public class DependencyInjectionTests
     public async Task AddConsumerFromConfluentConfig_KeyedRegistration_FluentConfigurationWins()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:GroupId"] = "json-group",
@@ -1459,9 +1459,9 @@ public class DependencyInjectionTests
             configuration.GetSection("Config"),
             consumer => consumer.WithClientId("fluent-client").WithAutoOffsetReset(AutoOffsetReset.Latest)));
 
-        await using var provider = services.BuildServiceProvider();
-        var consumer = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders");
-        var options = GetConsumerOptions(consumer);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders");
+        ConsumerOptions options = GetConsumerOptions(consumer);
 
         await Assert.That(options.GroupId).IsEqualTo("json-group");
         await Assert.That(options.ClientId).IsEqualTo("fluent-client");
@@ -1518,14 +1518,14 @@ public class DependencyInjectionTests
             }
             """;
         using var jsonStream = new MemoryStream(Encoding.UTF8.GetBytes(json));
-        var configuration = new ConfigurationBuilder()
+        IConfigurationRoot configuration = new ConfigurationBuilder()
             .AddJsonStream(jsonStream)
             .Build();
-        var ordersProducerConfiguration = new ConfigurationBuilder()
+        IConfigurationRoot ordersProducerConfiguration = new ConfigurationBuilder()
             .AddConfiguration(configuration.GetSection("Aspire:Confluent:Kafka:Producer:Config"))
             .AddConfiguration(configuration.GetSection("Aspire:Confluent:Kafka:Producer:orders:Config"))
             .Build();
-        var ordersConsumerConfiguration = new ConfigurationBuilder()
+        IConfigurationRoot ordersConsumerConfiguration = new ConfigurationBuilder()
             .AddConfiguration(configuration.GetSection("Aspire:Confluent:Kafka:Consumer:Config"))
             .AddConfiguration(configuration.GetSection("Aspire:Confluent:Kafka:Consumer:orders:Config"))
             .Build();
@@ -1549,14 +1549,14 @@ public class DependencyInjectionTests
                 consumer => consumer.WithBootstrapServers(configuration.GetConnectionString("orders")!));
         });
 
-        await using var provider = services.BuildServiceProvider();
-        var defaultProducer = GetProducerOptions(
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ProducerOptions defaultProducer = GetProducerOptions(
             provider.GetRequiredService<IKafkaProducer<string, string>>());
-        var defaultConsumer = GetConsumerOptions(
+        ConsumerOptions defaultConsumer = GetConsumerOptions(
             provider.GetRequiredService<IKafkaConsumer<string, string>>());
-        var ordersProducer = GetProducerOptions(
+        ProducerOptions ordersProducer = GetProducerOptions(
             provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders"));
-        var ordersConsumer = GetConsumerOptions(
+        ConsumerOptions ordersConsumer = GetConsumerOptions(
             provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders"));
 
         await Assert.That(defaultProducer.BootstrapServers).IsEquivalentTo(["aspire-default:9092"]);
@@ -1581,7 +1581,7 @@ public class DependencyInjectionTests
     public async Task AddConsumerFromConfluentConfig_ZeroAutoCommitInterval_DisablesAutoCommit()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             ["Config:AutoCommitIntervalMs"] = "0"
@@ -1590,8 +1590,8 @@ public class DependencyInjectionTests
         services.AddDekaf(builder => builder.AddConsumerFromConfluentConfig<string, string>(
             configuration.GetSection("Config")));
 
-        await using var provider = services.BuildServiceProvider();
-        var options = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        ConsumerOptions options = GetConsumerOptions(provider.GetRequiredService<IKafkaConsumer<string, string>>());
         await Assert.That(options.OffsetCommitMode).IsEqualTo(OffsetCommitMode.Manual);
     }
 
@@ -1601,7 +1601,7 @@ public class DependencyInjectionTests
     public async Task AddConsumer_WithConfigurationSection_NonPositiveAutoCommitInterval_Throws(string interval)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:Consumers:Orders:BootstrapServers:0"] = "broker1:9092",
             ["Kafka:Consumers:Orders:AutoCommitIntervalMs"] = interval
@@ -1611,7 +1611,7 @@ public class DependencyInjectionTests
         {
             services.AddDekaf(builder => builder.AddConsumer<string, string>(
                 configuration.GetSection("Kafka:Consumers:Orders")));
-            await using var provider = services.BuildServiceProvider();
+            await using ServiceProvider provider = services.BuildServiceProvider();
             provider.GetRequiredService<IKafkaConsumer<string, string>>();
         }).Throws<ArgumentOutOfRangeException>();
     }
@@ -1624,7 +1624,7 @@ public class DependencyInjectionTests
     public async Task AddConsumerFromConfluentConfig_UnsupportedProperty_FailsFast(string property)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             [$"Config:{property}"] = "500"
@@ -1646,7 +1646,7 @@ public class DependencyInjectionTests
         string value)
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Config:BootstrapServers"] = "broker1:9092",
             [$"Config:{property}"] = value
@@ -1670,7 +1670,7 @@ public class DependencyInjectionTests
                 .WithGroupId("test-group"));
         });
 
-        var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaConsumer<string, string>));
+        ServiceDescriptor? descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaConsumer<string, string>));
         await Assert.That(descriptor).IsNotNull();
         await Assert.That(descriptor!.Lifetime).IsEqualTo(ServiceLifetime.Singleton);
     }
@@ -1690,9 +1690,9 @@ public class DependencyInjectionTests
                 .WithGroupId("payments-group"));
         });
 
-        var provider = services.BuildServiceProvider();
-        var orders = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders");
-        var payments = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("payments");
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> orders = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders");
+        IKafkaConsumer<string, string> payments = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("payments");
 
         await Assert.That(orders).IsNotSameReferenceAs(payments);
         await Assert.That(GetConsumerOptions(orders).GroupId).IsEqualTo("orders-group");
@@ -1728,9 +1728,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddConsumer<string, string>(options, consumer => consumer.WithGroupId("override-group")));
 
-        var provider = services.BuildServiceProvider();
-        var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
-        var boundOptions = GetConsumerOptions(consumer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        ConsumerOptions boundOptions = GetConsumerOptions(consumer);
 
         await Assert.That(boundOptions.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(boundOptions.ClientId).IsEqualTo("typed-consumer");
@@ -1786,7 +1786,7 @@ public class DependencyInjectionTests
     public async Task AddConsumer_WithServiceKeyAndConfigurationSection_BindsOptions()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:Consumers:Orders:BootstrapServers"] = "broker1:9092",
             ["Kafka:Consumers:Orders:GroupId"] = "orders-group"
@@ -1799,9 +1799,9 @@ public class DependencyInjectionTests
                 configuration.GetSection("Kafka:Consumers:Orders"));
         });
 
-        var provider = services.BuildServiceProvider();
-        var consumer = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders");
-        var options = GetConsumerOptions(consumer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders");
+        ConsumerOptions options = GetConsumerOptions(consumer);
 
         await Assert.That(options.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(options.GroupId).IsEqualTo("orders-group");
@@ -1818,7 +1818,7 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddAdminClient(a => a.WithBootstrapServers("localhost:9092")));
 
-        var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IAdminClient));
+        ServiceDescriptor? descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IAdminClient));
         await Assert.That(descriptor).IsNotNull();
         await Assert.That(descriptor!.Lifetime).IsEqualTo(ServiceLifetime.Singleton);
     }
@@ -1847,9 +1847,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddAdminClient(options, admin => admin.WithClientId("override-admin")));
 
-        var provider = services.BuildServiceProvider();
-        var admin = provider.GetRequiredService<IAdminClient>();
-        var boundOptions = GetAdminOptions(admin);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IAdminClient admin = provider.GetRequiredService<IAdminClient>();
+        AdminClientOptions boundOptions = GetAdminOptions(admin);
 
         await Assert.That(boundOptions.BootstrapServers[0]).IsEqualTo("broker1:9092");
         await Assert.That(boundOptions.ClientId).IsEqualTo("override-admin");
@@ -1932,8 +1932,8 @@ public class DependencyInjectionTests
                     .WithMaxFailures(3));
         });
 
-        var serviceProvider = services.BuildServiceProvider();
-        var options = serviceProvider.GetRequiredKeyedService<DeadLetterOptions>(
+        ServiceProvider serviceProvider = services.BuildServiceProvider();
+        DeadLetterOptions options = serviceProvider.GetRequiredKeyedService<DeadLetterOptions>(
             typeof(IKafkaConsumer<string, string>));
 
         await Assert.That(options.TopicSuffix).IsEqualTo(".dead");
@@ -1960,8 +1960,8 @@ public class DependencyInjectionTests
                     .WithRetryTopics(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)));
         });
 
-        var serviceProvider = services.BuildServiceProvider();
-        var options = serviceProvider.GetRequiredKeyedService<DeadLetterOptions>(
+        ServiceProvider serviceProvider = services.BuildServiceProvider();
+        DeadLetterOptions options = serviceProvider.GetRequiredKeyedService<DeadLetterOptions>(
             typeof(IKafkaConsumer<string, string>));
 
         await Assert.That(options.RetryTopics).IsNotNull();
@@ -1979,7 +1979,7 @@ public class DependencyInjectionTests
     public async Task AddProducer_WithConfigurationSection_BindsConfiguredOptions()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:Producers:Orders:BootstrapServers"] = "broker1:9092, broker2:9092",
             ["Kafka:Producers:Orders:ClientId"] = "orders-producer",
@@ -2030,9 +2030,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka:Producers:Orders")));
 
-        var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var options = GetProducerOptions(producer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        ProducerOptions options = GetProducerOptions(producer);
 
         await Assert.That(options.BootstrapServers.Count).IsEqualTo(2);
         await Assert.That(options.BootstrapServers[0]).IsEqualTo("broker1:9092");
@@ -2089,7 +2089,7 @@ public class DependencyInjectionTests
     public async Task AddProducer_WithConfigurationAndOnlyReconnectBackoff_UsesFixedBackoff()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:BootstrapServers"] = "broker1:9092",
             ["Kafka:ReconnectBackoffMs"] = "135"
@@ -2097,9 +2097,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
 
-        var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var options = GetProducerOptions(producer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        ProducerOptions options = GetProducerOptions(producer);
 
         await Assert.That(options.ReconnectBackoffMs).IsEqualTo(135);
         await Assert.That(options.ReconnectBackoffMaxMs).IsEqualTo(135);
@@ -2109,13 +2109,13 @@ public class DependencyInjectionTests
     public async Task ConsumerAndAdminConfiguration_WithOnlyReconnectBackoff_UseFixedBackoff()
     {
         var services = new ServiceCollection();
-        var consumerConfiguration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot consumerConfiguration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:BootstrapServers"] = "broker1:9092",
             ["Kafka:GroupId"] = "group",
             ["Kafka:ReconnectBackoffMs"] = "165"
         });
-        var adminConfiguration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot adminConfiguration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:BootstrapServers"] = "broker1:9092",
             ["Kafka:ReconnectBackoffMs"] = "175"
@@ -2127,11 +2127,11 @@ public class DependencyInjectionTests
             builder.AddAdminClient(adminConfiguration.GetSection("Kafka"));
         });
 
-        var provider = services.BuildServiceProvider();
-        var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
-        var admin = provider.GetRequiredService<IAdminClient>();
-        var consumerOptions = GetConsumerOptions(consumer);
-        var adminOptions = GetAdminOptions(admin);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        IAdminClient admin = provider.GetRequiredService<IAdminClient>();
+        ConsumerOptions consumerOptions = GetConsumerOptions(consumer);
+        AdminClientOptions adminOptions = GetAdminOptions(admin);
 
         await Assert.That(consumerOptions.ReconnectBackoffMs).IsEqualTo(165);
         await Assert.That(consumerOptions.ReconnectBackoffMaxMs).IsEqualTo(165);
@@ -2143,7 +2143,7 @@ public class DependencyInjectionTests
     public async Task AddProducer_WithAwsMskIamConfig_InferSaslMechanism()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:BootstrapServers"] = "broker1:9098",
             ["Kafka:UseTls"] = "true",
@@ -2153,9 +2153,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
 
-        var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var options = GetProducerOptions(producer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        ProducerOptions options = GetProducerOptions(producer);
 
         await Assert.That(options.SaslMechanism).IsEqualTo(SaslMechanism.AwsMskIam);
         await Assert.That(options.AwsMskIamConfig).IsNotNull();
@@ -2167,7 +2167,7 @@ public class DependencyInjectionTests
     public async Task AddProducer_WithSaslScramTokenAuthAndNonScramMechanism_ThrowsInvalidOperationException()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:BootstrapServers"] = "broker1:9092",
             ["Kafka:SaslMechanism"] = "Plain",
@@ -2189,7 +2189,7 @@ public class DependencyInjectionTests
     public async Task AddProducer_WithConfigurationSection_FluentConfigurationOverridesBoundValues()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:BootstrapServers"] = "broker1:9092",
             ["Kafka:LingerMs"] = "50",
@@ -2205,9 +2205,9 @@ public class DependencyInjectionTests
                     .WithBatchSize(1024));
         });
 
-        var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var options = GetProducerOptions(producer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        ProducerOptions options = GetProducerOptions(producer);
 
         await Assert.That(options.LingerMs).IsEqualTo(2);
         await Assert.That(options.BatchSize).IsEqualTo(1024);
@@ -2218,7 +2218,7 @@ public class DependencyInjectionTests
     public async Task AddConsumer_WithConfigurationSection_BindsConfiguredOptions()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:Consumers:Orders:BootstrapServers:0"] = "broker1:9092",
             ["Kafka:Consumers:Orders:BootstrapServers:1"] = "broker2:9092",
@@ -2281,10 +2281,10 @@ public class DependencyInjectionTests
                 configureDeadLetterQueue: dlq => dlq.WithTopicSuffix(".dead"));
         });
 
-        var provider = services.BuildServiceProvider();
-        var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
-        var options = GetConsumerOptions(consumer);
-        var deadLetterOptions = provider.GetRequiredKeyedService<DeadLetterOptions>(
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        ConsumerOptions options = GetConsumerOptions(consumer);
+        DeadLetterOptions deadLetterOptions = provider.GetRequiredKeyedService<DeadLetterOptions>(
             typeof(IKafkaConsumer<string, string>));
 
         await Assert.That(options.BootstrapServers.Count).IsEqualTo(2);
@@ -2350,7 +2350,7 @@ public class DependencyInjectionTests
     public async Task AddConsumer_WithByDurationAutoOffsetReset_BindsIsoDuration()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:Consumers:Orders:BootstrapServers:0"] = "broker1:9092",
             ["Kafka:Consumers:Orders:AutoOffsetReset"] = "by_duration:PT24H"
@@ -2358,9 +2358,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddConsumer<string, string>(configuration.GetSection("Kafka:Consumers:Orders")));
 
-        var provider = services.BuildServiceProvider();
-        var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
-        var options = GetConsumerOptions(consumer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        ConsumerOptions options = GetConsumerOptions(consumer);
 
         await Assert.That(options.AutoOffsetReset).IsEqualTo(AutoOffsetReset.ByDuration);
         await Assert.That(options.AutoOffsetResetDuration).IsEqualTo(TimeSpan.FromHours(24));
@@ -2370,7 +2370,7 @@ public class DependencyInjectionTests
     public async Task AddConsumer_WithByDurationAutoOffsetReset_BindsSplitDuration()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:Consumers:Orders:BootstrapServers:0"] = "broker1:9092",
             ["Kafka:Consumers:Orders:AutoOffsetReset"] = "ByDuration",
@@ -2379,9 +2379,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddConsumer<string, string>(configuration.GetSection("Kafka:Consumers:Orders")));
 
-        var provider = services.BuildServiceProvider();
-        var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
-        var options = GetConsumerOptions(consumer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        ConsumerOptions options = GetConsumerOptions(consumer);
 
         await Assert.That(options.AutoOffsetReset).IsEqualTo(AutoOffsetReset.ByDuration);
         await Assert.That(options.AutoOffsetResetDuration).IsEqualTo(TimeSpan.FromHours(24));
@@ -2391,7 +2391,7 @@ public class DependencyInjectionTests
     public async Task AddConsumer_WithNewPartitionByDurationReset_BindsIndependentPolicy()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:Consumers:Orders:BootstrapServers:0"] = "broker1:9092",
             ["Kafka:Consumers:Orders:GroupId"] = "orders-group",
@@ -2401,9 +2401,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddConsumer<string, string>(configuration.GetSection("Kafka:Consumers:Orders")));
 
-        var provider = services.BuildServiceProvider();
-        var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
-        var options = GetConsumerOptions(consumer);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        ConsumerOptions options = GetConsumerOptions(consumer);
 
         await Assert.That(options.AutoOffsetReset).IsEqualTo(AutoOffsetReset.Latest);
         await Assert.That(options.AutoOffsetResetNewPartitions).IsEqualTo(AutoOffsetReset.ByDuration);
@@ -2414,7 +2414,7 @@ public class DependencyInjectionTests
     public async Task AddConsumer_WithByDurationAutoOffsetResetWithoutDuration_ThrowsInvalidOperationException()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:Consumers:Orders:BootstrapServers:0"] = "broker1:9092",
             ["Kafka:Consumers:Orders:AutoOffsetReset"] = "ByDuration"
@@ -2433,7 +2433,7 @@ public class DependencyInjectionTests
     public async Task AddAdminClient_WithConfigurationSection_BindsConfiguredOptions()
     {
         var services = new ServiceCollection();
-        var configuration = BuildConfiguration(new Dictionary<string, string?>
+        IConfigurationRoot configuration = BuildConfiguration(new Dictionary<string, string?>
         {
             ["Kafka:Admin:BootstrapServers"] = "broker1:9092",
             ["Kafka:Admin:ClientId"] = "admin-client",
@@ -2457,9 +2457,9 @@ public class DependencyInjectionTests
 
         services.AddDekaf(builder => builder.AddAdminClient(configuration.GetSection("Kafka:Admin")));
 
-        var provider = services.BuildServiceProvider();
-        var admin = provider.GetRequiredService<IAdminClient>();
-        var options = GetAdminOptions(admin);
+        ServiceProvider provider = services.BuildServiceProvider();
+        IAdminClient admin = provider.GetRequiredService<IAdminClient>();
+        AdminClientOptions options = GetAdminOptions(admin);
 
         await Assert.That(options.BootstrapServers.Count).IsEqualTo(1);
         await Assert.That(options.BootstrapServers[0]).IsEqualTo("broker1:9092");
@@ -2490,7 +2490,7 @@ public class DependencyInjectionTests
     public async Task AdminClientServiceBuilder_WithBootstrapServers_ReturnsSelf()
     {
         var builder = new AdminClientServiceBuilder();
-        var result = builder.WithBootstrapServers("localhost:9092");
+        AdminClientServiceBuilder result = builder.WithBootstrapServers("localhost:9092");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
@@ -2498,7 +2498,7 @@ public class DependencyInjectionTests
     public async Task AdminClientServiceBuilder_WithClientId_ReturnsSelf()
     {
         var builder = new AdminClientServiceBuilder();
-        var result = builder.WithClientId("admin");
+        AdminClientServiceBuilder result = builder.WithClientId("admin");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
@@ -2506,7 +2506,7 @@ public class DependencyInjectionTests
     public async Task AdminClientServiceBuilder_UseTls_ReturnsSelf()
     {
         var builder = new AdminClientServiceBuilder();
-        var result = builder.UseTls();
+        AdminClientServiceBuilder result = builder.UseTls();
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
@@ -2573,9 +2573,9 @@ public class DependencyInjectionTests
                 .WithGroupId("orders"));
         });
 
-        var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
-        var consumer = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders");
+        ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("orders");
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders");
         var initializables = provider.GetServices<IInitializableKafkaClient>().ToList();
 
         await Assert.That(initializables.Count).IsEqualTo(2);
@@ -2743,7 +2743,7 @@ public class DependencyInjectionTests
             });
         });
 
-        var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, string>));
+        ServiceDescriptor? descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, string>));
         await Assert.That(descriptor).IsNotNull();
     }
 
@@ -2763,7 +2763,7 @@ public class DependencyInjectionTests
             });
         });
 
-        var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaConsumer<string, string>));
+        ServiceDescriptor? descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaConsumer<string, string>));
         await Assert.That(descriptor).IsNotNull();
     }
 
@@ -2778,21 +2778,21 @@ public class DependencyInjectionTests
 
     private static ProducerOptions GetProducerOptions<TKey, TValue>(IKafkaProducer<TKey, TValue> producer)
     {
-        var field = producer.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+        System.Reflection.FieldInfo field = producer.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?? throw new InvalidOperationException("Could not find _options field");
         return (ProducerOptions)field.GetValue(producer)!;
     }
 
     private static ConsumerOptions GetConsumerOptions<TKey, TValue>(IKafkaConsumer<TKey, TValue> consumer)
     {
-        var field = consumer.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+        System.Reflection.FieldInfo field = consumer.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?? throw new InvalidOperationException("Could not find _options field");
         return (ConsumerOptions)field.GetValue(consumer)!;
     }
 
     private static AdminClientOptions GetAdminOptions(IAdminClient admin)
     {
-        var field = admin.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+        System.Reflection.FieldInfo field = admin.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?? throw new InvalidOperationException("Could not find _options field");
         return (AdminClientOptions)field.GetValue(admin)!;
     }

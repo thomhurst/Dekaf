@@ -36,9 +36,9 @@ public sealed class SchemaRegistryGuidTests
               }
             }
             """)));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var schema = await client.GetSchemaByGuidAsync(
+        Schema schema = await client.GetSchemaByGuidAsync(
             "{01234567-89ab-cdef-0123-456789abcdef}",
             "serialized/view");
 
@@ -60,14 +60,14 @@ public sealed class SchemaRegistryGuidTests
         using var handler = new RecordingHandler(static (_, _) => Task.FromResult(JsonResponse(
             HttpStatusCode.OK,
             """{ "schema": "{}", "schemaType": "JSON" }""")));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var first = await client.GetSchemaByGuidAsync(FirstGuid.ToString("B"), "serialized");
-        var second = await client.GetSchemaByGuidAsync(FirstGuid.ToString("D").ToUpperInvariant(), "serialized");
+        Schema first = await client.GetSchemaByGuidAsync(FirstGuid.ToString("B"), "serialized");
+        Schema second = await client.GetSchemaByGuidAsync(FirstGuid.ToString("D").ToUpperInvariant(), "serialized");
 
         await Assert.That(second).IsSameReferenceAs(first);
         await Assert.That(handler.Requests).Count().IsEqualTo(1);
-        await Assert.That(client.TryGetCachedSchema(FirstGuid, "serialized", out var cached)).IsTrue();
+        await Assert.That(client.TryGetCachedSchema(FirstGuid, "serialized", out Schema cached)).IsTrue();
         await Assert.That(cached).IsSameReferenceAs(first);
     }
 
@@ -77,10 +77,10 @@ public sealed class SchemaRegistryGuidTests
         using var handler = new RecordingHandler(static (_, _) => Task.FromResult(JsonResponse(
             HttpStatusCode.OK,
             """{ "schema": "{}", "schemaType": "JSON" }""")));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var first = await client.GetSchemaByGuidAsync(FirstGuid.ToString());
-        var second = await client.GetSchemaByGuidAsync(FirstGuid.ToString(), string.Empty);
+        Schema first = await client.GetSchemaByGuidAsync(FirstGuid.ToString());
+        Schema second = await client.GetSchemaByGuidAsync(FirstGuid.ToString(), string.Empty);
 
         await Assert.That(second).IsSameReferenceAs(first);
         await Assert.That(handler.Requests).Count().IsEqualTo(1);
@@ -95,16 +95,16 @@ public sealed class SchemaRegistryGuidTests
             request.RequestUri!.Query.Contains("serialized", StringComparison.Ordinal)
                 ? """{ "schema": "serialized" }"""
                 : """{ "schema": "default" }""")));
-        using var client = CreateClient(handler, maxCachedSchemas: 8);
+        using SchemaRegistryClient client = CreateClient(handler, maxCachedSchemas: 8);
         var idSchema = new Schema { SchemaString = "integer-id" };
         client.CacheSchema(1, subject: null, idSchema);
 
-        var defaultSchema = await client.GetSchemaByGuidAsync(FirstGuid.ToString());
-        var serializedSchema = await client.GetSchemaByGuidAsync(FirstGuid.ToString(), "serialized");
+        Schema defaultSchema = await client.GetSchemaByGuidAsync(FirstGuid.ToString());
+        Schema serializedSchema = await client.GetSchemaByGuidAsync(FirstGuid.ToString(), "serialized");
 
         await Assert.That(defaultSchema.SchemaString).IsEqualTo("default");
         await Assert.That(serializedSchema.SchemaString).IsEqualTo("serialized");
-        await Assert.That(client.TryGetCachedSchema(1, out var cachedById)).IsTrue();
+        await Assert.That(client.TryGetCachedSchema(1, out Schema cachedById)).IsTrue();
         await Assert.That(cachedById).IsSameReferenceAs(idSchema);
         await Assert.That(handler.Requests).Count().IsEqualTo(2);
     }
@@ -117,12 +117,12 @@ public sealed class SchemaRegistryGuidTests
             request.RequestUri!.Query.Contains("serialized", StringComparison.Ordinal)
                 ? """{ "schema": "serialized" }"""
                 : """{ "schema": "default" }""")));
-        using var client = CreateClient(handler, maxCachedSchemas: 8);
+        using SchemaRegistryClient client = CreateClient(handler, maxCachedSchemas: 8);
 
-        var defaultSchema = await client.GetSchemaAsync(42, "orders-value");
-        var serializedSchema = await client.GetSchemaAsync(42, "orders-value", "serialized");
-        var cachedDefault = await client.GetSchemaAsync(42, "orders-value");
-        var cachedSerialized = await client.GetSchemaAsync(42, "orders-value", "serialized");
+        Schema defaultSchema = await client.GetSchemaAsync(42, "orders-value");
+        Schema serializedSchema = await client.GetSchemaAsync(42, "orders-value", "serialized");
+        Schema cachedDefault = await client.GetSchemaAsync(42, "orders-value");
+        Schema cachedSerialized = await client.GetSchemaAsync(42, "orders-value", "serialized");
 
         await Assert.That(defaultSchema.SchemaString).IsEqualTo("default");
         await Assert.That(serializedSchema.SchemaString).IsEqualTo("serialized");
@@ -148,9 +148,9 @@ public sealed class SchemaRegistryGuidTests
               "schema": "serialized"
             }
             """)));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var schema = await client.GetSchemaBySubjectAsync(
+        RegisteredSchema schema = await client.GetSchemaBySubjectAsync(
             "common-value",
             "1",
             ignoreDeletedSchemas: true,
@@ -178,15 +178,15 @@ public sealed class SchemaRegistryGuidTests
                   }
                   """
                 : """{ "schema": "canonical" }""")));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var formatted = await client.GetSchemaBySubjectAsync(
+        RegisteredSchema formatted = await client.GetSchemaBySubjectAsync(
             "common-value",
             "1",
             ignoreDeletedSchemas: true,
             format: "serialized");
-        var canonicalById = await client.GetSchemaAsync(7);
-        var canonicalByGuid = await client.GetSchemaByGuidAsync(FirstGuid.ToString("D"));
+        Schema canonicalById = await client.GetSchemaAsync(7);
+        Schema canonicalByGuid = await client.GetSchemaByGuidAsync(FirstGuid.ToString("D"));
 
         await Assert.That(formatted.Schema.SchemaString).IsEqualTo("serialized");
         await Assert.That(canonicalById.SchemaString).IsEqualTo("canonical");
@@ -207,49 +207,49 @@ public sealed class SchemaRegistryGuidTests
               "schemaType": "JSON"
             }
             """)));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var registered = await client.GetSchemaBySubjectAsync("orders-value", "3");
+        RegisteredSchema registered = await client.GetSchemaBySubjectAsync("orders-value", "3");
 
         await Assert.That(registered.Guid).IsEqualTo(FirstGuid.ToString("D"));
-        await Assert.That(client.TryGetCachedSchema(FirstGuid, format: null, out var cached)).IsTrue();
+        await Assert.That(client.TryGetCachedSchema(FirstGuid, format: null, out Schema cached)).IsTrue();
         await Assert.That(cached).IsSameReferenceAs(registered.Schema);
     }
 
     [Test]
     public async Task GetOrRegisterSchemaAsync_RegistrationFallbackSeedsGuidCache()
     {
-        var requestCount = 0;
+        int requestCount = 0;
         using var handler = new RecordingHandler((_, _) => Task.FromResult(
             Interlocked.Increment(ref requestCount) == 1
                 ? JsonResponse(HttpStatusCode.NotFound, """{ "error_code": 40403, "message": "not found" }""")
                 : JsonResponse(HttpStatusCode.OK, $$"""{ "id": 42, "guid": "{{FirstGuid:D}}" }""")));
-        using var client = CreateClient(handler);
-        var schema = NewSchema("registered");
+        using SchemaRegistryClient client = CreateClient(handler);
+        Schema schema = NewSchema("registered");
 
-        var id = await client.GetOrRegisterSchemaAsync("orders-value", schema);
+        int id = await client.GetOrRegisterSchemaAsync("orders-value", schema);
 
         await Assert.That(id).IsEqualTo(42);
         await Assert.That(handler.Requests).Count().IsEqualTo(2);
-        await Assert.That(client.TryGetCachedSchema(FirstGuid, format: null, out var cached)).IsTrue();
+        await Assert.That(client.TryGetCachedSchema(FirstGuid, format: null, out Schema cached)).IsTrue();
         await Assert.That(cached).IsSameReferenceAs(schema);
     }
 
     [Test]
     public async Task RegisterSchemaAsync_NormalizedSchemaDoesNotSeedGuidAliasFromRequest()
     {
-        var requestCount = 0;
+        int requestCount = 0;
         using var handler = new RecordingHandler((_, _) => Task.FromResult(
             Interlocked.Increment(ref requestCount) == 1
                 ? JsonResponse(HttpStatusCode.OK, $$"""{ "id": 42, "guid": "{{FirstGuid:D}}" }""")
                 : JsonResponse(HttpStatusCode.OK, """{ "schema": "normalized", "schemaType": "JSON" }""")));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
         _ = await client.RegisterSchemaAsync(
             "orders-value",
             NewSchema("unnormalized"),
             normalize: true);
-        var resolved = await client.GetSchemaByGuidAsync(FirstGuid.ToString("D"));
+        Schema resolved = await client.GetSchemaByGuidAsync(FirstGuid.ToString("D"));
 
         await Assert.That(handler.Requests).Count().IsEqualTo(2);
         await Assert.That(resolved.SchemaString).IsEqualTo("normalized");
@@ -261,30 +261,30 @@ public sealed class SchemaRegistryGuidTests
         using var handler = new RecordingHandler(static (_, _) => Task.FromResult(JsonResponse(
             HttpStatusCode.OK,
             $$"""{ "id": 42, "guid": "{{FirstGuid:D}}" }""")));
-        using var client = CreateClient(handler, maxCachedSchemas: 1);
-        var schema = NewSchema("registered");
+        using SchemaRegistryClient client = CreateClient(handler, maxCachedSchemas: 1);
+        Schema schema = NewSchema("registered");
 
-        var first = await client.RegisterSchemaAsync("orders-value", schema);
-        var second = await client.RegisterSchemaAsync("orders-value", schema);
+        int first = await client.RegisterSchemaAsync("orders-value", schema);
+        int second = await client.RegisterSchemaAsync("orders-value", schema);
 
         await Assert.That(first).IsEqualTo(42);
         await Assert.That(second).IsEqualTo(42);
         await Assert.That(handler.Requests).Count().IsEqualTo(1);
-        await Assert.That(client.TryGetCachedSchema(FirstGuid, null, out var cached)).IsTrue();
+        await Assert.That(client.TryGetCachedSchema(FirstGuid, null, out Schema cached)).IsTrue();
         await Assert.That(cached).IsSameReferenceAs(schema);
     }
 
     [Test]
     public async Task GuidCache_NormalizesEmptyFormatAtDirectEntryPoints()
     {
-        using var client = CreateClient(new RecordingHandler());
-        var schema = NewSchema("default-format");
+        using SchemaRegistryClient client = CreateClient(new RecordingHandler());
+        Schema schema = NewSchema("default-format");
 
         client.CacheGuidSchema(FirstGuid, string.Empty, schema);
 
-        await Assert.That(client.TryGetCachedSchema(FirstGuid, format: null, out var defaultCached)).IsTrue();
+        await Assert.That(client.TryGetCachedSchema(FirstGuid, format: null, out Schema defaultCached)).IsTrue();
         await Assert.That(defaultCached).IsSameReferenceAs(schema);
-        await Assert.That(client.TryGetCachedSchema(FirstGuid, string.Empty, out var emptyCached)).IsTrue();
+        await Assert.That(client.TryGetCachedSchema(FirstGuid, string.Empty, out Schema emptyCached)).IsTrue();
         await Assert.That(emptyCached).IsSameReferenceAs(schema);
         await Assert.That(client.CachedSchemaByGuidCount).IsEqualTo(1);
     }
@@ -292,7 +292,7 @@ public sealed class SchemaRegistryGuidTests
     [Test]
     public async Task GuidCache_EvictionSharesGlobalSchemaBudget()
     {
-        using var client = CreateClient(new RecordingHandler(), maxCachedSchemas: 2);
+        using SchemaRegistryClient client = CreateClient(new RecordingHandler(), maxCachedSchemas: 2);
         client.CacheSchema(1, "subject-1", NewSchema("id-1"));
         client.CacheSchema(2, "subject-2", NewSchema("id-2"));
         client.CacheGuidSchema(Guid.Parse("00000000-0000-0000-0000-000000000001"), null, NewSchema("guid-1"));
@@ -308,7 +308,7 @@ public sealed class SchemaRegistryGuidTests
     [Test]
     public async Task GuidCache_MaxCachedSchemasZeroDisablesCaching()
     {
-        using var client = CreateClient(new RecordingHandler(), maxCachedSchemas: 0);
+        using SchemaRegistryClient client = CreateClient(new RecordingHandler(), maxCachedSchemas: 0);
 
         client.CacheGuidSchema(FirstGuid, null, NewSchema("not-cached"));
 
@@ -320,20 +320,20 @@ public sealed class SchemaRegistryGuidTests
     public async Task GuidCache_ConcurrentWritesRemainBoundedAndCoherent()
     {
         const int capacity = 32;
-        using var client = CreateClient(new RecordingHandler(), capacity);
+        using SchemaRegistryClient client = CreateClient(new RecordingHandler(), capacity);
 
         Parallel.For(0, 4_096, index =>
         {
-            var guid = GuidFromInt(index);
+            Guid guid = GuidFromInt(index);
             client.CacheGuidSchema(guid, null, NewSchema(guid.ToString()));
         });
 
         await Assert.That(client.CachedSchemaByGuidCount).IsLessThanOrEqualTo(capacity);
-        var mismatches = 0;
-        for (var index = 0; index < 4_096; index++)
+        int mismatches = 0;
+        for (int index = 0; index < 4_096; index++)
         {
-            var guid = GuidFromInt(index);
-            if (client.TryGetCachedSchema(guid, null, out var schema))
+            Guid guid = GuidFromInt(index);
+            if (client.TryGetCachedSchema(guid, null, out Schema schema))
             {
                 mismatches += Guid.Parse(schema.SchemaString) == guid ? 0 : 1;
             }
@@ -348,9 +348,9 @@ public sealed class SchemaRegistryGuidTests
         using var handler = new RecordingHandler(static (_, _) => Task.FromResult(JsonResponse(
             HttpStatusCode.NotFound,
             """{ "error_code": 40403, "message": "Schema not found" }""")));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
             client.GetSchemaByGuidAsync(FirstGuid.ToString()));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(40403);
@@ -367,10 +367,10 @@ public sealed class SchemaRegistryGuidTests
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             throw new InvalidOperationException("Unreachable");
         });
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
         using var cancellation = new CancellationTokenSource();
 
-        var operation = client.GetSchemaByGuidAsync(FirstGuid.ToString(), cancellationToken: cancellation.Token);
+        Task<Schema> operation = client.GetSchemaByGuidAsync(FirstGuid.ToString(), cancellationToken: cancellation.Token);
         await entered.Task;
         cancellation.Cancel();
 
@@ -381,7 +381,7 @@ public sealed class SchemaRegistryGuidTests
     public async Task GetSchemaByGuidAsync_RejectsInvalidGuidBeforeRequest()
     {
         using var handler = new RecordingHandler();
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
         _ = await Assert.ThrowsAsync<ArgumentException>(() => client.GetSchemaByGuidAsync("not-a-guid"));
 
@@ -402,9 +402,9 @@ public sealed class SchemaRegistryGuidTests
               "schema": "{}"
             }
             """)));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
             client.GetSchemaBySubjectAsync("orders-value"));
 
         await Assert.That(exception!.Message).Contains("invalid schema GUID");
@@ -416,9 +416,9 @@ public sealed class SchemaRegistryGuidTests
         using var handler = new RecordingHandler(static (_, _) => Task.FromResult(JsonResponse(
             HttpStatusCode.OK,
             """{ "id": 42, "guid": "not-a-guid" }""")));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
             client.RegisterSchemaAsync("orders-value", NewSchema("{}")));
 
         await Assert.That(exception!.Message).Contains("invalid schema GUID");
@@ -438,9 +438,9 @@ public sealed class SchemaRegistryGuidTests
               "schema": "{}"
             }
             """)));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
             client.LookupSchemaAsync("orders-value", NewSchema("{}")));
 
         await Assert.That(exception!.Message).Contains("invalid schema GUID");
@@ -460,9 +460,9 @@ public sealed class SchemaRegistryGuidTests
               "schema": "{}"
             }
             """)));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(() =>
             client.GetOrRegisterSchemaAsync("orders-value", NewSchema("{}")));
 
         await Assert.That(exception!.Message).Contains("invalid schema GUID");

@@ -69,7 +69,7 @@ public class ConsumerCloseTests
 
         // If we got here without exceptions, the test passed
         // Verify consumer state reflects closed status
-        var subscription = consumer.Subscription;
+        IReadOnlySet<string> subscription = consumer.Subscription;
         await Assert.That(subscription.Count).IsEqualTo(0);
     }
 
@@ -102,7 +102,7 @@ public class ConsumerCloseTests
         }
 
         // Either graceful completion or caught cancellation is valid
-        var subscription = consumer.Subscription;
+        IReadOnlySet<string> subscription = consumer.Subscription;
         await Assert.That(subscription.Count).IsEqualTo(0);
     }
 
@@ -127,7 +127,7 @@ public class ConsumerCloseTests
         await consumer.CloseAsync();
 
         // If we got here without exceptions, the test passed
-        var subscription = consumer.Subscription;
+        IReadOnlySet<string> subscription = consumer.Subscription;
         await Assert.That(subscription.Count).IsEqualTo(0);
     }
 

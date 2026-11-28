@@ -573,7 +573,7 @@ public sealed class ConsumerGroupHeartbeatMessageTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ConsumerGroupHeartbeatResponse)ConsumerGroupHeartbeatResponse.Read(ref reader, version: 2);
-        var topicPartitions = response.Assignment!.AssignedTopicPartitions[0];
+        ConsumerGroupHeartbeatTopicPartitions topicPartitions = response.Assignment!.AssignedTopicPartitions[0];
 
         await Assert.That(topicPartitions.Partitions).IsEquivalentTo([0, 1, 2]);
         await Assert.That(topicPartitions.NewPartitions).IsEquivalentTo([2]);
@@ -597,8 +597,8 @@ public sealed class ConsumerGroupHeartbeatMessageTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var topicPartitions = ConsumerGroupHeartbeatTopicPartitions.Read(ref reader, version: 2);
-        var sentinel = reader.ReadInt32();
-        var readerEnded = reader.End;
+        int sentinel = reader.ReadInt32();
+        bool readerEnded = reader.End;
 
         await Assert.That(topicPartitions.NewPartitions).IsEquivalentTo([2]);
         await Assert.That(sentinel).IsEqualTo(0x12345678);

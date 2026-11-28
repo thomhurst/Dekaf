@@ -32,12 +32,12 @@ public sealed class ShareConsumerOffsetResetTests
         await Assert.That(fixture.Requests.Count).IsEqualTo(expected is null ? 0 : 1);
         if (expected is not null)
         {
-            var request = fixture.Requests.Single();
+            IncrementalAlterConfigsRequest request = fixture.Requests.Single();
             await Assert.That(request.ValidateOnly).IsFalse();
-            var resource = request.Resources.Single();
+            IncrementalAlterConfigsResource resource = request.Resources.Single();
             await Assert.That(resource.ResourceType).IsEqualTo((sbyte)ConfigResourceType.Group);
             await Assert.That(resource.ResourceName).IsEqualTo("offset-reset");
-            var config = resource.Configs.Single();
+            IncrementalAlterableConfig config = resource.Configs.Single();
             await Assert.That(config.Name).IsEqualTo("share.auto.offset.reset");
             await Assert.That(config.ConfigOperation).IsEqualTo((sbyte)0);
             await Assert.That(config.Value).IsEqualTo(expected);
@@ -56,7 +56,7 @@ public sealed class ShareConsumerOffsetResetTests
         fixture.Error = ErrorCode.GroupAuthorizationFailed;
         await Assert.That(async () => await fixture.Consumer.InitializeAsync()).Throws<AuthorizationException>();
         fixture.Consumer.Subscribe("topic");
-        await using var records = fixture.Consumer.PollAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = fixture.Consumer.PollAsync().GetAsyncEnumerator();
         await Assert.That(async () => await records.MoveNextAsync()).Throws<InvalidOperationException>();
         fixture.Error = ErrorCode.None;
         await fixture.Consumer.InitializeAsync();
@@ -77,7 +77,7 @@ public sealed class ShareConsumerOffsetResetTests
                 return new(response.Task.WaitAsync(call.ArgAt<CancellationToken>(2)));
             });
         using var cancellation = new CancellationTokenSource();
-        var initialize = fixture.Consumer.InitializeAsync(cancellation.Token).AsTask();
+        Task initialize = fixture.Consumer.InitializeAsync(cancellation.Token).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await cancellation.CancelAsync();
         await Assert.That(async () => await initialize).Throws<OperationCanceledException>();
@@ -96,8 +96,8 @@ public sealed class ShareConsumerOffsetResetTests
         fixture.Connection.SendAsync<IncrementalAlterConfigsRequest, IncrementalAlterConfigsResponse>(
             Arg.Any<IncrementalAlterConfigsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IncrementalAlterConfigsResponse>(response.Task));
-        var first = fixture.Consumer.InitializeAsync().AsTask();
-        var second = fixture.Consumer.InitializeAsync().AsTask();
+        Task first = fixture.Consumer.InitializeAsync().AsTask();
+        Task second = fixture.Consumer.InitializeAsync().AsTask();
         await Assert.That(first.IsCompleted).IsFalse();
         await Assert.That(second.IsCompleted).IsFalse();
         response.SetResult(fixture.Response());
@@ -129,7 +129,7 @@ public sealed class ShareConsumerOffsetResetTests
             .Throws<ArgumentException>();
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(Options(reset, milliseconds)));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
         await Assert.That(() => provider.GetRequiredService<IKafkaShareConsumer<string, string>>())
             .Throws<ArgumentException>();
     }
@@ -137,13 +137,13 @@ public sealed class ShareConsumerOffsetResetTests
     [Test]
     public async Task Builder_ValidatesDurationAndClearsItWhenPolicyChanges()
     {
-        var builder = Kafka.CreateShareConsumer<string, string>().WithBootstrapServers("localhost:9092").WithGroupId("offset-reset");
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>().WithBootstrapServers("localhost:9092").WithGroupId("offset-reset");
         await Assert.That(() => builder.WithAutoOffsetResetByDuration(TimeSpan.FromTicks(-1))).Throws<ArgumentOutOfRangeException>();
         builder.WithAutoOffsetResetByDuration(TimeSpan.FromSeconds(10));
-        await using var duration = builder.Build();
+        await using IKafkaShareConsumer<string, string> duration = builder.Build();
         await Assert.That(GetOptions(duration).AutoOffsetResetDuration).IsEqualTo(TimeSpan.FromSeconds(10));
         builder.WithAutoOffsetReset(AutoOffsetReset.Latest);
-        await using var latest = builder.Build();
+        await using IKafkaShareConsumer<string, string> latest = builder.Build();
         await Assert.That(GetOptions(latest).AutoOffsetReset).IsEqualTo(AutoOffsetReset.Latest);
         await Assert.That(GetOptions(latest).AutoOffsetResetDuration).IsNull();
     }
@@ -154,11 +154,11 @@ public sealed class ShareConsumerOffsetResetTests
     [Arguments(AutoOffsetReset.ByDuration, 1000)]
     public async Task DependencyInjection_PreservesOptions(AutoOffsetReset? reset, int? milliseconds)
     {
-        var options = Options(reset, milliseconds);
+        ShareConsumerOptions options = Options(reset, milliseconds);
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(options));
-        await using var provider = services.BuildServiceProvider();
-        var consumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaShareConsumer<string, string> consumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
         await Assert.That(GetOptions(consumer).AutoOffsetReset).IsEqualTo(options.AutoOffsetReset);
         await Assert.That(GetOptions(consumer).AutoOffsetResetDuration).IsEqualTo(options.AutoOffsetResetDuration);
     }
@@ -188,7 +188,7 @@ public sealed class ShareConsumerOffsetResetTests
             values["AutoOffsetResetDuration"] = duration;
         }
 
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        IConfigurationRoot configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
@@ -201,11 +201,11 @@ public sealed class ShareConsumerOffsetResetTests
                 builder.AddShareConsumer<string, string>(configuration);
             }
         });
-        await using var provider = services.BuildServiceProvider();
-        var consumer = keyed
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaShareConsumer<string, string> consumer = keyed
             ? provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("configured")
             : provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
-        var options = GetOptions(consumer);
+        ShareConsumerOptions options = GetOptions(consumer);
         await Assert.That(options.AutoOffsetReset).IsEqualTo(policy switch
         {
             "Earliest" => AutoOffsetReset.Earliest,

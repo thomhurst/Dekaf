@@ -161,7 +161,7 @@ public class VarIntEncodingTests
     public async Task VarInt_SingleByte_Range()
     {
         // Single byte varints can encode values with ZigZag: -64 to 63
-        for (var i = -64; i <= 63; i++)
+        for (int i = -64; i <= 63; i++)
         {
             var buffer = new ArrayBufferWriter<byte>();
             var writer = new KafkaProtocolWriter(buffer);
@@ -174,7 +174,7 @@ public class VarIntEncodingTests
     public async Task UnsignedVarInt_SingleByte_Range()
     {
         // Single byte unsigned varints: 0 to 127
-        for (var i = 0; i <= 127; i++)
+        for (int i = 0; i <= 127; i++)
         {
             var buffer = new ArrayBufferWriter<byte>();
             var writer = new KafkaProtocolWriter(buffer);

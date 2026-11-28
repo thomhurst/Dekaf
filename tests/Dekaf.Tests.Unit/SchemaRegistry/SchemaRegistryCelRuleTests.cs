@@ -34,7 +34,7 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task ConditionRule_AllowsPayload_WhenExpressionIsTrue()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "allow-payments",
             SchemaRuleKind.Condition,
             SchemaRuleMode.Write,
@@ -47,8 +47,8 @@ public sealed class SchemaRegistryCelRuleTests
             hasTag("$.card", "PII")
             """));
 
-        var payload = "approved"u8.ToArray();
-        var result = executor.TransformSerializedPayload(payload, CreateContext(schema));
+        byte[] payload = "approved"u8.ToArray();
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(payload, CreateContext(schema));
 
         await Assert.That(result.ToArray()).IsEquivalentTo(payload);
     }
@@ -57,7 +57,7 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task ConditionRule_BlocksPayload_WhenExpressionIsFalse()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "block-non-payments",
             SchemaRuleKind.Condition,
             SchemaRuleMode.Write,
@@ -74,13 +74,13 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task TransformRule_ReturnsStringResult_WhenSupported()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "replace",
             SchemaRuleKind.Transform,
             SchemaRuleMode.Write,
             "metadata(\"replacement\")"));
 
-        var result = executor.TransformSerializedPayload("plain"u8.ToArray(), CreateContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload("plain"u8.ToArray(), CreateContext(schema));
 
         await Assert.That(Encoding.UTF8.GetString(result.Span)).IsEqualTo("rewritten");
     }
@@ -89,12 +89,12 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task TransformRules_RespectWriteAndReadDirection()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(
+        Schema schema = CreateSchema(
             CreateCelRule("write-rule", SchemaRuleKind.Transform, SchemaRuleMode.Write, "\"write\""),
             CreateCelRule("read-rule", SchemaRuleKind.Transform, SchemaRuleMode.Read, "\"read\""));
 
-        var writeResult = executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema));
-        var readResult = executor.TransformDeserializedPayload("payload"u8.ToArray(), CreateContext(schema));
+        ReadOnlyMemory<byte> writeResult = executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema));
+        ReadOnlyMemory<byte> readResult = executor.TransformDeserializedPayload("payload"u8.ToArray(), CreateContext(schema));
 
         await Assert.That(Encoding.UTF8.GetString(writeResult.Span)).IsEqualTo("write");
         await Assert.That(Encoding.UTF8.GetString(readResult.Span)).IsEqualTo("read");
@@ -104,15 +104,15 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task DisabledCelRule_IsIgnored()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "disabled",
             SchemaRuleKind.Condition,
             SchemaRuleMode.Write,
             "false",
             disabled: true));
-        var payload = "payload"u8.ToArray();
+        byte[] payload = "payload"u8.ToArray();
 
-        var result = executor.TransformSerializedPayload(payload, CreateContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(payload, CreateContext(schema));
 
         await Assert.That(result.ToArray()).IsEquivalentTo(payload);
     }
@@ -121,7 +121,7 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task TransformRule_BooleanResult_FailsClearly()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "unsupported-transform",
             SchemaRuleKind.Transform,
             SchemaRuleMode.Write,
@@ -138,7 +138,7 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task UnsupportedIdentifier_FailsClearly()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "unsupported-identifier",
             SchemaRuleKind.Condition,
             SchemaRuleMode.Write,
@@ -153,7 +153,7 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task MessageVariable_RequiresUtf8Payload()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "utf8",
             SchemaRuleKind.Condition,
             SchemaRuleMode.Write,
@@ -168,7 +168,7 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task FunctionArguments_AreValidated()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "bad-function",
             SchemaRuleKind.Condition,
             SchemaRuleMode.Write,
@@ -183,14 +183,14 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task LogicalOperators_ShortCircuitUnsupportedExpressions()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "short-circuit",
             SchemaRuleKind.Condition,
             SchemaRuleMode.Write,
             "true || unsupported.identifier == true"));
-        var payload = "payload"u8.ToArray();
+        byte[] payload = "payload"u8.ToArray();
 
-        var result = executor.TransformSerializedPayload(payload, CreateContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(payload, CreateContext(schema));
 
         await Assert.That(result.ToArray()).IsEquivalentTo(payload);
     }
@@ -199,7 +199,7 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task StringFunctionsAndContextIdentifiers_AreEvaluated()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "context-check",
             SchemaRuleKind.Condition,
             SchemaRuleMode.Write,
@@ -215,9 +215,9 @@ public sealed class SchemaRegistryCelRuleTests
             rule.mode == "Write" &&
             rule.kind == "Condition"
             """));
-        var payload = "payload"u8.ToArray();
+        byte[] payload = "payload"u8.ToArray();
 
-        var result = executor.TransformSerializedPayload(payload, CreateContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(payload, CreateContext(schema));
 
         await Assert.That(result.ToArray()).IsEquivalentTo(payload);
     }
@@ -226,14 +226,14 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task Utf8MessageComparisons_AcceptFreshEqualContextStrings()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "fresh-context",
             SchemaRuleKind.Condition,
             SchemaRuleMode.Write,
             "message == topic && contains(message, topic) && startsWith(message, topic) && endsWith(message, topic)"));
-        var payload = "payload"u8.ToArray();
+        byte[] payload = "payload"u8.ToArray();
 
-        var result = executor.TransformSerializedPayload(
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(
             payload,
             CreateContext(schema, new string("payload".AsSpan())));
 
@@ -244,15 +244,15 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task Utf8Transform_ReusesFreshEqualContextStringByContent()
     {
         var executor = new SchemaRegistryRuleExecutor([new CelSchemaRegistryRuleHandler()]);
-        var schema = CreateSchema(CreateCelRule(
+        Schema schema = CreateSchema(CreateCelRule(
             "fresh-context-transform",
             SchemaRuleKind.Transform,
             SchemaRuleMode.Write,
             "topic"));
-        var payload = "payload"u8.ToArray();
+        byte[] payload = "payload"u8.ToArray();
 
         _ = executor.TransformSerializedPayload(payload, CreateContext(schema, new string("payload".AsSpan())));
-        var result = executor.TransformSerializedPayload(
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(
             payload,
             CreateContext(schema, new string("payload".AsSpan())));
 
@@ -269,7 +269,7 @@ public sealed class SchemaRegistryCelRuleTests
             SchemaRuleKind.Transform,
             SchemaRuleMode.Write,
             "topic");
-        for (var index = 1; index < rules.Length; index++)
+        for (int index = 1; index < rules.Length; index++)
         {
             rules[index] = CreateCelRule(
                 $"condition-{index}",
@@ -278,7 +278,7 @@ public sealed class SchemaRegistryCelRuleTests
                 $"message != \"literal-{index}\"");
         }
 
-        var result = executor.TransformSerializedPayload(
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(
             "payload"u8.ToArray(),
             CreateContext(CreateSchema(rules), "transformed-topic"));
 
@@ -289,20 +289,20 @@ public sealed class SchemaRegistryCelRuleTests
     public async Task TransformDeserializedPayload_EvictedInputSlot_ReportsChanged()
     {
         // A dedicated thread starts with an empty eight-slot output cache.
-        var result = await Task.Factory.StartNew(() =>
+        (string Before, string After, bool AliasesInput, bool PayloadChanged) result = await Task.Factory.StartNew(() =>
         {
             var handler = new CelSchemaRegistryRuleHandler();
-            for (var literal = 'A'; literal <= 'H'; literal++)
+            for (char literal = 'A'; literal <= 'H'; literal++)
             {
                 _ = handler.TransformDeserializedPayload(
                     ReadOnlyMemory<byte>.Empty, CreateHandlerContext($"\"{literal}\""));
             }
 
-            var input = handler.TransformDeserializedPayload(
+            ReadOnlyMemory<byte> input = handler.TransformDeserializedPayload(
                 ReadOnlyMemory<byte>.Empty, CreateHandlerContext("\"A\""));
-            var before = Encoding.UTF8.GetString(input.Span);
-            var output = handler.TransformDeserializedPayload(
-                input, CreateHandlerContext("\"I\""), out var payloadChanged);
+            string before = Encoding.UTF8.GetString(input.Span);
+            ReadOnlyMemory<byte> output = handler.TransformDeserializedPayload(
+                input, CreateHandlerContext("\"I\""), out bool payloadChanged);
             return (Before: before, After: Encoding.UTF8.GetString(output.Span),
                 AliasesInput: input.Equals(output), PayloadChanged: payloadChanged);
         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -321,9 +321,9 @@ public sealed class SchemaRegistryCelRuleTests
         string expression, SchemaRuleKind kind)
     {
         var handler = new CelSchemaRegistryRuleHandler();
-        var input = "payload"u8.ToArray();
-        var output = handler.TransformDeserializedPayload(
-            input, CreateHandlerContext(expression, kind), out var payloadChanged);
+        byte[] input = "payload"u8.ToArray();
+        ReadOnlyMemory<byte> output = handler.TransformDeserializedPayload(
+            input, CreateHandlerContext(expression, kind), out bool payloadChanged);
 
         await Assert.That(payloadChanged).IsFalse();
         await Assert.That(output.Equals(input.AsMemory())).IsTrue();
@@ -332,7 +332,7 @@ public sealed class SchemaRegistryCelRuleTests
     private static SchemaRegistryRuleHandlerContext CreateHandlerContext(
         string expression, SchemaRuleKind kind = SchemaRuleKind.Transform)
     {
-        var rule = CreateCelRule("result", kind, SchemaRuleMode.Read, expression);
+        SchemaRule rule = CreateCelRule("result", kind, SchemaRuleMode.Read, expression);
         return new SchemaRegistryRuleHandlerContext
         {
             PayloadContext = CreateContext(CreateSchema(rule)),

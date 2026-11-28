@@ -19,10 +19,10 @@ public sealed class ProducerPartitionMetadataTests
     [Test]
     public async Task GetPartitionsForAsync_CachedMetadata_ReturnsImmutableSnapshot()
     {
-        await using var producer = CreateProducer(initialized: true);
+        await using KafkaProducer<string, string> producer = CreateProducer(initialized: true);
         SeedMetadata(producer);
 
-        var partitions = await producer.GetPartitionsForAsync(Topic);
+        IReadOnlyList<ProducerPartitionMetadata> partitions = await producer.GetPartitionsForAsync(Topic);
 
         await Assert.That(partitions.Count).IsEqualTo(2);
         await Assert.That(partitions[0].TopicPartition).IsEqualTo(new TopicPartition(Topic, 0));
@@ -40,7 +40,7 @@ public sealed class ProducerPartitionMetadataTests
     [Test]
     public async Task GetPartitionsForAsync_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var producer = CreateProducer(initialized: false);
+        await using KafkaProducer<string, string> producer = CreateProducer(initialized: false);
 
         await Assert.That(async () => await producer.GetPartitionsForAsync(Topic))
             .Throws<InvalidOperationException>();
@@ -49,7 +49,7 @@ public sealed class ProducerPartitionMetadataTests
     [Test]
     public async Task GetPartitionsForAsync_PreCanceled_ThrowsOperationCanceledException()
     {
-        await using var producer = CreateProducer(initialized: true);
+        await using KafkaProducer<string, string> producer = CreateProducer(initialized: true);
         SeedMetadata(producer);
         using var cts = new CancellationTokenSource();
         cts.Cancel();
@@ -61,10 +61,10 @@ public sealed class ProducerPartitionMetadataTests
     [Test]
     public async Task GetPartitionsForAsync_CacheMiss_RefreshesMetadata()
     {
-        await using var context = CreateNetworkProducer(
+        await using NetworkProducerContext context = CreateNetworkProducer(
             _ => ValueTask.FromResult(CreateMetadataResponse()));
 
-        var partitions = await context.Producer.GetPartitionsForAsync(Topic);
+        IReadOnlyList<ProducerPartitionMetadata> partitions = await context.Producer.GetPartitionsForAsync(Topic);
 
         await Assert.That(partitions.Count).IsEqualTo(2);
         await Assert.That(partitions[1].LeaderId).IsEqualTo(2);
@@ -81,10 +81,10 @@ public sealed class ProducerPartitionMetadataTests
     [Test]
     public async Task GetPartitionsForAsync_NonRetriableTopicError_ThrowsTypedKafkaException()
     {
-        var response = CreateMetadataResponse(ErrorCode.TopicAuthorizationFailed);
-        await using var context = CreateNetworkProducer(_ => ValueTask.FromResult(response));
+        MetadataResponse response = CreateMetadataResponse(ErrorCode.TopicAuthorizationFailed);
+        await using NetworkProducerContext context = CreateNetworkProducer(_ => ValueTask.FromResult(response));
 
-        var exception = await Assert.That(async () => await context.Producer.GetPartitionsForAsync(Topic))
+        AuthorizationException? exception = await Assert.That(async () => await context.Producer.GetPartitionsForAsync(Topic))
             .Throws<AuthorizationException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
@@ -93,11 +93,11 @@ public sealed class ProducerPartitionMetadataTests
     [Test]
     public async Task GetPartitionsForAsync_MaxBlockExpires_ThrowsMetadataTimeout()
     {
-        await using var context = CreateNetworkProducer(
+        await using NetworkProducerContext context = CreateNetworkProducer(
             static cancellationToken => new ValueTask<MetadataResponse>(WaitForCancellationAsync(cancellationToken)),
             maxBlockMs: 50);
 
-        var exception = await Assert.That(async () => await context.Producer.GetPartitionsForAsync(Topic))
+        KafkaTimeoutException? exception = await Assert.That(async () => await context.Producer.GetPartitionsForAsync(Topic))
             .Throws<KafkaTimeoutException>();
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Metadata);
@@ -106,7 +106,7 @@ public sealed class ProducerPartitionMetadataTests
     [Test]
     public async Task GetPartitionsForAsync_AfterDispose_ThrowsObjectDisposedException()
     {
-        var producer = CreateProducer(initialized: true);
+        KafkaProducer<string, string> producer = CreateProducer(initialized: true);
         SeedMetadata(producer);
         await producer.DisposeAsync();
 
@@ -121,7 +121,7 @@ public sealed class ProducerPartitionMetadataTests
         cluster.CreateTopic(Topic, partitionCount: 3);
         await using IKafkaProducer<string, string> producer = new InMemoryProducer<string, string>(cluster);
 
-        var partitions = await producer.GetPartitionsForAsync(Topic);
+        IReadOnlyList<ProducerPartitionMetadata> partitions = await producer.GetPartitionsForAsync(Topic);
 
         await Assert.That(partitions.Select(static partition => partition.TopicPartition.Partition))
             .IsEquivalentTo([0, 1, 2]);
@@ -137,7 +137,7 @@ public sealed class ProducerPartitionMetadataTests
         var cluster = new InMemoryKafkaCluster();
         await using IKafkaProducer<string, string> producer = new InMemoryProducer<string, string>(cluster);
 
-        var exception = await Assert.That(async () => await producer.GetPartitionsForAsync(Topic))
+        KafkaException? exception = await Assert.That(async () => await producer.GetPartitionsForAsync(Topic))
             .Throws<KafkaException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
@@ -211,7 +211,7 @@ public sealed class ProducerPartitionMetadataTests
         Func<CancellationToken, ValueTask<MetadataResponse>> responseFactory,
         int maxBlockMs = 1_000)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.IsConnected.Returns(true);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);

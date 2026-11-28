@@ -10,8 +10,8 @@ public class DeadLetterHeadersTests
     [Test]
     public async Task BuildHeaders_IncludesSourceTopic()
     {
-        var result = CreateTestConsumeResult("orders", 2, 100);
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", 2, 100);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
 
         await Assert.That(headers.GetFirstAsString("dlq.source.topic")).IsEqualTo("orders");
     }
@@ -19,8 +19,8 @@ public class DeadLetterHeadersTests
     [Test]
     public async Task BuildHeaders_IncludesSourcePartition()
     {
-        var result = CreateTestConsumeResult("orders", 2, 100);
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", 2, 100);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
 
         await Assert.That(headers.GetFirstAsString("dlq.source.partition")).IsEqualTo("2");
     }
@@ -28,8 +28,8 @@ public class DeadLetterHeadersTests
     [Test]
     public async Task BuildHeaders_IncludesSourceOffset()
     {
-        var result = CreateTestConsumeResult("orders", 2, 100);
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", 2, 100);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
 
         await Assert.That(headers.GetFirstAsString("dlq.source.offset")).IsEqualTo("100");
     }
@@ -37,8 +37,8 @@ public class DeadLetterHeadersTests
     [Test]
     public async Task BuildHeaders_IncludesFailureCount()
     {
-        var result = CreateTestConsumeResult("orders", 0, 0);
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 3, includeException: true);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", 0, 0);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 3, includeException: true);
 
         await Assert.That(headers.GetFirstAsString("dlq.failure.count")).IsEqualTo("3");
     }
@@ -46,10 +46,10 @@ public class DeadLetterHeadersTests
     [Test]
     public async Task BuildHeaders_IncludesTimestamp()
     {
-        var result = CreateTestConsumeResult("orders", 0, 0);
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", 0, 0);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
 
-        var timestamp = headers.GetFirstAsString("dlq.timestamp");
+        string? timestamp = headers.GetFirstAsString("dlq.timestamp");
         await Assert.That(timestamp).IsNotNull();
         await Assert.That(DateTimeOffset.TryParse(timestamp, out _)).IsTrue();
     }
@@ -57,8 +57,8 @@ public class DeadLetterHeadersTests
     [Test]
     public async Task BuildHeaders_WhenIncludeException_IncludesErrorMessage()
     {
-        var result = CreateTestConsumeResult("orders", 0, 0);
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("something went wrong"), 1, includeException: true);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", 0, 0);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("something went wrong"), 1, includeException: true);
 
         await Assert.That(headers.GetFirstAsString("dlq.error.message")).IsEqualTo("something went wrong");
     }
@@ -66,8 +66,8 @@ public class DeadLetterHeadersTests
     [Test]
     public async Task BuildHeaders_WhenIncludeException_IncludesErrorType()
     {
-        var result = CreateTestConsumeResult("orders", 0, 0);
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", 0, 0);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
 
         await Assert.That(headers.GetFirstAsString("dlq.error.type")).IsEqualTo("InvalidOperationException");
     }
@@ -75,8 +75,8 @@ public class DeadLetterHeadersTests
     [Test]
     public async Task BuildHeaders_WhenExcludeException_OmitsErrorHeaders()
     {
-        var result = CreateTestConsumeResult("orders", 0, 0);
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: false);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", 0, 0);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: false);
 
         await Assert.That(headers.GetFirst("dlq.error.message")).IsNull();
         await Assert.That(headers.GetFirst("dlq.error.type")).IsNull();
@@ -85,11 +85,11 @@ public class DeadLetterHeadersTests
     [Test]
     public async Task BuildHeaders_PreservesOriginalHeaders()
     {
-        var originalHeaders = new Headers()
+        Headers originalHeaders = new Headers()
             .Add("trace-id", "abc123")
             .Add("correlation-id", "xyz");
-        var result = CreateTestConsumeResult("orders", 0, 0, originalHeaders.ToList());
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", 0, 0, originalHeaders.ToList());
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 1, includeException: true);
 
         await Assert.That(headers.GetFirstAsString("trace-id")).IsEqualTo("abc123");
         await Assert.That(headers.GetFirstAsString("correlation-id")).IsEqualTo("xyz");
@@ -98,13 +98,13 @@ public class DeadLetterHeadersTests
     [Test]
     public async Task BuildHeaders_FromRetryTopic_UsesOriginalSourceMetadata()
     {
-        var retryHeaders = new Headers()
+        Headers retryHeaders = new Headers()
             .Add(RetryTopicHeaders.SourceTopicKey, "orders")
             .Add(RetryTopicHeaders.SourcePartitionKey, "3")
             .Add(RetryTopicHeaders.SourceOffsetKey, "99");
-        var result = CreateTestConsumeResult("orders-retry-5s", 0, 7, retryHeaders.ToList());
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders-retry-5s", 0, 7, retryHeaders.ToList());
 
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 2, includeException: true);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad"), 2, includeException: true);
 
         await Assert.That(headers.GetFirstAsString(DeadLetterHeaders.SourceTopicKey)).IsEqualTo("orders");
         await Assert.That(headers.GetFirstAsString(DeadLetterHeaders.SourcePartitionKey)).IsEqualTo("3");
@@ -125,7 +125,7 @@ public class DeadLetterHeadersTests
             headers: [new Header("trace-id", "abc123"u8.ToArray())],
             new InvalidDataException("bad value"));
 
-        var headers = DeadLetterHeaders.Build(exception, 2, includeException: true);
+        Headers headers = DeadLetterHeaders.Build(exception, 2, includeException: true);
 
         await Assert.That(headers.GetFirstAsString("trace-id")).IsEqualTo("abc123");
         await Assert.That(headers.GetFirstAsString(DeadLetterHeaders.SourceTopicKey)).IsEqualTo("orders");

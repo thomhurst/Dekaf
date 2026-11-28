@@ -19,7 +19,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_ValidNestedPayload_Succeeds()
     {
-        var message = CreateValidMessage();
+        ValidationEnvelope message = CreateValidMessage();
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
 
         validator.Validate(message.ToByteArray(), schemaId: 17, failFast: false);
@@ -30,7 +30,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_UnsetOneofAndProto2Optional_SkipsPresenceRules()
     {
-        var message = CreateValidMessage();
+        ValidationEnvelope message = CreateValidMessage();
         message.ClearContact();
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
         var proto2 = new Proto2ValidationMessage();
@@ -40,7 +40,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         proto2Validator.Validate(proto2.ToByteArray(), schemaId: 18, failFast: false);
 
         proto2.Value = 0;
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             proto2Validator.Validate(proto2.ToByteArray(), schemaId: 18, failFast: false));
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("positive-when-present");
         await Assert.That(exception.Violations[0].FieldPath).IsEqualTo("value");
@@ -49,7 +49,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_KnownFieldWithWrongWireTypeRemainsUnknown()
     {
-        var payload = new byte[] { 10, 1, 0 };
+        byte[] payload = new byte[] { 10, 1, 0 };
         var validator = new ProtobufInlineRuleValidator(Proto2ValidationMessage.Descriptor);
 
         validator.Validate(payload, schemaId: 18, failFast: false);
@@ -62,7 +62,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     {
         var proto3Validator = new ProtobufInlineRuleValidator(ValidationPresenceEnvelope.Descriptor);
         var proto2Validator = new ProtobufInlineRuleValidator(Proto2PresenceValidationMessage.Descriptor);
-        var explicitEmptyWrapper = new byte[] { 42, 0 };
+        byte[] explicitEmptyWrapper = new byte[] { 42, 0 };
         proto3Validator.Validate(
             ReadOnlyMemory<byte>.Empty,
             schemaId: 17,
@@ -72,15 +72,15 @@ public sealed class ProtobufInlineRuleValidatorTests
             ReadOnlyMemory<byte>.Empty,
             schemaId: 18,
             failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             proto3Validator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 17, failFast: false);
             proto3Validator.Validate(explicitEmptyWrapper, schemaId: 17, failFast: false);
             proto2Validator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -94,18 +94,18 @@ public sealed class ProtobufInlineRuleValidatorTests
             Nickname = string.Empty,
             Email = string.Empty
         };
-        var populatedPayload = populated.ToByteArray();
+        byte[] populatedPayload = populated.ToByteArray();
 
         validator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 17, failFast: false);
         validator.Validate(populatedPayload, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 17, failFast: false);
             validator.Validate(populatedPayload, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -119,13 +119,13 @@ public sealed class ProtobufInlineRuleValidatorTests
         var validator = new ProtobufInlineRuleValidator(Proto2PresenceValidationMessage.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -141,13 +141,13 @@ public sealed class ProtobufInlineRuleValidatorTests
         var validator = new ProtobufInlineRuleValidator(Proto2PackedEnumValidationMessage.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -173,13 +173,13 @@ public sealed class ProtobufInlineRuleValidatorTests
         var validator = new ProtobufInlineRuleValidator(Proto2PackedEnumEqualityEnvelope.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         rightPacked.Clear();
         WriteVarint(rightPacked, 100);
@@ -189,7 +189,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         payload.Clear();
         WriteLengthDelimited(payload, fieldNumber: 1, left.WrittenSpan);
         WriteLengthDelimited(payload, fieldNumber: 2, right.WrittenSpan);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -210,13 +210,13 @@ public sealed class ProtobufInlineRuleValidatorTests
         var validator = new ProtobufInlineRuleValidator(Proto2ImportedOpenEnumValidationMessage.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -230,18 +230,18 @@ public sealed class ProtobufInlineRuleValidatorTests
         var validator = new ProtobufInlineRuleValidator(ValidationPresenceEnvelope.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         var nonDefault = new ArrayBufferWriter<byte>();
         WriteVarint(nonDefault, 4u << 3);
         WriteVarint(nonDefault, 1);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(nonDefault.WrittenMemory, schemaId: 17, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -252,7 +252,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_InvalidPayload_AggregatesPrecisePaths()
     {
-        var message = CreateValidMessage();
+        ValidationEnvelope message = CreateValidMessage();
         message.Age = 151;
         message.Name = string.Empty;
         message.Tags.Add("third");
@@ -266,7 +266,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         message.Codes.Add(4);
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
 
-        var exception = (await Assert.That(() =>
+        ValidationRulesFailedException exception = (await Assert.That(() =>
                 validator.Validate(message.ToByteArray(), schemaId: 17, failFast: false))
             .Throws<ValidationRulesFailedException>())!;
 
@@ -289,12 +289,12 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_FailFast_StopsAtMessageRule()
     {
-        var message = CreateValidMessage();
+        ValidationEnvelope message = CreateValidMessage();
         message.Age = 151;
         message.Name = string.Empty;
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
 
-        var exception = (await Assert.That(() =>
+        ValidationRulesFailedException exception = (await Assert.That(() =>
                 validator.Validate(message.ToByteArray(), schemaId: 17, failFast: true))
             .Throws<ValidationRulesFailedException>())!;
 
@@ -306,12 +306,12 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_MapMessageRule_EscapesStringKeyPath()
     {
-        var message = CreateValidMessage();
+        ValidationEnvelope message = CreateValidMessage();
         message.ChildrenByName.Clear();
         message.ChildrenByName.Add("quoted\"\\key", new ValidationChild { Value = 0 });
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
 
-        var exception = (await Assert.That(() =>
+        ValidationRulesFailedException exception = (await Assert.That(() =>
                 validator.Validate(message.ToByteArray(), schemaId: 17, failFast: false))
             .Throws<ValidationRulesFailedException>())!;
 
@@ -323,26 +323,26 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_MapOnlyMessageGraphValidatesChildRules()
     {
-        var valid = new ValidationMapOnlyEnvelope
+        byte[] valid = new ValidationMapOnlyEnvelope
         {
             Children = { ["primary"] = new ValidationChild { Value = 1 } }
         }.ToByteArray();
-        var invalid = new ValidationMapOnlyEnvelope
+        byte[] invalid = new ValidationMapOnlyEnvelope
         {
             Children = { ["primary"] = new ValidationChild { Value = 0 } }
         }.ToByteArray();
         var validator = new ProtobufInlineRuleValidator(ValidationMapOnlyEnvelope.Descriptor);
 
         validator.Validate(valid, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(valid, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        var exception = (await Assert.That(() =>
+        ValidationRulesFailedException exception = (await Assert.That(() =>
                 validator.Validate(invalid, schemaId: 17, failFast: false))
             .Throws<ValidationRulesFailedException>())!;
 
@@ -359,7 +359,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         WriteLengthDelimited(entry, fieldNumber: 1, "merged"u8);
         WriteLengthDelimited(entry, fieldNumber: 2, [8, 1]);
         WriteLengthDelimited(entry, fieldNumber: 2, []);
-        var message = CreateValidMessage();
+        ValidationEnvelope message = CreateValidMessage();
         message.ChildrenByName.Clear();
         var payload = new ArrayBufferWriter<byte>();
         message.WriteTo(payload);
@@ -367,13 +367,13 @@ public sealed class ProtobufInlineRuleValidatorTests
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -381,7 +381,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_FloatingArithmeticPreservesFloatingOperands()
     {
-        var result = EvaluateTypedRule(
+        ValidationResult result = EvaluateTypedRule(
             "this + 1.0 > 0 && this - 1.0 < 0",
             ValidationCelValue.FromFloating(0.5d));
 
@@ -391,10 +391,10 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_FloatingValuesUseDoubleLiteralSemantics()
     {
-        var decimalFraction = EvaluateTypedRule(
+        ValidationResult decimalFraction = EvaluateTypedRule(
             "this == 0.1 && this == 1e-1 && this != 0.10000000000000002",
             ValidationCelValue.FromFloating(0.1d));
-        var subnormal = EvaluateTypedRule(
+        ValidationResult subnormal = EvaluateTypedRule(
             "this == 5e-324 && this > 0",
             ValidationCelValue.FromFloating(double.Epsilon));
 
@@ -405,7 +405,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_NaNComparisonsAreAlwaysFalse()
     {
-        var result = EvaluateTypedRule(
+        ValidationResult result = EvaluateTypedRule(
             "this != this && !(this < 0) && !(this <= 0) && !(this > 0) && !(this >= 0)",
             ValidationCelValue.FromFloating(double.NaN));
 
@@ -415,7 +415,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_BytesLiteralDecodesHexEscapes()
     {
-        var result = EvaluateTypedRule(
+        ValidationResult result = EvaluateTypedRule(
             "this == b'\\xff\\x00'",
             ValidationCelValue.FromBytes(new byte[] { 0xff, 0x00 }));
 
@@ -425,7 +425,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_BytesLiteralDecodesEightDigitUnicodeEscapes()
     {
-        var result = EvaluateTypedRule(
+        ValidationResult result = EvaluateTypedRule(
             "this == b'\\U0001F600'",
             ValidationCelValue.FromBytes("😀"u8.ToArray()));
 
@@ -439,7 +439,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         WriteVarint(timestamp, 1u << 3);
         WriteVarint(timestamp, 1_700_000_000);
         WriteLengthDelimited(timestamp, fieldNumber: 1, []);
-        var message = CreateValidMessage();
+        ValidationEnvelope message = CreateValidMessage();
         message.CreatedAt = null;
         var payload = new ArrayBufferWriter<byte>();
         message.WriteTo(payload);
@@ -454,10 +454,10 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_TimestampLiteralPreservesNanosecondPrecision()
     {
-        var oneNanosecond = EvaluateTypedRule(
+        ValidationResult oneNanosecond = EvaluateTypedRule(
             "this == timestamp('1970-01-01T00:00:00.000000001Z')",
             ValidationCelValue.FromNumber(0.000001m));
-        var oneHundredNanoseconds = EvaluateTypedRule(
+        ValidationResult oneHundredNanoseconds = EvaluateTypedRule(
             "this == timestamp('2020-01-01T01:00:00.0000001+01:00')",
             ValidationCelValue.FromNumber(1_577_836_800_000.0001m));
 
@@ -484,16 +484,16 @@ public sealed class ProtobufInlineRuleValidatorTests
         WriteLengthDelimited(payload, fieldNumber: 2, durationSeconds.WrittenSpan);
         WriteLengthDelimited(payload, fieldNumber: 2, nanos.WrittenSpan);
         var validator = new ProtobufInlineRuleValidator(ValidationTemporalEnvelope.Descriptor);
-        var parsed = ValidationTemporalEnvelope.Parser.ParseFrom(payload.WrittenSpan.ToArray());
+        ValidationTemporalEnvelope parsed = ValidationTemporalEnvelope.Parser.ParseFrom(payload.WrittenSpan.ToArray());
 
         validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(parsed.CreatedAt.Seconds).IsEqualTo(1_700_000_000);
         await Assert.That(parsed.CreatedAt.Nanos).IsEqualTo(5);
@@ -505,13 +505,13 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_MixedFloatingComparisonsPreserveExactIntegerBounds()
     {
-        var aboveTwoToThe53 = EvaluateTypedRule(
+        ValidationResult aboveTwoToThe53 = EvaluateTypedRule(
             "9007199254740993 > 9007199254740992.0",
             ValidationCelValue.FromNumber(0));
-        var belowTwoToThe64 = EvaluateTypedRule(
+        ValidationResult belowTwoToThe64 = EvaluateTypedRule(
             "18446744073709551615 < 18446744073709551616.0",
             ValidationCelValue.FromNumber(0));
-        var exactAndSubnormal = EvaluateTypedRule(
+        ValidationResult exactAndSubnormal = EvaluateTypedRule(
             "9007199254740992 == 9007199254740992.0 && 0 < 5e-324 && -5e-324 < 0",
             ValidationCelValue.FromNumber(0));
 
@@ -523,8 +523,8 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_ProtobufMessageEqualityUsesWirePayload()
     {
-        var payload = new byte[] { 8, 1 };
-        var result = EvaluateTypedRule(
+        byte[] payload = new byte[] { 8, 1 };
+        ValidationResult result = EvaluateTypedRule(
             "this == this",
             new ValidationCelValue(
                 ValidationCelValueKind.Object,
@@ -540,7 +540,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_JsonEqualityWithoutGenerationBypassesCache()
     {
-        var result = EvaluateTypedRule(
+        ValidationResult result = EvaluateTypedRule(
             "this == this",
             ValidationCelValue.FromJson("{\"value\":1}"u8.ToArray()));
 
@@ -550,7 +550,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_ProtobufMergeAndOneofSemantics_AreAppliedBeforeRules()
     {
-        var valid = CreateValidMessage();
+        ValidationEnvelope valid = CreateValidMessage();
         valid.ChildrenByName.Clear();
         var payload = new ArrayBufferWriter<byte>();
         valid.WriteTo(payload);
@@ -591,13 +591,13 @@ public sealed class ProtobufInlineRuleValidatorTests
         var validator = new ProtobufInlineRuleValidator(ValidationMessageEqualityEnvelope.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(payload.WrittenCount).IsGreaterThan(0);
         await Assert.That(allocated).IsEqualTo(0);
@@ -611,16 +611,16 @@ public sealed class ProtobufInlineRuleValidatorTests
         WriteFixed64(positiveZero, fieldNumber: 4, 0x0000_0000_0000_0000);
         var negativeZero = new ArrayBufferWriter<byte>();
         WriteFixed64(negativeZero, fieldNumber: 4, 0x8000_0000_0000_0000);
-        var signedZeroPayload = CreateMessageEqualityPayload(positiveZero.WrittenSpan, negativeZero.WrittenSpan);
+        byte[] signedZeroPayload = CreateMessageEqualityPayload(positiveZero.WrittenSpan, negativeZero.WrittenSpan);
         var firstNaN = new ArrayBufferWriter<byte>();
         WriteFixed32(firstNaN, fieldNumber: 5, 0x7fc0_0001);
         var secondNaN = new ArrayBufferWriter<byte>();
         WriteFixed32(secondNaN, fieldNumber: 5, 0x7fc0_0002);
-        var nanPayload = CreateMessageEqualityPayload(firstNaN.WrittenSpan, secondNaN.WrittenSpan);
+        byte[] nanPayload = CreateMessageEqualityPayload(firstNaN.WrittenSpan, secondNaN.WrittenSpan);
 
-        var signedZeroException = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException signedZeroException = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(signedZeroPayload, schemaId: 17, failFast: false));
-        var nanException = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException nanException = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(nanPayload, schemaId: 17, failFast: false));
 
         await Assert.That(signedZeroException.Violations[0].Rule.Name)
@@ -632,20 +632,20 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_MessageEqualityUsesUnknownFieldSetSemantics()
     {
-        var payload = CreateUnknownFieldEqualityPayload(reverseRepeatedValues: false);
+        byte[] payload = CreateUnknownFieldEqualityPayload(reverseRepeatedValues: false);
         var validator = new ProtobufInlineRuleValidator(ValidationMessageEqualityEnvelope.Descriptor);
 
         validator.Validate(payload, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        var unequalPayload = CreateUnknownFieldEqualityPayload(reverseRepeatedValues: true);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        byte[] unequalPayload = CreateUnknownFieldEqualityPayload(reverseRepeatedValues: true);
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(unequalPayload, schemaId: 17, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -668,13 +668,13 @@ public sealed class ProtobufInlineRuleValidatorTests
         var validator = new ProtobufInlineRuleValidator(ValidationMapEqualityEnvelope.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         var unequalRight = new ArrayBufferWriter<byte>();
         WriteLengthDelimited(unequalRight, fieldNumber: 1, CreateInt32MapEntry("a", 1));
@@ -682,7 +682,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         var unequalPayload = new ArrayBufferWriter<byte>();
         WriteLengthDelimited(unequalPayload, fieldNumber: 1, left.WrittenSpan);
         WriteLengthDelimited(unequalPayload, fieldNumber: 2, unequalRight.WrittenSpan);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(unequalPayload.WrittenMemory, schemaId: 17, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -692,23 +692,23 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_CollectionsUseParsedEqualityAndMapSizeSemantics()
     {
-        var payload = CreateCollectionEqualityPayload();
+        byte[] payload = CreateCollectionEqualityPayload();
         var validator = new ProtobufInlineRuleValidator(ValidationCollectionEnvelope.Descriptor);
 
         validator.Validate(payload, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        var reorderedTags = Assert.Throws<ValidationRulesFailedException>(() =>
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        ValidationRulesFailedException reorderedTags = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(
                 CreateCollectionEqualityPayload(reverseRightTags: true),
                 schemaId: 17,
                 failFast: false));
-        var unequalMap = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException unequalMap = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(
                 CreateCollectionEqualityPayload(rightB: 3),
                 schemaId: 17,
@@ -740,17 +740,17 @@ public sealed class ProtobufInlineRuleValidatorTests
         var right = new ArrayBufferWriter<byte>();
         WriteLengthDelimited(right, fieldNumber: 2,
             CreateMessageMapEntry("child", mergedValue.WrittenMemory));
-        var payload = CreateMessageEqualityPayload(left.WrittenSpan, right.WrittenSpan);
+        byte[] payload = CreateMessageEqualityPayload(left.WrittenSpan, right.WrittenSpan);
         var validator = new ProtobufInlineRuleValidator(ValidationMapEqualityEnvelope.Descriptor);
 
         validator.Validate(payload, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -763,17 +763,17 @@ public sealed class ProtobufInlineRuleValidatorTests
         var right = new ArrayBufferWriter<byte>();
         WriteLengthDelimited(right, fieldNumber: 2,
             CreateMessageMapEntry("child", ReadOnlyMemory<byte>.Empty));
-        var payload = CreateMessageEqualityPayload(left.WrittenSpan, right.WrittenSpan);
+        byte[] payload = CreateMessageEqualityPayload(left.WrittenSpan, right.WrittenSpan);
         var validator = new ProtobufInlineRuleValidator(ValidationMapEqualityEnvelope.Descriptor);
 
         validator.Validate(payload, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -783,7 +783,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     {
         byte[] left = [8, 1];
         byte[] right = [8, 0, 8, 1];
-        for (var depth = 0; depth <= ProtobufInlineRuleValidator.MaximumValidationDepth; depth++)
+        for (int depth = 0; depth <= ProtobufInlineRuleValidator.MaximumValidationDepth; depth++)
         {
             var nextLeft = new ArrayBufferWriter<byte>();
             WriteVarint(nextLeft, 8);
@@ -803,7 +803,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         WriteLengthDelimited(payload, fieldNumber: 2, right);
         var validator = new ProtobufInlineRuleValidator(ValidationMessageEqualityEnvelope.Descriptor);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false));
 
         await Assert.That(exception.Violations[0].Cause).IsTypeOf<SchemaRegistryRuleException>();
@@ -820,7 +820,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         WriteVarint(invalid, 2u << 3 | 4u);
         var validator = new ProtobufInlineRuleValidator(Proto2ValidationMessage.Descriptor);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(invalid.WrittenMemory, schemaId: 17, failFast: false));
 
         await Assert.That(exception.Violations.Select(static violation => violation.Rule.Name))
@@ -831,19 +831,19 @@ public sealed class ProtobufInlineRuleValidatorTests
     public async Task Validate_GroupsRejectExcessiveNesting()
     {
         var payload = new ArrayBufferWriter<byte>();
-        for (var depth = 0; depth <= ProtobufInlineRuleValidator.MaximumValidationDepth; depth++)
+        for (int depth = 0; depth <= ProtobufInlineRuleValidator.MaximumValidationDepth; depth++)
         {
             WriteVarint(payload, 99u << 3 | 3u);
         }
 
-        for (var depth = 0; depth <= ProtobufInlineRuleValidator.MaximumValidationDepth; depth++)
+        for (int depth = 0; depth <= ProtobufInlineRuleValidator.MaximumValidationDepth; depth++)
         {
             WriteVarint(payload, 99u << 3 | 4u);
         }
 
         var validator = new ProtobufInlineRuleValidator(Proto2ValidationMessage.Descriptor);
 
-        var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false));
 
         await Assert.That(exception.Message).Contains("group nesting exceeds");
@@ -862,7 +862,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         WriteLengthDelimited(payload, fieldNumber: 12, wrapper.WrittenSpan);
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false));
 
         await Assert.That(exception.Violations.Select(static violation => violation.Rule.Name))
@@ -883,13 +883,13 @@ public sealed class ProtobufInlineRuleValidatorTests
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(payload.WrittenCount).IsGreaterThan(0);
         await Assert.That(allocated).IsEqualTo(0);
@@ -905,14 +905,14 @@ public sealed class ProtobufInlineRuleValidatorTests
 
         messageValidator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 17, failFast: false);
         groupValidator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             messageValidator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 17, failFast: false);
             groupValidator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -928,13 +928,13 @@ public sealed class ProtobufInlineRuleValidatorTests
             ValidationEditionClosedEnumEnvelope.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -959,13 +959,13 @@ public sealed class ProtobufInlineRuleValidatorTests
             ValidationEditionClosedEnumEqualityEnvelope.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -975,18 +975,18 @@ public sealed class ProtobufInlineRuleValidatorTests
     {
         var payload = new ArrayBufferWriter<byte>();
         WriteLengthDelimited(payload, fieldNumber: 1, CreateInt32MapEntry("unknown", 99));
-        var parsed = ValidationEditionClosedEnumMapEnvelope.Parser.ParseFrom(payload.WrittenSpan);
+        ValidationEditionClosedEnumMapEnvelope parsed = ValidationEditionClosedEnumMapEnvelope.Parser.ParseFrom(payload.WrittenSpan);
         var validator = new ProtobufInlineRuleValidator(
             ValidationEditionClosedEnumMapEnvelope.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(parsed.Left.Count).IsEqualTo(1);
         await Assert.That((int)parsed.Left["unknown"]).IsEqualTo(99);
@@ -1006,19 +1006,19 @@ public sealed class ProtobufInlineRuleValidatorTests
         var payload = new ArrayBufferWriter<byte>();
         WriteLengthDelimited(payload, fieldNumber: 1, left.WrittenSpan);
         WriteLengthDelimited(payload, fieldNumber: 2, right.WrittenSpan);
-        var parsed = ValidationEditionClosedEnumEqualityEnvelope.Parser.ParseFrom(
+        ValidationEditionClosedEnumEqualityEnvelope parsed = ValidationEditionClosedEnumEqualityEnvelope.Parser.ParseFrom(
             payload.WrittenSpan);
         var validator = new ProtobufInlineRuleValidator(
             ValidationEditionClosedEnumEqualityEnvelope.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(parsed.Left).IsEqualTo(parsed.Right);
         await Assert.That(allocated).IsEqualTo(0);
@@ -1030,17 +1030,17 @@ public sealed class ProtobufInlineRuleValidatorTests
         var payload = new ArrayBufferWriter<byte>();
         WriteVarint(payload, 1u << 3);
         WriteVarint(payload, 0x1_0000_0000);
-        var parsed = ValidationSint32Envelope.Parser.ParseFrom(payload.WrittenSpan);
+        ValidationSint32Envelope parsed = ValidationSint32Envelope.Parser.ParseFrom(payload.WrittenSpan);
         var validator = new ProtobufInlineRuleValidator(ValidationSint32Envelope.Descriptor);
 
         validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(parsed.Value).IsEqualTo(0);
         await Assert.That(allocated).IsEqualTo(0);
@@ -1054,7 +1054,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         WriteVarint(payload, 0);
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
 
-        var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false));
 
         await Assert.That(exception.Message).Contains("field number 0");
@@ -1066,10 +1066,10 @@ public sealed class ProtobufInlineRuleValidatorTests
         var payload = new ArrayBufferWriter<byte>();
         WriteVarint(payload, 0x1_0000_0008);
         WriteVarint(payload, 151);
-        var parsed = ValidationEnvelope.Parser.ParseFrom(payload.WrittenSpan);
+        ValidationEnvelope parsed = ValidationEnvelope.Parser.ParseFrom(payload.WrittenSpan);
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false));
 
         await Assert.That(parsed.Age).IsEqualTo(151);
@@ -1097,9 +1097,9 @@ public sealed class ProtobufInlineRuleValidatorTests
             ([0x0b, 0x14], "mismatched end-group tag")
         ];
 
-        foreach (var (payload, reason) in cases)
+        foreach ((byte[] payload, string reason) in cases)
         {
-            var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+            SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
                 ReadAllWireFields(payload));
 
             await Assert.That(exception.Message).Contains(reason);
@@ -1110,7 +1110,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     public async Task Validate_RecursiveMessagesRejectExcessiveDepth()
     {
         byte[] child = [8, 1];
-        for (var depth = 0; depth <= ProtobufInlineRuleValidator.MaximumValidationDepth; depth++)
+        for (int depth = 0; depth <= ProtobufInlineRuleValidator.MaximumValidationDepth; depth++)
         {
             var nested = new ArrayBufferWriter<byte>();
             WriteLengthDelimited(nested, fieldNumber: 2, child);
@@ -1121,7 +1121,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         WriteLengthDelimited(envelope, fieldNumber: 5, child);
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
 
-        var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             validator.Validate(envelope.WrittenMemory, schemaId: 17, failFast: false));
 
         await Assert.That(exception.Message).Contains("recursion exceeds");
@@ -1130,25 +1130,25 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Compile_RecursiveMemberPathRejectsExcessiveDepth()
     {
-        var descriptorProto = FileDescriptorProto.Parser.ParseFrom(
+        FileDescriptorProto descriptorProto = FileDescriptorProto.Parser.ParseFrom(
             ValidationChild.Descriptor.File.SerializedData);
-        var message = descriptorProto.MessageType[0];
-        var meta = ValidationChild.Descriptor.GetOptions()!
+        DescriptorProto message = descriptorProto.MessageType[0];
+        Meta meta = ValidationChild.Descriptor.GetOptions()!
             .GetExtension(MetaExtensions.MessageMeta)
             .Clone();
         meta.Rules[0].Expr = $"this.{string.Join('.', Enumerable.Repeat(
             "child",
             ProtobufInlineRuleValidator.MaximumValidationDepth))}.value > 0";
         message.Options.SetExtension(MetaExtensions.MessageMeta, meta);
-        var descriptors = FileDescriptor.BuildFromByteStrings([
+        IReadOnlyList<FileDescriptor> descriptors = FileDescriptor.BuildFromByteStrings([
             DescriptorReflection.Descriptor.SerializedData,
             MetaReflection.Descriptor.SerializedData,
             descriptorProto.ToByteString()
         ]);
-        var descriptor = descriptors.Single(static file =>
+        MessageDescriptor descriptor = descriptors.Single(static file =>
             file.Name == "protobuf_validation_child.proto").MessageTypes[0];
 
-        var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             _ = new ProtobufInlineRuleValidator(descriptor));
 
         await Assert.That(exception.Message).Contains("member path exceeds");
@@ -1158,21 +1158,21 @@ public sealed class ProtobufInlineRuleValidatorTests
     public async Task Validate_RegisteredReferenceUsesExactSubjectVersion()
     {
         using var backingRegistry = new MockSchemaRegistryClient();
-        var child = ValidationChild.Descriptor.File.ToProto();
+        FileDescriptorProto child = ValidationChild.Descriptor.File.ToProto();
         _ = await backingRegistry.RegisterSchemaAsync(
             "validation-child",
             new Schema { SchemaType = SchemaType.Protobuf, SchemaString = child.ToByteString().ToBase64() });
-        var stricterChild = child.Clone();
-        var meta = stricterChild.MessageType[0].Options.GetExtension(MetaExtensions.MessageMeta).Clone();
+        FileDescriptorProto stricterChild = child.Clone();
+        Meta meta = stricterChild.MessageType[0].Options.GetExtension(MetaExtensions.MessageMeta).Clone();
         meta.Rules[0].Expr = "this.value > 10";
         stricterChild.MessageType[0].Options.SetExtension(MetaExtensions.MessageMeta, meta);
         _ = await backingRegistry.RegisterSchemaAsync(
             "validation-child",
             new Schema { SchemaType = SchemaType.Protobuf, SchemaString = stricterChild.ToByteString().ToBase64() });
-        var serializedReference = await backingRegistry.GetSchemaBySubjectAsync(
+        RegisteredSchema serializedReference = await backingRegistry.GetSchemaBySubjectAsync(
             "validation-child",
             "2");
-        var registry = Substitute.For<IFormattedSchemaRegistryClient>();
+        IFormattedSchemaRegistryClient registry = Substitute.For<IFormattedSchemaRegistryClient>();
         registry.GetSchemaBySubjectAsync(
                 "validation-child",
                 "2",
@@ -1211,9 +1211,9 @@ public sealed class ProtobufInlineRuleValidatorTests
         };
         IInlineValidationRuleExecutor validator =
             new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor, registry);
-        var message = CreateValidMessage();
+        ValidationEnvelope message = CreateValidMessage();
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(
                 message.ToByteArray(),
                 schemaId: 91,
@@ -1234,17 +1234,17 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_WarmedValidPayload_AllocatesZeroBytes()
     {
-        var payload = CreateValidMessage().ToByteArray();
+        byte[] payload = CreateValidMessage().ToByteArray();
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
         validator.Validate(payload, schemaId: 17, failFast: false);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, schemaId: 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -1252,7 +1252,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_RegisteredDescriptorWithReferences_CompilesOnceAndAllocatesZeroBytes()
     {
-        var descriptor = FileDescriptorProto.Parser.ParseFrom(
+        FileDescriptorProto descriptor = FileDescriptorProto.Parser.ParseFrom(
             ValidationEnvelope.Descriptor.File.SerializedData);
         descriptor.SourceCodeInfo = new SourceCodeInfo();
         var schema = new Schema
@@ -1262,16 +1262,16 @@ public sealed class ProtobufInlineRuleValidatorTests
         };
         IInlineValidationRuleExecutor validator =
             new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
-        var payload = CreateValidMessage().ToByteArray();
+        byte[] payload = CreateValidMessage().ToByteArray();
         validator.Validate(payload, schemaId: 19, subject: null, schema, failFast: false);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, schemaId: 19, subject: null, schema, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -1286,17 +1286,17 @@ public sealed class ProtobufInlineRuleValidatorTests
             SchemaType = SchemaType.Protobuf,
             SchemaString = ValidationEnvelope.Descriptor.File.SerializedData.ToBase64()
         };
-        var payload = CreateValidMessage().ToByteArray();
+        byte[] payload = CreateValidMessage().ToByteArray();
         executor.Validate(payload, schemaId: 19, schema, failFast: false);
         executor.Validate(payload, schemaId: 20, schema, failFast: false);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             executor.Validate(payload, schemaId: index % 2 == 0 ? 19 : 20, schema, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -1304,8 +1304,8 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_TransientDescriptorLookupFailureIsRetried()
     {
-        var descriptor = ValidationEnvelope.Descriptor.File.ToProto();
-        var meta = descriptor.MessageType[0].Options.GetExtension(MetaExtensions.MessageMeta).Clone();
+        FileDescriptorProto descriptor = ValidationEnvelope.Descriptor.File.ToProto();
+        Meta meta = descriptor.MessageType[0].Options.GetExtension(MetaExtensions.MessageMeta).Clone();
         meta.Rules[0].Expr = "this.age <= 0";
         descriptor.MessageType[0].Options.SetExtension(MetaExtensions.MessageMeta, meta);
         var resolved = new Schema
@@ -1320,10 +1320,10 @@ public sealed class ProtobufInlineRuleValidatorTests
             SchemaType = SchemaType.Protobuf,
             SchemaString = "syntax = \"proto3\";"
         };
-        var payload = CreateValidMessage().ToByteArray();
+        byte[] payload = CreateValidMessage().ToByteArray();
 
         executor.Validate(payload, schemaId: 21, unresolved, failFast: false);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             executor.Validate(payload, schemaId: 21, unresolved, failFast: false));
 
         await Assert.That(registry.GetSchemaCalls).IsEqualTo(2);
@@ -1333,8 +1333,8 @@ public sealed class ProtobufInlineRuleValidatorTests
     [Test]
     public async Task Validate_TextSchemaRequestsSubjectScopedSerializedDescriptor()
     {
-        var resolved = CreateValidationSchema("this.age <= 0");
-        var registry = Substitute.For<IFormattedSchemaRegistryClient>();
+        Schema resolved = CreateValidationSchema("this.age <= 0");
+        IFormattedSchemaRegistryClient registry = Substitute.For<IFormattedSchemaRegistryClient>();
         registry.GetSchemaWithFormatAsync(
                 22,
                 "validation-topic-value",
@@ -1347,9 +1347,9 @@ public sealed class ProtobufInlineRuleValidatorTests
             SchemaType = SchemaType.Protobuf,
             SchemaString = "syntax = \"proto3\";"
         };
-        var payload = CreateValidMessage().ToByteArray();
+        byte[] payload = CreateValidMessage().ToByteArray();
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             executor.Validate(
                 payload,
                 schemaId: 22,
@@ -1376,11 +1376,11 @@ public sealed class ProtobufInlineRuleValidatorTests
             ValidationRulesExecution = ValidationRulesExecution.BeforeDomainRules
         };
         await using var serializer = new ProtobufSchemaRegistrySerializer<ValidationEnvelope>(registry, config);
-        var message = CreateValidMessage();
+        ValidationEnvelope message = CreateValidMessage();
         message.Age = 151;
         var destination = new ArrayBufferWriter<byte>();
 
-        var exception = (await Assert.That(() => serializer.Serialize(
+        ValidationRulesFailedException exception = (await Assert.That(() => serializer.Serialize(
                 message,
                 ref destination,
                 CreateContext()))
@@ -1420,10 +1420,10 @@ public sealed class ProtobufInlineRuleValidatorTests
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<ValidationEnvelope>(
             new MockSchemaRegistryClient(),
             config);
-        var message = CreateValidMessage();
+        ValidationEnvelope message = CreateValidMessage();
         message.Name = string.Empty;
 
-        var exception = (await Assert.That(() => deserializer.Deserialize(
+        ValidationRulesFailedException exception = (await Assert.That(() => deserializer.Deserialize(
                 CreateWireBytes(schemaId: 17, message),
                 CreateContext()))
             .Throws<ValidationRulesFailedException>())!;
@@ -1440,7 +1440,7 @@ public sealed class ProtobufInlineRuleValidatorTests
             SchemaType = SchemaType.Protobuf,
             SchemaString = "syntax = \"proto3\";"
         };
-        var registry = Substitute.For<IFormattedSchemaRegistryClient>();
+        IFormattedSchemaRegistryClient registry = Substitute.For<IFormattedSchemaRegistryClient>();
         registry.GetSchemaAsync(23, Arg.Any<CancellationToken>()).Returns(textual);
         registry.GetSchemaWithFormatAsync(
                 23,
@@ -1455,7 +1455,7 @@ public sealed class ProtobufInlineRuleValidatorTests
                 ValidationRulesExecution = ValidationRulesExecution.BeforeDomainRules
             });
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             deserializer.Deserialize(CreateWireBytes(23, CreateValidMessage()), CreateContext()));
 
         await registry.Received(1).GetSchemaWithFormatAsync(
@@ -1470,12 +1470,12 @@ public sealed class ProtobufInlineRuleValidatorTests
     public async Task Deserializer_GuidInlineValidationUsesRegisteredDescriptor()
     {
         using var registry = new MockSchemaRegistryClient();
-        var descriptor = ValidationEnvelope.Descriptor.File.ToProto();
-        var age = descriptor.MessageType[0].Field[0];
-        var meta = age.Options.GetExtension(MetaExtensions.FieldMeta).Clone();
+        FileDescriptorProto descriptor = ValidationEnvelope.Descriptor.File.ToProto();
+        FieldDescriptorProto age = descriptor.MessageType[0].Field[0];
+        Meta meta = age.Options.GetExtension(MetaExtensions.FieldMeta).Clone();
         meta.Rules[0].Expr = "this <= 0";
         age.Options.SetExtension(MetaExtensions.FieldMeta, meta);
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             "validation-topic-value",
             new Schema
             {
@@ -1483,7 +1483,7 @@ public sealed class ProtobufInlineRuleValidatorTests
                 SchemaString = descriptor.ToByteString().ToBase64()
             });
         var guid = new Guid(schemaId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        var headerValue = new byte[SchemaIdentityFraming.SchemaGuidFrameSize + 1];
+        byte[] headerValue = new byte[SchemaIdentityFraming.SchemaGuidFrameSize + 1];
         SchemaIdentityFraming.CreateSchemaGuidFrame(guid).CopyTo(headerValue, 0);
         var context = new SerializationContext
         {
@@ -1500,7 +1500,7 @@ public sealed class ProtobufInlineRuleValidatorTests
                 ValidationRulesExecution = ValidationRulesExecution.AfterDomainRules
             });
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             deserializer.Deserialize(CreateValidMessage().ToByteArray(), context));
 
         await Assert.That(exception.Violations.Select(static error => error.Rule.Name))
@@ -1515,10 +1515,10 @@ public sealed class ProtobufInlineRuleValidatorTests
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<ValidationEnvelope>(
             new MockSchemaRegistryClient(),
             config);
-        var message = CreateValidMessage();
+        ValidationEnvelope message = CreateValidMessage();
         message.Name = string.Empty;
 
-        var result = deserializer.Deserialize(CreateWireBytes(schemaId: 17, message), CreateContext());
+        ValidationEnvelope result = deserializer.Deserialize(CreateWireBytes(schemaId: 17, message), CreateContext());
 
         await Assert.That(result.Name).IsEmpty();
     }
@@ -1531,7 +1531,7 @@ public sealed class ProtobufInlineRuleValidatorTests
             ValidationRulesExecution = (ValidationRulesExecution)int.MaxValue
         };
 
-        var exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ArgumentOutOfRangeException exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
             _ = new ProtobufSchemaRegistrySerializer<ValidationEnvelope>(
                 new MockSchemaRegistryClient(),
                 config));
@@ -1548,7 +1548,7 @@ public sealed class ProtobufInlineRuleValidatorTests
             ValidationRulesExecution = ValidationRulesExecution.BeforeDomainRules
         };
 
-        var exception = Assert.Throws<NotSupportedException>(() =>
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(() =>
             _ = new ProtobufSchemaRegistrySerializer<ValidationEnvelope>(
                 new MockSchemaRegistryClient(),
                 config));
@@ -1560,10 +1560,10 @@ public sealed class ProtobufInlineRuleValidatorTests
     public async Task Serializer_InlineRulesRunBetweenDomainAndEncodingRules()
     {
         using var registry = new MockSchemaRegistryClient();
-        var valid = CreateValidMessage();
+        ValidationEnvelope valid = CreateValidMessage();
         var calls = new List<string>();
-        var schemaId = await RegisterValidationSchema(registry, SchemaRuleMode.Write);
-        var executor = CreateReplacingExecutor(calls, valid.ToByteArray(), "encoded"u8.ToArray());
+        int schemaId = await RegisterValidationSchema(registry, SchemaRuleMode.Write);
+        SchemaRegistryRuleExecutor executor = CreateReplacingExecutor(calls, valid.ToByteArray(), "encoded"u8.ToArray());
         var config = new ProtobufSerializerConfig
         {
             AutoRegisterSchemas = false,
@@ -1572,7 +1572,7 @@ public sealed class ProtobufInlineRuleValidatorTests
             ValidationRulesExecution = ValidationRulesExecution.AfterDomainRules
         };
         await using var serializer = new ProtobufSchemaRegistrySerializer<ValidationEnvelope>(registry, config);
-        var invalid = CreateValidMessage();
+        ValidationEnvelope invalid = CreateValidMessage();
         invalid.Age = 151;
         var destination = new ArrayBufferWriter<byte>();
 
@@ -1602,12 +1602,12 @@ public sealed class ProtobufInlineRuleValidatorTests
     public async Task Deserializer_InlineRulesRunAfterEncodingAtConfiguredDomainBoundary()
     {
         using var registry = new MockSchemaRegistryClient();
-        var valid = CreateValidMessage();
-        var invalid = CreateValidMessage();
+        ValidationEnvelope valid = CreateValidMessage();
+        ValidationEnvelope invalid = CreateValidMessage();
         invalid.Age = 151;
         var calls = new List<string>();
-        var schemaId = await RegisterValidationSchema(registry, SchemaRuleMode.Read);
-        var executor = CreateReplacingExecutor(calls, valid.ToByteArray(), invalid.ToByteArray());
+        int schemaId = await RegisterValidationSchema(registry, SchemaRuleMode.Read);
+        SchemaRegistryRuleExecutor executor = CreateReplacingExecutor(calls, valid.ToByteArray(), invalid.ToByteArray());
         var config = new ProtobufDeserializerConfig
         {
             RuleExecutor = executor,
@@ -1615,7 +1615,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<ValidationEnvelope>(registry, config);
 
-        var result = deserializer.Deserialize(CreateWireBytes(schemaId, "encoded"u8.ToArray()), CreateContext());
+        ValidationEnvelope result = deserializer.Deserialize(CreateWireBytes(schemaId, "encoded"u8.ToArray()), CreateContext());
 
         await Assert.That(result.Age).IsEqualTo(valid.Age);
         await Assert.That(calls).IsEquivalentTo(["encoding", "domain"]);
@@ -1638,11 +1638,11 @@ public sealed class ProtobufInlineRuleValidatorTests
     public async Task Deserializer_InlineRulesHonorMigrationBoundary()
     {
         using var registry = new MockSchemaRegistryClient();
-        var schemaString = ValidationEnvelope.Descriptor.File.SerializedData.ToBase64();
-        var writerSchemaId = await registry.RegisterSchemaAsync(
+        string schemaString = ValidationEnvelope.Descriptor.File.SerializedData.ToBase64();
+        int writerSchemaId = await registry.RegisterSchemaAsync(
             "validation-topic-value",
             new Schema { SchemaType = SchemaType.Protobuf, SchemaString = schemaString });
-        var valid = CreateValidMessage();
+        ValidationEnvelope valid = CreateValidMessage();
         var calls = new List<string>();
         _ = await registry.RegisterSchemaAsync(
             "validation-topic-value",
@@ -1666,9 +1666,9 @@ public sealed class ProtobufInlineRuleValidatorTests
             });
         var executor = new SchemaRegistryRuleExecutor(
             [new ReplacingRuleHandler("MIGRATION", valid.ToByteArray(), calls)]);
-        var invalid = CreateValidMessage();
+        ValidationEnvelope invalid = CreateValidMessage();
         invalid.Age = 151;
-        var wireBytes = CreateWireBytes(writerSchemaId, invalid);
+        byte[] wireBytes = CreateWireBytes(writerSchemaId, invalid);
         await using var afterDeserializer = new ProtobufSchemaRegistryDeserializer<ValidationEnvelope>(
             registry,
             new ProtobufDeserializerConfig
@@ -1678,7 +1678,7 @@ public sealed class ProtobufInlineRuleValidatorTests
                 ValidationRulesExecution = ValidationRulesExecution.AfterDomainRules
             });
 
-        var result = afterDeserializer.Deserialize(wireBytes, CreateContext());
+        ValidationEnvelope result = afterDeserializer.Deserialize(wireBytes, CreateContext());
 
         await Assert.That(result.Age).IsEqualTo(valid.Age);
         await Assert.That(calls).IsEquivalentTo(["upgrade"]);
@@ -1708,8 +1708,8 @@ public sealed class ProtobufInlineRuleValidatorTests
 
     private static Schema CreateValidationSchema(string ageExpression)
     {
-        var descriptor = ValidationEnvelope.Descriptor.File.ToProto();
-        var meta = descriptor.MessageType[0].Options.GetExtension(MetaExtensions.MessageMeta).Clone();
+        FileDescriptorProto descriptor = ValidationEnvelope.Descriptor.File.ToProto();
+        Meta meta = descriptor.MessageType[0].Options.GetExtension(MetaExtensions.MessageMeta).Clone();
         meta.Rules[0].Expr = ageExpression;
         descriptor.MessageType[0].Options.SetExtension(MetaExtensions.MessageMeta, meta);
         return new Schema
@@ -1741,7 +1741,7 @@ public sealed class ProtobufInlineRuleValidatorTests
 
     private static byte[] CreateWireBytes(int schemaId, ReadOnlySpan<byte> payload)
     {
-        var wireBytes = new byte[6 + payload.Length];
+        byte[] wireBytes = new byte[6 + payload.Length];
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), schemaId);
         wireBytes[5] = 0;
         payload.CopyTo(wireBytes.AsSpan(6));
@@ -1804,8 +1804,8 @@ public sealed class ProtobufInlineRuleValidatorTests
 
     private static void WriteUnknownGroup(IBufferWriter<byte> writer, bool reverseFields)
     {
-        var first = reverseFields ? 2u : 1u;
-        var second = reverseFields ? 1u : 2u;
+        uint first = reverseFields ? 2u : 1u;
+        uint second = reverseFields ? 1u : 2u;
         WriteVarint(writer, 101u << 3 | 3u);
         WriteVarint(writer, first << 3);
         WriteVarint(writer, first);
@@ -1820,7 +1820,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         int end,
         int step)
     {
-        for (var fieldNumber = start; fieldNumber != end + step; fieldNumber += step)
+        for (int fieldNumber = start; fieldNumber != end + step; fieldNumber += step)
         {
             WriteVarint(writer, (uint)fieldNumber << 3);
             WriteVarint(writer, (uint)fieldNumber);
@@ -1863,7 +1863,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     {
         var entry = new ArrayBufferWriter<byte>();
         WriteLengthDelimited(entry, fieldNumber: 1, Encoding.UTF8.GetBytes(key));
-        for (var index = 0; index < values.Length; index++)
+        for (int index = 0; index < values.Length; index++)
         {
             WriteLengthDelimited(entry, fieldNumber: 2, values[index].Span);
         }
@@ -1874,7 +1874,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     private static void WriteFixed32(IBufferWriter<byte> writer, int fieldNumber, uint value)
     {
         WriteVarint(writer, (uint)(fieldNumber << 3 | 5));
-        var span = writer.GetSpan(sizeof(uint));
+        Span<byte> span = writer.GetSpan(sizeof(uint));
         BinaryPrimitives.WriteUInt32LittleEndian(span, value);
         writer.Advance(sizeof(uint));
     }
@@ -1882,7 +1882,7 @@ public sealed class ProtobufInlineRuleValidatorTests
     private static void WriteFixed64(IBufferWriter<byte> writer, int fieldNumber, ulong value)
     {
         WriteVarint(writer, (uint)(fieldNumber << 3 | 1));
-        var span = writer.GetSpan(sizeof(ulong));
+        Span<byte> span = writer.GetSpan(sizeof(ulong));
         BinaryPrimitives.WriteUInt64LittleEndian(span, value);
         writer.Advance(sizeof(ulong));
     }
@@ -1891,8 +1891,8 @@ public sealed class ProtobufInlineRuleValidatorTests
     {
         do
         {
-            var span = writer.GetSpan(1);
-            var current = (byte)(value & 0x7f);
+            Span<byte> span = writer.GetSpan(1);
+            byte current = (byte)(value & 0x7f);
             value >>= 7;
             span[0] = value == 0 ? current : (byte)(current | 0x80);
             writer.Advance(1);

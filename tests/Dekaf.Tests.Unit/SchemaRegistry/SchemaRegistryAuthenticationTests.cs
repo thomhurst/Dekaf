@@ -21,7 +21,7 @@ public sealed class SchemaRegistryAuthenticationTests
 
         _ = await client.GetAllSubjectsAsync();
 
-        var authorization = handler.AuthorizationHeaders[0];
+        AuthenticationHeaderValue? authorization = handler.AuthorizationHeaders[0];
         await Assert.That(authorization?.Scheme).IsEqualTo("Basic");
         await Assert.That(authorization?.Parameter).IsEqualTo("dXNlcjpzZWNyZXQ=");
     }
@@ -38,7 +38,7 @@ public sealed class SchemaRegistryAuthenticationTests
 
         _ = await client.GetAllSubjectsAsync();
 
-        var authorization = handler.AuthorizationHeaders[0];
+        AuthenticationHeaderValue? authorization = handler.AuthorizationHeaders[0];
         await Assert.That(authorization?.Scheme).IsEqualTo("Bearer");
         await Assert.That(authorization?.Parameter).IsEqualTo("static-token");
     }
@@ -56,7 +56,7 @@ public sealed class SchemaRegistryAuthenticationTests
 
         _ = await client.GetAllSubjectsAsync();
 
-        var authorization = handler.AuthorizationHeaders[0];
+        AuthenticationHeaderValue? authorization = handler.AuthorizationHeaders[0];
         await Assert.That(authorization?.Scheme).IsEqualTo("Bearer");
         await Assert.That(authorization?.Parameter).IsEqualTo("static-token");
     }
@@ -74,7 +74,7 @@ public sealed class SchemaRegistryAuthenticationTests
 
         _ = await client.GetAllSubjectsAsync();
 
-        var authorization = handler.AuthorizationHeaders[0];
+        AuthenticationHeaderValue? authorization = handler.AuthorizationHeaders[0];
         await Assert.That(authorization?.Scheme).IsEqualTo("Bearer");
         await Assert.That(authorization?.Parameter).IsEqualTo("provider-token");
     }
@@ -101,7 +101,7 @@ public sealed class SchemaRegistryAuthenticationTests
         _ = await client.GetAllSubjectsAsync();
 
         await Assert.That(capturedConfig).IsNull();
-        var authorization = handler.AuthorizationHeaders[0];
+        AuthenticationHeaderValue? authorization = handler.AuthorizationHeaders[0];
         await Assert.That(authorization?.Scheme).IsEqualTo("Bearer");
         await Assert.That(authorization?.Parameter).IsEqualTo("static-token");
     }
@@ -109,7 +109,7 @@ public sealed class SchemaRegistryAuthenticationTests
     [Test]
     public async Task Client_UsesCustomBearerTokenProvider_WhenConfigured()
     {
-        var providerCalls = 0;
+        int providerCalls = 0;
         var handler = new CapturingSchemaRegistryHandler();
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -126,7 +126,7 @@ public sealed class SchemaRegistryAuthenticationTests
 
         await Assert.That(providerCalls).IsEqualTo(1);
         await Assert.That(handler.AuthorizationHeaders.Count).IsEqualTo(2);
-        foreach (var authorization in handler.AuthorizationHeaders)
+        foreach (AuthenticationHeaderValue? authorization in handler.AuthorizationHeaders)
         {
             await Assert.That(authorization?.Scheme).IsEqualTo("Bearer");
             await Assert.That(authorization?.Parameter).IsEqualTo("provider-token");
@@ -156,7 +156,7 @@ public sealed class SchemaRegistryAuthenticationTests
         _ = await client.GetAllSubjectsAsync();
 
         await Assert.That(capturedConfig).IsSameReferenceAs(config.OAuthBearerConfig);
-        var authorization = handler.AuthorizationHeaders[0];
+        AuthenticationHeaderValue? authorization = handler.AuthorizationHeaders[0];
         await Assert.That(authorization?.Scheme).IsEqualTo("Bearer");
         await Assert.That(authorization?.Parameter).IsEqualTo("oidc-token");
     }
@@ -177,7 +177,7 @@ public sealed class SchemaRegistryAuthenticationTests
 
         _ = await client.GetAllSubjectsAsync();
 
-        var authorization = handler.AuthorizationHeaders[0];
+        AuthenticationHeaderValue? authorization = handler.AuthorizationHeaders[0];
         await Assert.That(authorization?.Scheme).IsEqualTo("Bearer");
         await Assert.That(authorization?.Parameter).IsEqualTo("oidc-token");
     }
@@ -242,7 +242,7 @@ public sealed class SchemaRegistryAuthenticationTests
             OAuthBearerTokenProvider = configuredProvider ? null : GetToken
         }, registry, oauthBearerTokenProviderFactory: _ => GetToken);
 
-        var request = client.GetAllSubjectsAsync(cancellation.Token);
+        Task<IReadOnlyList<string>> request = client.GetAllSubjectsAsync(cancellation.Token);
         await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(request.IsCompleted).IsFalse();
         await Assert.That(registry.AuthorizationHeaders).IsEmpty();

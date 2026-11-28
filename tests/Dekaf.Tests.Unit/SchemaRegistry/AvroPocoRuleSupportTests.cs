@@ -17,7 +17,7 @@ public sealed class AvroPocoRuleSupportTests
     [Test]
     public async Task ThrowIfConfigured_RuleExecutor_ThrowsNotSupported()
     {
-        var exception = Assert.Throws<NotSupportedException>(() =>
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(() =>
             AvroPocoRuleSupport.ThrowIfConfigured(
                 new SchemaRegistryRuleExecutor([]),
                 ValidationRulesExecution.Disabled,
@@ -30,7 +30,7 @@ public sealed class AvroPocoRuleSupportTests
     [Test]
     public async Task ThrowIfConfigured_InlineValidation_ThrowsNotSupported()
     {
-        var exception = Assert.Throws<NotSupportedException>(() =>
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(() =>
             AvroPocoRuleSupport.ThrowIfConfigured(null, ValidationRulesExecution.AfterDomainRules, migrations: false));
 
         await Assert.That(exception.Message).Contains("ValidationRulesExecution");
@@ -39,7 +39,7 @@ public sealed class AvroPocoRuleSupportTests
     [Test]
     public async Task ThrowIfConfigured_Migrations_ThrowsNotSupported()
     {
-        var exception = Assert.Throws<NotSupportedException>(() =>
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(() =>
             AvroPocoRuleSupport.ThrowIfConfigured(null, ValidationRulesExecution.Disabled, migrations: true));
 
         await Assert.That(exception.Message).Contains("UseLatestVersion");

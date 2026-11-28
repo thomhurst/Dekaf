@@ -51,7 +51,7 @@ public sealed class TopologyResponseArrayBoundsTests
     [Arguments(ArrayTarget.ElectLeaderPartitions)]
     public async Task Read_HostileArrayCount_RejectsBeforeAllocation(ArrayTarget target)
     {
-        var payload = CreatePayload(target);
+        byte[] payload = CreatePayload(target);
 
         await Assert.That(() => ReadContiguous(payload, target))
             .ThrowsExactly<MalformedProtocolDataException>();
@@ -213,7 +213,7 @@ public sealed class TopologyResponseArrayBoundsTests
 
     private static void WriteEmptyCompactArrays(ref KafkaProtocolWriter writer, int count)
     {
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
             writer.WriteUnsignedVarInt(1);
         }
@@ -250,7 +250,7 @@ public sealed class TopologyResponseArrayBoundsTests
 
     private static void ReadSegmented(byte[] payload, ArrayTarget target)
     {
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(payload, payload.Length / 2);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(payload, payload.Length / 2);
         var reader = new KafkaProtocolReader(sequence);
         ReadTarget(ref reader, target);
     }

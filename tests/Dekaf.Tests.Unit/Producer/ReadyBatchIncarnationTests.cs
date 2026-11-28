@@ -59,8 +59,8 @@ public sealed class ReadyBatchIncarnationTests
     [Test]
     public async Task Initialize_IncrementsGeneration()
     {
-        var batch = CreateInitializedBatch();
-        var firstGeneration = batch.Generation;
+        ReadyBatch batch = CreateInitializedBatch();
+        int firstGeneration = batch.Generation;
 
         InitializeBatch(batch, "other-topic", 1);
 
@@ -70,7 +70,7 @@ public sealed class ReadyBatchIncarnationTests
     [Test]
     public async Task IsCurrentIncarnation_LiveBatch_ReturnsTrue()
     {
-        var batch = CreateInitializedBatch();
+        ReadyBatch batch = CreateInitializedBatch();
 
         await Assert.That(batch.IsCurrentIncarnation(batch.Generation)).IsTrue();
     }
@@ -90,7 +90,7 @@ public sealed class ReadyBatchIncarnationTests
             recordCount: 0,
             dataSize: 100,
             arena: arena);
-        var generation = batch.Generation;
+        int generation = batch.Generation;
 
         await Assert.That(batch.TryAcquireResourcePin(generation)).IsTrue();
 
@@ -107,8 +107,8 @@ public sealed class ReadyBatchIncarnationTests
     [Test]
     public async Task TryAcquireResourcePin_AfterCleanupRequested_ReturnsFalse()
     {
-        var batch = CreateInitializedBatch();
-        var generation = batch.Generation;
+        ReadyBatch batch = CreateInitializedBatch();
+        int generation = batch.Generation;
 
         batch.CompleteSend(0, DateTimeOffset.UtcNow);
 
@@ -118,8 +118,8 @@ public sealed class ReadyBatchIncarnationTests
     [Test]
     public async Task IsCurrentIncarnation_ReturnedToPool_ReturnsFalse()
     {
-        var batch = CreateInitializedBatch();
-        var capturedGeneration = batch.Generation;
+        ReadyBatch batch = CreateInitializedBatch();
+        int capturedGeneration = batch.Generation;
 
         // Simulate ReturnReadyBatch marking the batch as returned (still in the pool,
         // not yet re-rented). The generation is unchanged, so only the flag catches this.
@@ -136,8 +136,8 @@ public sealed class ReadyBatchIncarnationTests
         // was re-rented for a different partition. Re-initialization resets
         // _returnedToPool to 0, so the flag check alone passes — only the generation
         // comparison detects that this is a different incarnation.
-        var batch = CreateInitializedBatch("original-topic", 0);
-        var staleGeneration = batch.Generation;
+        ReadyBatch batch = CreateInitializedBatch("original-topic", 0);
+        int staleGeneration = batch.Generation;
 
         Interlocked.Exchange(ref batch._returnedToPool, 1); // returned to pool
         InitializeBatch(batch, "new-owner-topic", 3);       // re-rented by a new owner
@@ -155,8 +155,8 @@ public sealed class ReadyBatchIncarnationTests
         // write order guarantees a reader that sees the cleared flag also sees the new
         // generation. This test pins the observable end state; the ordering itself is
         // enforced by the write sequence in Initialize() (see comment there).
-        var batch = CreateInitializedBatch();
-        var staleGeneration = batch.Generation;
+        ReadyBatch batch = CreateInitializedBatch();
+        int staleGeneration = batch.Generation;
 
         Interlocked.Exchange(ref batch._returnedToPool, 1);
         InitializeBatch(batch);
@@ -168,23 +168,23 @@ public sealed class ReadyBatchIncarnationTests
     [Test]
     public async Task PendingResponse_IsSameIncarnation_ReturnedToPool_ReturnsFalse()
     {
-        var batch = CreateInitializedBatch();
-        var capturedGeneration = batch.Generation;
-        var batches = new[] { batch };
-        var generations = new[] { capturedGeneration };
+        ReadyBatch batch = CreateInitializedBatch();
+        int capturedGeneration = batch.Generation;
+        ReadyBatch[] batches = new[] { batch };
+        int[] generations = new[] { capturedGeneration };
         var responseTask = new PipelinedResponse<ProduceResponse>(
             Task.FromResult(new ProduceResponse()));
-        var timestamp = Stopwatch.GetTimestamp();
-        var pending = Activator.CreateInstance(
+        long timestamp = Stopwatch.GetTimestamp();
+        object pending = Activator.CreateInstance(
             PendingResponseType,
             responseTask, batches, generations, null, (short)12, 1,
             (long)batch.EncodedSize, (long)batch.DataSize, timestamp,
             default(BrokerUnackedByteBudget.DeliverySnapshot))!;
-        var isSameIncarnation = PendingResponseType.GetMethod("IsSameIncarnation")!;
+        MethodInfo isSameIncarnation = PendingResponseType.GetMethod("IsSameIncarnation")!;
 
         Interlocked.Exchange(ref batch._returnedToPool, 1);
 
-        var result = (bool)isSameIncarnation.Invoke(pending, [0])!;
+        bool result = (bool)isSameIncarnation.Invoke(pending, [0])!;
 
         await Assert.That(result).IsFalse();
     }
@@ -194,17 +194,17 @@ public sealed class ReadyBatchIncarnationTests
     {
         var laterTopicId = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
         var earlierTopicId = Guid.Parse("10213243-5465-7687-98a9-bacbdcedfe0f");
-        var laterTopicBatch = CreateInitializedBatch("z-topic", 0);
+        ReadyBatch laterTopicBatch = CreateInitializedBatch("z-topic", 0);
         InitializeBatch(laterTopicBatch, "z-topic", 0);
-        var earlierTopicBatch = CreateInitializedBatch("a-topic", 1);
-        var batches = new[] { laterTopicBatch, earlierTopicBatch };
-        var generations = new[] { laterTopicBatch.Generation, earlierTopicBatch.Generation };
-        var scratch = Activator.CreateInstance(
+        ReadyBatch earlierTopicBatch = CreateInitializedBatch("a-topic", 1);
+        ReadyBatch[] batches = new[] { laterTopicBatch, earlierTopicBatch };
+        int[] generations = new[] { laterTopicBatch.Generation, earlierTopicBatch.Generation };
+        object scratch = Activator.CreateInstance(
             ProduceRequestScratchType,
             new ProducerOptions { BootstrapServers = ["localhost:9092"] },
             new CompressionCodecRegistry(),
             4)!;
-        var build = ProduceRequestScratchType.GetMethod("Build")!;
+        MethodInfo build = ProduceRequestScratchType.GetMethod("Build")!;
         await using var metadataManager = new MetadataManager(
             Substitute.For<IConnectionPool>(),
             ["localhost:9092"]);
@@ -220,7 +220,7 @@ public sealed class ReadyBatchIncarnationTests
         var topicIds = new Guid[2];
         var metrics = new StandardClientTelemetryMetrics(true, static () => 0);
         metrics.Subscribe([StandardClientTelemetryMetrics.QueuePrefix], 0);
-        var drained = Math.Max(laterTopicBatch.StopwatchCreatedTicks, earlierTopicBatch.StopwatchCreatedTicks)
+        long drained = Math.Max(laterTopicBatch.StopwatchCreatedTicks, earlierTopicBatch.StopwatchCreatedTicks)
             + Stopwatch.Frequency / 1000;
 
         var request = (ProduceRequest)build.Invoke(
@@ -230,7 +230,7 @@ public sealed class ReadyBatchIncarnationTests
         var collected = new List<ClientTelemetryMetric>();
         metrics.Collect(new ClientTelemetrySubscription(Guid.NewGuid(), 1, 0, 1000, 10000, false,
             [StandardClientTelemetryMetrics.QueuePrefix]), collected, 0);
-        var expectedAverage = (2 * drained - laterTopicBatch.StopwatchCreatedTicks - earlierTopicBatch.StopwatchCreatedTicks)
+        double expectedAverage = (2 * drained - laterTopicBatch.StopwatchCreatedTicks - earlierTopicBatch.StopwatchCreatedTicks)
             * (1000d / Stopwatch.Frequency) / 2;
         await Assert.That(collected.Single(metric => metric.Name == StandardClientTelemetryMetrics.QueuePrefix + "avg").Value)
             .IsEqualTo(expectedAverage);
@@ -250,17 +250,17 @@ public sealed class ReadyBatchIncarnationTests
     public async Task ProduceRequestScratch_BuildV13_MissingLaterTopicIdClearsPartialReferences()
     {
         var knownTopicId = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
-        var knownTopicBatch = CreateInitializedBatch("a-topic", 0);
-        var missingTopicBatch = CreateInitializedBatch("z-topic", 0);
-        var batches = new[] { knownTopicBatch, missingTopicBatch };
-        var generations = new[] { knownTopicBatch.Generation, missingTopicBatch.Generation };
-        var scratch = Activator.CreateInstance(
+        ReadyBatch knownTopicBatch = CreateInitializedBatch("a-topic", 0);
+        ReadyBatch missingTopicBatch = CreateInitializedBatch("z-topic", 0);
+        ReadyBatch[] batches = new[] { knownTopicBatch, missingTopicBatch };
+        int[] generations = new[] { knownTopicBatch.Generation, missingTopicBatch.Generation };
+        object scratch = Activator.CreateInstance(
             ProduceRequestScratchType,
             new ProducerOptions { BootstrapServers = ["localhost:9092"] },
             new CompressionCodecRegistry(),
             4)!;
-        var build = ProduceRequestScratchType.GetMethod("Build")!;
-        var clearReferences = ProduceRequestScratchType.GetMethod("ClearReferences")!;
+        MethodInfo build = ProduceRequestScratchType.GetMethod("Build")!;
+        MethodInfo clearReferences = ProduceRequestScratchType.GetMethod("ClearReferences")!;
         var recordBatches = (RecordBatch[][])ProduceRequestScratchType.GetField(
             "_recordBatches",
             BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(scratch)!;
@@ -276,7 +276,7 @@ public sealed class ReadyBatchIncarnationTests
         metrics.Subscribe([StandardClientTelemetryMetrics.QueuePrefix], 0);
         var subscription = new ClientTelemetrySubscription(Guid.NewGuid(), 1, 0, 1000, 10000, false,
             [StandardClientTelemetryMetrics.QueuePrefix]);
-        var drained = Math.Max(knownTopicBatch.StopwatchCreatedTicks, missingTopicBatch.StopwatchCreatedTicks)
+        long drained = Math.Max(knownTopicBatch.StopwatchCreatedTicks, missingTopicBatch.StopwatchCreatedTicks)
             + Stopwatch.Frequency / 1000;
 
         TargetInvocationException? thrown = null;
@@ -312,11 +312,11 @@ public sealed class ReadyBatchIncarnationTests
         drained += Stopwatch.Frequency;
         build.Invoke(scratch, [batches, generations, new Guid[2], 2, (short)13, metadataManager, metrics, drained]);
         metrics.Collect(subscription, collected, 0);
-        var expectedAverage = (2 * drained - knownTopicBatch.StopwatchCreatedTicks - missingTopicBatch.StopwatchCreatedTicks)
+        double expectedAverage = (2 * drained - knownTopicBatch.StopwatchCreatedTicks - missingTopicBatch.StopwatchCreatedTicks)
             * (1000d / Stopwatch.Frequency) / 2;
         await Assert.That(collected.Single(metric => metric.Name == StandardClientTelemetryMetrics.QueuePrefix + "avg").Value)
             .IsEqualTo(expectedAverage);
-        var expectedMaximum = (drained - Math.Min(knownTopicBatch.StopwatchCreatedTicks, missingTopicBatch.StopwatchCreatedTicks))
+        double expectedMaximum = (drained - Math.Min(knownTopicBatch.StopwatchCreatedTicks, missingTopicBatch.StopwatchCreatedTicks))
             * (1000d / Stopwatch.Frequency);
         await Assert.That(collected.Single(metric => metric.Name == StandardClientTelemetryMetrics.QueuePrefix + "max").Value)
             .IsEqualTo(expectedMaximum);

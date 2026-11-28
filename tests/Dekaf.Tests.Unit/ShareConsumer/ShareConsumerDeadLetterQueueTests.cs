@@ -23,7 +23,7 @@ public sealed class ShareConsumerDeadLetterQueueTests
         await fixture.Consumer.InitializeAsync();
         await fixture.Consumer.InitializeAsync();
 
-        var configs = fixture.Requests.Single().Resources.Single().Configs;
+        IReadOnlyList<Dekaf.Protocol.Messages.IncrementalAlterableConfig> configs = fixture.Requests.Single().Resources.Single().Configs;
         await Assert.That(configs.Select(config => config.ConfigOperation)).All().Satisfy(operation => operation.IsEqualTo((sbyte)0));
         await Assert.That(configs.SingleOrDefault(config => config.Name == "errors.deadletterqueue.topic.name")?.Value)
             .IsEqualTo(topic);
@@ -44,7 +44,7 @@ public sealed class ShareConsumerDeadLetterQueueTests
         });
         await combined.Consumer.InitializeAsync();
 
-        var configs = combined.Requests.Single().Resources.Single().Configs;
+        IReadOnlyList<Dekaf.Protocol.Messages.IncrementalAlterableConfig> configs = combined.Requests.Single().Resources.Single().Configs;
         await Assert.That(configs.Count).IsEqualTo(2);
         await Assert.That(configs[0].Name).IsEqualTo("share.auto.offset.reset");
         await Assert.That(configs[0].Value).IsEqualTo("earliest");
@@ -59,7 +59,7 @@ public sealed class ShareConsumerDeadLetterQueueTests
         await using var fixture = new Fixture(Options("dlq.orders"));
         fixture.Error = ErrorCode.InvalidConfig;
 
-        var exception = await Assert.That(async () => await fixture.Consumer.InitializeAsync()).Throws<KafkaException>();
+        KafkaException? exception = await Assert.That(async () => await fixture.Consumer.InitializeAsync()).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
     }
 
@@ -79,7 +79,7 @@ public sealed class ShareConsumerDeadLetterQueueTests
 
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(Options(topic)));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
         await Assert.That(() => provider.GetRequiredService<IKafkaShareConsumer<string, string>>())
             .Throws<ArgumentException>();
     }
@@ -87,7 +87,7 @@ public sealed class ShareConsumerDeadLetterQueueTests
     [Test]
     public async Task TopicNameLength_IsLimitedTo249Characters()
     {
-        var builder = Kafka.CreateShareConsumer<string, string>();
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>();
         builder.WithDeadLetterQueue(new string('d', 249));
         await Assert.That(() => builder.WithDeadLetterQueue(new string('d', 250))).Throws<ArgumentException>();
     }
@@ -97,11 +97,11 @@ public sealed class ShareConsumerDeadLetterQueueTests
     [Arguments(true)]
     public async Task Builder_SetsTopicAndCopyRecord(bool copyRecord)
     {
-        await using var consumer = Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("dlq")
             .WithDeadLetterQueue("dlq.Orders_1-a", copyRecord).Build();
 
-        var options = ShareConsumerOffsetResetTests.GetOptions(consumer);
+        ShareConsumerOptions options = ShareConsumerOffsetResetTests.GetOptions(consumer);
         await Assert.That(options.DeadLetterQueueTopic).IsEqualTo("dlq.Orders_1-a");
         await Assert.That(options.DeadLetterQueueCopyRecord).IsEqualTo(copyRecord);
     }
@@ -109,10 +109,10 @@ public sealed class ShareConsumerDeadLetterQueueTests
     [Test]
     public async Task Builder_LeavesBrokerSettingsWhenNotConfigured()
     {
-        await using var consumer = Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("dlq").Build();
 
-        var options = ShareConsumerOffsetResetTests.GetOptions(consumer);
+        ShareConsumerOptions options = ShareConsumerOffsetResetTests.GetOptions(consumer);
         await Assert.That(options.DeadLetterQueueTopic).IsNull();
         await Assert.That(options.DeadLetterQueueCopyRecord).IsNull();
         await Assert.That(KafkaShareConsumer<string, string>.CreateGroupConfigAlters(options)).IsNull();
@@ -127,9 +127,9 @@ public sealed class ShareConsumerDeadLetterQueueTests
     {
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(Options(topic, copyRecord)));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var options = ShareConsumerOffsetResetTests.GetOptions(provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
+        ShareConsumerOptions options = ShareConsumerOffsetResetTests.GetOptions(provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
         await Assert.That(options.DeadLetterQueueTopic).IsEqualTo(topic);
         await Assert.That(options.DeadLetterQueueCopyRecord).IsEqualTo(copyRecord);
     }
@@ -156,7 +156,7 @@ public sealed class ShareConsumerDeadLetterQueueTests
             values["DeadLetterQueueCopyRecord"] = copyRecord;
         }
 
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        IConfigurationRoot configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
@@ -169,12 +169,12 @@ public sealed class ShareConsumerDeadLetterQueueTests
                 builder.AddShareConsumer<string, string>(configuration);
             }
         });
-        await using var provider = services.BuildServiceProvider();
-        var consumer = keyed
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaShareConsumer<string, string> consumer = keyed
             ? provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("configured")
             : provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
 
-        var options = ShareConsumerOffsetResetTests.GetOptions(consumer);
+        ShareConsumerOptions options = ShareConsumerOffsetResetTests.GetOptions(consumer);
         await Assert.That(options.DeadLetterQueueTopic).IsEqualTo(topic);
         await Assert.That(options.DeadLetterQueueCopyRecord).IsEqualTo(copyRecord is null ? null : bool.Parse(copyRecord));
     }
@@ -182,7 +182,7 @@ public sealed class ShareConsumerDeadLetterQueueTests
     [Test]
     public async Task ConfigurationBinding_RejectsInvalidTopicName()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        IConfigurationRoot configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["BootstrapServers:0"] = "localhost:9092",
             ["GroupId"] = "dlq",
@@ -190,7 +190,7 @@ public sealed class ShareConsumerDeadLetterQueueTests
         }).Build();
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(configuration));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(() => provider.GetRequiredService<IKafkaShareConsumer<string, string>>())
             .Throws<ArgumentException>();

@@ -20,15 +20,15 @@ public sealed partial class ConsumerRackAwarenessTests
     [Arguments(true, 2)]
     public async Task OffsetOutOfRange_MissingRequestLeaderRetriesBeforeApplyingNone(bool prefetch, int gap)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var previousLeader = Substitute.For<IKafkaConnection>();
-        var currentLeader = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection previousLeader = Substitute.For<IKafkaConnection>();
+        IKafkaConnection currentLeader = Substitute.For<IKafkaConnection>();
         pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection>(previousLeader));
         pool.GetConnectionByIndexAsync(2, 0, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection>(currentLeader));
-        await using var metadata = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.None);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.None);
         consumer.Assign(Partition);
         SetInitialFetchPosition(consumer, 42);
         await Assert.That(await InvokeGroupPartitionsByBrokerAsync(consumer)).ContainsKey(1);
@@ -107,7 +107,7 @@ public sealed partial class ConsumerRackAwarenessTests
         await InvokeReplicaFetchAsync(consumer, 1, prefetch);
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(42);
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(42);
-        var routing = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> routing = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(routing).ContainsKey(2);
         await Assert.That(routing).DoesNotContainKey(1);
         await Assert.That(async () => await InvokeReplicaFetchAsync(consumer, 2, prefetch))
@@ -126,9 +126,9 @@ public sealed partial class ConsumerRackAwarenessTests
     public async Task OffsetOutOfRange_StaleLeaderRoutingRetriesCurrentLeaderBeforeReset(
         AutoOffsetReset reset, bool prefetch)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var previousLeader = Substitute.For<IKafkaConnection>();
-        var currentLeader = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection previousLeader = Substitute.For<IKafkaConnection>();
+        IKafkaConnection currentLeader = Substitute.For<IKafkaConnection>();
         long previousLeaderOffset = -1;
         long currentLeaderOffset = -1;
         previousLeader.SendAsync<FetchRequest, FetchResponse>(
@@ -149,14 +149,14 @@ public sealed partial class ConsumerRackAwarenessTests
             .Returns(new ValueTask<IKafkaConnection>(previousLeader));
         pool.GetConnectionByIndexAsync(2, 0, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection>(currentLeader));
-        await using var metadata = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadata, "rack-a", reset);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
         consumer.Assign(Partition);
         SetInitialFetchPosition(consumer, 42);
 
         // Cache routing without ever selecting a preferred replica. Metadata changes
         // after grouping selected broker 1, but before that fetch captures its snapshot.
-        var originalRouting = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> originalRouting = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(originalRouting).ContainsKey(1);
         await Assert.That(metadata.TryUpdatePartitionLeader(Topic, 0, 2, 6)).IsTrue();
         await InvokeReplicaFetchAsync(consumer, 1, prefetch);
@@ -164,7 +164,7 @@ public sealed partial class ConsumerRackAwarenessTests
         await Assert.That(previousLeaderOffset).IsEqualTo(42);
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(42);
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(42);
-        var retryRouting = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> retryRouting = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(retryRouting).ContainsKey(2);
         await Assert.That(retryRouting).DoesNotContainKey(1);
         if (reset == AutoOffsetReset.None)
@@ -176,7 +176,7 @@ public sealed partial class ConsumerRackAwarenessTests
         else
         {
             await InvokeReplicaFetchAsync(consumer, 2, prefetch);
-            var expected = reset == AutoOffsetReset.Earliest ? -2L : -1L;
+            long expected = reset == AutoOffsetReset.Earliest ? -2L : -1L;
             await Assert.That(GetFetchPosition(consumer)).IsEqualTo(expected);
             await Assert.That(consumer.GetRawPosition(Partition)).IsEqualTo(expected);
         }
@@ -194,10 +194,10 @@ public sealed partial class ConsumerRackAwarenessTests
     public async Task FollowerOffsetOutOfRange_RetriesLeaderBeforeReset(
         AutoOffsetReset reset, bool prefetch)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var leader = Substitute.For<IKafkaConnection>();
-        var follower = Substitute.For<IKafkaConnection>();
-        var leaderReturnsError = false;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection leader = Substitute.For<IKafkaConnection>();
+        IKafkaConnection follower = Substitute.For<IKafkaConnection>();
+        bool leaderReturnsError = false;
         long leaderRequestedOffset = -1;
         long followerRequestedOffset = -1;
         leader.SendAsync<FetchRequest, FetchResponse>(
@@ -217,8 +217,8 @@ public sealed partial class ConsumerRackAwarenessTests
             });
         pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>()).Returns(new ValueTask<IKafkaConnection>(leader));
         pool.GetConnectionByIndexAsync(2, 0, Arg.Any<CancellationToken>()).Returns(new ValueTask<IKafkaConnection>(follower));
-        await using var metadata = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadata, "rack-a", reset);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
         consumer.Assign(Partition);
         SetInitialFetchPosition(consumer, 42);
 
@@ -241,7 +241,7 @@ public sealed partial class ConsumerRackAwarenessTests
         else
         {
             await InvokeReplicaFetchAsync(consumer, 1, prefetch);
-            var expected = reset == AutoOffsetReset.Earliest ? -2L : -1L;
+            long expected = reset == AutoOffsetReset.Earliest ? -2L : -1L;
             await Assert.That(GetFetchPosition(consumer)).IsEqualTo(expected);
             await Assert.That(consumer.GetRawPosition(Partition)).IsEqualTo(expected);
         }
@@ -254,9 +254,9 @@ public sealed partial class ConsumerRackAwarenessTests
     [Arguments(true)]
     public async Task OffsetOutOfRange_UnrelatedMetadataRefreshStillAllowsLeaderReset(bool prefetch)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
-        var started = NewFetchSignal();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        TaskCompletionSource started = NewFetchSignal();
         var response = new TaskCompletionSource<FetchResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -267,13 +267,13 @@ public sealed partial class ConsumerRackAwarenessTests
             });
         pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection>(connection));
-        await using var metadata = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.Latest);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.Latest);
         consumer.Assign(Partition);
         SetInitialFetchPosition(consumer, 42);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var snapshot = metadata.Metadata.CaptureSnapshot();
-        var fetch = InvokeReplicaFetchAsync(consumer, 1, prefetch).AsTask();
+        Dekaf.Metadata.ClusterMetadataSnapshot snapshot = metadata.Metadata.CaptureSnapshot();
+        Task fetch = InvokeReplicaFetchAsync(consumer, 1, prefetch).AsTask();
         try
         {
             await started.Task.WaitAsync(timeout.Token);
@@ -320,9 +320,9 @@ public sealed partial class ConsumerRackAwarenessTests
     public async Task OffsetOutOfRange_ChangedLeaderOrEpochCannotReset(
         bool prefetch, int requestedBroker, int newLeader, AutoOffsetReset reset)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
-        var started = NewFetchSignal();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        TaskCompletionSource started = NewFetchSignal();
         var response = new TaskCompletionSource<FetchResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -333,14 +333,14 @@ public sealed partial class ConsumerRackAwarenessTests
             });
         pool.GetConnectionByIndexAsync(requestedBroker, 0, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection>(connection));
-        await using var metadata = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadata, "rack-a", reset);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
         consumer.Assign(Partition);
         SetInitialFetchPosition(consumer, 42);
         // Populate routing before the response is held across the metadata change.
         await Assert.That(await InvokeGroupPartitionsByBrokerAsync(consumer)).ContainsKey(1);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var fetch = InvokeReplicaFetchAsync(consumer, requestedBroker, prefetch).AsTask();
+        Task fetch = InvokeReplicaFetchAsync(consumer, requestedBroker, prefetch).AsTask();
         try
         {
             await started.Task.WaitAsync(timeout.Token);
@@ -397,9 +397,9 @@ public sealed partial class ConsumerRackAwarenessTests
     public async Task OffsetOutOfRange_StaleResponseCannotOverwriteSeekOrAssignment(
         bool prefetch, int requestedBroker, int mutation, AutoOffsetReset reset)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
-        var started = NewFetchSignal();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        TaskCompletionSource started = NewFetchSignal();
         var response = new TaskCompletionSource<FetchResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -410,12 +410,12 @@ public sealed partial class ConsumerRackAwarenessTests
             });
         pool.GetConnectionByIndexAsync(requestedBroker, 0, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection>(connection));
-        await using var metadata = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadata, "rack-a", reset);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
         consumer.Assign(Partition);
         SetInitialFetchPosition(consumer, 42);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var fetch = InvokeReplicaFetchAsync(consumer, requestedBroker, prefetch).AsTask();
+        Task fetch = InvokeReplicaFetchAsync(consumer, requestedBroker, prefetch).AsTask();
         try
         {
             await started.Task.WaitAsync(timeout.Token);
@@ -458,9 +458,9 @@ public sealed partial class ConsumerRackAwarenessTests
     [Arguments(true, true)]
     public async Task OffsetOutOfRange_DurationLookupRechecksLeaderAndSeek(bool prefetch, bool seek)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
-        var lookupStarted = NewFetchSignal();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        TaskCompletionSource lookupStarted = NewFetchSignal();
         var lookup = new TaskCompletionSource<ListOffsetsResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -474,14 +474,14 @@ public sealed partial class ConsumerRackAwarenessTests
             });
         // Offset-control requests use a separate connection index from fetches.
         pool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<IKafkaConnection>(connection));
-        await using var metadata = CreateMetadataManager(pool);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         metadata.SetApiVersion(ApiKey.ListOffsets, ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.ByDuration);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.ByDuration);
         consumer.Assign(Partition);
         SetInitialFetchPosition(consumer, 42);
         await Assert.That(await InvokeGroupPartitionsByBrokerAsync(consumer)).ContainsKey(1);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var fetch = InvokeReplicaFetchAsync(consumer, 1, prefetch).AsTask();
+        Task fetch = InvokeReplicaFetchAsync(consumer, 1, prefetch).AsTask();
         try
         {
             await lookupStarted.Task.WaitAsync(timeout.Token);
@@ -520,9 +520,9 @@ public sealed partial class ConsumerRackAwarenessTests
     [Arguments(true)]
     public async Task ManualAssignmentInitialization_SeekDuringOffsetLookupWins(bool seek)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
-        var lookupStarted = NewFetchSignal();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        TaskCompletionSource lookupStarted = NewFetchSignal();
         var lookup = new TaskCompletionSource<ListOffsetsResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(
                 Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -532,12 +532,12 @@ public sealed partial class ConsumerRackAwarenessTests
                 return new ValueTask<ListOffsetsResponse>(lookup.Task);
             });
         pool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<IKafkaConnection>(connection));
-        await using var metadata = CreateMetadataManager(pool);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         metadata.SetApiVersion(ApiKey.ListOffsets, ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.ByDuration);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.ByDuration);
         consumer.Assign(Partition);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var initialize = ((ValueTask)typeof(KafkaConsumer<string, string>)
+        Task initialize = ((ValueTask)typeof(KafkaConsumer<string, string>)
             .GetMethod("InitializeManualAssignmentPositionsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(consumer, [new List<TopicPartition> { Partition }, CancellationToken.None])!).AsTask();
         try
@@ -574,9 +574,9 @@ public sealed partial class ConsumerRackAwarenessTests
     {
         // A Seek that lands while the OffsetFetch awaits leaves the partition positioned when the
         // reset branch runs; AutoOffsetReset.None must not throw for it.
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadata = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.None);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", AutoOffsetReset.None);
         consumer.Assign(Partition);
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 99));
 
@@ -605,8 +605,8 @@ public sealed partial class ConsumerRackAwarenessTests
     [Arguments(true, AutoOffsetReset.None)]
     public async Task OffsetOutOfRange_LeaderCannotChangeBetweenValidationAndCommit(bool prefetch, AutoOffsetReset reset)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask<FetchResponse>(CreateFetchResponse(-1, ErrorCode.OffsetOutOfRange)));
@@ -622,13 +622,13 @@ public sealed partial class ConsumerRackAwarenessTests
             }));
         pool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection>(connection));
-        await using var metadata = CreateMetadataManager(pool);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         metadata.SetApiVersion(ApiKey.ListOffsets, ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateConsumer(pool, metadata, "rack-a", reset);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadata, "rack-a", reset);
         consumer.Assign(Partition);
         SetInitialFetchPosition(consumer, 42);
-        var probes = 0;
-        var leaderChangedBeforeCommit = false;
+        int probes = 0;
+        bool leaderChangedBeforeCommit = false;
         // The mock transport and duration lookup complete synchronously. Run the
         // cold-path hook on that same thread; a separate thread attempts publication.
         await Task.Run(async () =>
@@ -678,7 +678,7 @@ public sealed partial class ConsumerRackAwarenessTests
         });
         await Assert.That(probes).IsEqualTo(1);
         await Assert.That(leaderChangedBeforeCommit).IsFalse();
-        var expected = reset switch
+        long expected = reset switch
         {
             AutoOffsetReset.Earliest => -2L,
             AutoOffsetReset.Latest => -1L,
@@ -698,7 +698,7 @@ public sealed partial class ConsumerRackAwarenessTests
             return InvokeFetchFromBrokerAsync(consumer, brokerId, [Partition]);
         }
 
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "PrefetchFromBrokerAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         return (ValueTask)method.Invoke(consumer,
             [brokerId, new List<TopicPartition> { Partition }, 0, 1, 0, GetFetchBufferEpoch(consumer), CancellationToken.None])!;

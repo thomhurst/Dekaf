@@ -15,8 +15,8 @@ public sealed class InMemoryDetailedSecurityTests
         await using var admin = new InMemoryAdminClient(cluster);
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, topic: "denied"), new KafkaException(ErrorCode.TopicAuthorizationFailed, "topic denial"));
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, groupId: "denied"), new KafkaException(ErrorCode.GroupAuthorizationFailed, "group denial"));
-        var binding = AdminClientDetailedSecurityTests.Binding("same");
-        var results = await admin.CreateAclsDetailedAsync([binding, AdminClientDetailedSecurityTests.Binding("denied"),
+        AclBinding binding = AdminClientDetailedSecurityTests.Binding("same");
+        IReadOnlyList<AclCreationOutcome> results = await admin.CreateAclsDetailedAsync([binding, AdminClientDetailedSecurityTests.Binding("denied"),
             AclBinding.Allow(ResourcePattern.Group("denied"), "User:fixture", AclOperation.Read), binding]);
         await Assert.That(results.Count).IsEqualTo(4);
         await Assert.That(results[0].Result.IsSuccess && results[3].Result.IsSuccess).IsTrue();
@@ -30,7 +30,7 @@ public sealed class InMemoryDetailedSecurityTests
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin), new KafkaException(ErrorCode.ClusterAuthorizationFailed, "user rejected"));
-        var results = await admin.AlterUserScramCredentialsDetailedAsync([
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.AlterUserScramCredentialsDetailedAsync([
             AdminClientDetailedSecurityTests.Delete("bad"), new UserScramCredentialDeletion { User = "bad", Mechanism = ScramMechanism.ScramSha512 },
             AdminClientDetailedSecurityTests.Delete("good")]);
         await Assert.That(results.Count).IsEqualTo(2);
@@ -43,13 +43,13 @@ public sealed class InMemoryDetailedSecurityTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
-        var barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: "paused"));
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: "paused"));
         using var cancellation = new CancellationTokenSource();
-        var pending = admin.CreateAclsDetailedAsync([AdminClientDetailedSecurityTests.Binding("done"),
+        Task<IReadOnlyList<AclCreationOutcome>> pending = admin.CreateAclsDetailedAsync([AdminClientDetailedSecurityTests.Binding("done"),
             AdminClientDetailedSecurityTests.Binding("paused"), AdminClientDetailedSecurityTests.Binding("later")], cancellationToken: cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         cancellation.Cancel();
-        var results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        IReadOnlyList<AclCreationOutcome> results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
         barrier.Release();
         await Assert.That(results[0].Result.IsSuccess).IsTrue();
         await Assert.That(results[1].Result.Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
@@ -63,7 +63,7 @@ public sealed class InMemoryDetailedSecurityTests
         await using var admin = new InMemoryAdminClient(cluster);
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin), new IOException("response lost"));
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin), new KafkaException(ErrorCode.NotController, "moved"));
-        var results = await admin.AlterUserScramCredentialsDetailedAsync([AdminClientDetailedSecurityTests.Delete("unknown"), AdminClientDetailedSecurityTests.Delete("retry")]);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.AlterUserScramCredentialsDetailedAsync([AdminClientDetailedSecurityTests.Delete("unknown"), AdminClientDetailedSecurityTests.Delete("retry")]);
         await Assert.That(results["unknown"].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         await Assert.That(results["retry"].IsSuccess).IsTrue();
     }
@@ -76,7 +76,7 @@ public sealed class InMemoryDetailedSecurityTests
         await Assert.That(await admin.AlterUserScramCredentialsDetailedAsync([])).IsEmpty();
         await Assert.ThrowsAsync<ArgumentException>(() => admin.AlterUserScramCredentialsDetailedAsync([
             AdminClientDetailedSecurityTests.Delete("duplicate"), AdminClientDetailedSecurityTests.Delete("duplicate")]).AsTask());
-        var result = await admin.AlterUserScramCredentialsDetailedAsync([AdminClientDetailedSecurityTests.Delete("timeout")], new() { TimeoutMs = 0 });
+        IReadOnlyDictionary<string, AdminMutationResult> result = await admin.AlterUserScramCredentialsDetailedAsync([AdminClientDetailedSecurityTests.Delete("timeout")], new() { TimeoutMs = 0 });
         await Assert.That(result["timeout"].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(result["timeout"].Exception).IsTypeOf<KafkaTimeoutException>();
     }

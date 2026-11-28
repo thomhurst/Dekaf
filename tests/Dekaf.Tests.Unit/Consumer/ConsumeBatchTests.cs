@@ -14,7 +14,7 @@ public class ConsumeBatchTests
     [Arguments(true, true)]
     public async Task RawValueFastPath_PreservesWireNullKey(bool nullKey, bool ignoreKeys)
     {
-        var actual = ignoreKeys
+        bool actual = ignoreKeys
             ? ReadNullKey(Serializers.Ignore, nullKey)
             : ReadNullKey(Serializers.RawBytes, nullKey);
         await Assert.That(actual).IsEqualTo(nullKey);
@@ -28,7 +28,7 @@ public class ConsumeBatchTests
             using var pending = PendingFetchData.Create("topic", 0, new[] { source });
             pending.EagerParseAll();
             var batch = new ConsumeBatch<TKey, ReadOnlyMemory<byte>>(pending, keyDeserializer, Serializers.RawBytes);
-            using var records = batch.GetEnumerator();
+            using ConsumeBatch<TKey, ReadOnlyMemory<byte>>.Enumerator records = batch.GetEnumerator();
             if (!records.MoveNext())
             {
                 throw new InvalidOperationException("The fixture must deliver its record.");
@@ -45,12 +45,12 @@ public class ConsumeBatchTests
     [Arguments(true, false)]
     public async Task Interceptor_DeliveryGuardHonorsUserCallbacks(bool duringDeserialization, bool paused)
     {
-        var stoppedStatus = paused ? BatchIterationStatus.Paused : BatchIterationStatus.Stopped;
-        using var pending = CreatePendingFetchData("test-topic", 0, 7, 1);
+        BatchIterationStatus stoppedStatus = paused ? BatchIterationStatus.Paused : BatchIterationStatus.Stopped;
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", 0, 7, 1);
         var epoch = new BatchIterationEpoch();
-        var status = BatchIterationStatus.Continue;
-        var calls = 0;
-        var stored = 0;
+        BatchIterationStatus status = BatchIterationStatus.Continue;
+        int calls = 0;
+        int stored = 0;
 
         void Stop()
         {
@@ -68,7 +68,7 @@ public class ConsumeBatchTests
                 Stop();
                 return result;
             });
-        using var records = batch.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator records = batch.GetEnumerator();
         await Assert.That(records.MoveNext()).IsFalse();
         await Assert.That(calls).IsEqualTo(duringDeserialization ? 0 : 1);
         await Assert.That(stored).IsEqualTo(0);
@@ -79,7 +79,7 @@ public class ConsumeBatchTests
     [Test]
     public async Task Interceptor_OnlySeesUnfilteredRecordsAndPreservesDeliveredOffsets()
     {
-        using var pending = CreatePendingFetchData("test-topic", 0, 0, 3);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", 0, 0, 3);
         var calls = new List<long>();
         var stored = new List<long>();
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String,
@@ -139,9 +139,9 @@ public class ConsumeBatchTests
             pending.EagerParseAll();
         }
 
-        var accesses = batches.Accesses;
+        int accesses = batches.Accesses;
 
-        for (var limit = 1; limit <= 128; limit++)
+        for (int limit = 1; limit <= 128; limit++)
         {
             var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String,
                 maxRecords: limit);
@@ -160,7 +160,7 @@ public class ConsumeBatchTests
     [Arguments(100, 3)]
     public async Task CompletionReservationBound_SurvivesFetchDisposal(int limit, int expected)
     {
-        var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 3);
+        PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 3);
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String,
             maxRecords: limit);
         pending.Dispose();
@@ -172,12 +172,12 @@ public class ConsumeBatchTests
     public async Task ConsumeBatch_EnumeratesAllRecords()
     {
         // Arrange
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 5);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 5);
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String);
 
         // Act
         var results = new List<ConsumeResult<string, string>>();
-        foreach (var result in batch)
+        foreach (ConsumeResult<string, string> result in batch)
         {
             results.Add(result);
         }
@@ -189,7 +189,7 @@ public class ConsumeBatchTests
     [Test]
     public async Task ConsumeBatch_TopicAndPartition_AreCorrect()
     {
-        using var pending = CreatePendingFetchData("my-topic", partitionIndex: 7, baseOffset: 100, messageCount: 1);
+        using PendingFetchData pending = CreatePendingFetchData("my-topic", partitionIndex: 7, baseOffset: 100, messageCount: 1);
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String);
 
         await Assert.That(batch.Topic).IsEqualTo("my-topic");
@@ -200,11 +200,11 @@ public class ConsumeBatchTests
     [Test]
     public async Task ConsumeBatch_Count_MatchesRecordCount()
     {
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 3);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 3);
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String);
 
         // Enumerate to populate the count
-        foreach (var _ in batch)
+        foreach (ConsumeResult<string, string> _ in batch)
         {
         }
 
@@ -214,11 +214,11 @@ public class ConsumeBatchTests
     [Test]
     public async Task ConsumeBatch_Records_HaveCorrectOffsets()
     {
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 42, messageCount: 3);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 42, messageCount: 3);
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String);
 
         var offsets = new List<long>();
-        foreach (var result in batch)
+        foreach (ConsumeResult<string, string> result in batch)
         {
             offsets.Add(result.Offset);
         }
@@ -237,8 +237,8 @@ public class ConsumeBatchTests
 
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String);
 
-        var count = 0;
-        foreach (var _ in batch)
+        int count = 0;
+        foreach (ConsumeResult<string, string> _ in batch)
         {
             count++;
         }
@@ -255,18 +255,18 @@ public class ConsumeBatchTests
         await Assert.That(batch.TopicPartition).IsEqualTo(new TopicPartition("test-topic", 4));
         await Assert.That(batch.IsPartitionEof).IsTrue();
         await Assert.That(batch.PartitionEofOffset).IsEqualTo(73);
-        using var records = batch.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator records = batch.GetEnumerator();
         await Assert.That(records.MoveNext()).IsFalse();
     }
 
     [Test]
     public async Task ConsumeBatch_Records_HaveDeserializedKeyAndValue()
     {
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 2);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 2);
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String);
 
         var results = new List<ConsumeResult<string, string>>();
-        foreach (var result in batch)
+        foreach (ConsumeResult<string, string> result in batch)
         {
             results.Add(result);
         }
@@ -280,10 +280,10 @@ public class ConsumeBatchTests
     [Test]
     public async Task ConsumeBatch_Records_HaveCorrectTopic()
     {
-        using var pending = CreatePendingFetchData("my-topic", partitionIndex: 3, baseOffset: 0, messageCount: 1);
+        using PendingFetchData pending = CreatePendingFetchData("my-topic", partitionIndex: 3, baseOffset: 0, messageCount: 1);
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String);
 
-        foreach (var result in batch)
+        foreach (ConsumeResult<string, string> result in batch)
         {
             await Assert.That(result.Topic).IsEqualTo("my-topic");
             await Assert.That(result.Partition).IsEqualTo(3);
@@ -293,9 +293,9 @@ public class ConsumeBatchTests
     [Test]
     public async Task ConsumeBatch_RemainsCompletedAfterPartitionReturns()
     {
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 3);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 3);
         var assignmentEpoch = new BatchIterationEpoch();
-        var canContinue = true;
+        bool canContinue = true;
         var batch = new ConsumeBatch<string, string>(
             pending,
             Serializers.String,
@@ -303,7 +303,7 @@ public class ConsumeBatchTests
             new BatchIterationGuard(assignmentEpoch, assignmentEpoch.Version,
                 _ => canContinue ? BatchIterationStatus.Continue : BatchIterationStatus.Stopped));
 
-        using var enumerator = batch.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator enumerator = batch.GetEnumerator();
 
         await Assert.That(enumerator.MoveNext()).IsTrue();
         canContinue = false;
@@ -319,9 +319,9 @@ public class ConsumeBatchTests
     [Test]
     public async Task ConsumeBatch_UnrelatedEpochChange_DoesNotDropRecord()
     {
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 2);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 2);
         var assignmentEpoch = new BatchIterationEpoch();
-        var membershipChecks = 0;
+        int membershipChecks = 0;
         var batch = new ConsumeBatch<string, string>(
             pending,
             Serializers.String,
@@ -334,7 +334,7 @@ public class ConsumeBatchTests
                     membershipChecks++;
                     return BatchIterationStatus.Continue;
                 }));
-        using var enumerator = batch.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator enumerator = batch.GetEnumerator();
 
         await Assert.That(enumerator.MoveNext()).IsTrue();
         assignmentEpoch.Invalidate();
@@ -348,9 +348,9 @@ public class ConsumeBatchTests
     [Test]
     public async Task ConsumeBatch_RevocationDuringDeserialization_DoesNotBufferCurrentRecord()
     {
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 1);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 0, messageCount: 1);
         var assignmentEpoch = new BatchIterationEpoch();
-        var canContinue = true;
+        bool canContinue = true;
         var deserializer = new CallbackDeserializer(() =>
         {
             canContinue = false;
@@ -363,7 +363,7 @@ public class ConsumeBatchTests
             new BatchIterationGuard(assignmentEpoch, assignmentEpoch.Version,
                 _ => canContinue ? BatchIterationStatus.Continue : BatchIterationStatus.Stopped));
 
-        using var enumerator = batch.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator enumerator = batch.GetEnumerator();
 
         await Assert.That(enumerator.MoveNext()).IsFalse();
         await Assert.That(pending.MoveNext()).IsFalse();
@@ -372,9 +372,9 @@ public class ConsumeBatchTests
     [Test]
     public async Task ConsumeBatch_PauseDuringDeserialization_BuffersCurrentRecordForRedelivery()
     {
-        using var pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 7, messageCount: 1);
+        using PendingFetchData pending = CreatePendingFetchData("test-topic", partitionIndex: 0, baseOffset: 7, messageCount: 1);
         var assignmentEpoch = new BatchIterationEpoch();
-        var status = BatchIterationStatus.Continue;
+        BatchIterationStatus status = BatchIterationStatus.Continue;
         var deserializer = new CallbackDeserializer(() =>
         {
             status = BatchIterationStatus.Paused;
@@ -386,7 +386,7 @@ public class ConsumeBatchTests
             deserializer,
             new BatchIterationGuard(assignmentEpoch, assignmentEpoch.Version, _ => status));
 
-        using var enumerator = batch.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator enumerator = batch.GetEnumerator();
 
         await Assert.That(enumerator.MoveNext()).IsFalse();
         await Assert.That(pending.MoveNext()).IsTrue();
@@ -398,7 +398,7 @@ public class ConsumeBatchTests
     {
         var assignmentEpoch = new BatchIterationEpoch();
         assignmentEpoch.BeginPublication();
-        var observedVersion = assignmentEpoch.Version;
+        int observedVersion = assignmentEpoch.Version;
         var guard = new BatchIterationGuard(assignmentEpoch, observedVersion);
 
         try
@@ -416,7 +416,7 @@ public class ConsumeBatchTests
     public async Task BatchIterationEpoch_DeliveryGateSerializesPublication()
     {
         var epoch = new BatchIterationEpoch();
-        var deliveryVersion = epoch.Version;
+        int deliveryVersion = epoch.Version;
         await Assert.That(epoch.TryBeginSnapshotDelivery(deliveryVersion)).IsTrue();
         using var publicationEntered = new ManualResetEventSlim();
         var publisher = new Thread(() =>
@@ -454,10 +454,10 @@ public class ConsumeBatchTests
     private static PendingFetchData CreatePendingFetchData(string topic, int partitionIndex, long baseOffset, int messageCount)
     {
         var records = new Record[messageCount];
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var key = Encoding.UTF8.GetBytes($"key-{i}");
-            var value = Encoding.UTF8.GetBytes($"value-{i}");
+            byte[] key = Encoding.UTF8.GetBytes($"key-{i}");
+            byte[] value = Encoding.UTF8.GetBytes($"value-{i}");
 
             records[i] = new Record
             {
@@ -504,7 +504,7 @@ public class ConsumeBatchTests
         public CountingBatchList(int count)
         {
             _batches = new RecordBatch[count];
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 _batches[index] = new RecordBatch { BaseOffset = index, Records = [new Record()] };
             }

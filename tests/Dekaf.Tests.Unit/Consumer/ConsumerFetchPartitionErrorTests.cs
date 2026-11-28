@@ -58,10 +58,10 @@ public sealed class ConsumerFetchPartitionErrorTests
     public async Task FetchFromBroker_TopicAuthorizationFailed_ThrowsFatalAuthorizationException()
     {
         using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
-        await using var metadataManager = harness.CreateMetadataManager();
-        await using var consumer = harness.CreateConsumer(metadataManager);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
 
-        var exception = await Assert.That(async () => await InvokeFetchFromBrokerAsync(consumer))
+        AuthorizationException? exception = await Assert.That(async () => await InvokeFetchFromBrokerAsync(consumer))
             .Throws<AuthorizationException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
@@ -72,10 +72,10 @@ public sealed class ConsumerFetchPartitionErrorTests
     public async Task PrefetchFromBroker_TopicAuthorizationFailed_ThrowsFatalAuthorizationException()
     {
         using var harness = new Harness(ErrorCode.TopicAuthorizationFailed);
-        await using var metadataManager = harness.CreateMetadataManager();
-        await using var consumer = harness.CreateConsumer(metadataManager);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
 
-        var exception = await Assert.That(async () => await InvokePrefetchFromBrokerAsync(consumer))
+        AuthorizationException? exception = await Assert.That(async () => await InvokePrefetchFromBrokerAsync(consumer))
             .Throws<AuthorizationException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
@@ -91,16 +91,16 @@ public sealed class ConsumerFetchPartitionErrorTests
     public async Task FetchFromBroker_RetriableError_BacksOffPartitionAndRefreshesMetadata(ErrorCode errorCode)
     {
         using var harness = new Harness(errorCode);
-        await using var metadataManager = harness.CreateMetadataManager();
-        await using var consumer = harness.CreateConsumer(metadataManager);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
 
         await AssertBothPartitionsGrouped(consumer);
 
-        var pendingItems = await InvokeFetchFromBrokerAsync(consumer);
+        List<PendingFetchData>? pendingItems = await InvokeFetchFromBrokerAsync(consumer);
         DisposeAndReturn(pendingItems);
 
         // The errored partition leaves the fetch requests; the healthy one keeps fetching.
-        var grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(grouped[1]).IsEquivalentTo([Partition1]);
 
         // The topic's metadata refresh starts in the background.
@@ -113,14 +113,14 @@ public sealed class ConsumerFetchPartitionErrorTests
     public async Task PrefetchFromBroker_RetriableError_BacksOffPartitionUntilBackoffExpires()
     {
         using var harness = new Harness(ErrorCode.KafkaStorageError);
-        await using var metadataManager = harness.CreateMetadataManager();
-        await using var consumer = harness.CreateConsumer(metadataManager);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
 
         await AssertBothPartitionsGrouped(consumer);
 
         await InvokePrefetchFromBrokerAsync(consumer);
 
-        var grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(grouped[1]).IsEquivalentTo([Partition1]);
 
         // Once the backoff expires, the cached grouping is rebuilt and the partition returns.
@@ -136,20 +136,20 @@ public sealed class ConsumerFetchPartitionErrorTests
     public async Task Resume_DuringFetchBackoff_DoesNotBypassBackoff()
     {
         using var harness = new Harness(ErrorCode.KafkaStorageError);
-        await using var metadataManager = harness.CreateMetadataManager();
-        await using var consumer = harness.CreateConsumer(metadataManager);
+        await using MetadataManager metadataManager = harness.CreateMetadataManager();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer(metadataManager);
 
         await AssertBothPartitionsGrouped(consumer);
         consumer.Pause([Partition0]);
         await InvokeGroupPartitionsByBrokerAsync(consumer);
 
         // Backing off a paused partition and then resuming it must not patch it into the cache.
-        var pendingItems = await InvokeFetchFromBrokerAsync(consumer);
+        List<PendingFetchData>? pendingItems = await InvokeFetchFromBrokerAsync(consumer);
         DisposeAndReturn(pendingItems);
         await InvokeGroupPartitionsByBrokerAsync(consumer);
         consumer.Resume([Partition0]);
 
-        var grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(grouped[1]).IsEquivalentTo([Partition1]);
 
         await harness.MetadataRefreshRequested.Task;
@@ -159,7 +159,7 @@ public sealed class ConsumerFetchPartitionErrorTests
 
     private static async Task AssertBothPartitionsGrouped(KafkaConsumer<string, string> consumer)
     {
-        var grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
+        Dictionary<int, List<TopicPartition>> grouped = await InvokeGroupPartitionsByBrokerAsync(consumer);
         await Assert.That(grouped[1]).IsEquivalentTo([Partition0, Partition1]);
     }
 
@@ -171,7 +171,7 @@ public sealed class ConsumerFetchPartitionErrorTests
         public Harness(ErrorCode partition0Error)
         {
             Pool = Substitute.For<IConnectionPool>();
-            var fetchConnection = Substitute.For<IKafkaConnection>();
+            IKafkaConnection fetchConnection = Substitute.For<IKafkaConnection>();
             fetchConnection.SendAsync<FetchRequest, FetchResponse>(
                     Arg.Any<FetchRequest>(),
                     Arg.Any<short>(),
@@ -326,11 +326,11 @@ public sealed class ConsumerFetchPartitionErrorTests
     private static async ValueTask<List<PendingFetchData>?> InvokeFetchFromBrokerAsync(
         KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("FetchFromBrokerAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("FetchFromBrokerAsync method not found");
 
-        var result = method.Invoke(
+        object? result = method.Invoke(
             consumer,
             [1, new List<TopicPartition> { Partition0, Partition1 }, GetFetchBufferEpoch(consumer), CancellationToken.None]);
         if (result is not ValueTask<List<PendingFetchData>?> valueTask)
@@ -343,13 +343,13 @@ public sealed class ConsumerFetchPartitionErrorTests
 
     private static async ValueTask InvokePrefetchFromBrokerAsync(KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("PrefetchFromBrokerAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("PrefetchFromBrokerAsync method not found");
 
         // Only partition 0 is fetched so the response yields no records to write to the
         // prefetch channel, which this harness does not start.
-        var result = method.Invoke(
+        object? result = method.Invoke(
             consumer,
             [1, new List<TopicPartition> { Partition0 }, 0, 1, 0, GetFetchBufferEpoch(consumer), CancellationToken.None]);
         if (result is not ValueTask valueTask)
@@ -363,11 +363,11 @@ public sealed class ConsumerFetchPartitionErrorTests
     private static async ValueTask<Dictionary<int, List<TopicPartition>>> InvokeGroupPartitionsByBrokerAsync(
         KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("GroupPartitionsByBrokerAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("GroupPartitionsByBrokerAsync method not found");
 
-        var result = method.Invoke(consumer, [CancellationToken.None]);
+        object? result = method.Invoke(consumer, [CancellationToken.None]);
         if (result is not ValueTask<Dictionary<int, List<TopicPartition>>> valueTask)
         {
             throw new InvalidOperationException("GroupPartitionsByBrokerAsync returned unexpected type");
@@ -378,12 +378,12 @@ public sealed class ConsumerFetchPartitionErrorTests
 
     private static void ExpireFetchBackoffs(KafkaConsumer<string, string> consumer)
     {
-        var type = typeof(KafkaConsumer<string, string>);
+        Type type = typeof(KafkaConsumer<string, string>);
         var backoffs = (Dictionary<TopicPartition, long>)(type
             .GetField("_partitionFetchBackoffs", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_partitionFetchBackoffs field not found"))
             .GetValue(consumer)!;
-        var cacheLock = (type
+        object cacheLock = (type
             .GetField("_partitionCacheLock", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_partitionCacheLock field not found"))
             .GetValue(consumer)!;
@@ -392,18 +392,18 @@ public sealed class ConsumerFetchPartitionErrorTests
         // the cache must expire by itself when the earliest backoff ends.
         lock (cacheLock)
         {
-            foreach (var partition in backoffs.Keys.ToList())
+            foreach (TopicPartition partition in backoffs.Keys.ToList())
             {
                 backoffs[partition] = 0;
             }
         }
 
-        var cacheField = type.GetField("_cachedPartitionsByBroker", BindingFlags.NonPublic | BindingFlags.Instance)
+        FieldInfo cacheField = type.GetField("_cachedPartitionsByBroker", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_cachedPartitionsByBroker field not found");
-        var cached = cacheField.GetValue(consumer)
+        object cached = cacheField.GetValue(consumer)
             ?? throw new InvalidOperationException("Expected a cached partition grouping");
-        var entryType = cached.GetType();
-        var expiry = entryType.GetProperty("ExpiresAtTimestamp")
+        Type entryType = cached.GetType();
+        PropertyInfo expiry = entryType.GetProperty("ExpiresAtTimestamp")
             ?? throw new InvalidOperationException("ExpiresAtTimestamp not found");
         if ((long)expiry.GetValue(cached)! == long.MaxValue)
         {
@@ -412,7 +412,7 @@ public sealed class ConsumerFetchPartitionErrorTests
 
         lock (cacheLock)
         {
-            var rewound = Activator.CreateInstance(
+            object? rewound = Activator.CreateInstance(
                 entryType,
                 entryType.GetProperty("PartitionsByBroker")!.GetValue(cached),
                 0L,
@@ -423,7 +423,7 @@ public sealed class ConsumerFetchPartitionErrorTests
 
     private static int GetFetchBufferEpoch(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_fetchBufferEpoch",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchBufferEpoch field not found.");
@@ -433,12 +433,12 @@ public sealed class ConsumerFetchPartitionErrorTests
 
     private static async Task WaitForLeaderRefreshToDrainAsync(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_pendingLeaderRefreshTasks", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pendingLeaderRefreshTasks field not found");
 
         var pending = (ConcurrentDictionary<string, Task>)field.GetValue(consumer)!;
-        if (pending.TryGetValue(Topic, out var task))
+        if (pending.TryGetValue(Topic, out Task? task))
         {
             await task.ConfigureAwait(false);
         }
@@ -453,7 +453,7 @@ public sealed class ConsumerFetchPartitionErrorTests
 
         try
         {
-            foreach (var pending in pendingItems)
+            foreach (PendingFetchData pending in pendingItems)
             {
                 pending.Dispose();
             }

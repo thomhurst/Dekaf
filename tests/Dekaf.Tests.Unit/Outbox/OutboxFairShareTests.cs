@@ -13,14 +13,14 @@ public sealed class OutboxFairShareTests
     [Arguments(3, 5)]
     public async Task Assign_AgreeingRelays_PartitionEveryBucketIntoShareSizedRanges(int bucketCount, int relayCount)
     {
-        var relayIds = Enumerable.Range(0, relayCount).Select(index => $"relay-{index:D2}").ToArray();
+        string[] relayIds = Enumerable.Range(0, relayCount).Select(index => $"relay-{index:D2}").ToArray();
         var assignedByAnyRelay = new List<int>();
 
         // Reverse order: a relay's range must depend on its rank, never on who asked first.
-        for (var index = relayCount - 1; index >= 0; index--)
+        for (int index = relayCount - 1; index >= 0; index--)
         {
-            var relayId = relayIds[index];
-            var assigned = OutboxFairShare.Assign(bucketCount, [.. relayIds], relayId);
+            string relayId = relayIds[index];
+            IReadOnlyList<int> assigned = OutboxFairShare.Assign(bucketCount, [.. relayIds], relayId);
             await Assert.That(assigned.Count).IsEqualTo(OutboxFairShare.Compute(bucketCount, [.. relayIds], relayId));
             assignedByAnyRelay.AddRange(assigned);
         }
@@ -44,7 +44,7 @@ public sealed class OutboxFairShareTests
     {
         List<string> activeRelayIds = ["a", "c"];
 
-        var assigned = OutboxFairShare.Assign(4, activeRelayIds, "b");
+        IReadOnlyList<int> assigned = OutboxFairShare.Assign(4, activeRelayIds, "b");
 
         await Assert.That(string.Join(',', assigned)).IsEqualTo("2");
         await Assert.That(string.Join(',', activeRelayIds)).IsEqualTo("a,b,c");
@@ -97,7 +97,7 @@ public sealed class OutboxFairShareTests
     public async Task HeldCounts_NoneHeld_IsTheMembershipOnlySplit()
     {
         var none = new Dictionary<string, int>();
-        foreach (var relay in new[] { "a", "b", "c" })
+        foreach (string relay in new[] { "a", "b", "c" })
         {
             await Assert.That(OutboxFairShare.Compute(8, ["c", "a", "b"], relay, none))
                 .IsEqualTo(OutboxFairShare.Compute(8, ["c", "a", "b"], relay));
@@ -110,19 +110,19 @@ public sealed class OutboxFairShareTests
     public async Task ComputeAll_MatchesTheShareAndTheRangeOfEveryRelay()
     {
         var random = new Random(3377);
-        for (var iteration = 0; iteration < 500; iteration++)
+        for (int iteration = 0; iteration < 500; iteration++)
         {
-            var bucketCount = random.Next(1, 40);
+            int bucketCount = random.Next(1, 40);
             var relays = Enumerable.Range(0, random.Next(1, 12)).Select(index => $"relay-{index:D2}")
                 .OrderBy(_ => random.Next()).ToList();
             var held = relays.Where(_ => random.Next(2) == 0).ToDictionary(relay => relay, _ => random.Next(0, 6));
 
             List<string> sorted = [.. relays];
-            var shares = OutboxFairShare.ComputeAll(bucketCount, sorted, held);
+            int[] shares = OutboxFairShare.ComputeAll(bucketCount, sorted, held);
 
             await Assert.That(sorted.SequenceEqual(relays.Order(StringComparer.Ordinal))).IsTrue();
-            var start = 0;
-            for (var rank = 0; rank < sorted.Count; rank++)
+            int start = 0;
+            for (int rank = 0; rank < sorted.Count; rank++)
             {
                 await Assert.That(shares[rank]).IsEqualTo(OutboxFairShare.Compute(bucketCount, [.. relays], sorted[rank], held));
                 await Assert.That(string.Join(',', OutboxFairShare.Assign(bucketCount, [.. relays], sorted[rank], held)))
@@ -154,15 +154,15 @@ public sealed class OutboxFairShareTests
         // Relays plan from reads taken at different moments of one rebalance. If a peer's
         // release or claim changed anybody's share, their plans would stop being disjoint.
         var random = new Random(20260921);
-        for (var iteration = 0; iteration < 2_000; iteration++)
+        for (int iteration = 0; iteration < 2_000; iteration++)
         {
-            var bucketCount = random.Next(1, 40);
+            int bucketCount = random.Next(1, 40);
             var relays = Enumerable.Range(0, random.Next(1, 12)).Select(index => $"relay-{index:D2}").ToList();
             var held = relays.ToDictionary(relay => relay, _ => 0);
-            var free = bucketCount;
+            int free = bucketCount;
             while (free > 0 && random.Next(8) != 0)
             {
-                var taken = random.Next(1, free + 1);
+                int taken = random.Next(1, free + 1);
                 held[relays[random.Next(relays.Count)]] += taken;
                 free -= taken;
             }
@@ -181,12 +181,12 @@ public sealed class OutboxFairShareTests
                     break;
                 }
 
-                var mover = movable[random.Next(movable.Count)];
-                var step = held[mover] > shares[mover] ? -1 : 1;
+                string mover = movable[random.Next(movable.Count)];
+                int step = held[mover] > shares[mover] ? -1 : 1;
                 held[mover] += step;
                 free -= step;
 
-                foreach (var relay in relays)
+                foreach (string relay in relays)
                 {
                     await Assert.That(OutboxFairShare.Compute(bucketCount, [.. relays], relay, held))
                         .IsEqualTo(shares[relay]);

@@ -27,19 +27,19 @@ internal static class WireFormatSnapshotSupport
         internal static string Format(ReadOnlySpan<byte> bytes)
         {
             var builder = new StringBuilder();
-            for (var offset = 0; offset < bytes.Length; offset += BytesPerLine)
+            for (int offset = 0; offset < bytes.Length; offset += BytesPerLine)
             {
-                var line = bytes.Slice(offset, Math.Min(BytesPerLine, bytes.Length - offset));
+                ReadOnlySpan<byte> line = bytes.Slice(offset, Math.Min(BytesPerLine, bytes.Length - offset));
                 builder.Append(offset.ToString("X4")).Append(": ");
 
-                for (var index = 0; index < BytesPerLine; index++)
+                for (int index = 0; index < BytesPerLine; index++)
                 {
                     builder.Append(index < line.Length ? line[index].ToString("X2") : "  ");
                     builder.Append(index == 7 ? "  " : " ");
                 }
 
                 builder.Append('|');
-                foreach (var value in line)
+                foreach (byte value in line)
                 {
                     builder.Append(value is >= 0x20 and <= 0x7E ? (char)value : '.');
                 }

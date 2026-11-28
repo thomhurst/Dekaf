@@ -9,17 +9,17 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_DefaultDisposition_RewindsPausesAndResumesWithoutStoringOffset()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         ConfigureStrictManualOffsetStore(consumer);
-        var positions = Substitute.For<IConsumerPositions>();
-        var partitions = Substitute.For<IConsumerPartitions>();
+        IConsumerPositions positions = Substitute.For<IConsumerPositions>();
+        IConsumerPartitions partitions = Substitute.For<IConsumerPartitions>();
         consumer.Positions.Returns(positions);
         consumer.Partitions.Returns(partitions);
         var service = new FailingConsumerService(
             consumer,
             ["orders"],
             serviceOptions: new KafkaConsumerServiceOptions { PollRetryBackoff = TimeSpan.FromMilliseconds(1) });
-        var result = CreateResult("orders", partition: 1, offset: 42);
+        ConsumeResult<string, string> result = CreateResult("orders", partition: 1, offset: 42);
 
         await ProcessWithRetriesAsync(service, result, CancellationToken.None);
 
@@ -35,8 +35,8 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ExecuteAsync_Redeliver_KeepsConsumingWithoutFaulting()
     {
-        var consumer = CreateConsumerSubstitute();
-        var partitions = Substitute.For<IConsumerPartitions>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IConsumerPartitions partitions = Substitute.For<IConsumerPartitions>();
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
         consumer.Partitions.Returns(partitions);
         var consumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -74,9 +74,9 @@ public sealed partial class KafkaConsumerServiceTests
         // A decorated consumer cannot forward rebalance events, so a revoked partition's
         // postponement survives. When the reassigned partition redelivers the same failing
         // record, it must be rewound again rather than treated as covered and moved past.
-        var consumer = CreateConsumerSubstitute();
-        var positions = Substitute.For<IConsumerPositions>();
-        var partitions = Substitute.For<IConsumerPartitions>();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        IConsumerPositions positions = Substitute.For<IConsumerPositions>();
+        IConsumerPartitions partitions = Substitute.For<IConsumerPartitions>();
         consumer.Positions.Returns(positions);
         consumer.Partitions.Returns(partitions);
         var service = new FailingConsumerService(
@@ -108,10 +108,10 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ProcessWithRetriesAsync_CoveredRedelivery_DoesNotCountAttempt()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
         consumer.Partitions.Returns(Substitute.For<IConsumerPartitions>());
-        var service = CreateLongBackoffRedeliveryService(consumer);
+        FailingConsumerService service = CreateLongBackoffRedeliveryService(consumer);
         using var stopping = new CancellationTokenSource();
         try
         {
@@ -132,12 +132,12 @@ public sealed partial class KafkaConsumerServiceTests
     {
         // Without forwarded rebalance events, counts for partitions that moved away are pruned
         // the next time a redelivery is scheduled.
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
         consumer.Partitions.Returns(Substitute.For<IConsumerPartitions>());
         var assignment = new HashSet<TopicPartition> { new("orders", 1), new("orders", 2) };
         consumer.Assignment.Returns(_ => assignment);
-        var service = CreateLongBackoffRedeliveryService(consumer);
+        FailingConsumerService service = CreateLongBackoffRedeliveryService(consumer);
         using var stopping = new CancellationTokenSource();
         try
         {
@@ -170,7 +170,7 @@ public sealed partial class KafkaConsumerServiceTests
         var entries = new List<(TopicPartition, long, int)>();
         foreach (System.Collections.DictionaryEntry entry in redeliveries)
         {
-            var value = entry.Value!;
+            object value = entry.Value!;
             entries.Add(((TopicPartition)entry.Key,
                 (long)value.GetType().GetProperty("Offset")!.GetValue(value)!,
                 (int)value.GetType().GetProperty("Attempt")!.GetValue(value)!));

@@ -19,17 +19,17 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Arguments(65, "e0a79cc86c46c9cbbfa6a3d9f3a958199d1dcd8fd3b7d983c1f07394857935784c756330c78fb9a06686cc0c480eec397d249543291dfda062bd54bd0e11985776856e049f50b631f7ee4a4b52e10029e9")]
     public async Task AesSiv_MatchesIndependentCiphertextAndDecryptsExternalPayload(int length, string ciphertextHex)
     {
-        var key = Enumerable.Range(0, 64).Select(static value => (byte)value).ToArray();
-        var payload = Enumerable.Range(0, length).Select(static value => (byte)value).ToArray();
-        var client = CreateDekClient();
+        byte[] key = Enumerable.Range(0, 64).Select(static value => (byte)value).ToArray();
+        byte[] payload = Enumerable.Range(0, length).Select(static value => (byte)value).ToArray();
+        FakeDekRegistryClient client = CreateDekClient();
         client.AddDek(TestDek(DekAlgorithm.Aes256Siv, key));
-        var handler = CreateHandler(client);
-        var context = CreateHandlerContext(AlgorithmRule(DekAlgorithm.Aes256Siv));
-        var expected = Convert.FromHexString(ciphertextHex);
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(AlgorithmRule(DekAlgorithm.Aes256Siv));
+        byte[] expected = Convert.FromHexString(ciphertextHex);
 
-        var encrypted = handler.TransformSerializedPayload(payload, context).ToArray();
+        byte[] encrypted = handler.TransformSerializedPayload(payload, context).ToArray();
         await Assert.That(encrypted.AsSpan().SequenceEqual(expected)).IsTrue();
-        var decrypted = handler.TransformDeserializedPayload(expected, context).ToArray();
+        byte[] decrypted = handler.TransformDeserializedPayload(expected, context).ToArray();
         await Assert.That(decrypted.AsSpan().SequenceEqual(payload)).IsTrue();
     }
 
@@ -44,16 +44,16 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Arguments(DekAlgorithm.Aes256Siv, "wrong-key")]
     public async Task Decrypt_RejectsUnauthenticatedPayloadAndRecovers(DekAlgorithm algorithm, string corruption)
     {
-        var key = new byte[algorithm == DekAlgorithm.Aes256Siv ? 64 : 32];
-        var client = CreateDekClient();
+        byte[] key = new byte[algorithm == DekAlgorithm.Aes256Siv ? 64 : 32];
+        FakeDekRegistryClient client = CreateDekClient();
         client.AddDek(TestDek(algorithm, key));
-        var writer = CreateHandler(client);
-        var context = CreateHandlerContext(AlgorithmRule(algorithm));
-        var payload = "confidential payload crossing a block boundary"u8.ToArray();
-        var valid = writer.TransformSerializedPayload(payload, context).ToArray();
-        var damaged = valid.ToArray();
-        var readerClient = CreateDekClient();
-        var readerKey = key.ToArray();
+        SchemaRegistryCsfleRuleHandler writer = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(AlgorithmRule(algorithm));
+        byte[] payload = "confidential payload crossing a block boundary"u8.ToArray();
+        byte[] valid = writer.TransformSerializedPayload(payload, context).ToArray();
+        byte[] damaged = valid.ToArray();
+        FakeDekRegistryClient readerClient = CreateDekClient();
+        byte[] readerKey = key.ToArray();
         switch (corruption)
         {
             case "tag":
@@ -71,14 +71,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         }
 
         readerClient.AddDek(TestDek(algorithm, readerKey));
-        var reader = CreateHandler(readerClient);
+        SchemaRegistryCsfleRuleHandler reader = CreateHandler(readerClient);
 
         await Assert.That(() => reader.TransformDeserializedPayload(damaged, context))
             .Throws<SchemaRegistryRuleException>();
 
         // A failure must not poison the handler's workspace or its cached key.
-        var recoveryWriter = CreateHandler(readerClient);
-        var recoveryCiphertext = recoveryWriter.TransformSerializedPayload(payload, context).ToArray();
+        SchemaRegistryCsfleRuleHandler recoveryWriter = CreateHandler(readerClient);
+        byte[] recoveryCiphertext = recoveryWriter.TransformSerializedPayload(payload, context).ToArray();
         await Assert.That(reader.TransformDeserializedPayload(recoveryCiphertext, context).Span.SequenceEqual(payload)).IsTrue();
     }
 
@@ -87,14 +87,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Arguments(DekAlgorithm.Aes256Siv)]
     public async Task ExpiredDek_RotatesOnceAndFreshReaderDecryptsBothVersions(DekAlgorithm algorithm)
     {
-        var client = CreateDekClient();
-        var key = new byte[algorithm == DekAlgorithm.Aes256Siv ? 64 : 32];
+        FakeDekRegistryClient client = CreateDekClient();
+        byte[] key = new byte[algorithm == DekAlgorithm.Aes256Siv ? 64 : 32];
         client.AddDek(TestDek(algorithm, key, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-        var context = CreateHandlerContext(AlgorithmRule(algorithm, rotate: true));
-        var payload = "message before rotation"u8.ToArray();
-        var oldCiphertext = CreateHandler(client).TransformSerializedPayload(payload, context).ToArray();
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(AlgorithmRule(algorithm, rotate: true));
+        byte[] payload = "message before rotation"u8.ToArray();
+        byte[] oldCiphertext = CreateHandler(client).TransformSerializedPayload(payload, context).ToArray();
         client.AddDek(TestDek(algorithm, key, DateTimeOffset.UtcNow.AddDays(-2).ToUnixTimeMilliseconds()));
-        var writer = CreateHandler(client);
+        SchemaRegistryCsfleRuleHandler writer = CreateHandler(client);
         using var ready = new CountdownEvent(8);
         using var releaseRegistration = new ManualResetEventSlim();
         var registrationEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -106,7 +106,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 throw new TimeoutException("Concurrent DEK registration was not released.");
             }
         };
-        var operations = Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(() =>
+        Task<byte[]>[] operations = Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(() =>
         {
             ready.Signal();
             return writer.TransformSerializedPayload(payload, context).ToArray();
@@ -121,12 +121,12 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             releaseRegistration.Set();
         }
 
-        var ciphertexts = await Task.WhenAll(operations).WaitAsync(TimeSpan.FromSeconds(15));
+        byte[][] ciphertexts = await Task.WhenAll(operations).WaitAsync(TimeSpan.FromSeconds(15));
 
         await Assert.That(client.RegisterDekCallCount).IsEqualTo(1);
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(oldCiphertext.AsSpan(1, 4))).IsEqualTo(1);
-        var reader = CreateHandler(client);
-        foreach (var ciphertext in ciphertexts)
+        SchemaRegistryCsfleRuleHandler reader = CreateHandler(client);
+        foreach (byte[] ciphertext in ciphertexts)
         {
             await Assert.That(ciphertext[0]).IsEqualTo((byte)0);
             await Assert.That(BinaryPrimitives.ReadInt32BigEndian(ciphertext.AsSpan(1, 4))).IsEqualTo(2);
@@ -147,7 +147,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Arguments(DekAlgorithm.Aes256Gcm, true, true)]
     public async Task SharedKek_RegistersOrRotatesDek_UsesServerKey(DekAlgorithm algorithm, bool rotate, bool conflict)
     {
-        var client = CreateDekClient();
+        FakeDekRegistryClient client = CreateDekClient();
         client.AddKek(new Kek
         {
             Name = "payments-kek",
@@ -155,13 +155,13 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             KmsKeyId = "local://payments",
             Shared = true
         });
-        var keyLength = algorithm switch
+        int keyLength = algorithm switch
         {
             DekAlgorithm.Aes128Gcm => 16,
             DekAlgorithm.Aes256Siv => 64,
             _ => 32
         };
-        var serverKey = Enumerable.Repeat((byte)7, keyLength).ToArray();
+        byte[] serverKey = Enumerable.Repeat((byte)7, keyLength).ToArray();
         var serverDek = new Dek
         {
             KekName = "payments-kek",
@@ -183,10 +183,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         }
 
         var writer = new SchemaRegistryCsfleRuleHandler(client, [new RejectingKmsProvider()]);
-        var context = CreateHandlerContext(AlgorithmRule(algorithm, rotate));
-        var payload = "server-managed key"u8.ToArray();
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(AlgorithmRule(algorithm, rotate));
+        byte[] payload = "server-managed key"u8.ToArray();
 
-        var ciphertext = writer.TransformSerializedPayload(payload, context).ToArray();
+        byte[] ciphertext = writer.TransformSerializedPayload(payload, context).ToArray();
 
         await Assert.That(client.RegisterDekCallCount).IsEqualTo(1);
         await Assert.That(client.LastRegisterDekRequest!.EncryptedKeyMaterial).IsNull();
@@ -197,7 +197,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             await Assert.That(BinaryPrimitives.ReadInt32BigEndian(ciphertext.AsSpan(1, 4))).IsEqualTo(2);
         }
         // Use an independent registry and no KMS providers to prove that the returned key encrypted the payload.
-        var readerClient = CreateDekClient();
+        FakeDekRegistryClient readerClient = CreateDekClient();
         readerClient.AddDek(serverDek);
         var reader = new SchemaRegistryCsfleRuleHandler(readerClient, []);
         await Assert.That(reader.TransformDeserializedPayload(ciphertext, context).Span.SequenceEqual(payload)).IsTrue();
@@ -209,7 +209,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Arguments("AQID")]
     public async Task SharedKek_Registration_RejectsMissingOrInvalidServerKey(string? keyMaterial)
     {
-        var client = CreateDekClient();
+        FakeDekRegistryClient client = CreateDekClient();
         client.AddKek(new Kek
         {
             Name = "payments-kek",
@@ -219,7 +219,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         });
         client.RegisteredDekKeyMaterial = keyMaterial;
         var writer = new SchemaRegistryCsfleRuleHandler(client, [new RejectingKmsProvider()]);
-        var context = CreateHandlerContext(CreateRule());
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(CreateRule());
 
         await Assert.That(() => writer.TransformSerializedPayload("payload"u8.ToArray(), context))
             .Throws<SchemaRegistryRuleException>();
@@ -249,8 +249,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Arguments(DekAlgorithm.Aes256Siv)]
     public async Task FreshRotatingWriter_ReusesLatestDek(DekAlgorithm algorithm)
     {
-        var client = CreateDekClient();
-        var key = new byte[algorithm == DekAlgorithm.Aes256Siv ? 64 : 32];
+        FakeDekRegistryClient client = CreateDekClient();
+        byte[] key = new byte[algorithm == DekAlgorithm.Aes256Siv ? 64 : 32];
         client.AddDek(new Dek
         {
             KekName = "payments-kek",
@@ -261,10 +261,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         });
         client.AddDek(TestDek(algorithm, key, DateTimeOffset.UtcNow.AddDays(-2).ToUnixTimeMilliseconds()));
-        var context = CreateHandlerContext(AlgorithmRule(algorithm, rotate: true));
-        var payload = "latest key"u8.ToArray();
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(AlgorithmRule(algorithm, rotate: true));
+        byte[] payload = "latest key"u8.ToArray();
 
-        var encrypted = CreateHandler(client).TransformSerializedPayload(payload, context).ToArray();
+        byte[] encrypted = CreateHandler(client).TransformSerializedPayload(payload, context).ToArray();
 
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(encrypted.AsSpan(1, 4))).IsEqualTo(2);
         await Assert.That(client.RegisterDekCallCount).IsEqualTo(0);
@@ -280,13 +280,13 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Arguments(65, "6f695de39428b8d94bf4a34832c5c848f18e9de6a7edb89fb4e43831879ff18ef9a868f1b549ec00bf96626f815131457724b3678c26257a3549e403ac3270a9fd586f34a676ff6e68ba6dd9c3a0d23653")]
     public async Task AesSiv_AuthenticatesLegacyCiphertextAndRejectsTampering(int length, string ciphertextHex)
     {
-        var key = Enumerable.Range(0, 64).Select(static value => (byte)value).ToArray();
-        var client = CreateDekClient();
+        byte[] key = Enumerable.Range(0, 64).Select(static value => (byte)value).ToArray();
+        FakeDekRegistryClient client = CreateDekClient();
         client.AddDek(TestDek(DekAlgorithm.Aes256Siv, key));
-        var handler = CreateHandler(client);
-        var context = CreateHandlerContext(AlgorithmRule(DekAlgorithm.Aes256Siv));
-        var ciphertext = Convert.FromHexString(ciphertextHex);
-        var expected = Enumerable.Range(0, length).Select(static value => (byte)value).ToArray();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(AlgorithmRule(DekAlgorithm.Aes256Siv));
+        byte[] ciphertext = Convert.FromHexString(ciphertextHex);
+        byte[] expected = Enumerable.Range(0, length).Select(static value => (byte)value).ToArray();
 
         await Assert.That(handler.TransformDeserializedPayload(ciphertext, context).Span.SequenceEqual(expected)).IsTrue();
         ciphertext[^1] ^= 1;

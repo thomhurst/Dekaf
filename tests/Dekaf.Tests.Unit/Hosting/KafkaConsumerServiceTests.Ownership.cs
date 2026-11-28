@@ -23,9 +23,9 @@ public sealed partial class KafkaConsumerServiceTests
     [Arguments(true)]
     public async Task Redeliver_PartitionRevokedAndSynchronizedDuringProcessing_LeavesPartitionUntouched(bool lost)
     {
-        var (consumer, assignment) = CreateOwnershipConsumer(OwnedPartition);
-        await using var service = CreateRebalancingService(consumer);
-        var listener = CreatePostponementListener(service);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> assignment) = CreateOwnershipConsumer(OwnedPartition);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer);
+        IRebalanceListener listener = CreatePostponementListener(service);
         service.DuringProcessing = async () =>
         {
             await RevokeAsync(listener, lost, OwnedPartition);
@@ -45,8 +45,8 @@ public sealed partial class KafkaConsumerServiceTests
     {
         // Assignment synchronization waits for the revocation commit, not for the listeners,
         // so the snapshot can drop the partition before the service hears of the revocation.
-        var (consumer, assignment) = CreateOwnershipConsumer(OwnedPartition);
-        await using var service = CreateRebalancingService(consumer);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> assignment) = CreateOwnershipConsumer(OwnedPartition);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer);
         service.DuringProcessing = () =>
         {
             assignment.Remove(OwnedPartition);
@@ -69,9 +69,9 @@ public sealed partial class KafkaConsumerServiceTests
         // The member owns the partition until the consumer synchronizes the revocation, so the
         // rewind still keeps the record uncommitted; the synchronization drops pause and position.
         // A postponement recorded after the revocation callback would outlive it.
-        var (consumer, _) = CreateOwnershipConsumer(OwnedPartition);
-        await using var service = CreateRebalancingService(consumer);
-        var listener = CreatePostponementListener(service);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> _) = CreateOwnershipConsumer(OwnedPartition);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer);
+        IRebalanceListener listener = CreatePostponementListener(service);
         service.DuringProcessing = () => RevokeAsync(listener, lost, OwnedPartition);
 
         await ProcessOwnedRecordAsync(service);
@@ -85,9 +85,9 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task Redeliver_PartitionRevokedAndReassignedDuringProcessing_DoesNotRewindNewOwnership()
     {
-        var (consumer, _) = CreateOwnershipConsumer(OwnedPartition);
-        await using var service = CreateRebalancingService(consumer);
-        var listener = CreatePostponementListener(service);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> _) = CreateOwnershipConsumer(OwnedPartition);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer);
+        IRebalanceListener listener = CreatePostponementListener(service);
         service.DuringProcessing = async () =>
         {
             await listener.OnPartitionsRevokedAsync([OwnedPartition], CancellationToken.None);
@@ -106,7 +106,7 @@ public sealed partial class KafkaConsumerServiceTests
     {
         // A Dekaf consumer decides and applies a rewind in one step; a decorator cannot, so the
         // service undoes a pause whose partition left the decorator's assignment meanwhile.
-        var consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerOffsetStoreTimingConfiguration>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerOffsetStoreTimingConfiguration>();
         var assignment = new HashSet<TopicPartition> { OwnedPartition };
         consumer.Assignment.Returns(_ => assignment);
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
@@ -114,7 +114,7 @@ public sealed partial class KafkaConsumerServiceTests
         consumer.Partitions
             .When(partitions => partitions.Pause(Arg.Any<TopicPartition[]>()))
             .Do(_ => assignment.Remove(OwnedPartition));
-        await using var service = CreateRebalancingService(consumer);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer);
 
         await ProcessOwnedRecordAsync(service);
 
@@ -128,9 +128,9 @@ public sealed partial class KafkaConsumerServiceTests
     public async Task Redeliver_OtherPartitionRevokedDuringProcessing_StillPostponesOwnedPartition()
     {
         var other = new TopicPartition("orders", 2);
-        var (consumer, assignment) = CreateOwnershipConsumer(OwnedPartition, other);
-        await using var service = CreateRebalancingService(consumer);
-        var listener = CreatePostponementListener(service);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> assignment) = CreateOwnershipConsumer(OwnedPartition, other);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer);
+        IRebalanceListener listener = CreatePostponementListener(service);
         service.DuringProcessing = async () =>
         {
             await listener.OnPartitionsRevokedAsync([other], CancellationToken.None);
@@ -152,12 +152,12 @@ public sealed partial class KafkaConsumerServiceTests
     [Arguments(true)]
     public async Task Discard_StrictManualStore_StoresOffsetOnlyWhileOwned(bool revoked)
     {
-        var (consumer, assignment) = CreateOwnershipConsumer(OwnedPartition);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> assignment) = CreateOwnershipConsumer(OwnedPartition);
         consumer.OffsetCommitMode = OffsetCommitMode.Manual;
         consumer.EnableAutoOffsetStore = false;
         consumer.HasConsumerGroup = true;
-        await using var service = CreateRebalancingService(consumer, MessageFailureDisposition.Discard);
-        var listener = CreatePostponementListener(service);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer, MessageFailureDisposition.Discard);
+        IRebalanceListener listener = CreatePostponementListener(service);
         if (revoked)
         {
             service.DuringProcessing = async () =>
@@ -178,17 +178,17 @@ public sealed partial class KafkaConsumerServiceTests
         // An unobserved revocation (or one observed before the postponement was recorded) can
         // leave a postponement behind. Its delayed resume must not resume the new ownership,
         // which may have been paused by the application.
-        var (consumer, _) = CreateOwnershipConsumer(OwnedPartition);
-        await using var service = CreateRebalancingService(consumer);
-        var listener = CreatePostponementListener(service);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> _) = CreateOwnershipConsumer(OwnedPartition);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer);
+        IRebalanceListener listener = CreatePostponementListener(service);
         await ProcessOwnedRecordAsync(service);
-        var postponements = GetPostponementsDictionary(service);
-        var stale = postponements[OwnedPartition]!;
+        System.Collections.IDictionary postponements = GetPostponementsDictionary(service);
+        object stale = postponements[OwnedPartition]!;
 
         await listener.OnPartitionsAssignedAsync([OwnedPartition], CancellationToken.None);
 
         await Assert.That(postponements.Count).IsEqualTo(0);
-        var complete = typeof(KafkaConsumerService<string, string>).GetMethod(
+        MethodInfo complete = typeof(KafkaConsumerService<string, string>).GetMethod(
             "TryCompletePartitionPostponement",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         await Assert.That((bool)complete.Invoke(service, [OwnedPartition, stale])!).IsFalse();
@@ -202,10 +202,10 @@ public sealed partial class KafkaConsumerServiceTests
     {
         // Without the ownership check the hour-long backoff starts, and the next owner
         // processes the record as well.
-        var (consumer, assignment) = CreateOwnershipConsumer(OwnedPartition);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> assignment) = CreateOwnershipConsumer(OwnedPartition);
         var policy = new BackoffPolicy(TimeSpan.FromHours(1));
-        await using var service = CreateRebalancingService(consumer, retryPolicy: policy);
-        var listener = CreatePostponementListener(service);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer, retryPolicy: policy);
+        IRebalanceListener listener = CreatePostponementListener(service);
         service.DuringProcessing = async () =>
         {
             await RevokeAsync(listener, lost, OwnedPartition);
@@ -226,12 +226,12 @@ public sealed partial class KafkaConsumerServiceTests
     [Arguments("reassigned")]
     public async Task RetryPolicy_PartitionOwnershipChangesDuringBackoff_EndsBackoffWithoutAnotherAttempt(string change)
     {
-        var (consumer, assignment) = CreateOwnershipConsumer(OwnedPartition);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> assignment) = CreateOwnershipConsumer(OwnedPartition);
         var policy = new BackoffPolicy(TimeSpan.FromHours(1));
-        await using var service = CreateRebalancingService(consumer, retryPolicy: policy);
-        var listener = CreatePostponementListener(service);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer, retryPolicy: policy);
+        IRebalanceListener listener = CreatePostponementListener(service);
         using var stopping = new CancellationTokenSource();
-        var processing = StartOwnedRecord(service, stopping.Token);
+        Task processing = StartOwnedRecord(service, stopping.Token);
         await policy.DelayRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         switch (change)
@@ -273,12 +273,12 @@ public sealed partial class KafkaConsumerServiceTests
     {
         // The member still owns the position until the consumer synchronizes the revocation:
         // the rewind keeps a commit before then from moving past the abandoned record.
-        var (consumer, _) = CreateOwnershipConsumer(OwnedPartition);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> _) = CreateOwnershipConsumer(OwnedPartition);
         var policy = new BackoffPolicy(TimeSpan.FromHours(1));
-        await using var service = CreateRebalancingService(consumer, retryPolicy: policy);
-        var listener = CreatePostponementListener(service);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer, retryPolicy: policy);
+        IRebalanceListener listener = CreatePostponementListener(service);
         using var stopping = new CancellationTokenSource();
-        var processing = StartOwnedRecord(service, stopping.Token);
+        Task processing = StartOwnedRecord(service, stopping.Token);
         await policy.DelayRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         await listener.OnPartitionsRevokedAsync([OwnedPartition], CancellationToken.None);
@@ -302,12 +302,12 @@ public sealed partial class KafkaConsumerServiceTests
     public async Task RetryPolicy_OtherPartitionRevokedDuringBackoff_KeepsRetrying()
     {
         var other = new TopicPartition("orders", 2);
-        var (consumer, assignment) = CreateOwnershipConsumer(OwnedPartition, other);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> assignment) = CreateOwnershipConsumer(OwnedPartition, other);
         var policy = new BackoffPolicy(TimeSpan.FromMilliseconds(200));
-        await using var service = CreateRebalancingService(consumer, retryPolicy: policy);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer, retryPolicy: policy);
         service.SucceedFromAttempt = 2;
-        var listener = CreatePostponementListener(service);
-        var processing = StartOwnedRecord(service, CancellationToken.None);
+        IRebalanceListener listener = CreatePostponementListener(service);
+        Task processing = StartOwnedRecord(service, CancellationToken.None);
         await policy.DelayRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         await listener.OnPartitionsRevokedAsync([other], CancellationToken.None);
@@ -321,11 +321,11 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task RetryPolicy_ShutdownDuringBackoff_PropagatesCancellationWithoutRewind()
     {
-        var (consumer, _) = CreateOwnershipConsumer(OwnedPartition);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> _) = CreateOwnershipConsumer(OwnedPartition);
         var policy = new BackoffPolicy(TimeSpan.FromHours(1));
-        await using var service = CreateRebalancingService(consumer, retryPolicy: policy);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer, retryPolicy: policy);
         using var stopping = new CancellationTokenSource();
-        var processing = StartOwnedRecord(service, stopping.Token);
+        Task processing = StartOwnedRecord(service, stopping.Token);
         await policy.DelayRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         await stopping.CancelAsync();
@@ -340,13 +340,13 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task MaxFailuresWithoutPolicy_PartitionRevokedDuringFirstAttempt_StopsRetryingAndDoesNotDeadLetter()
     {
-        var (consumer, assignment) = CreateOwnershipConsumer(OwnedPartition);
-        var producer = CreateRoutingProducer();
-        await using var service = CreateRebalancingService(
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> assignment) = CreateOwnershipConsumer(OwnedPartition);
+        IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
+        await using RebalancingFailureService service = CreateRebalancingService(
             consumer,
             deadLetterOptions: new DeadLetterOptions { MaxFailures = 3 });
         SetDlqProducer(service, producer);
-        var listener = CreatePostponementListener(service);
+        IRebalanceListener listener = CreatePostponementListener(service);
         service.DuringProcessing = async () =>
         {
             await listener.OnPartitionsRevokedAsync([OwnedPartition], CancellationToken.None);
@@ -370,14 +370,14 @@ public sealed partial class KafkaConsumerServiceTests
         bool synchronized)
     {
         // The next owner routes the record itself, so a copy from here would be a duplicate.
-        var (consumer, assignment) = CreateOwnershipConsumer(OwnedPartition);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> assignment) = CreateOwnershipConsumer(OwnedPartition);
         ConfigureStrictManualStore(consumer);
-        var producer = CreateRoutingProducer();
-        await using var service = CreateRebalancingService(
+        IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
+        await using RebalancingFailureService service = CreateRebalancingService(
             consumer,
             deadLetterOptions: CreateRoutingOptions(retryTopics));
         SetDlqProducer(service, producer);
-        var listener = CreatePostponementListener(service);
+        IRebalanceListener listener = CreatePostponementListener(service);
         service.DuringProcessing = async () =>
         {
             await listener.OnPartitionsRevokedAsync([OwnedPartition], CancellationToken.None);
@@ -408,13 +408,13 @@ public sealed partial class KafkaConsumerServiceTests
         // may produce a second one (at-least-once), but the offset is not stored. Also while the
         // revocation awaits synchronization: the revocation commit has run or is running, so a
         // stored offset would be committed after it.
-        var (consumer, assignment) = CreateOwnershipConsumer(OwnedPartition);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> assignment) = CreateOwnershipConsumer(OwnedPartition);
         ConfigureStrictManualStore(consumer);
         IRebalanceListener? listener = null;
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(_ => RevokeWhileProducingAsync());
-        await using var service = CreateRebalancingService(
+        await using RebalancingFailureService service = CreateRebalancingService(
             consumer,
             deadLetterOptions: CreateRoutingOptions(retryTopics));
         SetDlqProducer(service, producer);
@@ -443,10 +443,10 @@ public sealed partial class KafkaConsumerServiceTests
     [Arguments(true)]
     public async Task DurableRouting_WhileOwned_ProducesCopyAndStoresOffset(bool retryTopics)
     {
-        var (consumer, _) = CreateOwnershipConsumer(OwnedPartition);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> _) = CreateOwnershipConsumer(OwnedPartition);
         ConfigureStrictManualStore(consumer);
-        var producer = CreateRoutingProducer();
-        await using var service = CreateRebalancingService(
+        IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
+        await using RebalancingFailureService service = CreateRebalancingService(
             consumer,
             deadLetterOptions: CreateRoutingOptions(retryTopics));
         SetDlqProducer(service, producer);
@@ -468,12 +468,12 @@ public sealed partial class KafkaConsumerServiceTests
     {
         // An auto-commit consumer may commit before the revocation is synchronized. Redeliver
         // rewinds so that commit holds the failed record; Discard acknowledges it as while owned.
-        var (consumer, _) = CreateOwnershipConsumer(OwnedPartition);
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> _) = CreateOwnershipConsumer(OwnedPartition);
         consumer.OffsetCommitMode = OffsetCommitMode.Auto;
         consumer.EnableAutoOffsetStore = true;
         consumer.HasConsumerGroup = true;
-        await using var service = CreateRebalancingService(consumer, disposition);
-        var listener = CreatePostponementListener(service);
+        await using RebalancingFailureService service = CreateRebalancingService(consumer, disposition);
+        IRebalanceListener listener = CreatePostponementListener(service);
         service.DuringProcessing = () => listener.OnPartitionsRevokedAsync([OwnedPartition], CancellationToken.None);
 
         await ProcessOwnedRecordAsync(service);
@@ -494,9 +494,9 @@ public sealed partial class KafkaConsumerServiceTests
         // The consumer delivered the record, then the revocation callback ran before the service
         // read the ownership epoch: the record arrived under the revoked ownership even though
         // its epoch is the revocation's. The assignment snapshot still holds the partition.
-        var (consumer, _) = CreateOwnershipConsumer(OwnedPartition);
-        var producer = CreateRoutingProducer();
-        await using var service = CreateRebalancingService(
+        (RebalanceTestConsumer consumer, HashSet<TopicPartition> _) = CreateOwnershipConsumer(OwnedPartition);
+        IKafkaProducer<byte[]?, byte[]?> producer = CreateRoutingProducer();
+        await using RebalancingFailureService service = CreateRebalancingService(
             consumer,
             retryPolicy: failureHandling == "retryPolicy" ? new BackoffPolicy(TimeSpan.FromHours(1)) : null,
             deadLetterOptions: failureHandling switch
@@ -510,7 +510,7 @@ public sealed partial class KafkaConsumerServiceTests
             SetDlqProducer(service, producer);
         }
 
-        var listener = CreatePostponementListener(service);
+        IRebalanceListener listener = CreatePostponementListener(service);
         await listener.OnPartitionsRevokedAsync([OwnedPartition], CancellationToken.None);
 
         await ProcessOwnedRecordAsync(service).WaitAsync(TimeSpan.FromSeconds(10));
@@ -543,7 +543,7 @@ public sealed partial class KafkaConsumerServiceTests
 
     private static IKafkaProducer<byte[]?, byte[]?> CreateRoutingProducer()
     {
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<RecordMetadata>(default(RecordMetadata)));
         return producer;
@@ -631,11 +631,11 @@ public sealed partial class KafkaConsumerServiceTests
     private static IRebalanceListener CreatePostponementListener(KafkaConsumerService<string, string> service)
     {
         // The same listener ExecuteAsync registers with the consumer.
-        var listenerType = typeof(KafkaConsumerService<,>)
+        Type listenerType = typeof(KafkaConsumerService<,>)
             .GetNestedType("PostponementRebalanceListener", BindingFlags.NonPublic)!
             .MakeGenericType(typeof(string), typeof(string));
         var listener = (IRebalanceListener)Activator.CreateInstance(listenerType, service)!;
-        var consumer = typeof(KafkaConsumerService<string, string>)
+        object? consumer = typeof(KafkaConsumerService<string, string>)
             .GetField("_consumer", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(service);
         return consumer is RebalanceTestConsumer { OwnershipAssignment: not null } ownership
@@ -652,7 +652,7 @@ public sealed partial class KafkaConsumerServiceTests
     {
         public ValueTask OnPartitionsAssignedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
         {
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 if (consumer.PendingRevocations.Remove(partition))
                 {
@@ -722,7 +722,7 @@ public sealed partial class KafkaConsumerServiceTests
 
         protected override async ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken)
         {
-            var attempt = Interlocked.Increment(ref _attempts);
+            int attempt = Interlocked.Increment(ref _attempts);
             if (attempt == 1 && DuringProcessing is { } duringProcessing)
             {
                 await duringProcessing();

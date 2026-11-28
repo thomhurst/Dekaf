@@ -13,14 +13,14 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         Environment.SetEnvironmentVariable("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/test");
         Environment.SetEnvironmentVariable("AWS_WEB_IDENTITY_TOKEN_FILE", environment.WriteFile("web-identity-token"));
         Environment.SetEnvironmentVariable("AWS_ROLE_SESSION_NAME", "test-session");
-        var expiration = DateTimeOffset.UtcNow.AddHours(1);
-        var calls = 0;
+        DateTimeOffset expiration = DateTimeOffset.UtcNow.AddHours(1);
+        int calls = 0;
         using var http = new HttpClient(new CredentialHandler(async (request, token) =>
         {
             calls++;
             await Assert.That(request.RequestUri!.AbsoluteUri).IsEqualTo("https://sts.us-east-1.amazonaws.com/");
             await Assert.That(request.Method).IsEqualTo(HttpMethod.Post);
-            var body = await request.Content!.ReadAsStringAsync(token);
+            string body = await request.Content!.ReadAsStringAsync(token);
             await Assert.That(body).Contains("Action=AssumeRoleWithWebIdentity");
             await Assert.That(body).Contains("WebIdentityToken=web-identity-token");
             await Assert.That(body).Contains("RoleSessionName=test-session");
@@ -38,8 +38,8 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         }));
         var provider = new AwsMskIamDefaultCredentialsProvider(http);
 
-        var credentials = await provider.GetCredentialsAsync();
-        var cached = await provider.GetCredentialsAsync();
+        AwsCredentials credentials = await provider.GetCredentialsAsync();
+        AwsCredentials cached = await provider.GetCredentialsAsync();
 
         await AssertCredentialsAsync(credentials, "sts-access", "sts-secret", "sts-token", expiration);
         await Assert.That(cached).IsSameReferenceAs(credentials);
@@ -55,7 +55,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/credentials/test");
         Environment.SetEnvironmentVariable(tokenFile ? "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE" : "AWS_CONTAINER_AUTHORIZATION_TOKEN",
             tokenFile ? environment.WriteFile("container-token\n") : "container-token");
-        var expiration = DateTimeOffset.UtcNow.AddHours(1);
+        DateTimeOffset expiration = DateTimeOffset.UtcNow.AddHours(1);
         using var http = new HttpClient(new CredentialHandler(async (request, _) =>
         {
             await Assert.That(request.RequestUri!.AbsoluteUri).IsEqualTo("http://169.254.170.2/credentials/test");
@@ -64,7 +64,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             return CredentialResponse(expiration);
         }));
 
-        var credentials = await new AwsMskIamDefaultCredentialsProvider(http).GetCredentialsAsync();
+        AwsCredentials credentials = await new AwsMskIamDefaultCredentialsProvider(http).GetCredentialsAsync();
 
         await AssertCredentialsAsync(credentials, "access", "secret", "token", expiration);
     }
@@ -80,8 +80,8 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         using var environment = new CredentialEnvironment();
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_FULL_URI", endpoint);
         Environment.SetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN", "container-token");
-        var expiration = DateTimeOffset.UtcNow.AddHours(1);
-        var calls = 0;
+        DateTimeOffset expiration = DateTimeOffset.UtcNow.AddHours(1);
+        int calls = 0;
         using var http = new HttpClient(new CredentialHandler(async (request, _) =>
         {
             calls++;
@@ -92,8 +92,8 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         }));
         var provider = new AwsMskIamDefaultCredentialsProvider(http);
 
-        var credentials = await provider.GetCredentialsAsync();
-        var cached = await provider.GetCredentialsAsync();
+        AwsCredentials credentials = await provider.GetCredentialsAsync();
+        AwsCredentials cached = await provider.GetCredentialsAsync();
 
         await AssertCredentialsAsync(credentials, "access", "secret", "token", expiration);
         await Assert.That(cached).IsSameReferenceAs(credentials);
@@ -109,8 +109,8 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         using var environment = new CredentialEnvironment();
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/credentials/task");
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_FULL_URI", fullUri);
-        var expiration = DateTimeOffset.UtcNow.AddHours(1);
-        var calls = 0;
+        DateTimeOffset expiration = DateTimeOffset.UtcNow.AddHours(1);
+        int calls = 0;
         using var http = new HttpClient(new CredentialHandler(async (request, _) =>
         {
             calls++;
@@ -118,7 +118,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             return CredentialResponse(expiration);
         }));
 
-        var credentials = await new AwsMskIamDefaultCredentialsProvider(http).GetCredentialsAsync();
+        AwsCredentials credentials = await new AwsMskIamDefaultCredentialsProvider(http).GetCredentialsAsync();
 
         await AssertCredentialsAsync(credentials, "access", "secret", "token", expiration);
         await Assert.That(calls).IsEqualTo(1);
@@ -129,14 +129,14 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
     {
         using var environment = new CredentialEnvironment();
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_FULL_URI", "http://169.254.170.23/credentials/test");
-        var expiration = DateTimeOffset.UtcNow.AddHours(1);
+        DateTimeOffset expiration = DateTimeOffset.UtcNow.AddHours(1);
         using var http = new HttpClient(new CredentialHandler(async (request, _) =>
         {
             await Assert.That(request.RequestUri!.AbsoluteUri).IsEqualTo("http://169.254.170.23/credentials/test");
             return CredentialResponse(expiration);
         }));
 
-        var credentials = await new AwsMskIamDefaultCredentialsProvider(http).GetCredentialsAsync();
+        AwsCredentials credentials = await new AwsMskIamDefaultCredentialsProvider(http).GetCredentialsAsync();
 
         await AssertCredentialsAsync(credentials, "access", "secret", "token", expiration);
     }
@@ -147,10 +147,10 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         using var environment = new CredentialEnvironment();
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/credentials/test");
         Environment.SetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN", "stale-token");
-        var tokenFile = environment.WriteFile("token");
+        string tokenFile = environment.WriteFile("token");
         Environment.SetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", tokenFile);
         using var lockedFile = new FileStream(tokenFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        var calls = 0;
+        int calls = 0;
         using var http = new HttpClient(new CredentialHandler((_, _) =>
         {
             calls++;
@@ -169,11 +169,11 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         using var environment = new CredentialEnvironment();
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/credentials/test");
         Environment.SetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN", "stale-token");
-        var tokenFile = environment.WriteFile("first-token\n");
+        string tokenFile = environment.WriteFile("first-token\n");
         Environment.SetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", tokenFile);
-        var now = DateTimeOffset.UtcNow;
-        var expiration = now.AddHours(1);
-        var calls = 0;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset expiration = now.AddHours(1);
+        int calls = 0;
         using var http = new HttpClient(new CredentialHandler(async (request, _) =>
         {
             calls++;
@@ -183,14 +183,14 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         }));
         var provider = new AwsMskIamDefaultCredentialsProvider(http, utcNow: () => now);
 
-        var first = await provider.GetCredentialsAsync();
+        AwsCredentials first = await provider.GetCredentialsAsync();
         await File.WriteAllTextAsync(tokenFile, "rotated-token\n");
         now = expiration - AwsMskIamDefaultCredentialsProvider.CacheRefreshInterval - TimeSpan.FromSeconds(1);
-        var cached = await provider.GetCredentialsAsync();
+        AwsCredentials cached = await provider.GetCredentialsAsync();
         await Assert.That(cached).IsSameReferenceAs(first);
         await Assert.That(calls).IsEqualTo(1);
         now += TimeSpan.FromSeconds(1);
-        var refreshed = await provider.GetCredentialsAsync();
+        AwsCredentials refreshed = await provider.GetCredentialsAsync();
 
         await Assert.That(refreshed.AccessKeyId).IsEqualTo("refreshed");
         await Assert.That(calls).IsEqualTo(2);
@@ -202,10 +202,10 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         using var environment = new CredentialEnvironment();
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/credentials/test");
         Environment.SetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN", "stale-token");
-        var tokenFile = environment.WriteFile("token");
+        string tokenFile = environment.WriteFile("token");
         File.Delete(tokenFile);
         Environment.SetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", tokenFile);
-        var calls = 0;
+        int calls = 0;
         using var http = new HttpClient(new CredentialHandler((_, _) =>
         {
             calls++;
@@ -217,7 +217,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
 
         await Assert.That(calls).IsEqualTo(0);
         await File.WriteAllTextAsync(tokenFile, "recovered-token");
-        var recovered = await provider.GetCredentialsAsync();
+        AwsCredentials recovered = await provider.GetCredentialsAsync();
         await Assert.That(recovered.AccessKeyId).IsEqualTo("access");
         await Assert.That(calls).IsEqualTo(1);
     }
@@ -229,14 +229,14 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/credentials/test");
         Environment.SetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN", "stale-token");
         Environment.SetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", environment.WriteFile(" \n"));
-        var expiration = DateTimeOffset.UtcNow.AddHours(1);
+        DateTimeOffset expiration = DateTimeOffset.UtcNow.AddHours(1);
         using var http = new HttpClient(new CredentialHandler(async (request, _) =>
         {
             await Assert.That(request.Headers.Contains("Authorization")).IsFalse();
             return CredentialResponse(expiration);
         }));
 
-        var credentials = await new AwsMskIamDefaultCredentialsProvider(http).GetCredentialsAsync();
+        AwsCredentials credentials = await new AwsMskIamDefaultCredentialsProvider(http).GetCredentialsAsync();
 
         await AssertCredentialsAsync(credentials, "access", "secret", "token", expiration);
     }
@@ -246,11 +246,11 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
     {
         using var environment = new CredentialEnvironment();
         Environment.SetEnvironmentVariable("AWS_EC2_METADATA_DISABLED", "false");
-        var expiration = DateTimeOffset.UtcNow.AddHours(1);
-        var calls = 0;
+        DateTimeOffset expiration = DateTimeOffset.UtcNow.AddHours(1);
+        int calls = 0;
         using var http = new HttpClient(new CredentialHandler(async (request, _) =>
         {
-            var index = calls++;
+            int index = calls++;
             await Assert.That(request.RequestUri!.Host).IsEqualTo("169.254.169.254");
             if (index == 0)
             {
@@ -270,7 +270,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
                 : CredentialResponse(expiration);
         }));
 
-        var credentials = await new AwsMskIamDefaultCredentialsProvider(http).GetCredentialsAsync();
+        AwsCredentials credentials = await new AwsMskIamDefaultCredentialsProvider(http).GetCredentialsAsync();
 
         await AssertCredentialsAsync(credentials, "access", "secret", "token", expiration);
         await Assert.That(calls).IsEqualTo(3);
@@ -283,7 +283,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/credentials/test");
         var refreshEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRefresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = 0;
+        int calls = 0;
         using var http = new HttpClient(new CredentialHandler(async (_, token) =>
         {
             if (Interlocked.Increment(ref calls) == 1)
@@ -297,11 +297,11 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         }));
         var provider = new AwsMskIamDefaultCredentialsProvider(http);
         _ = await provider.GetCredentialsAsync();
-        var refresh = provider.GetCredentialsAsync().AsTask();
+        Task<AwsCredentials> refresh = provider.GetCredentialsAsync().AsTask();
         await refreshEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         using var cancellation = new CancellationTokenSource();
-        var canceled = provider.GetCredentialsAsync(cancellation.Token).AsTask();
-        var waiters = Enumerable.Range(0, 16).Select(_ => provider.GetCredentialsAsync().AsTask()).ToArray();
+        Task<AwsCredentials> canceled = provider.GetCredentialsAsync(cancellation.Token).AsTask();
+        Task<AwsCredentials>[] waiters = Enumerable.Range(0, 16).Select(_ => provider.GetCredentialsAsync().AsTask()).ToArray();
         try
         {
             cancellation.Cancel();
@@ -313,8 +313,8 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             releaseRefresh.TrySetResult();
         }
 
-        var refreshed = await refresh;
-        foreach (var credentials in await Task.WhenAll(waiters))
+        AwsCredentials refreshed = await refresh;
+        foreach (AwsCredentials credentials in await Task.WhenAll(waiters))
         {
             await Assert.That(credentials).IsSameReferenceAs(refreshed);
         }
@@ -330,7 +330,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         using var environment = new CredentialEnvironment();
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/credentials/test");
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = 0;
+        int calls = 0;
         using var http = new HttpClient(new CredentialHandler(async (_, token) =>
         {
             if (Interlocked.Increment(ref calls) == 1)
@@ -343,12 +343,12 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         }));
         var provider = new AwsMskIamDefaultCredentialsProvider(http);
         using var cancellation = new CancellationTokenSource();
-        var refresh = provider.GetCredentialsAsync(cancellation.Token).AsTask();
+        Task<AwsCredentials> refresh = provider.GetCredentialsAsync(cancellation.Token).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         cancellation.Cancel();
         await Assert.That(async () => await refresh).Throws<OperationCanceledException>();
 
-        var recovered = await provider.GetCredentialsAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        AwsCredentials recovered = await provider.GetCredentialsAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
 
         await Assert.That(recovered.AccessKeyId).IsEqualTo("access");
         await Assert.That(calls).IsEqualTo(2);
@@ -358,19 +358,19 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
     public async Task SharedProfile_RotatedFileIsReReadAfterRefreshInterval()
     {
         using var environment = new CredentialEnvironment();
-        var credentialsFile = environment.WriteFile(ProfileFile("first"));
+        string credentialsFile = environment.WriteFile(ProfileFile("first"));
         Environment.SetEnvironmentVariable("AWS_SHARED_CREDENTIALS_FILE", credentialsFile);
         Environment.SetEnvironmentVariable("AWS_PROFILE", "msk");
-        var now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
         using var http = new HttpClient(new CredentialHandler((_, _) => throw new InvalidOperationException("No HTTP expected")));
         var provider = new AwsMskIamDefaultCredentialsProvider(http, utcNow: () => now);
 
-        var first = await provider.GetCredentialsAsync();
+        AwsCredentials first = await provider.GetCredentialsAsync();
         await File.WriteAllTextAsync(credentialsFile, ProfileFile("second"));
         now += AwsMskIamDefaultCredentialsProvider.CacheRefreshInterval - TimeSpan.FromSeconds(1);
-        var beforeInterval = await provider.GetCredentialsAsync();
+        AwsCredentials beforeInterval = await provider.GetCredentialsAsync();
         now += TimeSpan.FromSeconds(1);
-        var afterInterval = await provider.GetCredentialsAsync();
+        AwsCredentials afterInterval = await provider.GetCredentialsAsync();
 
         await Assert.That(first.SessionToken).IsEqualTo("first-token");
         await Assert.That(beforeInterval).IsSameReferenceAs(first);
@@ -386,17 +386,17 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         Environment.SetEnvironmentVariable("AWS_ACCESS_KEY_ID", "first-access");
         Environment.SetEnvironmentVariable("AWS_SECRET_ACCESS_KEY", "first-secret");
         Environment.SetEnvironmentVariable("AWS_SESSION_TOKEN", "first-token");
-        var now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
         using var http = new HttpClient(new CredentialHandler((_, _) => throw new InvalidOperationException("No HTTP expected")));
         var provider = new AwsMskIamDefaultCredentialsProvider(http, utcNow: () => now);
 
-        var first = await provider.GetCredentialsAsync();
+        AwsCredentials first = await provider.GetCredentialsAsync();
         Environment.SetEnvironmentVariable("AWS_ACCESS_KEY_ID", "second-access");
         Environment.SetEnvironmentVariable("AWS_SECRET_ACCESS_KEY", "second-secret");
         Environment.SetEnvironmentVariable("AWS_SESSION_TOKEN", "second-token");
-        var cached = await provider.GetCredentialsAsync();
+        AwsCredentials cached = await provider.GetCredentialsAsync();
         now += AwsMskIamDefaultCredentialsProvider.CacheRefreshInterval;
-        var rotated = await provider.GetCredentialsAsync();
+        AwsCredentials rotated = await provider.GetCredentialsAsync();
 
         await Assert.That(cached).IsSameReferenceAs(first);
         await Assert.That(rotated.AccessKeyId).IsEqualTo("second-access");
@@ -408,18 +408,18 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
     {
         using var environment = new CredentialEnvironment();
         Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/credentials/test");
-        var now = DateTimeOffset.UtcNow;
-        var expiration = now.AddHours(1);
-        var calls = 0;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset expiration = now.AddHours(1);
+        int calls = 0;
         using var http = new HttpClient(new CredentialHandler((_, _) =>
             Task.FromResult(CredentialResponse(expiration, ++calls == 1 ? "access" : "refreshed"))));
         var provider = new AwsMskIamDefaultCredentialsProvider(http, utcNow: () => now);
 
-        var first = await provider.GetCredentialsAsync();
+        AwsCredentials first = await provider.GetCredentialsAsync();
         now = expiration - AwsMskIamDefaultCredentialsProvider.CacheRefreshInterval - TimeSpan.FromSeconds(1);
-        var cached = await provider.GetCredentialsAsync();
+        AwsCredentials cached = await provider.GetCredentialsAsync();
         now += TimeSpan.FromSeconds(1);
-        var refreshed = await provider.GetCredentialsAsync();
+        AwsCredentials refreshed = await provider.GetCredentialsAsync();
 
         await Assert.That(cached).IsSameReferenceAs(first);
         await Assert.That(refreshed.AccessKeyId).IsEqualTo("refreshed");
@@ -480,7 +480,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
 
         public CredentialEnvironment()
         {
-            foreach (var name in Names)
+            foreach (string name in Names)
             {
                 Environment.SetEnvironmentVariable(name, null);
             }
@@ -493,7 +493,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
 
         public string WriteFile(string content)
         {
-            var path = Path.GetTempFileName();
+            string path = Path.GetTempFileName();
             _files.Add(path);
             File.WriteAllText(path, content);
             return path;
@@ -502,7 +502,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         public void Dispose()
         {
             _snapshot.Restore();
-            foreach (var file in _files)
+            foreach (string file in _files)
             {
                 File.Delete(file);
             }

@@ -37,11 +37,11 @@ public sealed class StreamsGroupMemberTests
             WarmupTasks = [TaskIds("warmup", 4)],
             Status = [new StreamsGroupHeartbeatStatus { StatusCode = 1, StatusDetail = "ready" }]
         });
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 3));
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 3));
 
-        var request = connection.HeartbeatRequests[0];
+        StreamsGroupHeartbeatRequest request = connection.HeartbeatRequests[0];
         await Assert.That(request.MemberEpoch).IsEqualTo(0);
         await Assert.That(request.Topology!.Epoch).IsEqualTo(3);
         await Assert.That(request.ActiveTasks).IsEmpty();
@@ -72,9 +72,9 @@ public sealed class StreamsGroupMemberTests
             AcceptableRecoveryLag = lag,
             Status = [new StreamsGroupHeartbeatStatus { StatusCode = 6, StatusDetail = "zone missing" }]
         });
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.That(connection.HeartbeatApiVersions).IsEquivalentTo([(short)1]);
         await Assert.That(result.AcceptableRecoveryLagOffsets).IsEqualTo(lag);
@@ -99,9 +99,9 @@ public sealed class StreamsGroupMemberTests
             HeartbeatIntervalMs = 60_000,
             AcceptableRecoveryLag = 10_000
         });
-        await using var fixture = CreateFixture(connection, brokerHeartbeatMaxVersion: 0);
+        await using Fixture fixture = CreateFixture(connection, brokerHeartbeatMaxVersion: 0);
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.That(connection.HeartbeatApiVersions).IsEquivalentTo([(short)0]);
         await Assert.That(result.AcceptableRecoveryLagOffsets).IsEqualTo(10_000L);
@@ -113,7 +113,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1, active: [TaskIds("topology", 0)]));
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
@@ -126,7 +126,7 @@ public sealed class StreamsGroupMemberTests
             ClientTags = [new StreamsGroupKeyValue { Key = "zone", Value = "a" }]
         });
 
-        var request = connection.HeartbeatRequests[1];
+        StreamsGroupHeartbeatRequest request = connection.HeartbeatRequests[1];
         await Assert.That(request.MemberEpoch).IsEqualTo(1);
         await Assert.That(request.Topology).IsNull();
         await Assert.That(request.ProcessId).IsNull();
@@ -148,10 +148,10 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 5));
 
-        var result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
+        StreamsGroupHeartbeatResult result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             EndpointInformationEpoch = 6,
             ProcessId = "process-2",
@@ -161,7 +161,7 @@ public sealed class StreamsGroupMemberTests
             ]
         });
 
-        var rejoin = connection.HeartbeatRequests[2];
+        StreamsGroupHeartbeatRequest rejoin = connection.HeartbeatRequests[2];
         await Assert.That(rejoin.MemberEpoch).IsEqualTo(0);
         await Assert.That(rejoin.Topology!.Epoch).IsEqualTo(5);
         await Assert.That(rejoin.ProcessId).IsEqualTo("process-2");
@@ -186,9 +186,9 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 5));
-        var joined = fixture.Member.Snapshot.MembershipGeneration;
+        int joined = fixture.Member.Snapshot.MembershipGeneration;
 
         await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate());
 
@@ -203,7 +203,7 @@ public sealed class StreamsGroupMemberTests
     {
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 7));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 0));
 
         await fixture.Member.CommitOffsetsAsync(
@@ -213,12 +213,12 @@ public sealed class StreamsGroupMemberTests
             new TopicPartitionOffset("payments", 0, 30, leaderEpoch: 4)
         ]);
 
-        var request = connection.OffsetCommitRequests.Single();
+        OffsetCommitRequest request = connection.OffsetCommitRequests.Single();
         await Assert.That(request.GroupId).IsEqualTo(fixture.Member.GroupId);
         await Assert.That(request.MemberId).IsEqualTo(fixture.Member.Snapshot.MemberId);
         await Assert.That(request.GenerationIdOrMemberEpoch).IsEqualTo(7);
         await Assert.That(request.Topics.Select(static topic => topic.Name)).IsEquivalentTo(["orders", "payments"]);
-        var orders = request.Topics.Single(static topic => topic.Name == "orders").Partitions;
+        IReadOnlyList<OffsetCommitRequestPartition> orders = request.Topics.Single(static topic => topic.Name == "orders").Partitions;
         await Assert.That(orders.Select(static p => (p.PartitionIndex, p.CommittedOffset, p.CommittedMetadata)))
             .IsEquivalentTo([(0, 10L, (string?)null), (1, 20L, "note")]);
         await Assert.That(request.Topics.Single(static topic => topic.Name == "payments").Partitions.Single().CommittedLeaderEpoch)
@@ -236,9 +236,9 @@ public sealed class StreamsGroupMemberTests
     {
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 3));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 0));
-        var lookups = connection.FindCoordinatorRequestCount;
+        int lookups = connection.FindCoordinatorRequestCount;
 
         connection.EnqueueOffsetCommitError(ErrorCode.NotCoordinator);
         await fixture.Member.CommitOffsetsAsync([new TopicPartitionOffset("orders", 0, 10)]);
@@ -247,7 +247,7 @@ public sealed class StreamsGroupMemberTests
 
         // A stale epoch means the assignment changed, so the offsets must not be retried.
         connection.EnqueueOffsetCommitError(ErrorCode.StaleMemberEpoch);
-        var stale = await Assert.That(async () =>
+        GroupException? stale = await Assert.That(async () =>
                 await fixture.Member.CommitOffsetsAsync([new TopicPartitionOffset("orders", 0, 11)]))
             .Throws<GroupException>();
         await Assert.That(stale!.ErrorCode).IsEqualTo(ErrorCode.StaleMemberEpoch);
@@ -266,15 +266,15 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 5));
-        var ownedUnder = fixture.Member.Snapshot.MembershipGeneration;
+        int ownedUnder = fixture.Member.Snapshot.MembershipGeneration;
 
         // Fenced, then rejoined by itself: joined again, with an epoch the coordinator would accept.
         await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate());
         await Assert.That(fixture.Member.Snapshot.IsJoined).IsTrue();
 
-        var lost = await Assert.That(async () => await fixture.Member.CommitOffsetsAsync(
+        GroupException? lost = await Assert.That(async () => await fixture.Member.CommitOffsetsAsync(
                 [new TopicPartitionOffset("orders", 0, 10)], ownedUnder))
             .Throws<GroupException>();
         await Assert.That(lost!.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
@@ -290,9 +290,9 @@ public sealed class StreamsGroupMemberTests
     public async Task CommitOffsetsAsync_BeforeJoining_Throws()
     {
         var connection = new ScriptedConnection();
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
 
-        var notJoined = await Assert.That(async () =>
+        GroupException? notJoined = await Assert.That(async () =>
                 await fixture.Member.CommitOffsetsAsync([new TopicPartitionOffset("orders", 0, 10)]))
             .Throws<GroupException>();
         await Assert.That(notJoined!.ErrorCode).IsEqualTo(ErrorCode.UnknownMemberId);
@@ -310,12 +310,12 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection, instanceId: "instance-1");
+        await using Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
-        var result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate { ProcessId = "process-2" });
+        StreamsGroupHeartbeatResult result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate { ProcessId = "process-2" });
 
-        var rejoin = connection.HeartbeatRequests[2];
+        StreamsGroupHeartbeatRequest rejoin = connection.HeartbeatRequests[2];
         await Assert.That(rejoin.MemberEpoch).IsEqualTo(0);
         await Assert.That(rejoin.MemberId).IsEqualTo("member-1");
         await Assert.That(rejoin.InstanceId).IsEqualTo("instance-1");
@@ -334,13 +334,13 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection, instanceId: "instance-1");
+        await using Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         StopHeartbeatTimer(fixture.Member);
 
         await InvokeBackgroundHeartbeatAsync(fixture.Member);
 
-        var rejoin = connection.HeartbeatRequests[2];
+        StreamsGroupHeartbeatRequest rejoin = connection.HeartbeatRequests[2];
         await Assert.That(rejoin.MemberEpoch).IsEqualTo(0);
         await Assert.That(rejoin.InstanceId).IsEqualTo("instance-1");
         await Assert.That(rejoin.Topology).IsNotNull();
@@ -355,7 +355,7 @@ public sealed class StreamsGroupMemberTests
     {
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: -2));
-        await using var fixture = CreateFixture(connection, instanceId);
+        await using Fixture fixture = CreateFixture(connection, instanceId);
 
         await Assert.ThrowsAsync<GroupException>(async () =>
             await fixture.Member.JoinAsync(CreateInitialUpdate()));
@@ -376,7 +376,7 @@ public sealed class StreamsGroupMemberTests
         });
         connection.EnqueueHeartbeat(Success(epoch: -2));
         connection.EnqueueHeartbeat(Success(epoch: 3));
-        await using var fixture = CreateFixture(connection, instanceId: "instance-1");
+        await using Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         StopHeartbeatTimer(fixture.Member);
 
@@ -386,7 +386,7 @@ public sealed class StreamsGroupMemberTests
         await Assert.ThrowsAsync<GroupException>(async () =>
             await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate { ProcessId = "process-2" }));
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.That(connection.HeartbeatRequests[3].MemberEpoch).IsEqualTo(0);
         await Assert.That(result.MemberEpoch).IsEqualTo(3);
@@ -398,7 +398,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection, instanceId: "instance-1");
+        await using Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.UpdateAsync(CreateInitialUpdate(topologyEpoch: 2));
@@ -412,7 +412,7 @@ public sealed class StreamsGroupMemberTests
     {
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
-        for (var attempt = 0; attempt < 4; attempt++)
+        for (int attempt = 0; attempt < 4; attempt++)
         {
             connection.EnqueueHeartbeat(new StreamsGroupHeartbeatResponse
             {
@@ -427,10 +427,10 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
-        var result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
+        StreamsGroupHeartbeatResult result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             ProcessId = "process-2"
         });
@@ -446,7 +446,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: 1));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.ReportTaskOffsetsAsync(new StreamsGroupTaskOffsetReport
@@ -461,7 +461,7 @@ public sealed class StreamsGroupMemberTests
             ]
         });
 
-        var request = connection.HeartbeatRequests[1];
+        StreamsGroupHeartbeatRequest request = connection.HeartbeatRequests[1];
         await Assert.That(request.TaskOffsets![0].Offset).IsEqualTo(42);
         await Assert.That(request.TaskEndOffsets![0].Offset).IsEqualTo(50);
     }
@@ -477,16 +477,16 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
-        var result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
+        StreamsGroupHeartbeatResult result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             EndpointInformationEpoch = 1,
             ProcessId = "process-2"
         });
 
-        var retry = connection.HeartbeatRequests[2];
+        StreamsGroupHeartbeatRequest retry = connection.HeartbeatRequests[2];
         await Assert.That(retry.ProcessId).IsEqualTo("process-2");
         await Assert.That(retry.ClientTags).IsNotNull();
         await Assert.That(result.MemberEpoch).IsEqualTo(2);
@@ -496,7 +496,7 @@ public sealed class StreamsGroupMemberTests
     public async Task JoinAsync_FinalCoordinatorErrorPreservesBrokerResponse()
     {
         var connection = new ScriptedConnection();
-        for (var attempt = 0; attempt < 4; attempt++)
+        for (int attempt = 0; attempt < 4; attempt++)
         {
             connection.EnqueueHeartbeat(new StreamsGroupHeartbeatResponse
             {
@@ -511,9 +511,9 @@ public sealed class StreamsGroupMemberTests
             ErrorMessage = "final coordinator response",
             MemberId = "member-1"
         });
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
 
-        var exception = await Assert.ThrowsAsync<GroupException>(
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(
             async () => await fixture.Member.JoinAsync(CreateInitialUpdate()));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.NotCoordinator);
@@ -529,9 +529,9 @@ public sealed class StreamsGroupMemberTests
             new IOException("transient discovery failure")));
         connection.EnqueueFindCoordinator(ScriptedConnection.SuccessfulCoordinator());
         connection.EnqueueHeartbeat(Success(epoch: 1));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.That(connection.FindCoordinatorRequestCount).IsEqualTo(2);
         await Assert.That(result.MemberEpoch).IsEqualTo(1);
@@ -550,9 +550,9 @@ public sealed class StreamsGroupMemberTests
             ErrorMessage = "topology rejected",
             MemberId = "member-1"
         });
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
 
-        var exception = await Assert.ThrowsAsync<GroupException>(
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(
             async () => await fixture.Member.JoinAsync(CreateInitialUpdate()));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(errorCode);
@@ -568,9 +568,9 @@ public sealed class StreamsGroupMemberTests
             ErrorCode = ErrorCode.UnsupportedVersion,
             MemberId = "member-1"
         });
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
 
-        var exception = await Assert.ThrowsAsync<BrokerVersionException>(
+        BrokerVersionException? exception = await Assert.ThrowsAsync<BrokerVersionException>(
             async () => await fixture.Member.JoinAsync(CreateInitialUpdate()));
 
         await Assert.That(exception!.Message).Contains("streams.version >= 1");
@@ -587,9 +587,9 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 1));
-        await using var fixture = CreateFixture(connection, instanceId: "instance-1");
+        await using Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.That(result.MemberEpoch).IsEqualTo(1);
         await Assert.That(connection.HeartbeatRequests).Count().IsEqualTo(2);
@@ -608,7 +608,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: expectedEpoch));
-        await using var fixture = CreateFixture(connection, instanceId);
+        await using Fixture fixture = CreateFixture(connection, instanceId);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.CloseAsync(new StreamsGroupCloseOptions
@@ -647,7 +647,7 @@ public sealed class StreamsGroupMemberTests
         }
 
         connection.EnqueueHeartbeat(Success(epoch: -1));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.CloseAsync();
@@ -671,11 +671,11 @@ public sealed class StreamsGroupMemberTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(pendingUpdate.Task);
         connection.EnqueueHeartbeat(Success(epoch: expectedEpoch));
-        await using var fixture = CreateFixture(connection, instanceId);
+        await using Fixture fixture = CreateFixture(connection, instanceId);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         using var cancellation = new CancellationTokenSource();
 
-        var update = fixture.Member.UpdateAsync(
+        Task<StreamsGroupHeartbeatResult> update = fixture.Member.UpdateAsync(
             new StreamsGroupMemberUpdate { ProcessId = "process-2" },
             cancellation.Token).AsTask();
         await connection.SecondHeartbeatStarted.Task;
@@ -699,10 +699,10 @@ public sealed class StreamsGroupMemberTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(pendingJoin.Task);
         connection.EnqueueHeartbeat(Success(epoch: -1));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         using var cancellation = new CancellationTokenSource();
 
-        var join = fixture.Member.JoinAsync(CreateInitialUpdate(), cancellation.Token).AsTask();
+        Task<StreamsGroupHeartbeatResult> join = fixture.Member.JoinAsync(CreateInitialUpdate(), cancellation.Token).AsTask();
         await connection.FirstHeartbeatStarted.Task;
         cancellation.Cancel();
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => join);
@@ -732,7 +732,7 @@ public sealed class StreamsGroupMemberTests
             ErrorCode = errorCode,
             MemberId = "member-1"
         });
-        await using var fixture = CreateFixture(connection, instanceId);
+        await using Fixture fixture = CreateFixture(connection, instanceId);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.CloseAsync(new StreamsGroupCloseOptions
@@ -770,7 +770,7 @@ public sealed class StreamsGroupMemberTests
             ErrorCode = errorCode,
             MemberId = "member-1"
         });
-        await using var fixture = CreateFixture(connection, instanceId);
+        await using Fixture fixture = CreateFixture(connection, instanceId);
         using var cancellation = new CancellationTokenSource();
 
         Task ambiguousOperation;
@@ -819,10 +819,10 @@ public sealed class StreamsGroupMemberTests
             ErrorCode = errorCode,
             MemberId = "member-1"
         });
-        await using var fixture = CreateFixture(connection, instanceId: "instance-1");
+        await using Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
-        var failure = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? failure = await Assert.ThrowsAsync<GroupException>(async () =>
             await fixture.Member.CloseAsync(new StreamsGroupCloseOptions
             {
                 GroupMembershipOperation = operation,
@@ -842,7 +842,7 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(Task.FromException<StreamsGroupHeartbeatResponse>(
             new ObjectDisposedException("KafkaConnection")));
         connection.EnqueueHeartbeat(Success(epoch: -1));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.CloseAsync();
@@ -858,7 +858,7 @@ public sealed class StreamsGroupMemberTests
     {
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
-        await using var fixture = CreateFixture(connection, instanceId: "instance-1");
+        await using Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.CloseAsync(new StreamsGroupCloseOptions
@@ -876,7 +876,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: 1));
-        await using var fixture = CreateFixture(connection, instanceId: "instance-1");
+        await using Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.CloseAsync(new StreamsGroupCloseOptions
@@ -885,7 +885,7 @@ public sealed class StreamsGroupMemberTests
             ShutdownApplication = true
         });
 
-        var shutdown = connection.HeartbeatRequests[1];
+        StreamsGroupHeartbeatRequest shutdown = connection.HeartbeatRequests[1];
         await Assert.That(shutdown.MemberEpoch).IsEqualTo(1);
         await Assert.That(shutdown.ShutdownApplication).IsTrue();
         await Assert.That(fixture.Member.Snapshot.IsClosed).IsTrue();
@@ -908,7 +908,7 @@ public sealed class StreamsGroupMemberTests
         var pendingHeartbeat = new TaskCompletionSource<StreamsGroupHeartbeatResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(pendingHeartbeat.Task);
-        await using var fixture = CreateFixture(connection, instanceId: "instance-1");
+        await using Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
         using var cancellation = new CancellationTokenSource();
 
         Task operation;
@@ -928,7 +928,7 @@ public sealed class StreamsGroupMemberTests
         cancellation.Cancel();
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => operation);
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        InvalidOperationException? failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await fixture.Member.CloseAsync(new StreamsGroupCloseOptions
             {
                 GroupMembershipOperation = StreamsGroupMembershipOperation.RemainInGroup,
@@ -957,10 +957,10 @@ public sealed class StreamsGroupMemberTests
             ErrorCode = errorCode,
             MemberId = "member-1"
         });
-        await using var fixture = CreateFixture(connection, instanceId: "instance-1");
+        await using Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
-        var failure = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? failure = await Assert.ThrowsAsync<GroupException>(async () =>
             await fixture.Member.CloseAsync(new StreamsGroupCloseOptions
             {
                 GroupMembershipOperation = operation,
@@ -980,7 +980,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: -1));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
@@ -1000,7 +1000,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: -1));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -1023,10 +1023,10 @@ public sealed class StreamsGroupMemberTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(pendingUpdate.Task);
         connection.EnqueueHeartbeat(Success(epoch: -1));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         StopHeartbeatTimer(fixture.Member);
-        var update = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
+        Task<StreamsGroupHeartbeatResult> update = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             ProcessId = "blocked"
         }).AsTask();
@@ -1034,7 +1034,7 @@ public sealed class StreamsGroupMemberTests
         await Assert.That(CompleteCommandWriter(fixture.Member)).IsTrue();
         await Assert.That(QueueHeartbeat(fixture.Member)).IsFalse();
 
-        var close = fixture.Member.CloseAsync().AsTask();
+        Task close = fixture.Member.CloseAsync().AsTask();
 
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => update);
         await close;
@@ -1046,7 +1046,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
         var workerFailure = new InvalidOperationException("unexpected worker failure");
-        var fixture = CreateFixture(connection);
+        Fixture fixture = CreateFixture(connection);
         try
         {
             await fixture.Member.JoinAsync(CreateInitialUpdate());
@@ -1054,7 +1054,7 @@ public sealed class StreamsGroupMemberTests
             await GetWorkerTask(fixture.Member);
             WorkerTaskField.SetValue(fixture.Member, Task.FromException(workerFailure));
 
-            var initialFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            InvalidOperationException? initialFailure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 fixture.Member.CloseAsync().AsTask());
             _ = await Assert.ThrowsAsync<ObjectDisposedException>(() =>
                 fixture.Member.CloseAsync().AsTask());
@@ -1076,11 +1076,11 @@ public sealed class StreamsGroupMemberTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(pendingHeartbeat.Task);
         connection.EnqueueHeartbeat(Success(epoch: -2));
-        var fixture = CreateFixture(connection, instanceId: "instance-1");
+        Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await connection.SecondHeartbeatStarted.Task;
 
-        var dispose = fixture.Member.DisposeAsync().AsTask();
+        Task dispose = fixture.Member.DisposeAsync().AsTask();
         await Assert.That(dispose.IsCompleted).IsFalse();
         pendingHeartbeat.SetResult(Success(epoch: 1));
         await dispose;
@@ -1096,7 +1096,7 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Task.FromException<StreamsGroupHeartbeatResponse>(
             new NotSupportedException("terminal heartbeat failed")));
-        var fixture = CreateFixture(connection);
+        Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.DisposeAsync();
@@ -1113,15 +1113,15 @@ public sealed class StreamsGroupMemberTests
         var pendingHeartbeat = new TaskCompletionSource<StreamsGroupHeartbeatResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(pendingHeartbeat.Task);
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
-        var joinedSnapshot = fixture.Member.Snapshot;
+        StreamsGroupMemberSnapshot joinedSnapshot = fixture.Member.Snapshot;
 
         await connection.SecondHeartbeatStarted.Task;
         pendingHeartbeat.SetResult(Success(epoch: 1, heartbeatIntervalMs: 60_000));
         await TestWait.UntilAsync(() => fixture.Member.Snapshot.HeartbeatInterval == TimeSpan.FromSeconds(60), CancellationToken.None);
 
-        var heartbeatSnapshot = fixture.Member.Snapshot;
+        StreamsGroupMemberSnapshot heartbeatSnapshot = fixture.Member.Snapshot;
         await Assert.That(heartbeatSnapshot).IsNotSameReferenceAs(joinedSnapshot);
     }
 
@@ -1135,11 +1135,11 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(blockedUpdate.Task);
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: -1));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         StopHeartbeatTimer(fixture.Member);
         SetHeartbeatIntervalMs(fixture.Member, 1);
-        var activeUpdate = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
+        Task<StreamsGroupHeartbeatResult> activeUpdate = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             ProcessId = "active"
         }).AsTask();
@@ -1147,7 +1147,7 @@ public sealed class StreamsGroupMemberTests
         using var cancellation = new CancellationTokenSource();
         // Matches StreamsGroupMember.CommandCapacity so the bounded queue is exactly full.
         var queued = new Task[64];
-        for (var index = 0; index < queued.Length; index++)
+        for (int index = 0; index < queued.Length; index++)
         {
             queued[index] = fixture.Member.UpdateAsync(
                 new StreamsGroupMemberUpdate { ProcessId = $"queued-{index}" },
@@ -1159,7 +1159,7 @@ public sealed class StreamsGroupMemberTests
         blockedUpdate.SetException(new NotSupportedException("update failed"));
 
         _ = await Assert.ThrowsAsync<NotSupportedException>(() => activeUpdate);
-        for (var index = 0; index < queued.Length; index++)
+        for (int index = 0; index < queued.Length; index++)
         {
             _ = await Assert.ThrowsAsync<OperationCanceledException>(() => queued[index]);
         }
@@ -1176,7 +1176,7 @@ public sealed class StreamsGroupMemberTests
             heartbeatIntervalMs: 1,
             active: [TaskIds("topology", 0)]));
         connection.EnqueueHeartbeat(Success(epoch: 1, heartbeatIntervalMs: 60_000));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await connection.SecondHeartbeatCompleted.Task;
@@ -1194,16 +1194,16 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(blockedUpdate.Task);
         connection.EnqueueHeartbeat(Success(epoch: 3));
         connection.EnqueueHeartbeat(Success(epoch: 4));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
-        var update = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
+        Task<StreamsGroupHeartbeatResult> update = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             ProcessId = "blocked"
         }).AsTask();
         await connection.SecondHeartbeatStarted.Task;
 
         await Assert.That(fixture.Member.QueueHeartbeatForTesting()).IsTrue();
-        var suspension = fixture.Member.SuspendHeartbeatsForTestingAsync().AsTask();
+        Task<StreamsGroupHeartbeatResult> suspension = fixture.Member.SuspendHeartbeatsForTestingAsync().AsTask();
         blockedUpdate.SetResult(Success(epoch: 2));
 
         await update;
@@ -1225,16 +1225,16 @@ public sealed class StreamsGroupMemberTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(pendingHeartbeat.Task);
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await connection.ThirdHeartbeatStarted.Task;
 
-        var update = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
+        Task<StreamsGroupHeartbeatResult> update = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             EndpointInformationEpoch = 1
         }).AsTask();
         pendingHeartbeat.SetResult(Success(epoch: 1, heartbeatIntervalMs: 60_000));
-        var result = await update;
+        StreamsGroupHeartbeatResult result = await update;
 
         await Assert.That(result.MemberEpoch).IsEqualTo(2);
     }
@@ -1247,11 +1247,11 @@ public sealed class StreamsGroupMemberTests
         var pendingHeartbeat = new TaskCompletionSource<StreamsGroupHeartbeatResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(pendingHeartbeat.Task);
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await connection.SecondHeartbeatStarted.Task;
 
-        var update = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
+        Task<StreamsGroupHeartbeatResult> update = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             ProcessId = "process-2"
         }).AsTask();
@@ -1261,7 +1261,7 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
 
-        var failure = await Assert.ThrowsAsync<GroupException>(async () => await update);
+        GroupException? failure = await Assert.ThrowsAsync<GroupException>(async () => await update);
         await Assert.That(failure!.ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
         await Assert.That(connection.HeartbeatRequests).Count().IsEqualTo(2);
     }
@@ -1277,11 +1277,11 @@ public sealed class StreamsGroupMemberTests
             ? new AuthenticationException("authentication failed")
             : new AuthorizationException("authorization failed");
         connection.EnqueueHeartbeat(Task.FromException<StreamsGroupHeartbeatResponse>(securityFailure));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await TestWait.UntilAsync(() => !fixture.Member.Snapshot.IsJoined, CancellationToken.None);
 
-        var failure = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? failure = await Assert.ThrowsAsync<GroupException>(async () =>
             await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate { ProcessId = "process-2" }));
 
         await Assert.That(failure!.InnerException).IsSameReferenceAs(securityFailure);
@@ -1295,13 +1295,13 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(Success(epoch: 1, heartbeatIntervalMs: 1));
         var unexpectedFailure = new InvalidOperationException("unexpected heartbeat failure");
         connection.EnqueueHeartbeat(Task.FromException<StreamsGroupHeartbeatResponse>(unexpectedFailure));
-        var fixture = CreateFixture(connection);
+        Fixture fixture = CreateFixture(connection);
         try
         {
             await fixture.Member.JoinAsync(CreateInitialUpdate());
             await GetWorkerTask(fixture.Member);
 
-            var failure = await Assert.ThrowsAsync<GroupException>(async () =>
+            GroupException? failure = await Assert.ThrowsAsync<GroupException>(async () =>
                 await fixture.Member.JoinAsync(CreateInitialUpdate()));
 
             await Assert.That(failure!.InnerException).IsSameReferenceAs(unexpectedFailure);
@@ -1321,7 +1321,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         StopHeartbeatTimer(fixture.Member);
         CoordinatorIdField.SetValue(fixture.Member, -1);
@@ -1351,11 +1351,11 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await TestWait.UntilAsync(() => !fixture.Member.Snapshot.IsJoined, CancellationToken.None);
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.That(connection.HeartbeatRequests[2].MemberEpoch).IsEqualTo(0);
         await Assert.That(result.MemberEpoch).IsEqualTo(2);
@@ -1372,11 +1372,11 @@ public sealed class StreamsGroupMemberTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(pendingUpdate.Task);
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection, instanceId);
+        await using Fixture fixture = CreateFixture(connection, instanceId);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         using var cancellation = new CancellationTokenSource();
 
-        var update = fixture.Member.UpdateAsync(
+        Task<StreamsGroupHeartbeatResult> update = fixture.Member.UpdateAsync(
             new StreamsGroupMemberUpdate { ProcessId = "process-2" },
             cancellation.Token).AsTask();
         await connection.SecondHeartbeatStarted.Task;
@@ -1384,12 +1384,12 @@ public sealed class StreamsGroupMemberTests
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => update);
 
         await TestWait.UntilAsync(() => !fixture.Member.Snapshot.IsJoined, CancellationToken.None);
-        var result = await fixture.Member.JoinAsync(new StreamsGroupMemberUpdate
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(new StreamsGroupMemberUpdate
         {
             Topology = CreateInitialUpdate().Topology
         });
 
-        var recovery = connection.HeartbeatRequests[2];
+        StreamsGroupHeartbeatRequest recovery = connection.HeartbeatRequests[2];
         await Assert.That(recovery.MemberEpoch).IsEqualTo(0);
         await Assert.That(recovery.ProcessId).IsEqualTo("process-2");
         await Assert.That(result.MemberEpoch).IsEqualTo(2);
@@ -1404,15 +1404,15 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(pendingJoin.Task);
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: -2));
-        await using var fixture = CreateFixture(connection, instanceId: "instance-1");
+        await using Fixture fixture = CreateFixture(connection, instanceId: "instance-1");
         using var cancellation = new CancellationTokenSource();
 
-        var join = fixture.Member.JoinAsync(CreateInitialUpdate(), cancellation.Token).AsTask();
+        Task<StreamsGroupHeartbeatResult> join = fixture.Member.JoinAsync(CreateInitialUpdate(), cancellation.Token).AsTask();
         await connection.FirstHeartbeatStarted.Task;
         cancellation.Cancel();
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => join);
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.That(connection.HeartbeatRequests[1].MemberEpoch).IsEqualTo(0);
         await Assert.That(result.MemberEpoch).IsEqualTo(1);
@@ -1431,20 +1431,20 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
-        var failure = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? failure = await Assert.ThrowsAsync<GroupException>(async () =>
             await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate { ProcessId = "process-2" }));
 
         await Assert.That(failure!.ErrorCode).IsEqualTo(ErrorCode.StreamsInvalidTopology);
         await Assert.That(fixture.Member.Snapshot.IsJoined).IsFalse();
-        var result = await fixture.Member.JoinAsync(new StreamsGroupMemberUpdate
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(new StreamsGroupMemberUpdate
         {
             Topology = CreateInitialUpdate().Topology
         });
 
-        var recovery = connection.HeartbeatRequests[3];
+        StreamsGroupHeartbeatRequest recovery = connection.HeartbeatRequests[3];
         await Assert.That(recovery.MemberEpoch).IsEqualTo(0);
         await Assert.That(recovery.ProcessId).IsEqualTo("process-2");
         await Assert.That(result.MemberEpoch).IsEqualTo(2);
@@ -1460,11 +1460,11 @@ public sealed class StreamsGroupMemberTests
             ErrorCode = ErrorCode.StreamsInvalidTopology,
             MemberId = "member-1"
         });
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         connection.EnqueuePreWriteHeartbeatFailure(new ObjectDisposedException("KafkaConnection"));
 
-        var failure = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? failure = await Assert.ThrowsAsync<GroupException>(async () =>
             await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate { ProcessId = "process-2" }));
 
         await Assert.That(failure!.ErrorCode).IsEqualTo(ErrorCode.StreamsInvalidTopology);
@@ -1485,14 +1485,14 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.ThrowsAsync<GroupException>(async () =>
             await fixture.Member.UpdateAsync(CreateInitialUpdate(topologyEpoch: 2)));
 
         await Assert.That(fixture.Member.Snapshot.MemberEpoch).IsEqualTo(1);
-        var result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
+        StreamsGroupHeartbeatResult result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             ProcessId = "process-2"
         });
@@ -1511,12 +1511,12 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.UpdateAsync(CreateInitialUpdate(topologyEpoch: 2));
 
-        var retry = connection.HeartbeatRequests[2];
+        StreamsGroupHeartbeatRequest retry = connection.HeartbeatRequests[2];
         await Assert.That(retry.MemberEpoch).IsEqualTo(0);
         await Assert.That(retry.Topology!.Epoch).IsEqualTo(2);
     }
@@ -1534,7 +1534,7 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 4));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
@@ -1549,7 +1549,7 @@ public sealed class StreamsGroupMemberTests
 
         await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate { ProcessId = "process-2" });
 
-        var recovery = connection.HeartbeatRequests[4];
+        StreamsGroupHeartbeatRequest recovery = connection.HeartbeatRequests[4];
         await Assert.That(recovery.ActiveTasks).IsEmpty();
         await Assert.That(recovery.StandbyTasks).IsEmpty();
         await Assert.That(recovery.WarmupTasks).IsEmpty();
@@ -1561,7 +1561,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1, active: [TaskIds("old-active", 0)]));
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
@@ -1569,7 +1569,7 @@ public sealed class StreamsGroupMemberTests
             Topology = CreateInitialUpdate(topologyEpoch: 2).Topology
         });
 
-        var snapshot = fixture.Member.Snapshot;
+        StreamsGroupMemberSnapshot snapshot = fixture.Member.Snapshot;
         await Assert.That(snapshot.Assignment.ActiveTasks).IsEmpty();
         await Assert.That(snapshot.Assignment.StandbyTasks).IsEmpty();
         await Assert.That(snapshot.Assignment.WarmupTasks).IsEmpty();
@@ -1592,17 +1592,17 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.ThrowsAsync<GroupException>(async () =>
             await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate { ProcessId = "process-2" }));
-        var snapshot = fixture.Member.Snapshot;
+        StreamsGroupMemberSnapshot snapshot = fixture.Member.Snapshot;
         await Assert.That(snapshot.IsJoined).IsFalse();
         await Assert.That(snapshot.MemberEpoch).IsEqualTo(0);
         await Assert.That(snapshot.Assignment.ActiveTasks).IsEmpty();
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.That(connection.HeartbeatRequests[3].MemberEpoch).IsEqualTo(0);
         await Assert.That(result.MemberEpoch).IsEqualTo(2);
@@ -1625,12 +1625,12 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await connection.ThirdHeartbeatStarted.Task;
         await TestWait.UntilAsync(() => !fixture.Member.Snapshot.IsJoined, CancellationToken.None);
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.That(connection.HeartbeatRequests[3].MemberEpoch).IsEqualTo(0);
         await Assert.That(result.MemberEpoch).IsEqualTo(2);
@@ -1646,12 +1646,12 @@ public sealed class StreamsGroupMemberTests
             new ObjectDisposedException("KafkaConnection")));
         connection.EnqueueHeartbeat(Success(epoch: 2));
         connection.EnqueueHeartbeat(Success(epoch: 3));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await connection.ThirdHeartbeatStarted.Task;
         await TestWait.UntilAsync(() => fixture.Member.Snapshot.MemberEpoch == 2, CancellationToken.None);
-        var result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
+        StreamsGroupHeartbeatResult result = await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             ProcessId = "process-2"
         });
@@ -1668,7 +1668,7 @@ public sealed class StreamsGroupMemberTests
     {
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
-        for (var attempt = 0; attempt < 5; attempt++)
+        for (int attempt = 0; attempt < 5; attempt++)
         {
             Exception failure = wrappedTransportFailure
                 ? new InvalidOperationException("wrapped transport failure", new IOException("connection failed"))
@@ -1677,7 +1677,7 @@ public sealed class StreamsGroupMemberTests
         }
 
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         StopHeartbeatTimer(fixture.Member);
 
@@ -1707,7 +1707,7 @@ public sealed class StreamsGroupMemberTests
             MemberId = "member-1"
         });
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 1));
 
         await Assert.ThrowsAsync<GroupException>(async () =>
@@ -1723,7 +1723,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
@@ -1757,7 +1757,7 @@ public sealed class StreamsGroupMemberTests
         }
 
         connection.EnqueueHeartbeat(Success(epoch: 2));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
@@ -1774,10 +1774,10 @@ public sealed class StreamsGroupMemberTests
     public async Task SteadyRequestCache_RebuildsWhenIdentityChanges()
     {
         var cache = new StreamsGroupHeartbeatRequestCache();
-        var initial = cache.Get("group", "member-1", 1, 2, "instance-1");
+        StreamsGroupHeartbeatRequest initial = cache.Get("group", "member-1", 1, 2, "instance-1");
 
-        var unchanged = cache.Get("group", "member-1", 1, 2, "instance-1");
-        var changed = cache.Get("group", "member-2", 2, 3, "instance-2");
+        StreamsGroupHeartbeatRequest unchanged = cache.Get("group", "member-1", 1, 2, "instance-1");
+        StreamsGroupHeartbeatRequest changed = cache.Get("group", "member-2", 2, 3, "instance-2");
 
         await Assert.That(unchanged).IsSameReferenceAs(initial);
         await Assert.That(changed).IsNotSameReferenceAs(initial);
@@ -1794,7 +1794,7 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Task.FromException<StreamsGroupHeartbeatResponse>(
             new NotSupportedException("terminal heartbeat failed")));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.ThrowsAsync<NotSupportedException>(
@@ -1812,12 +1812,12 @@ public sealed class StreamsGroupMemberTests
         var terminalHeartbeat = new TaskCompletionSource<StreamsGroupHeartbeatResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(terminalHeartbeat.Task);
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
-        var firstClose = fixture.Member.CloseAsync().AsTask();
+        Task firstClose = fixture.Member.CloseAsync().AsTask();
         await connection.SecondHeartbeatStarted.Task;
-        var secondClose = fixture.Member.CloseAsync().AsTask();
+        Task secondClose = fixture.Member.CloseAsync().AsTask();
         terminalHeartbeat.SetException(new NotSupportedException("terminal heartbeat failed"));
 
         _ = await Assert.ThrowsAsync<NotSupportedException>(() => firstClose);
@@ -1831,7 +1831,7 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: -1));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await fixture.Member.DisposeAsync();
@@ -1849,11 +1849,11 @@ public sealed class StreamsGroupMemberTests
         var terminalHeartbeat = new TaskCompletionSource<StreamsGroupHeartbeatResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(terminalHeartbeat.Task);
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         using var cancellation = new CancellationTokenSource();
 
-        var close = fixture.Member.CloseAsync(cancellation.Token).AsTask();
+        Task close = fixture.Member.CloseAsync(cancellation.Token).AsTask();
         await connection.SecondHeartbeatStarted.Task;
         cancellation.Cancel();
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => close);
@@ -1868,8 +1868,8 @@ public sealed class StreamsGroupMemberTests
     [Arguments(true)]
     public async Task CloseAsync_DuringInitializationWaitsAndInitializationFailsClosed(bool dispose)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         var refreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRefresh = new TaskCompletionSource<MetadataResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1912,9 +1912,9 @@ public sealed class StreamsGroupMemberTests
 
         try
         {
-            var initialize = member.InitializeAsync().AsTask();
+            Task initialize = member.InitializeAsync().AsTask();
             await refreshStarted.Task;
-            var close = dispose
+            Task close = dispose
                 ? member.DisposeAsync().AsTask()
                 : member.CloseAsync().AsTask();
 
@@ -1941,16 +1941,16 @@ public sealed class StreamsGroupMemberTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(blockedUpdate.Task);
         connection.EnqueueHeartbeat(Success(epoch: 0));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
-        var activeUpdate = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
+        Task<StreamsGroupHeartbeatResult> activeUpdate = fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             ProcessId = "active"
         }).AsTask();
         await connection.SecondHeartbeatStarted.Task;
         using var cancellation = new CancellationTokenSource();
         var queued = new Task[128];
-        for (var index = 0; index < queued.Length; index++)
+        for (int index = 0; index < queued.Length; index++)
         {
             queued[index] = fixture.Member.UpdateAsync(
                 new StreamsGroupMemberUpdate { ProcessId = $"queued-{index}" },
@@ -1958,12 +1958,12 @@ public sealed class StreamsGroupMemberTests
         }
 
         cancellation.Cancel();
-        for (var index = 0; index < queued.Length; index++)
+        for (int index = 0; index < queued.Length; index++)
         {
             _ = await Assert.ThrowsAsync<OperationCanceledException>(() => queued[index]);
         }
 
-        var close = fixture.Member.CloseAsync().AsTask();
+        Task close = fixture.Member.CloseAsync().AsTask();
 
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => activeUpdate);
         await close;
@@ -1979,11 +1979,11 @@ public sealed class StreamsGroupMemberTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(blockedUpdate.Task);
         connection.EnqueueHeartbeat(Success(epoch: 0));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         using var cancellation = new CancellationTokenSource();
 
-        var update = fixture.Member.UpdateAsync(
+        Task<StreamsGroupHeartbeatResult> update = fixture.Member.UpdateAsync(
             new StreamsGroupMemberUpdate { ProcessId = "cancelled" },
             cancellation.Token).AsTask();
         await connection.SecondHeartbeatStarted.Task;
@@ -2004,10 +2004,10 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(new TaskCompletionSource<StreamsGroupHeartbeatResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously).Task);
         connection.EnqueueHeartbeat(Success(epoch: -1));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
 
-        var update = fixture.Member.UpdateAsync(
+        Task<StreamsGroupHeartbeatResult> update = fixture.Member.UpdateAsync(
             new StreamsGroupMemberUpdate { ProcessId = "blocked" }).AsTask();
         await connection.SecondHeartbeatStarted.Task;
 
@@ -2024,10 +2024,10 @@ public sealed class StreamsGroupMemberTests
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(RequiresDescription(Success(epoch: 1)));
         connection.EnqueuePublication(PublicationResponse(ErrorCode.None));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 4, CreateDescription()));
-        var attempt = await connection.PublicationAttempts.Reader.ReadAsync();
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 4, CreateDescription()));
+        ScriptedConnection.PublicationAttempt attempt = await connection.PublicationAttempts.Reader.ReadAsync();
         await GetPublicationTask(fixture.Member)!;
 
         await Assert.That(result.TopologyDescriptionRequired).IsTrue();
@@ -2035,13 +2035,13 @@ public sealed class StreamsGroupMemberTests
         await Assert.That(attempt.Request.GroupId).IsEqualTo("streams-group");
         await Assert.That(attempt.Request.MemberId).IsEqualTo("member-1");
         await Assert.That(attempt.Request.TopologyEpoch).IsEqualTo(4);
-        var subtopology = attempt.Request.TopologyDescription.Subtopologies.Single();
+        StreamsTopologyDescriptionSubtopologyData subtopology = attempt.Request.TopologyDescription.Subtopologies.Single();
         await Assert.That(subtopology.SubtopologyId).IsEqualTo("0");
         await Assert.That(subtopology.Nodes.Select(static node => node.NodeType)).IsEquivalentTo([(sbyte)1, (sbyte)3]);
         await Assert.That(subtopology.Nodes[0].SourceTopics).IsEquivalentTo(["input"]);
         await Assert.That(subtopology.Nodes[0].Successors).IsEquivalentTo(["sink"]);
         await Assert.That(subtopology.Nodes[1].SinkTopic).IsEqualTo("output");
-        var globalStore = attempt.Request.TopologyDescription.GlobalStores.Single();
+        StreamsTopologyDescriptionGlobalStoreData globalStore = attempt.Request.TopologyDescription.GlobalStores.Single();
         await Assert.That(globalStore.Processor.Stores).IsEquivalentTo(["global-store"]);
         await Assert.That(connection.PublicationAttemptCount).IsEqualTo(1);
     }
@@ -2051,9 +2051,9 @@ public sealed class StreamsGroupMemberTests
     {
         var connection = new ScriptedConnection();
         connection.EnqueueHeartbeat(RequiresDescription(Success(epoch: 1)));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
 
-        var result = await fixture.Member.JoinAsync(CreateInitialUpdate());
+        StreamsGroupHeartbeatResult result = await fixture.Member.JoinAsync(CreateInitialUpdate());
 
         await Assert.That(result.TopologyDescriptionRequired).IsTrue();
         await Assert.That(GetPublicationTask(fixture.Member) is null).IsTrue();
@@ -2069,9 +2069,9 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(RequiresDescription(Success(epoch: 1)));
         connection.EnqueueHeartbeat(Success(epoch: 2));
         connection.EnqueuePublication(_ => pendingPublication.Task);
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 0, CreateDescription()));
-        var attempt = await connection.PublicationAttempts.Reader.ReadAsync();
+        ScriptedConnection.PublicationAttempt attempt = await connection.PublicationAttempts.Reader.ReadAsync();
 
         // Await response application, not only the fake connection returning the response.
         await InvokeBackgroundHeartbeatAsync(fixture.Member);
@@ -2091,15 +2091,15 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(RequiresDescription(Success(epoch: 2)));
         connection.EnqueuePublication(static _ => new TaskCompletionSource<StreamsGroupTopologyDescriptionUpdateResponse>().Task);
         connection.EnqueuePublication(PublicationResponse(ErrorCode.None));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 0, CreateDescription("first-input")));
-        var first = await connection.PublicationAttempts.Reader.ReadAsync();
+        ScriptedConnection.PublicationAttempt first = await connection.PublicationAttempts.Reader.ReadAsync();
 
         await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             Topology = CreateTopology(epoch: 1, CreateDescription("second-input"))
         });
-        var second = await connection.PublicationAttempts.Reader.ReadAsync();
+        ScriptedConnection.PublicationAttempt second = await connection.PublicationAttempts.Reader.ReadAsync();
         await GetPublicationTask(fixture.Member)!;
 
         await Assert.That(first.CancellationToken.IsCancellationRequested).IsTrue();
@@ -2119,7 +2119,7 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueuePublication(PublicationResponse(ErrorCode.NotCoordinator));
         connection.EnqueuePublication(PublicationResponse(ErrorCode.CoordinatorLoadInProgress));
         connection.EnqueuePublication(PublicationResponse(ErrorCode.None));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 0, CreateDescription()));
 
         await GetPublicationTask(fixture.Member)!;
@@ -2137,7 +2137,7 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueuePublication(static _ => Task.FromException<StreamsGroupTopologyDescriptionUpdateResponse>(
             new IOException("connection reset")));
         connection.EnqueuePublication(PublicationResponse(ErrorCode.None));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 0, CreateDescription()));
 
         await GetPublicationTask(fixture.Member)!;
@@ -2161,14 +2161,14 @@ public sealed class StreamsGroupMemberTests
         });
         connection.EnqueuePublication(PublicationResponse(ErrorCode.None));
         var logger = new CapturingLogger();
-        await using var fixture = CreateFixture(connection, logger: logger);
+        await using Fixture fixture = CreateFixture(connection, logger: logger);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 0, CreateDescription()));
 
         await GetPublicationTask(fixture.Member)!;
 
         await Assert.That(connection.PublicationAttemptCount).IsEqualTo(1);
         await Assert.That(fixture.Member.Snapshot.IsJoined).IsTrue();
-        var warning = logger.Messages.Single(entry => entry.Level == LogLevel.Warning).Message;
+        string warning = logger.Messages.Single(entry => entry.Level == LogLevel.Warning).Message;
         await Assert.That(warning).Contains(errorCode.ToString());
         await Assert.That(warning).Contains("description rejected");
 
@@ -2193,7 +2193,7 @@ public sealed class StreamsGroupMemberTests
         });
         connection.EnqueueHeartbeat(Success(epoch: 3));
         connection.EnqueuePublication(PublicationResponse(ErrorCode.UnknownMemberId));
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 0, CreateDescription()));
 
         await GetPublicationTask(fixture.Member)!;
@@ -2214,9 +2214,9 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(RequiresDescription(Success(epoch: 1)));
         connection.EnqueueHeartbeat(Success(epoch: -1));
         connection.EnqueuePublication(static _ => new TaskCompletionSource<StreamsGroupTopologyDescriptionUpdateResponse>().Task);
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 0, CreateDescription()));
-        var attempt = await connection.PublicationAttempts.Reader.ReadAsync();
+        ScriptedConnection.PublicationAttempt attempt = await connection.PublicationAttempts.Reader.ReadAsync();
 
         await fixture.Member.CloseAsync(new StreamsGroupCloseOptions { GroupMembershipOperation = operation });
 
@@ -2233,9 +2233,9 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(RequiresDescription(Success(epoch: 1)));
         connection.EnqueueHeartbeat(Success(epoch: -1));
         connection.EnqueuePublication(static _ => new TaskCompletionSource<StreamsGroupTopologyDescriptionUpdateResponse>().Task);
-        var fixture = CreateFixture(connection);
+        Fixture fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate(topologyEpoch: 0, CreateDescription()));
-        var attempt = await connection.PublicationAttempts.Reader.ReadAsync();
+        ScriptedConnection.PublicationAttempt attempt = await connection.PublicationAttempts.Reader.ReadAsync();
 
         await fixture.DisposeMemberAndMetadataAsync();
 
@@ -2250,7 +2250,7 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(Success(epoch: 1, active: [TaskIds("sub", 0, 1)]));
         connection.EnqueueHeartbeat(Success(epoch: 2, active: [TaskIds("sub", 1, 2)]));
         var listener = new RecordingAssignmentListener();
-        await using var fixture = CreateFixture(connection, assignmentListener: listener);
+        await using Fixture fixture = CreateFixture(connection, assignmentListener: listener);
 
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await Assert.That(await listener.NextAsync()).IsEqualTo("assigned sub:0,1");
@@ -2281,7 +2281,7 @@ public sealed class StreamsGroupMemberTests
                     cancellationToken);
             }
         };
-        await using var fixture = CreateFixture(connection, assignmentListener: listener);
+        await using Fixture fixture = CreateFixture(connection, assignmentListener: listener);
         member = fixture.Member;
         await member.JoinAsync(CreateInitialUpdate());
         await listener.NextAsync();
@@ -2310,7 +2310,7 @@ public sealed class StreamsGroupMemberTests
         });
         connection.EnqueueHeartbeat(Success(epoch: 2, active: [TaskIds("sub", 1)]));
         var listener = new RecordingAssignmentListener();
-        await using var fixture = CreateFixture(connection, assignmentListener: listener);
+        await using Fixture fixture = CreateFixture(connection, assignmentListener: listener);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await listener.NextAsync();
 
@@ -2335,7 +2335,7 @@ public sealed class StreamsGroupMemberTests
         });
         connection.EnqueueHeartbeat(Success(epoch: 3, active: [TaskIds("sub", 1)]));
         var listener = new RecordingAssignmentListener();
-        await using var fixture = CreateFixture(connection, assignmentListener: listener);
+        await using Fixture fixture = CreateFixture(connection, assignmentListener: listener);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await listener.NextAsync();
         await fixture.Member.UpdateAsync(new StreamsGroupMemberUpdate
@@ -2362,7 +2362,7 @@ public sealed class StreamsGroupMemberTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // Holding the first callback until the worker has stopped proves the lost change outlives the worker.
         var listener = new RecordingAssignmentListener { OnAssigned = (_, _) => release.Task };
-        var fixture = CreateFixture(connection, assignmentListener: listener);
+        Fixture fixture = CreateFixture(connection, assignmentListener: listener);
         try
         {
             await fixture.Member.JoinAsync(CreateInitialUpdate());
@@ -2388,7 +2388,7 @@ public sealed class StreamsGroupMemberTests
         connection.EnqueueHeartbeat(Success(epoch: 1));
         connection.EnqueueHeartbeat(Success(epoch: 1, active: [TaskIds("sub", 0, 1)]));
         var listener = new RecordingAssignmentListener();
-        await using var fixture = CreateFixture(connection, assignmentListener: listener);
+        await using Fixture fixture = CreateFixture(connection, assignmentListener: listener);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await listener.NextAsync();
 
@@ -2420,7 +2420,7 @@ public sealed class StreamsGroupMemberTests
                 }
             }
         };
-        await using var fixture = CreateFixture(connection, assignmentListener: listener);
+        await using Fixture fixture = CreateFixture(connection, assignmentListener: listener);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await listener.NextAsync();
 
@@ -2454,11 +2454,11 @@ public sealed class StreamsGroupMemberTests
                 }
             }
         };
-        await using var fixture = CreateFixture(connection, assignmentListener: listener);
+        await using Fixture fixture = CreateFixture(connection, assignmentListener: listener);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
         await listener.NextAsync();
 
-        var close = fixture.Member.CloseAsync().AsTask();
+        Task close = fixture.Member.CloseAsync().AsTask();
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         await Assert.That(close.IsCompleted).IsFalse();
@@ -2511,7 +2511,7 @@ public sealed class StreamsGroupMemberTests
             Func<StreamsGroupAssignment, CancellationToken, Task>? callback,
             CancellationToken cancellationToken)
         {
-            var parts = tasks.ActiveTasks.Concat(tasks.StandbyTasks).Concat(tasks.WarmupTasks)
+            IEnumerable<string> parts = tasks.ActiveTasks.Concat(tasks.StandbyTasks).Concat(tasks.WarmupTasks)
                 .Select(static set => $"{set.SubtopologyId}:{string.Join(',', set.Partitions)}");
             _events.Writer.TryWrite($"{kind} {string.Join(' ', parts)}");
             if (callback is not null)
@@ -2530,7 +2530,7 @@ public sealed class StreamsGroupMemberTests
         ILogger? logger = null,
         IStreamsGroupAssignmentListener? assignmentListener = null)
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(connection);
         var metadataManager = new MetadataManager(pool, ["localhost:9092"]);
@@ -2681,7 +2681,7 @@ public sealed class StreamsGroupMemberTests
 
     private static Task? GetPublicationTask(StreamsGroupMember member)
     {
-        var publication = TopologyDescriptionPublicationField.GetValue(member);
+        object? publication = TopologyDescriptionPublicationField.GetValue(member);
         return publication is null
             ? null
             : (Task)publication.GetType().GetProperty("Task")!.GetValue(publication)!;
@@ -2752,10 +2752,10 @@ public sealed class StreamsGroupMemberTests
 
     private static bool CompleteCommandWriter(StreamsGroupMember member)
     {
-        var channel = CommandsField.GetValue(member)!;
-        var writerProperty = CommandsField.FieldType.GetProperty("Writer")!;
-        var writer = writerProperty.GetValue(channel)!;
-        var tryComplete = writerProperty.PropertyType.GetMethod("TryComplete")!;
+        object channel = CommandsField.GetValue(member)!;
+        PropertyInfo writerProperty = CommandsField.FieldType.GetProperty("Writer")!;
+        object writer = writerProperty.GetValue(channel)!;
+        MethodInfo tryComplete = writerProperty.PropertyType.GetMethod("TryComplete")!;
         return (bool)tryComplete.Invoke(writer, [null])!;
     }
 
@@ -2918,7 +2918,7 @@ public sealed class StreamsGroupMemberTests
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
         {
-            if (request is StreamsGroupHeartbeatRequest && _preWriteHeartbeatFailures.TryDequeue(out var exception))
+            if (request is StreamsGroupHeartbeatRequest && _preWriteHeartbeatFailures.TryDequeue(out Exception? exception))
             {
                 return ValueTask.FromException<TResponse>(exception);
             }
@@ -2948,7 +2948,7 @@ public sealed class StreamsGroupMemberTests
             if (request is FindCoordinatorRequest)
             {
                 FindCoordinatorRequestCount++;
-                var response = _findCoordinatorResponses.Count == 0
+                FindCoordinatorResponse response = _findCoordinatorResponses.Count == 0
                     ? SuccessfulCoordinator()
                     : await _findCoordinatorResponses.Dequeue().WaitAsync(cancellationToken);
                 return (TResponse)(IKafkaResponse)response;
@@ -2961,12 +2961,12 @@ public sealed class StreamsGroupMemberTests
                 PublicationAttempts.Writer.TryWrite(attempt);
                 try
                 {
-                    if (!_publicationResponses.TryDequeue(out var respond))
+                    if (!_publicationResponses.TryDequeue(out Func<CancellationToken, Task<StreamsGroupTopologyDescriptionUpdateResponse>>? respond))
                     {
                         throw new InvalidOperationException("No scripted topology description response.");
                     }
 
-                    var response = await respond(cancellationToken).WaitAsync(cancellationToken);
+                    StreamsGroupTopologyDescriptionUpdateResponse response = await respond(cancellationToken).WaitAsync(cancellationToken);
                     return (TResponse)(IKafkaResponse)response;
                 }
                 finally
@@ -2979,7 +2979,7 @@ public sealed class StreamsGroupMemberTests
             {
                 OffsetCommitRequests.Add(offsetCommit);
                 OffsetCommitApiVersions.Add(apiVersion);
-                var error = _offsetCommitErrors.Count == 0 ? ErrorCode.None : _offsetCommitErrors.Dequeue();
+                ErrorCode error = _offsetCommitErrors.Count == 0 ? ErrorCode.None : _offsetCommitErrors.Dequeue();
                 return (TResponse)(IKafkaResponse)new OffsetCommitResponse
                 {
                     Topics = offsetCommit.Topics.Select(topic => new OffsetCommitResponseTopic
@@ -3015,7 +3015,7 @@ public sealed class StreamsGroupMemberTests
 
                 try
                 {
-                    var response = await _heartbeatResponses.Dequeue().WaitAsync(cancellationToken);
+                    StreamsGroupHeartbeatResponse response = await _heartbeatResponses.Dequeue().WaitAsync(cancellationToken);
                     return (TResponse)(IKafkaResponse)response;
                 }
                 finally

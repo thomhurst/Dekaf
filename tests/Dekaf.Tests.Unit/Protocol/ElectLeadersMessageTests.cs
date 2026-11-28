@@ -32,7 +32,7 @@ public class ElectLeadersMessageTests
 
         // Read synchronously before await
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var electionType = reader.ReadInt8();
+        sbyte electionType = reader.ReadInt8();
 
         await Assert.That(electionType).IsEqualTo((sbyte)1);
     }
@@ -60,8 +60,8 @@ public class ElectLeadersMessageTests
 
         // Read synchronously before await
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var electionType = reader.ReadInt8();
-        var topicsLength = reader.ReadUnsignedVarInt();
+        sbyte electionType = reader.ReadInt8();
+        int topicsLength = reader.ReadUnsignedVarInt();
 
         await Assert.That(electionType).IsEqualTo((sbyte)0);
         await Assert.That(topicsLength).IsEqualTo(2); // 1 topic + 1
@@ -84,7 +84,7 @@ public class ElectLeadersMessageTests
         // Read synchronously before await
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         reader.ReadInt8(); // ElectionType
-        var topicsLength = reader.ReadUnsignedVarInt();
+        int topicsLength = reader.ReadUnsignedVarInt();
 
         await Assert.That(topicsLength).IsEqualTo(0); // null
     }

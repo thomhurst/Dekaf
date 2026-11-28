@@ -7,7 +7,7 @@ public class RecordMetadataTests
     [Test]
     public async Task AllProperties_SetCorrectly()
     {
-        var timestamp = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow;
         var metadata = new RecordMetadata
         {
             Topic = "my-topic",
@@ -44,7 +44,7 @@ public class RecordMetadataTests
     [Test]
     public async Task Equality_SameValues_AreEqual()
     {
-        var timestamp = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow;
         var m1 = new RecordMetadata { Topic = "topic", Partition = 1, Offset = 5, Timestamp = timestamp };
         var m2 = new RecordMetadata { Topic = "topic", Partition = 1, Offset = 5, Timestamp = timestamp };
         await Assert.That(m1).IsEqualTo(m2);
@@ -53,7 +53,7 @@ public class RecordMetadataTests
     [Test]
     public async Task Equality_DifferentTopic_AreNotEqual()
     {
-        var timestamp = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow;
         var m1 = new RecordMetadata { Topic = "topic1", Partition = 1, Offset = 5, Timestamp = timestamp };
         var m2 = new RecordMetadata { Topic = "topic2", Partition = 1, Offset = 5, Timestamp = timestamp };
         await Assert.That(m1).IsNotEqualTo(m2);
@@ -62,7 +62,7 @@ public class RecordMetadataTests
     [Test]
     public async Task Equality_DifferentPartition_AreNotEqual()
     {
-        var timestamp = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow;
         var m1 = new RecordMetadata { Topic = "topic", Partition = 1, Offset = 5, Timestamp = timestamp };
         var m2 = new RecordMetadata { Topic = "topic", Partition = 2, Offset = 5, Timestamp = timestamp };
         await Assert.That(m1).IsNotEqualTo(m2);
@@ -71,7 +71,7 @@ public class RecordMetadataTests
     [Test]
     public async Task Equality_DifferentOffset_AreNotEqual()
     {
-        var timestamp = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow;
         var m1 = new RecordMetadata { Topic = "topic", Partition = 1, Offset = 5, Timestamp = timestamp };
         var m2 = new RecordMetadata { Topic = "topic", Partition = 1, Offset = 10, Timestamp = timestamp };
         await Assert.That(m1).IsNotEqualTo(m2);
@@ -80,7 +80,7 @@ public class RecordMetadataTests
     [Test]
     public async Task Equality_DifferentKeySize_AreNotEqual()
     {
-        var timestamp = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow;
         var m1 = new RecordMetadata { Topic = "topic", Partition = 1, Offset = 5, Timestamp = timestamp, KeySize = 10 };
         var m2 = new RecordMetadata { Topic = "topic", Partition = 1, Offset = 5, Timestamp = timestamp, KeySize = 20 };
         await Assert.That(m1).IsNotEqualTo(m2);
@@ -90,9 +90,9 @@ public class RecordMetadataTests
     public async Task IsReadonlyRecordStruct()
     {
         // RecordMetadata is a readonly record struct - verify it behaves as a value type
-        var timestamp = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow;
         var m1 = new RecordMetadata { Topic = "topic", Partition = 1, Offset = 5, Timestamp = timestamp };
-        var m2 = m1; // Value copy
+        RecordMetadata m2 = m1; // Value copy
 
         // They should be equal by value
         await Assert.That(m1).IsEqualTo(m2);

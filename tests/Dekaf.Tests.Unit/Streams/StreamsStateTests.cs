@@ -18,7 +18,7 @@ public sealed class StreamsStateTests
         var directory = new StateDirectory(root.Path, "app");
         var id = new TaskId(1, 3);
 
-        var first = await directory.OpenAsync(id, CancellationToken.None);
+        TaskDirectory first = await directory.OpenAsync(id, CancellationToken.None);
         await Assert.That(first.Path).IsEqualTo(Path.Combine(root.Path, "app", "1_3"));
         await Assert.That(first.CheckpointOf("changelog")).IsEqualTo(-1);
         Directory.CreateDirectory(Path.Combine(first.Path, "store"));
@@ -26,7 +26,7 @@ public sealed class StreamsStateTests
         first.Close(new Dictionary<string, long> { ["changelog"] = 42, ["topic with spaces"] = 7 });
 
         // A clean close left a checkpoint: the state is kept and the offsets come back.
-        var second = await directory.OpenAsync(id, CancellationToken.None);
+        TaskDirectory second = await directory.OpenAsync(id, CancellationToken.None);
         await Assert.That(second.CheckpointOf("changelog")).IsEqualTo(42);
         await Assert.That(second.CheckpointOf("topic with spaces")).IsEqualTo(7);
         await Assert.That(File.Exists(Path.Combine(second.Path, "store", "data"))).IsTrue();
@@ -35,7 +35,7 @@ public sealed class StreamsStateTests
         await Assert.That(File.Exists(Path.Combine(second.Path, TaskDirectory.CheckpointFile))).IsFalse();
         second.Close(offsets: null);
 
-        var third = await directory.OpenAsync(id, CancellationToken.None);
+        TaskDirectory third = await directory.OpenAsync(id, CancellationToken.None);
         await Assert.That(third.CheckpointOf("changelog")).IsEqualTo(-1);
         await Assert.That(Directory.Exists(Path.Combine(third.Path, "store"))).IsFalse();
         third.Close(offsets: null);
@@ -47,12 +47,12 @@ public sealed class StreamsStateTests
         using var root = new TemporaryDirectory();
         var directory = new StateDirectory(root.Path, "app");
         var id = new TaskId(0, 0);
-        var path = Path.Combine(root.Path, "app", "0_0");
+        string path = Path.Combine(root.Path, "app", "0_0");
         Directory.CreateDirectory(path);
         File.WriteAllText(Path.Combine(path, TaskDirectory.CheckpointFile), "not-a-number changelog\n");
         File.WriteAllText(Path.Combine(path, "leftover"), "state");
 
-        var opened = await directory.OpenAsync(id, CancellationToken.None);
+        TaskDirectory opened = await directory.OpenAsync(id, CancellationToken.None);
         await Assert.That(opened.CheckpointOf("changelog")).IsEqualTo(-1);
         await Assert.That(File.Exists(Path.Combine(path, "leftover"))).IsFalse();
 
@@ -61,7 +61,7 @@ public sealed class StreamsStateTests
         await Assert.That(async () => await directory.OpenAsync(id, waiting.Token)).Throws<OperationCanceledException>();
 
         opened.Close(offsets: null);
-        var next = await directory.OpenAsync(id, CancellationToken.None);
+        TaskDirectory next = await directory.OpenAsync(id, CancellationToken.None);
         next.Close(offsets: null);
     }
 
@@ -72,25 +72,25 @@ public sealed class StreamsStateTests
         var context = new StateStoreContext("app", "store", "0", 0, Path.Combine(root.Path, "store"));
         byte[] key = [1, 2], other = [9];
 
-        using (var store = ZoneTreeStateStoreEngine.Instance.CreateKeyValueStore(context))
+        using (IKeyValueBytesStore store = ZoneTreeStateStoreEngine.Instance.CreateKeyValueStore(context))
         {
             await Assert.That(store.TryGet(key, out _)).IsFalse();
             store.Put(key, [10, 20, 30]);
             store.Put(other, []);
             store.Put(key, [40]);
-            await Assert.That(store.TryGet(key, out var value)).IsTrue();
+            await Assert.That(store.TryGet(key, out ReadOnlyMemory<byte> value)).IsTrue();
             await Assert.That(value.ToArray()).IsEquivalentTo(new byte[] { 40 });
 
             // An empty value is a value, not a delete.
-            await Assert.That(store.TryGet(other, out var empty)).IsTrue();
+            await Assert.That(store.TryGet(other, out ReadOnlyMemory<byte> empty)).IsTrue();
             await Assert.That(empty.Length).IsEqualTo(0);
             await Assert.That(store.Count).IsEqualTo(2);
             await Assert.That(store.Delete(other)).IsTrue();
             await Assert.That(store.Delete(other)).IsFalse();
         }
 
-        using var reopened = ZoneTreeStateStoreEngine.Instance.CreateKeyValueStore(context);
-        await Assert.That(reopened.TryGet(key, out var kept)).IsTrue();
+        using IKeyValueBytesStore reopened = ZoneTreeStateStoreEngine.Instance.CreateKeyValueStore(context);
+        await Assert.That(reopened.TryGet(key, out ReadOnlyMemory<byte> kept)).IsTrue();
         await Assert.That(kept.ToArray()).IsEquivalentTo(new byte[] { 40 });
         await Assert.That(reopened.TryGet(other, out _)).IsFalse();
         await Assert.That(reopened.Count).IsEqualTo(1);
@@ -104,13 +104,13 @@ public sealed class StreamsStateTests
         byte[] a = [1], b = [2];
         var visitor = new RecordingVisitor();
 
-        using (var store = ZoneTreeStateStoreEngine.Instance.CreateWindowStore(context))
+        using (IWindowBytesStore store = ZoneTreeStateStoreEngine.Instance.CreateWindowStore(context))
         {
             store.Put(b, 2_000, [22]);
             store.Put(a, 1_000, [11]);
             store.Put(a, 3_000, [13]);
             store.Put(a, 1_000, [12]);
-            await Assert.That(store.TryGet(a, 1_000, out var value)).IsTrue();
+            await Assert.That(store.TryGet(a, 1_000, out ReadOnlyMemory<byte> value)).IsTrue();
             await Assert.That(value.ToArray()).IsEquivalentTo(new byte[] { 12 });
             await Assert.That(store.TryGet(b, 1_000, out _)).IsFalse();
 
@@ -125,7 +125,7 @@ public sealed class StreamsStateTests
         }
 
         // A reopened store finds its earliest window again, so the next close still sees it.
-        using var reopened = ZoneTreeStateStoreEngine.Instance.CreateWindowStore(context);
+        using IWindowBytesStore reopened = ZoneTreeStateStoreEngine.Instance.CreateWindowStore(context);
         visitor.Visited.Clear();
         reopened.RemoveThrough(3_000, visitor);
         await Assert.That(visitor.Visited).IsEquivalentTo([(1, 3_000L, 13)]);
@@ -137,18 +137,18 @@ public sealed class StreamsStateTests
     {
         using var root = new TemporaryDirectory();
         var builder = new StreamsBuilder("app");
-        var numbers = builder.Stream("numbers", Serializers.Int64, Serializers.Int64);
+        IStream<long, long> numbers = builder.Stream("numbers", Serializers.Int64, Serializers.Int64);
         numbers.GroupByKey().Count("counts");
         numbers.GroupByKey()
             .WindowedBy(TimeWindows.Tumbling(TimeSpan.FromSeconds(10)))
             .Count("windowed")
             .ToStream()
             .ToTopic("windowed-out", WindowedSerde.Create(Serializers.Int64, TimeSpan.FromSeconds(10)), Serializers.Int64);
-        var topology = builder.Build();
+        Topology topology = builder.Build();
 
         using (var task = new StreamTask(topology, 0, 0, new RecordingCollector(), ZoneTreeStateStoreEngine.Instance, root.Path))
         {
-            for (var i = 0; i < 5; i++)
+            for (int i = 0; i < 5; i++)
             {
                 task.Process("numbers", Raw(key: 7, value: i, timestamp: 1_000 + i));
             }
@@ -157,11 +157,11 @@ public sealed class StreamsStateTests
         var output = new RecordingCollector();
         using var resumed = new StreamTask(topology, 0, 0, output, ZoneTreeStateStoreEngine.Instance, root.Path);
         var counts = (IReadOnlyKeyValueStore<long, long>)resumed.GetStore("counts")!;
-        await Assert.That(counts.TryGet(7, out var count)).IsTrue();
+        await Assert.That(counts.TryGet(7, out long count)).IsTrue();
         await Assert.That(count).IsEqualTo(5);
 
         resumed.Process("numbers", Raw(key: 7, value: 0, timestamp: 2_000));
-        var update = output.Sent.Single(static record => record.Topic == "windowed-out");
+        (string Topic, byte[] Value) update = output.Sent.Single(static record => record.Topic == "windowed-out");
         await Assert.That(BinaryPrimitives.ReadInt64BigEndian(update.Value)).IsEqualTo(6);
     }
 
@@ -169,11 +169,11 @@ public sealed class StreamsStateTests
     public async Task OutputArena_KeepsCopiesStableUntilResetAndReusesItsChunks()
     {
         using var arena = new OutputArena();
-        var scratch = new byte[] { 1, 2, 3 };
-        var first = arena.Copy(scratch);
+        byte[] scratch = new byte[] { 1, 2, 3 };
+        ReadOnlyMemory<byte> first = arena.Copy(scratch);
         scratch[0] = 99;
-        var second = arena.Copy(scratch);
-        var large = arena.Copy(new byte[200_000]);
+        ReadOnlyMemory<byte> second = arena.Copy(scratch);
+        ReadOnlyMemory<byte> large = arena.Copy(new byte[200_000]);
 
         await Assert.That(first.ToArray()).IsEquivalentTo(new byte[] { 1, 2, 3 });
         await Assert.That(second.ToArray()).IsEquivalentTo(new byte[] { 99, 2, 3 });
@@ -181,15 +181,15 @@ public sealed class StreamsStateTests
         await Assert.That(arena.Copy([]).IsEmpty).IsTrue();
 
         // More than one chunk, then a reset: the next copy starts at the first chunk again.
-        for (var i = 0; i < 40; i++)
+        for (int i = 0; i < 40; i++)
         {
             arena.Copy(new byte[4_096]);
         }
 
         arena.Reset();
-        var afterReset = arena.Copy(new byte[] { 5 });
-        await Assert.That(System.Runtime.InteropServices.MemoryMarshal.TryGetArray(afterReset, out var segment)).IsTrue();
-        await Assert.That(System.Runtime.InteropServices.MemoryMarshal.TryGetArray(first, out var original)).IsTrue();
+        ReadOnlyMemory<byte> afterReset = arena.Copy(new byte[] { 5 });
+        await Assert.That(System.Runtime.InteropServices.MemoryMarshal.TryGetArray(afterReset, out ArraySegment<byte> segment)).IsTrue();
+        await Assert.That(System.Runtime.InteropServices.MemoryMarshal.TryGetArray(first, out ArraySegment<byte> original)).IsTrue();
         await Assert.That(segment.Array).IsSameReferenceAs(original.Array);
         await Assert.That(segment.Offset).IsEqualTo(0);
     }
@@ -197,7 +197,7 @@ public sealed class StreamsStateTests
     [Test]
     public async Task ProducerCollector_KeepsSendFailuresForTheCommitInsteadOfThrowingIntoTheTask()
     {
-        var producer = Substitute.For<IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>>();
+        IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?> producer = Substitute.For<IKafkaProducer<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>>();
         var sent = new List<ProducerMessage<ReadOnlyMemory<byte>?, ReadOnlyMemory<byte>?>>();
         Action<RecordMetadata, Exception?>? onDelivery = null;
         producer.FireAsync(
@@ -244,8 +244,8 @@ public sealed class StreamsStateTests
     {
         using var store = new InMemoryWindowBytesStore();
         const int keys = 50_000;
-        var key = new byte[sizeof(int)];
-        for (var i = 0; i < keys; i++)
+        byte[] key = new byte[sizeof(int)];
+        for (int i = 0; i < keys; i++)
         {
             BinaryPrimitives.WriteInt32BigEndian(key, i);
             store.Put(key, 1_000, [1]);
@@ -256,7 +256,7 @@ public sealed class StreamsStateTests
         await Assert.That(() => store.RemoveThrough(1_000, failing)).Throws<InvalidOperationException>();
         await Assert.That(store.Count).IsEqualTo(keys - 5);
 
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
         var visitor = new CountingVisitor(failAt: -1);
         store.RemoveThrough(1_000, visitor);
         await Assert.That(visitor.Visits).IsEqualTo(keys - 5);
@@ -269,11 +269,11 @@ public sealed class StreamsStateTests
     [Test]
     public async Task NullableBytesSerde_TellsNullFromEmpty()
     {
-        var serde = NullableBytesSerde.Instance;
+        NullableBytesSerde serde = NullableBytesSerde.Instance;
         var context = new SerializationContext { Topic = "t", Component = SerializationComponent.Value };
 
         await Assert.That(serde.Deserialize(default, context with { IsNull = true })).IsNull();
-        var empty = serde.Deserialize(default, context);
+        ReadOnlyMemory<byte>? empty = serde.Deserialize(default, context);
         await Assert.That(empty.HasValue).IsTrue();
         await Assert.That(empty!.Value.IsEmpty).IsTrue();
 
@@ -284,8 +284,8 @@ public sealed class StreamsStateTests
 
     private static RawRecord Raw(long key, long value, long timestamp)
     {
-        var keyBytes = new byte[sizeof(long)];
-        var valueBytes = new byte[sizeof(long)];
+        byte[] keyBytes = new byte[sizeof(long)];
+        byte[] valueBytes = new byte[sizeof(long)];
         BinaryPrimitives.WriteInt64BigEndian(keyBytes, key);
         BinaryPrimitives.WriteInt64BigEndian(valueBytes, value);
         return new RawRecord(keyBytes, false, valueBytes, false, timestamp, offset: 0, headers: null);

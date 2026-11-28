@@ -12,14 +12,14 @@ public class PooledPendingRequestTests
     {
         using var memoryPool = new FetchBufferMemoryPool(100);
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(
             responseHeaderVersion: 0,
             CancellationToken.None,
             responseMemoryPool: memoryPool);
-        var version = request.Version;
+        short version = request.Version;
 
-        await Assert.That(request.TryGetResponseMemoryPool(version, out var admittedPool)).IsTrue();
+        await Assert.That(request.TryGetResponseMemoryPool(version, out Dekaf.Protocol.IResponseMemoryPool? admittedPool)).IsTrue();
         await Assert.That(admittedPool).IsSameReferenceAs(memoryPool);
 
         request.TrySetCanceled();
@@ -32,9 +32,9 @@ public class PooledPendingRequestTests
     public async Task PoolReturn_ReleasesUntakenResponseMemoryReservation()
     {
         using var memoryPool = new FetchBufferMemoryPool(100);
-        var reservation = await memoryPool.ReserveAsync(40, CancellationToken.None);
+        Dekaf.Protocol.IResponseMemoryReservation reservation = await memoryPool.ReserveAsync(40, CancellationToken.None);
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
         var buffer = new PooledResponseBuffer(
             [0, 0, 0, 1, 10],
@@ -54,9 +54,9 @@ public class PooledPendingRequestTests
     public async Task TryComplete_ParseFailureReleasesResponseMemoryReservation()
     {
         using var memoryPool = new FetchBufferMemoryPool(100);
-        var reservation = await memoryPool.ReserveAsync(40, CancellationToken.None);
+        Dekaf.Protocol.IResponseMemoryReservation reservation = await memoryPool.ReserveAsync(40, CancellationToken.None);
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
         var invalidBuffer = new PooledResponseBuffer([0], length: 1, isPooled: false);
 
@@ -71,12 +71,12 @@ public class PooledPendingRequestTests
     public async Task Timeout_DuringAdmissionWait_IsDeferredAndResponseCompletes()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
         using var timeout = new CancellationTokenSource();
         request.RegisterCancellation(timeout.Token, CancellationToken.None);
-        var version = request.Version;
-        var response = request.AsValueTask();
+        short version = request.Version;
+        ValueTask<PooledResponseBuffer> response = request.AsValueTask();
 
         await Assert.That(request.TryBeginAdmissionWait(version)).IsTrue();
         await timeout.CancelAsync();
@@ -85,7 +85,7 @@ public class PooledPendingRequestTests
         request.EndAdmissionWait(version);
         var buffer = new PooledResponseBuffer([0, 0, 0, 1, 10], length: 5, isPooled: false);
         await Assert.That(request.TryComplete(version, buffer)).IsTrue();
-        var result = await response;
+        PooledResponseBuffer result = await response;
         await Assert.That(result.Length).IsEqualTo(1);
         result.Dispose();
 
@@ -97,13 +97,13 @@ public class PooledPendingRequestTests
     public async Task CallerCancellation_AfterDeferredTimeout_CancelsAdmissionWait()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         using var caller = new CancellationTokenSource();
         request.Initialize(responseHeaderVersion: 0, caller.Token, registerCancellation: false);
         using var timeout = new CancellationTokenSource();
-        using var link = caller.Token.Register(static state => ((CancellationTokenSource)state!).Cancel(), timeout);
+        using CancellationTokenRegistration link = caller.Token.Register(static state => ((CancellationTokenSource)state!).Cancel(), timeout);
         request.RegisterCancellation(timeout.Token, caller.Token);
-        var response = request.AsValueTask();
+        ValueTask<PooledResponseBuffer> response = request.AsValueTask();
 
         await Assert.That(request.TryBeginAdmissionWait(request.Version)).IsTrue();
         await timeout.CancelAsync();
@@ -111,7 +111,7 @@ public class PooledPendingRequestTests
 
         await caller.CancelAsync();
 
-        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await response);
+        OperationCanceledException? thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await response);
         await Assert.That(thrown!.CancellationToken).IsEqualTo(caller.Token);
         request.DisposeRegistration();
         pool.Return(request);
@@ -121,13 +121,13 @@ public class PooledPendingRequestTests
     public async Task CallerCancellation_DuringAdmissionWait_IsNotDeferred()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         using var caller = new CancellationTokenSource();
         request.Initialize(responseHeaderVersion: 0, caller.Token, registerCancellation: false);
         using var timeout = new CancellationTokenSource();
-        using var link = caller.Token.Register(static state => ((CancellationTokenSource)state!).Cancel(), timeout);
+        using CancellationTokenRegistration link = caller.Token.Register(static state => ((CancellationTokenSource)state!).Cancel(), timeout);
         request.RegisterCancellation(timeout.Token, caller.Token);
-        var response = request.AsValueTask();
+        ValueTask<PooledResponseBuffer> response = request.AsValueTask();
 
         await Assert.That(request.TryBeginAdmissionWait(request.Version)).IsTrue();
         await caller.CancelAsync();
@@ -141,12 +141,12 @@ public class PooledPendingRequestTests
     public async Task Timeout_AfterAdmissionWaitEnds_CancelsRequest()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
         using var timeout = new CancellationTokenSource();
         request.RegisterCancellation(timeout.Token, CancellationToken.None);
-        var version = request.Version;
-        var response = request.AsValueTask();
+        short version = request.Version;
+        ValueTask<PooledResponseBuffer> response = request.AsValueTask();
 
         await Assert.That(request.TryBeginAdmissionWait(version)).IsTrue();
         request.EndAdmissionWait(version);
@@ -161,19 +161,19 @@ public class PooledPendingRequestTests
     public async Task TryBeginAdmissionWait_RejectsReusedRequestVersion()
     {
         var pool = new PendingRequestPool(maxPoolSize: 1);
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
-        var staleVersion = request.Version;
+        short staleVersion = request.Version;
         request.TrySetCanceled();
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask());
         pool.Return(request);
 
-        var reused = pool.Rent();
+        PooledPendingRequest reused = pool.Rent();
         await Assert.That(reused).IsSameReferenceAs(request);
         using var timeout = new CancellationTokenSource();
         reused.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
         reused.RegisterCancellation(timeout.Token, CancellationToken.None);
-        var response = reused.AsValueTask();
+        ValueTask<PooledResponseBuffer> response = reused.AsValueTask();
 
         await Assert.That(reused.TryBeginAdmissionWait(staleVersion)).IsFalse();
         await timeout.CancelAsync();
@@ -187,7 +187,7 @@ public class PooledPendingRequestTests
     public async Task PoolReturn_ResetsCheckCrcs()
     {
         var pool = new PendingRequestPool(maxPoolSize: 1);
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(
             responseHeaderVersion: 0,
             CancellationToken.None,
@@ -195,7 +195,7 @@ public class PooledPendingRequestTests
         await Assert.That(request.CheckCrcs).IsTrue();
 
         pool.Return(request);
-        var reused = pool.Rent();
+        PooledPendingRequest reused = pool.Rent();
 
         await Assert.That(reused.CheckCrcs).IsFalse();
         pool.Return(reused);
@@ -205,18 +205,18 @@ public class PooledPendingRequestTests
     public async Task TryComplete_WithValidBuffer_CompletesWithSlicedResult()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
         // Create a test buffer with correlation ID (4 bytes) + payload
-        var testData = new byte[] { 0, 0, 0, 1, 10, 20, 30, 40 }; // correlation ID = 1, payload = [10, 20, 30, 40]
+        byte[] testData = new byte[] { 0, 0, 0, 1, 10, 20, 30, 40 }; // correlation ID = 1, payload = [10, 20, 30, 40]
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
 
-        var completed = request.TryComplete(buffer);
+        bool completed = request.TryComplete(buffer);
 
         await Assert.That(completed).IsTrue();
 
-        var result = await request.AsValueTask().ConfigureAwait(false);
+        PooledResponseBuffer result = await request.AsValueTask().ConfigureAwait(false);
         // Result should be sliced to skip the 4-byte correlation ID
         await Assert.That(result.Length).IsEqualTo(4);
         await Assert.That(result.Data.Span[0]).IsEqualTo((byte)10);
@@ -228,18 +228,18 @@ public class PooledPendingRequestTests
     public async Task TryComplete_ReturnsFalse_WhenAlreadyCompleted()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
         // First completion
-        var testData1 = new byte[] { 0, 0, 0, 1, 10, 20 };
+        byte[] testData1 = new byte[] { 0, 0, 0, 1, 10, 20 };
         var buffer1 = new PooledResponseBuffer(testData1, testData1.Length, isPooled: false);
-        var completed1 = request.TryComplete(buffer1);
+        bool completed1 = request.TryComplete(buffer1);
 
         // Second completion should fail
-        var testData2 = new byte[] { 0, 0, 0, 2, 30, 40 };
+        byte[] testData2 = new byte[] { 0, 0, 0, 2, 30, 40 };
         var buffer2 = new PooledResponseBuffer(testData2, testData2.Length, isPooled: false);
-        var completed2 = request.TryComplete(buffer2);
+        bool completed2 = request.TryComplete(buffer2);
 
         await Assert.That(completed1).IsTrue();
         await Assert.That(completed2).IsFalse();
@@ -251,15 +251,15 @@ public class PooledPendingRequestTests
     public async Task TrySetException_CompletesWithException()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
         var expectedException = new InvalidOperationException("Test error");
-        var result = request.TrySetException(expectedException);
+        bool result = request.TrySetException(expectedException);
 
         await Assert.That(result).IsTrue();
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await request.AsValueTask().ConfigureAwait(false));
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await request.AsValueTask().ConfigureAwait(false));
 
         await Assert.That(thrown!.Message).IsEqualTo("Test error");
 
@@ -270,16 +270,16 @@ public class PooledPendingRequestTests
     public async Task TrySetException_ReturnsFalse_WhenAlreadyCompleted()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
         // Complete with result first
-        var testData = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
         request.TryComplete(buffer);
 
         // Exception should fail
-        var result = request.TrySetException(new InvalidOperationException("Test"));
+        bool result = request.TrySetException(new InvalidOperationException("Test"));
 
         await Assert.That(result).IsFalse();
 
@@ -290,10 +290,10 @@ public class PooledPendingRequestTests
     public async Task TrySetCanceled_CompletesWithCancellation()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
-        var result = request.TrySetCanceled();
+        bool result = request.TrySetCanceled();
 
         await Assert.That(result).IsTrue();
 
@@ -306,16 +306,16 @@ public class PooledPendingRequestTests
     public async Task TrySetCanceled_ReturnsFalse_WhenAlreadyCompleted()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
         // Complete with result first
-        var testData = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
         request.TryComplete(buffer);
 
         // Cancellation should fail
-        var result = request.TrySetCanceled();
+        bool result = request.TrySetCanceled();
 
         await Assert.That(result).IsFalse();
 
@@ -326,7 +326,7 @@ public class PooledPendingRequestTests
     public async Task CancellationToken_CancelsRequest()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         var cts = new CancellationTokenSource();
 
         request.Initialize(responseHeaderVersion: 0, cts.Token);
@@ -334,7 +334,7 @@ public class PooledPendingRequestTests
         // Cancel before completion — callback fires synchronously
         cts.Cancel();
 
-        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
+        OperationCanceledException? thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
         await Assert.That(thrown!.CancellationToken).IsEqualTo(cts.Token);
 
         pool.Return(request);
@@ -344,20 +344,20 @@ public class PooledPendingRequestTests
     public async Task Initialize_CanSkipCancellationRegistration()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         var cts = new CancellationTokenSource();
 
         request.Initialize(responseHeaderVersion: 0, cts.Token, registerCancellation: false);
 
         cts.Cancel();
 
-        var testData = new byte[] { 0, 0, 0, 1, 42 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 42 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
-        var completed = request.TryComplete(buffer);
+        bool completed = request.TryComplete(buffer);
 
         await Assert.That(completed).IsTrue();
 
-        var result = await request.AsValueTask().ConfigureAwait(false);
+        PooledResponseBuffer result = await request.AsValueTask().ConfigureAwait(false);
         await Assert.That(result.Data.Span[0]).IsEqualTo((byte)42);
 
         pool.Return(request);
@@ -369,25 +369,25 @@ public class PooledPendingRequestTests
         var pool = new PendingRequestPool();
 
         // Rent and return first instance
-        var request1 = pool.Rent();
+        PooledPendingRequest request1 = pool.Rent();
         request1.Initialize(responseHeaderVersion: 0, CancellationToken.None);
-        var testData = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
         request1.TryComplete(buffer);
         await request1.AsValueTask().ConfigureAwait(false);
         pool.Return(request1);
 
         // Rent again - should get same instance
-        var request2 = pool.Rent();
+        PooledPendingRequest request2 = pool.Rent();
 
         await Assert.That(request1).IsSameReferenceAs(request2);
 
         // Should be usable again
         request2.Initialize(responseHeaderVersion: 0, CancellationToken.None);
-        var testData2 = new byte[] { 0, 0, 0, 2, 20 };
+        byte[] testData2 = new byte[] { 0, 0, 0, 2, 20 };
         var buffer2 = new PooledResponseBuffer(testData2, testData2.Length, isPooled: false);
         request2.TryComplete(buffer2);
-        var result = await request2.AsValueTask().ConfigureAwait(false);
+        PooledResponseBuffer result = await request2.AsValueTask().ConfigureAwait(false);
 
         await Assert.That(result.Data.Span[0]).IsEqualTo((byte)20);
 
@@ -398,7 +398,7 @@ public class PooledPendingRequestTests
     public async Task FlexibleHeader_SkipsTaggedFields()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         // Header version >= 1 means flexible header with tagged fields
         request.Initialize(responseHeaderVersion: 1, CancellationToken.None);
 
@@ -406,12 +406,12 @@ public class PooledPendingRequestTests
         // - 4 bytes correlation ID
         // - 1 byte tag count (0 = no tags)
         // - payload
-        var testData = new byte[] { 0, 0, 0, 1, 0, 99 }; // correlation ID = 1, tag count = 0, payload = [99]
+        byte[] testData = new byte[] { 0, 0, 0, 1, 0, 99 }; // correlation ID = 1, tag count = 0, payload = [99]
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
 
         request.TryComplete(buffer);
 
-        var result = await request.AsValueTask().ConfigureAwait(false);
+        PooledResponseBuffer result = await request.AsValueTask().ConfigureAwait(false);
         // Should skip correlation ID (4) + tag count (1) = 5 bytes
         await Assert.That(result.Length).IsEqualTo(1);
         await Assert.That(result.Data.Span[0]).IsEqualTo((byte)99);
@@ -423,21 +423,21 @@ public class PooledPendingRequestTests
     public async Task ConcurrentTryComplete_OnlyOneSucceeds()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
-        var threadCount = Math.Max(2, Environment.ProcessorCount);
-        var successCount = 0;
+        int threadCount = Math.Max(2, Environment.ProcessorCount);
+        int successCount = 0;
         var barrier = new Barrier(threadCount);
         var tasks = new List<Task>();
 
         for (int i = 0; i < threadCount; i++)
         {
-            var value = (byte)(i % 256);
+            byte value = (byte)(i % 256);
             tasks.Add(Task.Run(() =>
             {
                 barrier.SignalAndWait();
-                var testData = new byte[] { 0, 0, 0, 1, value };
+                byte[] testData = new byte[] { 0, 0, 0, 1, value };
                 var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
                 if (request.TryComplete(buffer))
                 {
@@ -457,23 +457,23 @@ public class PooledPendingRequestTests
     public async Task ConcurrentMixedCompletion_OnlyOneSucceeds()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
-        var halfThreads = Math.Max(1, Environment.ProcessorCount / 2);
-        var threadCount = halfThreads * 2; // Ensure even split
-        var successCount = 0;
+        int halfThreads = Math.Max(1, Environment.ProcessorCount / 2);
+        int threadCount = halfThreads * 2; // Ensure even split
+        int successCount = 0;
         var barrier = new Barrier(threadCount);
         var tasks = new List<Task>();
 
         // Half the threads try TryComplete
         for (int i = 0; i < halfThreads; i++)
         {
-            var value = (byte)(i % 256);
+            byte value = (byte)(i % 256);
             tasks.Add(Task.Run(() =>
             {
                 barrier.SignalAndWait();
-                var testData = new byte[] { 0, 0, 0, 1, value };
+                byte[] testData = new byte[] { 0, 0, 0, 1, value };
                 var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
                 if (request.TryComplete(buffer))
                 {
@@ -506,16 +506,16 @@ public class PooledPendingRequestTests
     public async Task GetStatus_ReturnsPending_BeforeCompletion()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
-        var valueTask = request.AsValueTask();
-        var status = ((IValueTaskSource<PooledResponseBuffer>)request).GetStatus(request.Version);
+        ValueTask<PooledResponseBuffer> valueTask = request.AsValueTask();
+        ValueTaskSourceStatus status = ((IValueTaskSource<PooledResponseBuffer>)request).GetStatus(request.Version);
 
         await Assert.That(status).IsEqualTo(ValueTaskSourceStatus.Pending);
 
         // Complete the request to avoid hanging test
-        var testData = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
         request.TryComplete(buffer);
 
@@ -526,16 +526,16 @@ public class PooledPendingRequestTests
     public async Task GetStatus_ReturnsSucceeded_AfterComplete()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
-        var valueTask = request.AsValueTask();
+        ValueTask<PooledResponseBuffer> valueTask = request.AsValueTask();
 
-        var testData = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
         request.TryComplete(buffer);
 
-        var status = ((IValueTaskSource<PooledResponseBuffer>)request).GetStatus(request.Version);
+        ValueTaskSourceStatus status = ((IValueTaskSource<PooledResponseBuffer>)request).GetStatus(request.Version);
 
         await Assert.That(status).IsEqualTo(ValueTaskSourceStatus.Succeeded);
 
@@ -546,14 +546,14 @@ public class PooledPendingRequestTests
     public async Task GetStatus_ReturnsFaulted_AfterSetException()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
-        var valueTask = request.AsValueTask();
+        ValueTask<PooledResponseBuffer> valueTask = request.AsValueTask();
 
         request.TrySetException(new InvalidOperationException("test"));
 
-        var status = ((IValueTaskSource<PooledResponseBuffer>)request).GetStatus(request.Version);
+        ValueTaskSourceStatus status = ((IValueTaskSource<PooledResponseBuffer>)request).GetStatus(request.Version);
 
         await Assert.That(status).IsEqualTo(ValueTaskSourceStatus.Faulted);
 
@@ -564,14 +564,14 @@ public class PooledPendingRequestTests
     public async Task GetStatus_ReturnsCanceled_AfterSetCanceled()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
-        var valueTask = request.AsValueTask();
+        ValueTask<PooledResponseBuffer> valueTask = request.AsValueTask();
 
         request.TrySetCanceled();
 
-        var status = ((IValueTaskSource<PooledResponseBuffer>)request).GetStatus(request.Version);
+        ValueTaskSourceStatus status = ((IValueTaskSource<PooledResponseBuffer>)request).GetStatus(request.Version);
 
         await Assert.That(status).IsEqualTo(ValueTaskSourceStatus.Canceled);
 
@@ -582,7 +582,7 @@ public class PooledPendingRequestTests
     public async Task RegisterCancellation_CancelsRequest()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
         var cts = new CancellationTokenSource();
@@ -591,7 +591,7 @@ public class PooledPendingRequestTests
         // Cancel via registered token — callback fires synchronously
         cts.Cancel();
 
-        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
+        OperationCanceledException? thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
         await Assert.That(thrown!.CancellationToken).IsEqualTo(cts.Token);
 
         pool.Return(request);
@@ -601,20 +601,20 @@ public class PooledPendingRequestTests
     public async Task RegisterCancellation_WithNonCancelableToken_ReplacesExistingRegistration()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         var cts = new CancellationTokenSource();
         request.Initialize(responseHeaderVersion: 0, cts.Token);
 
         request.RegisterCancellation(CancellationToken.None);
         cts.Cancel();
 
-        var testData = new byte[] { 0, 0, 0, 1, 99 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 99 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
-        var completed = request.TryComplete(buffer);
+        bool completed = request.TryComplete(buffer);
 
         await Assert.That(completed).IsTrue();
 
-        var result = await request.AsValueTask().ConfigureAwait(false);
+        PooledResponseBuffer result = await request.AsValueTask().ConfigureAwait(false);
         await Assert.That(result.Data.Span[0]).IsEqualTo((byte)99);
 
         pool.Return(request);
@@ -626,7 +626,7 @@ public class PooledPendingRequestTests
         // This test verifies that cancellation properly wakes up a task that's already awaiting
         // (more closely matches the integration test scenario where await happens before timeout)
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
         var cts = new CancellationTokenSource();
@@ -659,7 +659,7 @@ public class PooledPendingRequestTests
         // This test simulates the exact pattern used in KafkaConnection.SendAsync:
         // CancelAfter schedules a timer, then we await, and timeout fires later
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
         var cts = new CancellationTokenSource();
@@ -667,7 +667,7 @@ public class PooledPendingRequestTests
         request.RegisterCancellation(cts.Token);
 
         // Await - should be woken up when the timer fires
-        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
+        OperationCanceledException? thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
 
         await Assert.That(thrown).IsNotNull();
         await Assert.That(thrown!.CancellationToken).IsEqualTo(cts.Token);
@@ -684,25 +684,25 @@ public class PooledPendingRequestTests
         // 3. New request reuses the same instance
         // 4. Old completion's state update must not interfere
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
 
         // First request
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
-        var testData1 = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] testData1 = new byte[] { 0, 0, 0, 1, 10 };
         var buffer1 = new PooledResponseBuffer(testData1, testData1.Length, isPooled: false);
         request.TryComplete(buffer1);
         await request.AsValueTask().ConfigureAwait(false);
         pool.Return(request);
 
         // Immediately reuse for second request
-        var request2 = pool.Rent();
+        PooledPendingRequest request2 = pool.Rent();
         await Assert.That(request2).IsSameReferenceAs(request);
 
         request2.Initialize(responseHeaderVersion: 0, CancellationToken.None);
-        var testData2 = new byte[] { 0, 0, 0, 2, 20 };
+        byte[] testData2 = new byte[] { 0, 0, 0, 2, 20 };
         var buffer2 = new PooledResponseBuffer(testData2, testData2.Length, isPooled: false);
         request2.TryComplete(buffer2);
-        var result = await request2.AsValueTask().ConfigureAwait(false);
+        PooledResponseBuffer result = await request2.AsValueTask().ConfigureAwait(false);
 
         await Assert.That(result.Data.Span[0]).IsEqualTo((byte)20);
 
@@ -715,10 +715,10 @@ public class PooledPendingRequestTests
         // This test verifies that state is set to completed (2) before
         // the continuation is invoked, not after
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
-        var stateWhenContinuationRan = -1;
+        int stateWhenContinuationRan = -1;
         var continuationRan = new TaskCompletionSource<bool>();
 
         // Start a task that will await and capture the state
@@ -734,7 +734,7 @@ public class PooledPendingRequestTests
         await Task.Yield();
 
         // Complete the request
-        var testData = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
         request.TryComplete(buffer);
 
@@ -751,18 +751,18 @@ public class PooledPendingRequestTests
     {
         // Stress test: rapidly reuse the same request many times
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
 
         for (int i = 0; i < 100; i++)
         {
             request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
-            var testData = new byte[] { 0, 0, 0, (byte)i, (byte)(i + 1) };
+            byte[] testData = new byte[] { 0, 0, 0, (byte)i, (byte)(i + 1) };
             var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
 
-            var completed = request.TryComplete(buffer);
+            bool completed = request.TryComplete(buffer);
             await Assert.That(completed).IsTrue();
 
-            var result = await request.AsValueTask().ConfigureAwait(false);
+            PooledResponseBuffer result = await request.AsValueTask().ConfigureAwait(false);
             await Assert.That(result.Data.Span[0]).IsEqualTo((byte)(i + 1));
 
             pool.Return(request);
@@ -777,22 +777,22 @@ public class PooledPendingRequestTests
     {
         // Test that concurrent completion attempts are properly serialized
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
         var barrier = new Barrier(3);
-        var successCount = 0;
+        int successCount = 0;
 
         var tasks = new List<Task>();
 
         // Two threads try TryComplete
         for (int i = 0; i < 2; i++)
         {
-            var value = (byte)(i + 10);
+            byte value = (byte)(i + 10);
             tasks.Add(Task.Run(() =>
             {
                 barrier.SignalAndWait();
-                var testData = new byte[] { 0, 0, 0, 1, value };
+                byte[] testData = new byte[] { 0, 0, 0, 1, value };
                 var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
                 if (request.TryComplete(buffer))
                 {
@@ -824,14 +824,14 @@ public class PooledPendingRequestTests
     {
         // Test that completion properly clears cancellation registration
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
         var cts = new CancellationTokenSource();
         request.RegisterCancellation(cts.Token);
 
         // Complete before timeout
-        var testData = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
         request.TryComplete(buffer);
         await request.AsValueTask().ConfigureAwait(false);
@@ -846,13 +846,13 @@ public class PooledPendingRequestTests
         pool.Return(request);
 
         // Reuse should work
-        var request2 = pool.Rent();
+        PooledPendingRequest request2 = pool.Rent();
         request2.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
-        var testData2 = new byte[] { 0, 0, 0, 2, 20 };
+        byte[] testData2 = new byte[] { 0, 0, 0, 2, 20 };
         var buffer2 = new PooledResponseBuffer(testData2, testData2.Length, isPooled: false);
         request2.TryComplete(buffer2);
-        var result = await request2.AsValueTask().ConfigureAwait(false);
+        PooledResponseBuffer result = await request2.AsValueTask().ConfigureAwait(false);
 
         await Assert.That(result.Data.Span[0]).IsEqualTo((byte)20);
 
@@ -865,10 +865,10 @@ public class PooledPendingRequestTests
     {
         // Regression test: FailAllPendingRequests must NOT remove from dictionary,
         // so the awaiter's finally block can find the request and return it to pool.
-        var (pool, _, pendingRequests, awaiterTask) = await SetupFailAllScenarioAsync();
+        (PendingRequestPool pool, PooledPendingRequest _, ConcurrentDictionary<int, PooledPendingRequest> pendingRequests, Task awaiterTask) = await SetupFailAllScenarioAsync();
 
         // Simulate fixed FailAllPendingRequests — don't remove from dictionary
-        foreach (var kvp in pendingRequests)
+        foreach (KeyValuePair<int, PooledPendingRequest> kvp in pendingRequests)
         {
             kvp.Value.TrySetException(new InvalidOperationException("Connection failed"));
         }
@@ -886,7 +886,7 @@ public class PooledPendingRequestTests
     {
         // Demonstrates the leak: removing from dictionary before setting exception
         // prevents the awaiter's finally from returning the request to pool.
-        var (pool, request, pendingRequests, awaiterTask) = await SetupFailAllScenarioAsync();
+        (PendingRequestPool pool, PooledPendingRequest request, ConcurrentDictionary<int, PooledPendingRequest> pendingRequests, Task awaiterTask) = await SetupFailAllScenarioAsync();
 
         // OLD (buggy) behavior: remove THEN set exception
         pendingRequests.TryRemove(42, out _);
@@ -907,7 +907,7 @@ public class PooledPendingRequestTests
         var pool = new PendingRequestPool();
         var pendingRequests = new ConcurrentDictionary<int, PooledPendingRequest>();
 
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
         pendingRequests[42] = request;
 
@@ -925,7 +925,7 @@ public class PooledPendingRequestTests
             }
             finally
             {
-                if (pendingRequests.TryRemove(42, out var removed))
+                if (pendingRequests.TryRemove(42, out PooledPendingRequest? removed))
                 {
                     pool.Return(removed);
                 }
@@ -946,27 +946,27 @@ public class PooledPendingRequestTests
     {
         // Test that version increments on reset, preventing stale awaiters
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
-        var version1 = request.Version;
+        short version1 = request.Version;
 
-        var testData = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
         request.TryComplete(buffer);
         await request.AsValueTask().ConfigureAwait(false);
 
         pool.Return(request);
 
-        var request2 = pool.Rent();
-        var version2 = request2.Version;
+        PooledPendingRequest request2 = pool.Rent();
+        short version2 = request2.Version;
 
         // Version should have incremented
         await Assert.That(version2).IsNotEqualTo(version1);
 
         // Initialize for next use
         request2.Initialize(responseHeaderVersion: 0, CancellationToken.None);
-        var testData2 = new byte[] { 0, 0, 0, 2, 20 };
+        byte[] testData2 = new byte[] { 0, 0, 0, 2, 20 };
         var buffer2 = new PooledResponseBuffer(testData2, testData2.Length, isPooled: false);
         request2.TryComplete(buffer2);
         await request2.AsValueTask().ConfigureAwait(false);
@@ -978,33 +978,33 @@ public class PooledPendingRequestTests
     public async Task TryComplete_WithStaleVersion_DoesNotCompleteReusedRequest()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None);
-        var staleVersion = request.Version;
+        short staleVersion = request.Version;
 
-        var canceled = request.TrySetCanceled();
+        bool canceled = request.TrySetCanceled();
         await Assert.That(canceled).IsTrue();
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
         pool.Return(request);
 
-        var reused = pool.Rent();
+        PooledPendingRequest reused = pool.Rent();
         await Assert.That(reused).IsSameReferenceAs(request);
 
         reused.Initialize(responseHeaderVersion: 0, CancellationToken.None);
-        var currentVersion = reused.Version;
+        short currentVersion = reused.Version;
 
-        var staleData = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] staleData = new byte[] { 0, 0, 0, 1, 10 };
         var staleBuffer = new PooledResponseBuffer(staleData, staleData.Length, isPooled: false);
 
-        var staleCompleted = reused.TryComplete(staleVersion, staleBuffer);
+        bool staleCompleted = reused.TryComplete(staleVersion, staleBuffer);
 
         await Assert.That(staleCompleted).IsFalse();
         staleBuffer.Dispose();
 
-        var currentData = new byte[] { 0, 0, 0, 2, 20 };
+        byte[] currentData = new byte[] { 0, 0, 0, 2, 20 };
         var currentBuffer = new PooledResponseBuffer(currentData, currentData.Length, isPooled: false);
-        var currentCompleted = reused.TryComplete(currentVersion, currentBuffer);
-        var result = await reused.AsValueTask().ConfigureAwait(false);
+        bool currentCompleted = reused.TryComplete(currentVersion, currentBuffer);
+        PooledResponseBuffer result = await reused.AsValueTask().ConfigureAwait(false);
 
         await Assert.That(currentCompleted).IsTrue();
         await Assert.That(result.Data.Span[0]).IsEqualTo((byte)20);
@@ -1018,32 +1018,32 @@ public class PooledPendingRequestTests
         // Pipelined requests opt into inline internal continuations. A later direct request
         // reusing the source must restore asynchronous application continuations.
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(
             responseHeaderVersion: 0,
             CancellationToken.None,
             runContinuationsAsynchronously: false);
 
         // Complete, reset, reuse — simulates pool lifecycle
-        var testData = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
         request.TryComplete(buffer);
         await request.AsValueTask().ConfigureAwait(false);
         pool.Return(request);
 
         // Reuse the same instance
-        var reused = pool.Rent();
+        PooledPendingRequest reused = pool.Rent();
         reused.Initialize(responseHeaderVersion: 0, CancellationToken.None);
 
         // Verify the continuation does not run inline on the completing thread.
         // A queued continuation may legitimately run on another thread before
         // TryComplete returns, or later on this same thread after it returns.
-        var completingThreadId = Environment.CurrentManagedThreadId;
-        var insideTryComplete = 1;
-        var continuationRanInline = 0;
+        int completingThreadId = Environment.CurrentManagedThreadId;
+        int insideTryComplete = 1;
+        int continuationRanInline = 0;
         var continuationRan = new TaskCompletionSource();
 
-        var vt = reused.AsValueTask();
+        ValueTask<PooledResponseBuffer> vt = reused.AsValueTask();
         vt.GetAwaiter().UnsafeOnCompleted(() =>
         {
             if (Environment.CurrentManagedThreadId == completingThreadId
@@ -1055,7 +1055,7 @@ public class PooledPendingRequestTests
             continuationRan.SetResult();
         });
 
-        var testData2 = new byte[] { 0, 0, 0, 2, 20 };
+        byte[] testData2 = new byte[] { 0, 0, 0, 2, 20 };
         var buffer2 = new PooledResponseBuffer(testData2, testData2.Length, isPooled: false);
         reused.TryComplete(buffer2);
         Volatile.Write(ref insideTryComplete, 0);

@@ -32,7 +32,7 @@ public class AddConsumerServiceTests
 
         await Assert.That(resolvedSettings).IsNull();
 
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
         _ = provider.GetRequiredService<IKafkaConsumer<string, string>>();
 
         await Assert.That(resolvedSettings).IsSameReferenceAs(settings);
@@ -75,8 +75,8 @@ public class AddConsumerServiceTests
                 dlq => dlq.WithMaxFailures(3));
         });
 
-        var provider = services.BuildServiceProvider();
-        var options = provider.GetRequiredKeyedService<DeadLetterOptions>(
+        ServiceProvider provider = services.BuildServiceProvider();
+        DeadLetterOptions options = provider.GetRequiredKeyedService<DeadLetterOptions>(
             typeof(IKafkaConsumer<string, string>));
 
         await Assert.That(options.MaxFailures).IsEqualTo(3);
@@ -117,8 +117,8 @@ public class AddConsumerServiceTests
                 dlq => dlq.WithTopicSuffix(".dead"));
         });
 
-        var provider = services.BuildServiceProvider();
-        var service = provider.GetServices<IHostedService>().OfType<DlqTestService>().Single();
+        ServiceProvider provider = services.BuildServiceProvider();
+        DlqTestService service = provider.GetServices<IHostedService>().OfType<DlqTestService>().Single();
 
         await Assert.That(service.ConfiguredDeadLetterOptions).IsNotNull();
         await Assert.That(service.ConfiguredDeadLetterOptions!.TopicSuffix).IsEqualTo(".dead");
@@ -139,7 +139,7 @@ public class AddConsumerServiceTests
                 dlq => dlq.WithMaxFailures(3));
         });
 
-        var provider = services.BuildServiceProvider();
+        ServiceProvider provider = services.BuildServiceProvider();
 
         InvalidOperationException? caught = null;
         try
@@ -170,7 +170,7 @@ public class AddConsumerServiceTests
                 dlq => dlq.WithMaxFailures(3));
         });
 
-        var provider = services.BuildServiceProvider();
+        ServiceProvider provider = services.BuildServiceProvider();
 
         InvalidOperationException? caught = null;
         try
@@ -190,7 +190,7 @@ public class AddConsumerServiceTests
     [Test]
     public async Task AddConsumerService_ConfigurationOverload_RegistersConsumerAndHostedService()
     {
-        var configuration = new ConfigurationBuilder()
+        IConfigurationRoot configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["BootstrapServers"] = "localhost:9092",
@@ -223,9 +223,9 @@ public class AddConsumerServiceTests
         });
 
         var hostedDescriptors = services.Where(d => d.ServiceType == typeof(IHostedService)).ToList();
-        var initializerIndex = hostedDescriptors.FindIndex(d =>
+        int initializerIndex = hostedDescriptors.FindIndex(d =>
             d.ImplementationType?.Name == "DekafInitializationService");
-        var consumerServiceIndex = hostedDescriptors.FindIndex(d =>
+        int consumerServiceIndex = hostedDescriptors.FindIndex(d =>
             d.ImplementationType == typeof(TestService));
 
         await Assert.That(initializerIndex).IsGreaterThanOrEqualTo(0);
@@ -286,7 +286,7 @@ public class AddConsumerServiceTests
                 .WithGroupId("payments"));
         });
 
-        var provider = services.BuildServiceProvider();
+        ServiceProvider provider = services.BuildServiceProvider();
         var instances = provider.GetServices<IHostedService>().OfType<TestService>().ToList();
 
         await Assert.That(instances).Count().IsEqualTo(2);
@@ -314,10 +314,10 @@ public class AddConsumerServiceTests
                 dlq => dlq.WithTopicSuffix(".bytes-dlq"));
         });
 
-        var provider = services.BuildServiceProvider();
+        ServiceProvider provider = services.BuildServiceProvider();
         var hostedServices = provider.GetServices<IHostedService>().ToList();
-        var stringService = hostedServices.OfType<DlqTestService>().Single();
-        var bytesService = hostedServices.OfType<DlqBytesService>().Single();
+        DlqTestService stringService = hostedServices.OfType<DlqTestService>().Single();
+        DlqBytesService bytesService = hostedServices.OfType<DlqBytesService>().Single();
 
         await Assert.That(stringService.ConfiguredDeadLetterOptions!.TopicSuffix).IsEqualTo(".strings-dlq");
         await Assert.That(bytesService.ConfiguredDeadLetterOptions!.TopicSuffix).IsEqualTo(".bytes-dlq");
@@ -346,10 +346,10 @@ public class AddConsumerServiceTests
                 dlq => dlq.WithTopicSuffix(".payments-dlq"));
         });
 
-        var provider = services.BuildServiceProvider();
+        ServiceProvider provider = services.BuildServiceProvider();
         var hostedServices = provider.GetServices<IHostedService>().ToList();
-        var ordersService = hostedServices.OfType<DlqTestService>().Single();
-        var paymentsService = hostedServices.OfType<SecondDlqTestService>().Single();
+        DlqTestService ordersService = hostedServices.OfType<DlqTestService>().Single();
+        SecondDlqTestService paymentsService = hostedServices.OfType<SecondDlqTestService>().Single();
 
         await Assert.That(ordersService.ConfiguredDeadLetterOptions!.TopicSuffix).IsEqualTo(".orders-dlq");
         await Assert.That(paymentsService.ConfiguredDeadLetterOptions!.TopicSuffix).IsEqualTo(".payments-dlq");

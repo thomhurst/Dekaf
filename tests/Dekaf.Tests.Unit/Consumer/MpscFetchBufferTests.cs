@@ -25,12 +25,12 @@ public class MpscFetchBufferTests
     public async Task TryWrite_TryRead_SingleItem_RoundTrips()
     {
         var buffer = new MpscFetchBuffer(4);
-        var item = CreateDummy();
+        PendingFetchData item = CreateDummy();
 
-        var written = buffer.TryWrite(item);
+        bool written = buffer.TryWrite(item);
         await Assert.That(written).IsTrue();
 
-        var read = buffer.TryRead(out var result);
+        bool read = buffer.TryRead(out PendingFetchData? result);
         await Assert.That(read).IsTrue();
         await Assert.That(result).IsEqualTo(item);
 
@@ -43,7 +43,7 @@ public class MpscFetchBufferTests
     {
         var buffer = new MpscFetchBuffer(4);
 
-        var read = buffer.TryRead(out var result);
+        bool read = buffer.TryRead(out PendingFetchData? result);
         await Assert.That(read).IsFalse();
         await Assert.That(result).IsNull();
     }
@@ -54,9 +54,9 @@ public class MpscFetchBufferTests
         // Capacity rounds up to power of 2, so capacity=2 gives size=2
         var buffer = new MpscFetchBuffer(2);
 
-        var item1 = CreateDummy("topic", 0);
-        var item2 = CreateDummy("topic", 1);
-        var item3 = CreateDummy("topic", 2);
+        PendingFetchData item1 = CreateDummy("topic", 0);
+        PendingFetchData item2 = CreateDummy("topic", 1);
+        PendingFetchData item3 = CreateDummy("topic", 2);
 
         await Assert.That(buffer.TryWrite(item1)).IsTrue();
         await Assert.That(buffer.TryWrite(item2)).IsTrue();
@@ -75,9 +75,9 @@ public class MpscFetchBufferTests
     {
         var buffer = new MpscFetchBuffer(2);
 
-        var item1 = CreateDummy("topic", 0);
-        var item2 = CreateDummy("topic", 1);
-        var item3 = CreateDummy("topic", 2);
+        PendingFetchData item1 = CreateDummy("topic", 0);
+        PendingFetchData item2 = CreateDummy("topic", 1);
+        PendingFetchData item3 = CreateDummy("topic", 2);
 
         buffer.TryWrite(item1);
         buffer.TryWrite(item2);
@@ -85,7 +85,7 @@ public class MpscFetchBufferTests
         // Full — read one to free a slot
         buffer.TryRead(out _);
 
-        var written = buffer.TryWrite(item3);
+        bool written = buffer.TryWrite(item3);
         await Assert.That(written).IsTrue();
 
         // Cleanup
@@ -104,32 +104,32 @@ public class MpscFetchBufferTests
     public async Task WaitToWriteAsync_MultipleWaiters_RemainSignaled()
     {
         var buffer = new MpscFetchBuffer(1);
-        var first = CreateDummy("topic", 0);
+        PendingFetchData first = CreateDummy("topic", 0);
         await Assert.That(buffer.TryWrite(first)).IsTrue();
 
         // No wall-clock deadline: waiter completion is driven deterministically by the
         // SemaphoreSlim releases from TryRead below. A short cts previously flaked under
         // CI thread-pool starvation, which could delay the release continuations past the
         // deadline. A genuinely stuck waiter is caught by the suite-level hang dump.
-        var waiter1 = buffer.WaitToWriteAsync(CancellationToken.None).AsTask();
-        var waiter2 = buffer.WaitToWriteAsync(CancellationToken.None).AsTask();
+        Task waiter1 = buffer.WaitToWriteAsync(CancellationToken.None).AsTask();
+        Task waiter2 = buffer.WaitToWriteAsync(CancellationToken.None).AsTask();
 
         await TestWait.UntilAsync(() => buffer.ProducerWaiterCount == 2, TimeSpan.FromSeconds(10));
 
-        await Assert.That(buffer.TryRead(out var readFirst)).IsTrue();
+        await Assert.That(buffer.TryRead(out PendingFetchData? readFirst)).IsTrue();
         readFirst!.Dispose();
 
         // First read frees one slot -> exactly one waiter is released.
-        var firstReleased = await Task.WhenAny(waiter1, waiter2);
+        Task firstReleased = await Task.WhenAny(waiter1, waiter2);
         await Assert.That(firstReleased.IsCompletedSuccessfully).IsTrue();
-        var completedWaiterCount =
+        int completedWaiterCount =
             (waiter1.IsCompletedSuccessfully ? 1 : 0) +
             (waiter2.IsCompletedSuccessfully ? 1 : 0);
         await Assert.That(completedWaiterCount).IsEqualTo(1);
 
-        var second = CreateDummy("topic", 1);
+        PendingFetchData second = CreateDummy("topic", 1);
         await Assert.That(buffer.TryWrite(second)).IsTrue();
-        await Assert.That(buffer.TryRead(out var readSecond)).IsTrue();
+        await Assert.That(buffer.TryRead(out PendingFetchData? readSecond)).IsTrue();
         readSecond!.Dispose();
 
         // Second read frees the remaining slot -> both waiters are released.
@@ -142,7 +142,7 @@ public class MpscFetchBufferTests
         PendingFetchData? readFirst = null;
         PendingFetchData? readSecond = null;
         MpscFetchBuffer? buffer = null;
-        var callbackCount = 0;
+        int callbackCount = 0;
 
         buffer = new MpscFetchBuffer(2, afterProducerWaiterCountIncrementedForTesting: () =>
         {
@@ -162,8 +162,8 @@ public class MpscFetchBufferTests
             }
         });
 
-        var first = CreateDummy("topic", 0);
-        var second = CreateDummy("topic", 1);
+        PendingFetchData first = CreateDummy("topic", 0);
+        PendingFetchData second = CreateDummy("topic", 1);
         await Assert.That(buffer.TryWrite(first)).IsTrue();
         await Assert.That(buffer.TryWrite(second)).IsTrue();
 
@@ -187,10 +187,10 @@ public class MpscFetchBufferTests
     public async Task WaitToRead_DataAlreadyAvailable_ReturnsImmediately()
     {
         var buffer = new MpscFetchBuffer(4);
-        var item = CreateDummy();
+        PendingFetchData item = CreateDummy();
         buffer.TryWrite(item);
 
-        var result = buffer.WaitToRead(1000, CancellationToken.None);
+        bool result = buffer.WaitToRead(1000, CancellationToken.None);
         await Assert.That(result).IsTrue();
 
         // Cleanup
@@ -202,7 +202,7 @@ public class MpscFetchBufferTests
     public async Task WaitToRead_DataArrivesAfterDelay_ReturnsTrue()
     {
         var buffer = new MpscFetchBuffer(4);
-        var item = CreateDummy();
+        PendingFetchData item = CreateDummy();
 
         // Use a dedicated thread (not thread pool) to avoid starvation on CI
         var writerThread = new Thread(() =>
@@ -215,7 +215,7 @@ public class MpscFetchBufferTests
 
         try
         {
-            var result = buffer.WaitToRead(30_000, CancellationToken.None);
+            bool result = buffer.WaitToRead(30_000, CancellationToken.None);
             await Assert.That(result).IsTrue();
         }
         finally
@@ -232,7 +232,7 @@ public class MpscFetchBufferTests
         var buffer = new MpscFetchBuffer(4);
         buffer.Complete();
 
-        var result = buffer.WaitToRead(1000, CancellationToken.None);
+        bool result = buffer.WaitToRead(1000, CancellationToken.None);
         await Assert.That(result).IsFalse();
     }
 
@@ -243,7 +243,7 @@ public class MpscFetchBufferTests
         var expectedException = new InvalidOperationException("test error");
         buffer.Complete(expectedException);
 
-        var act = () => buffer.WaitToRead(1000, CancellationToken.None);
+        Func<bool> act = () => buffer.WaitToRead(1000, CancellationToken.None);
         await Assert.That(act).Throws<InvalidOperationException>()
             .WithMessage("test error");
     }
@@ -255,7 +255,7 @@ public class MpscFetchBufferTests
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        var act = () => buffer.WaitToRead(5000, cts.Token);
+        Func<bool> act = () => buffer.WaitToRead(5000, cts.Token);
         await Assert.That(act).Throws<OperationCanceledException>();
     }
 
@@ -267,7 +267,7 @@ public class MpscFetchBufferTests
 
         // The synchronous call returns a pending wait without blocking the caller;
         // IsCompleted == false proves that without a flaky wall-clock measurement.
-        var waitTask = buffer.WaitToReadAsync(30_000, cts.Token).AsTask();
+        Task<bool> waitTask = buffer.WaitToReadAsync(30_000, cts.Token).AsTask();
 
         await Assert.That(waitTask.IsCompleted).IsFalse();
 
@@ -279,18 +279,18 @@ public class MpscFetchBufferTests
     public async Task WaitToReadAsync_ConcurrentWait_DoesNotInvalidateActiveWait()
     {
         var buffer = new MpscFetchBuffer(4);
-        var item = CreateDummy();
-        var firstWait = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
+        PendingFetchData item = CreateDummy();
+        ValueTask<bool> firstWait = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
 
         try
         {
-            var overlappingWait = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
+            ValueTask<bool> overlappingWait = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
             await Assert.That(await overlappingWait).IsFalse();
             await Assert.That(firstWait.IsCompleted).IsFalse();
 
             await Assert.That(buffer.TryWrite(item)).IsTrue();
             await Assert.That(await firstWait).IsTrue();
-            await Assert.That(buffer.TryRead(out var read)).IsTrue();
+            await Assert.That(buffer.TryRead(out PendingFetchData? read)).IsTrue();
             await Assert.That(read).IsSameReferenceAs(item);
         }
         finally
@@ -304,19 +304,19 @@ public class MpscFetchBufferTests
     public async Task WaitToReadAsync_ConcurrentWaitAfterCompletion_DoesNotResetUnconsumedWait()
     {
         var buffer = new MpscFetchBuffer(4);
-        var firstWait = buffer.WaitToReadAsync(30_000, CancellationToken.None);
+        ValueTask<bool> firstWait = buffer.WaitToReadAsync(30_000, CancellationToken.None);
 
         try
         {
             TriggerConsumerTimeout(buffer);
             await TestWait.UntilAsync(() => firstWait.IsCompleted, TimeSpan.FromSeconds(5));
 
-            var overlappingWait = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
+            ValueTask<bool> overlappingWait = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
             await Assert.That(await overlappingWait).IsFalse();
 
             await Assert.That(await firstWait).IsFalse();
 
-            var nextWait = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
+            ValueTask<bool> nextWait = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
             await Assert.That(nextWait.IsCompleted).IsFalse();
             buffer.Complete();
             await Assert.That(await nextWait).IsFalse();
@@ -333,11 +333,11 @@ public class MpscFetchBufferTests
         var buffer = new MpscFetchBuffer(4);
         using var firstCts = new CancellationTokenSource();
         using var secondCts = new CancellationTokenSource();
-        var firstWait = buffer.WaitToReadAsync(Timeout.Infinite, firstCts.Token);
+        ValueTask<bool> firstWait = buffer.WaitToReadAsync(Timeout.Infinite, firstCts.Token);
 
         try
         {
-            var overlappingWait = buffer.WaitToReadAsync(Timeout.Infinite, secondCts.Token);
+            ValueTask<bool> overlappingWait = buffer.WaitToReadAsync(Timeout.Infinite, secondCts.Token);
             await Assert.That(await overlappingWait).IsFalse();
 
             await firstCts.CancelAsync();
@@ -353,7 +353,7 @@ public class MpscFetchBufferTests
     [Test]
     public async Task WaitToReadAsync_DataArrivesBeforePark_SkipsWaiter()
     {
-        var item = CreateDummy();
+        PendingFetchData item = CreateDummy();
         MpscFetchBuffer? buffer = null;
         buffer = new MpscFetchBuffer(
             4,
@@ -362,12 +362,12 @@ public class MpscFetchBufferTests
 
         try
         {
-            var result = await buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
+            bool result = await buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
 
             await Assert.That(result).IsTrue();
             await Assert.That(GetConsumerWaiting(buffer)).IsEqualTo(0);
             await Assert.That(IsReadWaiterActive(buffer)).IsFalse();
-            await Assert.That(buffer.TryRead(out var read)).IsTrue();
+            await Assert.That(buffer.TryRead(out PendingFetchData? read)).IsTrue();
             await Assert.That(read).IsSameReferenceAs(item);
         }
         finally
@@ -384,13 +384,13 @@ public class MpscFetchBufferTests
         // The 25ms argument is the buffer's own timeout under test; it completes the wait
         // deterministically. The previous outer .WaitAsync(cts) cap raced that release
         // continuation under CI thread-pool starvation. The suite hang dump is the backstop.
-        var timedOut = await buffer.WaitToReadAsync(25, CancellationToken.None).AsTask();
+        bool timedOut = await buffer.WaitToReadAsync(25, CancellationToken.None).AsTask();
 
         await Assert.That(timedOut).IsFalse();
         await Assert.That(GetConsumerWaiting(buffer)).IsEqualTo(0);
         await Assert.That(IsReadWaiterActive(buffer)).IsFalse();
 
-        var waitTask = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None).AsTask();
+        Task<bool> waitTask = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None).AsTask();
         await Assert.That(waitTask.IsCompleted).IsFalse();
 
         buffer.Complete();
@@ -416,14 +416,14 @@ public class MpscFetchBufferTests
                 releaseTimeout.Task.GetAwaiter().GetResult();
             },
             afterConsumerTimeoutForTesting: () => timeoutExited.TrySetResult());
-        var item = CreateDummy();
+        PendingFetchData item = CreateDummy();
         Thread? timeoutThread = null;
 
         try
         {
             // Keep the real timer dormant and run its callback on a dedicated thread so
             // the stale-timeout gate cannot occupy or starve a ThreadPool worker.
-            var firstWait = buffer.WaitToReadAsync(30_000, CancellationToken.None).AsTask();
+            Task<bool> firstWait = buffer.WaitToReadAsync(30_000, CancellationToken.None).AsTask();
             timeoutThread = new Thread(() =>
             {
                 try
@@ -444,10 +444,10 @@ public class MpscFetchBufferTests
             await timeoutEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await Assert.That(buffer.TryWrite(item)).IsTrue();
             await Assert.That(await firstWait).IsTrue();
-            await Assert.That(buffer.TryRead(out var read)).IsTrue();
+            await Assert.That(buffer.TryRead(out PendingFetchData? read)).IsTrue();
             await Assert.That(read).IsSameReferenceAs(item);
 
-            var nextWait = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None).AsTask();
+            Task<bool> nextWait = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None).AsTask();
             releaseTimeout.TrySetResult();
             await timeoutExited.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await timeoutThreadFinished.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -481,7 +481,7 @@ public class MpscFetchBufferTests
         using var cancellationFinished = new ManualResetEventSlim();
         using var cts = new CancellationTokenSource();
         Thread? cancellationThread = null;
-        var cancellationFinishedBeforeCompletion = false;
+        bool cancellationFinishedBeforeCompletion = false;
         var buffer = new MpscFetchBuffer(
             capacity: 4,
             afterProducerWaiterCountIncrementedForTesting: null,
@@ -500,7 +500,7 @@ public class MpscFetchBufferTests
 
         try
         {
-            var result = await buffer.WaitToReadAsync(1, cts.Token);
+            bool result = await buffer.WaitToReadAsync(1, cts.Token);
 
             await Assert.That(result).IsFalse();
             await Assert.That(cancellationFinishedBeforeCompletion).IsTrue();
@@ -518,8 +518,8 @@ public class MpscFetchBufferTests
         var continuationFinished = new TaskCompletionSource<(bool RanInline, bool Result)>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var timeoutCallbackExited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var timeoutThreadId = 0;
-        var timeoutCallbackActive = 0;
+        int timeoutThreadId = 0;
+        int timeoutCallbackActive = 0;
         Exception? failure = null;
         Exception? timeoutThreadException = null;
         Thread? timeoutThread = null;
@@ -541,10 +541,10 @@ public class MpscFetchBufferTests
         {
             // Keep the real timer dormant and invoke its callback on a dedicated thread.
             // ThreadPool starvation must not decide whether this continuation contract passes.
-            var awaiter = buffer.WaitToReadAsync(30_000, CancellationToken.None).GetAwaiter();
+            System.Runtime.CompilerServices.ValueTaskAwaiter<bool> awaiter = buffer.WaitToReadAsync(30_000, CancellationToken.None).GetAwaiter();
             awaiter.UnsafeOnCompleted(() =>
             {
-                var ranInline = Volatile.Read(ref timeoutCallbackActive) != 0
+                bool ranInline = Volatile.Read(ref timeoutCallbackActive) != 0
                     && Environment.CurrentManagedThreadId == Volatile.Read(ref timeoutThreadId);
                 try
                 {
@@ -577,7 +577,7 @@ public class MpscFetchBufferTests
             // The dedicated thread triggers completion deterministically, but delivery
             // still uses a ThreadPool worker. Allow startup under worker starvation,
             // but fail with a bounded timeout if completion is genuinely lost.
-            var completion = await continuationFinished.Task.WaitAsync(TimeSpan.FromSeconds(60));
+            (bool RanInline, bool Result) completion = await continuationFinished.Task.WaitAsync(TimeSpan.FromSeconds(60));
             await timeoutCallbackExited.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
             await Assert.That(completion.RanInline).IsFalse();
@@ -611,19 +611,19 @@ public class MpscFetchBufferTests
     public async Task WaitToReadAsync_ResetCancellationSource_ReRegistersCallback()
     {
         var buffer = new MpscFetchBuffer(4);
-        var item = CreateDummy();
+        PendingFetchData item = CreateDummy();
         using var cts = new CancellationTokenSource();
 
         try
         {
-            var firstWait = buffer.WaitToReadAsync(Timeout.Infinite, cts.Token).AsTask();
+            Task<bool> firstWait = buffer.WaitToReadAsync(Timeout.Infinite, cts.Token).AsTask();
             await Assert.That(buffer.TryWrite(item)).IsTrue();
             await Assert.That(await firstWait).IsTrue();
-            await Assert.That(buffer.TryRead(out var read)).IsTrue();
+            await Assert.That(buffer.TryRead(out PendingFetchData? read)).IsTrue();
             await Assert.That(read).IsSameReferenceAs(item);
 
             await Assert.That(cts.TryReset()).IsTrue();
-            var nextWait = buffer.WaitToReadAsync(Timeout.Infinite, cts.Token).AsTask();
+            Task<bool> nextWait = buffer.WaitToReadAsync(Timeout.Infinite, cts.Token).AsTask();
             await cts.CancelAsync();
 
             await Assert.That(async () => await nextWait).Throws<OperationCanceledException>();
@@ -640,7 +640,7 @@ public class MpscFetchBufferTests
     {
         var buffer = new MpscFetchBuffer(4);
         using var cts = new CancellationTokenSource();
-        var waitTask = buffer.WaitToReadAsync(30_000, cts.Token).AsTask();
+        Task<bool> waitTask = buffer.WaitToReadAsync(30_000, cts.Token).AsTask();
 
         await Assert.That(waitTask.IsCompleted).IsFalse();
 
@@ -669,7 +669,7 @@ public class MpscFetchBufferTests
                 releaseWaiter.Wait(cancellationToken);
             });
 
-        var waitTask = Task.Factory.StartNew(
+        Task<bool> waitTask = Task.Factory.StartNew(
             () => buffer.WaitToReadAsync(Timeout.Infinite, cts.Token).AsTask().GetAwaiter().GetResult(),
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
@@ -717,17 +717,17 @@ public class MpscFetchBufferTests
     public async Task Dispose_PrefetchProducerCanObserveReleasedSpaceAfterBestEffortShutdown()
     {
         var buffer = new MpscFetchBuffer(1);
-        var item = CreateDummy();
+        PendingFetchData item = CreateDummy();
         var producerCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         try
         {
             await Assert.That(buffer.TryWrite(item)).IsTrue();
-            var producerWait = buffer.WaitToWriteAsync(CancellationToken.None).AsTask();
+            Task producerWait = buffer.WaitToWriteAsync(CancellationToken.None).AsTask();
             await TestWait.UntilAsync(() => buffer.ProducerWaiterCount == 1, TimeSpan.FromSeconds(5));
 
             buffer.Dispose(producerCompletion.Task);
-            await Assert.That(buffer.TryRead(out var read)).IsTrue();
+            await Assert.That(buffer.TryRead(out PendingFetchData? read)).IsTrue();
             await producerWait;
 
             await Assert.That(read).IsSameReferenceAs(item);
@@ -766,7 +766,7 @@ public class MpscFetchBufferTests
 
         // Complete(error) releases the waiter deterministically; the previous 10s cts cap
         // raced the completion continuation under CI thread-pool starvation.
-        var waitTask = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None).AsTask();
+        Task<bool> waitTask = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None).AsTask();
         await Assert.That(waitTask.IsCompleted).IsFalse();
 
         buffer.Complete(expectedException);
@@ -782,20 +782,20 @@ public class MpscFetchBufferTests
     public async Task WaitToReadAsync_DataArrivesAfterWait_ReturnsTrue()
     {
         var buffer = new MpscFetchBuffer(4);
-        var item = CreateDummy();
+        PendingFetchData item = CreateDummy();
 
         // No wall-clock deadline: the wait is released deterministically by TryWrite's
         // signal below. A short cts previously flaked under CI thread-pool starvation,
         // which could delay the RunContinuationsAsynchronously waiter continuation past
         // the deadline even though the data was already written. A genuinely missed
         // signal is caught by the suite-level hang dump.
-        var waitTask = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None).AsTask();
+        Task<bool> waitTask = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None).AsTask();
         await Assert.That(waitTask.IsCompleted).IsFalse();
 
         await Assert.That(buffer.TryWrite(item)).IsTrue();
 
         await Assert.That(await waitTask).IsTrue();
-        await Assert.That(buffer.TryRead(out var result)).IsTrue();
+        await Assert.That(buffer.TryRead(out PendingFetchData? result)).IsTrue();
         await Assert.That(result).IsEqualTo(item);
 
         item.Dispose();
@@ -805,7 +805,7 @@ public class MpscFetchBufferTests
     public async Task WaitToReadAsync_ManyIdleBuffers_CompleteUnblocksAll()
     {
         const int BufferCount = 32;
-        var buffers = Enumerable.Range(0, BufferCount)
+        MpscFetchBuffer[] buffers = Enumerable.Range(0, BufferCount)
             .Select(_ => new MpscFetchBuffer(4))
             .ToArray();
 
@@ -813,18 +813,18 @@ public class MpscFetchBufferTests
         // The previous 10s cts + elapsed<1s assertions raced the RunContinuationsAsynchronously
         // waiter continuations under CI thread-pool starvation (this test still flaked after
         // #1113 deflaked its siblings). The suite hang dump is the backstop for a real hang.
-        var waitTasks = buffers
+        Task<bool>[] waitTasks = buffers
             .Select(buffer => buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None).AsTask())
             .ToArray();
 
         await Assert.That(waitTasks.All(task => !task.IsCompleted)).IsTrue();
 
-        foreach (var buffer in buffers)
+        foreach (MpscFetchBuffer buffer in buffers)
         {
             buffer.Complete();
         }
 
-        var results = await Task.WhenAll(waitTasks);
+        bool[] results = await Task.WhenAll(waitTasks);
 
         await Assert.That(results.All(result => !result)).IsTrue();
     }
@@ -859,7 +859,7 @@ public class MpscFetchBufferTests
 
         await Assert.That(buffer.IsCompleted).IsTrue();
 
-        var ex = Assert.Throws<InvalidOperationException>(() =>
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() =>
             buffer.WaitToRead(100, CancellationToken.None));
         await Assert.That(ex.Message).IsEqualTo("fatal prefetch error");
     }
@@ -878,9 +878,9 @@ public class MpscFetchBufferTests
         // Producer: writes itemCount items
         var producerTask = Task.Run(() =>
         {
-            for (var i = 0; i < itemCount; i++)
+            for (int i = 0; i < itemCount; i++)
             {
-                var item = CreateDummy("topic", i);
+                PendingFetchData item = CreateDummy("topic", i);
                 while (!buffer.TryWrite(item))
                 {
                     GcSafeSpin.Pause(100);
@@ -895,7 +895,7 @@ public class MpscFetchBufferTests
         {
             while (true)
             {
-                if (buffer.TryRead(out var item))
+                if (buffer.TryRead(out PendingFetchData? item))
                 {
                     consumed.Add(item.PartitionIndex);
                     item.Dispose();
@@ -903,7 +903,7 @@ public class MpscFetchBufferTests
                 else if (buffer.IsCompleted)
                 {
                     // Drain remaining
-                    while (buffer.TryRead(out var remaining))
+                    while (buffer.TryRead(out PendingFetchData? remaining))
                     {
                         consumed.Add(remaining.PartitionIndex);
                         remaining.Dispose();
@@ -923,7 +923,7 @@ public class MpscFetchBufferTests
         await Assert.That(consumed).Count().IsEqualTo(itemCount);
 
         // Single producer: ordering is preserved (FIFO within one producer)
-        for (var i = 0; i < itemCount; i++)
+        for (int i = 0; i < itemCount; i++)
         {
             await Assert.That(consumed[i]).IsEqualTo(i);
         }
@@ -940,14 +940,14 @@ public class MpscFetchBufferTests
 
         // Multiple producers write concurrently (simulates multi-broker prefetch)
         var producerTasks = new Task[producerCount];
-        for (var p = 0; p < producerCount; p++)
+        for (int p = 0; p < producerCount; p++)
         {
-            var producerId = p;
+            int producerId = p;
             producerTasks[p] = Task.Run(() =>
             {
-                for (var i = 0; i < itemsPerProducer; i++)
+                for (int i = 0; i < itemsPerProducer; i++)
                 {
-                    var item = CreateDummy("topic", producerId * itemsPerProducer + i);
+                    PendingFetchData item = CreateDummy("topic", producerId * itemsPerProducer + i);
                     while (!buffer.TryWrite(item))
                     {
                         GcSafeSpin.Pause(100);
@@ -959,10 +959,10 @@ public class MpscFetchBufferTests
         // Single consumer
         var consumerTask = Task.Run(() =>
         {
-            var count = 0;
+            int count = 0;
             while (count < totalItems)
             {
-                if (buffer.TryRead(out var item))
+                if (buffer.TryRead(out PendingFetchData? item))
                 {
                     consumed.Add(item.PartitionIndex);
                     item.Dispose();
@@ -1004,16 +1004,16 @@ public class MpscFetchBufferTests
                     allowFirstCommit.Wait(cancellationToken);
                 }
             });
-        var first = CreateDummy("topic", 1);
-        var second = CreateDummy("topic", 2);
+        PendingFetchData first = CreateDummy("topic", 1);
+        PendingFetchData second = CreateDummy("topic", 2);
 
-        var firstWrite = StartDedicatedWrite(buffer, first);
+        Task<bool> firstWrite = StartDedicatedWrite(buffer, first);
         using var readableCts = new CancellationTokenSource();
         Task<bool>? secondWrite = null;
         Task<bool>? waitForReadable = null;
         Exception? firstWriteFailure = null;
         Exception? secondWriteFailure = null;
-        var firstWritten = false;
+        bool firstWritten = false;
         try
         {
             try
@@ -1063,10 +1063,10 @@ public class MpscFetchBufferTests
             await Assert.That(await waitForReadable!.WaitAsync(
                 TimeSpan.FromSeconds(30),
                 CancellationToken.None)).IsTrue();
-            await Assert.That(buffer.TryRead(out var firstRead)).IsTrue();
+            await Assert.That(buffer.TryRead(out PendingFetchData? firstRead)).IsTrue();
             await Assert.That(firstRead!.PartitionIndex).IsEqualTo(1);
             firstRead.Dispose();
-            await Assert.That(buffer.TryRead(out var secondRead)).IsTrue();
+            await Assert.That(buffer.TryRead(out PendingFetchData? secondRead)).IsTrue();
             await Assert.That(secondRead!.PartitionIndex).IsEqualTo(2);
             secondRead.Dispose();
         }
@@ -1120,19 +1120,19 @@ public class MpscFetchBufferTests
         await Assert.That(buffer.Capacity).IsEqualTo(4);
 
         var items = new List<PendingFetchData>();
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
-            var item = CreateDummy("topic", i);
+            PendingFetchData item = CreateDummy("topic", i);
             items.Add(item);
             await Assert.That(buffer.TryWrite(item)).IsTrue();
         }
 
         // 5th item should fail (capacity is 4)
-        var extra = CreateDummy("topic", 4);
+        PendingFetchData extra = CreateDummy("topic", 4);
         await Assert.That(buffer.TryWrite(extra)).IsFalse();
 
         // Cleanup
-        foreach (var item in items)
+        foreach (PendingFetchData item in items)
         {
             buffer.TryRead(out _);
             item.Dispose();
@@ -1145,7 +1145,7 @@ public class MpscFetchBufferTests
 
     private static int GetSpaceAvailableSignalCount(MpscFetchBuffer buffer)
     {
-        var field = typeof(MpscFetchBuffer).GetField(
+        FieldInfo field = typeof(MpscFetchBuffer).GetField(
             "_spaceAvailable",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         var semaphore = (SemaphoreSlim)field.GetValue(buffer)!;
@@ -1154,7 +1154,7 @@ public class MpscFetchBufferTests
 
     private static int GetConsumerWaiting(MpscFetchBuffer buffer)
     {
-        var field = typeof(MpscFetchBuffer).GetField(
+        FieldInfo field = typeof(MpscFetchBuffer).GetField(
             "_consumerWaiting",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         return (int)field.GetValue(buffer)!;
@@ -1162,7 +1162,7 @@ public class MpscFetchBufferTests
 
     private static bool IsReadWaiterActive(MpscFetchBuffer buffer)
     {
-        var field = typeof(MpscFetchBuffer).GetField(
+        FieldInfo field = typeof(MpscFetchBuffer).GetField(
             "_readWaiterActive",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         return (bool)field.GetValue(buffer)!;
@@ -1170,14 +1170,14 @@ public class MpscFetchBufferTests
 
     private static void TriggerConsumerTimeout(MpscFetchBuffer buffer)
     {
-        var readWaiterField = typeof(MpscFetchBuffer).GetField(
+        FieldInfo readWaiterField = typeof(MpscFetchBuffer).GetField(
             "_readWaiter",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var readWaiter = readWaiterField.GetValue(buffer)!;
-        var timeoutDeadlineField = readWaiter.GetType().GetField(
+        object readWaiter = readWaiterField.GetValue(buffer)!;
+        FieldInfo timeoutDeadlineField = readWaiter.GetType().GetField(
             "_timeoutDeadline",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var onTimeout = readWaiter.GetType().GetMethod(
+        MethodInfo onTimeout = readWaiter.GetType().GetMethod(
             "OnTimeout",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
 

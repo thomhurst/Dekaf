@@ -63,7 +63,7 @@ public sealed class LiveArenaBackpressureTests
         var budget = new LiveArenaBudget(long.MaxValue);
         accumulator.UseLiveArenaBudgetForTest(budget);
 
-        for (var partition = 0; partition < 4; partition++)
+        for (int partition = 0; partition < 4; partition++)
         {
             await Assert.That(await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, partition, PartitionCount)).IsTrue();
         }
@@ -85,7 +85,7 @@ public sealed class LiveArenaBackpressureTests
         var budget = new LiveArenaBudget(0);
         accumulator.UseLiveArenaBudgetForTest(budget);
 
-        var (blocked, blockedPartition) = await AppendUntilBlockedAsync(accumulator, CancellationToken.None);
+        (ValueTask<bool> blocked, int blockedPartition) = await AppendUntilBlockedAsync(accumulator, CancellationToken.None);
 
         await Assert.That(blockedPartition).IsGreaterThan(0);
         await Assert.That(accumulator.ArenaChargedBytes).IsEqualTo(budget.LiveBytes);
@@ -109,16 +109,16 @@ public sealed class LiveArenaBackpressureTests
         // Every arena is over the allowance, so each new batch charges its arena to BufferMemory.
         var budget = new LiveArenaBudget(0);
         accumulator.UseLiveArenaBudgetForTest(budget);
-        var arenaCapacity = ProducerOptions.GetEffectiveArenaCapacity(BatchSize, 0);
+        int arenaCapacity = ProducerOptions.GetEffectiveArenaCapacity(BatchSize, 0);
 
-        var (firstBlocked, blockedPartition) = await AppendUntilBlockedAsync(accumulator, CancellationToken.None);
+        (ValueTask<bool> firstBlocked, int blockedPartition) = await AppendUntilBlockedAsync(accumulator, CancellationToken.None);
         await Assert.That(blockedPartition).IsGreaterThan(0);
 
         // Queue small records for many more partitions, each needing a batch of its own.
         var queued = new List<ValueTask<bool>> { firstBlocked };
-        for (var partition = blockedPartition + 1; partition < PartitionCount; partition++)
+        for (int partition = blockedPartition + 1; partition < PartitionCount; partition++)
         {
-            var append = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, partition, PartitionCount);
+            ValueTask<bool> append = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, partition, PartitionCount);
             await Assert.That(append.IsCompleted).IsFalse();
             queued.Add(append);
         }
@@ -130,18 +130,18 @@ public sealed class LiveArenaBackpressureTests
         // Each served record opened a batch charging at least one arena, so once charges pass
         // BufferMemory the drain stops: at most BufferMemory / arena + 1 records are served.
         // (Arenas can come from the shared pool larger than requested, which only lowers this.)
-        var served = queued.Count(static append => append.IsCompleted);
+        int served = queued.Count(static append => append.IsCompleted);
         await Assert.That(served)
             .IsLessThanOrEqualTo((int)((long)accumulator.MaxBufferMemory / arenaCapacity) + 1);
         await Assert.That(served).IsLessThan(queued.Count);
 
         // Every queued record is still appended, as earlier batches complete.
-        for (var round = 0; round < PartitionCount && queued.Any(static append => !append.IsCompleted); round++)
+        for (int round = 0; round < PartitionCount && queued.Any(static append => !append.IsCompleted); round++)
         {
             await CompleteAllBatchesAsync(accumulator, PartitionCount);
         }
 
-        foreach (var append in queued)
+        foreach (ValueTask<bool> append in queued)
         {
             await Assert.That(await append.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
         }
@@ -160,7 +160,7 @@ public sealed class LiveArenaBackpressureTests
         accumulator.UseLiveArenaBudgetForTest(budget);
         using var cts = new CancellationTokenSource();
 
-        var (blocked, blockedPartition) = await AppendUntilBlockedAsync(accumulator, cts.Token);
+        (ValueTask<bool> blocked, int blockedPartition) = await AppendUntilBlockedAsync(accumulator, cts.Token);
         await Assert.That(blockedPartition).IsGreaterThan(0);
 
         await cts.CancelAsync();
@@ -177,9 +177,9 @@ public sealed class LiveArenaBackpressureTests
     [Test]
     public async Task ArenaOutOfMemory_ReleasesIdleArenas_AndRetriesOnce()
     {
-        var options = CreateOptions(bufferMemory: 10_000_000, arenaCapacity: InjectedArenaCapacity);
+        ProducerOptions options = CreateOptions(bufferMemory: 10_000_000, arenaCapacity: InjectedArenaCapacity);
         await using var accumulator = new RecordAccumulator(options);
-        var releases = 0;
+        int releases = 0;
         SetArenaCapacity(options, UnallocatableArenaCapacity);
         BatchArena.AfterReleasingIdleArenasForTest = () =>
         {
@@ -202,11 +202,11 @@ public sealed class LiveArenaBackpressureTests
     [Test]
     public async Task ArenaOutOfMemory_NothingInFlight_FailsWithProduceException()
     {
-        var options = CreateOptions(bufferMemory: 10_000_000, arenaCapacity: InjectedArenaCapacity);
+        ProducerOptions options = CreateOptions(bufferMemory: 10_000_000, arenaCapacity: InjectedArenaCapacity);
         await using var accumulator = new RecordAccumulator(options);
         SetArenaCapacity(options, UnallocatableArenaCapacity);
 
-        var exception = await Assert.That(
+        ProduceException? exception = await Assert.That(
             async () => await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 0, PartitionCount))
             .Throws<ProduceException>();
 
@@ -220,7 +220,7 @@ public sealed class LiveArenaBackpressureTests
     [Test]
     public async Task ArenaOutOfMemory_WithBatchInFlight_WaitsBoundedByMaxBlock_ThenTimesOut()
     {
-        var options = CreateOptions(bufferMemory: 10_000_000, maxBlockMs: 300, arenaCapacity: InjectedArenaCapacity);
+        ProducerOptions options = CreateOptions(bufferMemory: 10_000_000, maxBlockMs: 300, arenaCapacity: InjectedArenaCapacity);
         await using var accumulator = new RecordAccumulator(options);
 
         // One batch in flight: its completion could free an arena.
@@ -229,11 +229,11 @@ public sealed class LiveArenaBackpressureTests
         await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(1);
 
         SetArenaCapacity(options, UnallocatableArenaCapacity);
-        var waiting = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 1, PartitionCount);
+        ValueTask<bool> waiting = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 1, PartitionCount);
         await Assert.That(waiting.IsCompleted).IsFalse();
         await Assert.That(accumulator.ArenaDebtBytes).IsGreaterThan(0);
 
-        var exception = await Assert.That(async () => await waiting).Throws<KafkaTimeoutException>();
+        KafkaTimeoutException? exception = await Assert.That(async () => await waiting).Throws<KafkaTimeoutException>();
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.MaxBlock);
         await Assert.That(exception.Message).Contains("arena allocation failed");
         await Assert.That(exception.Message).Contains("GC heap limit");
@@ -248,18 +248,18 @@ public sealed class LiveArenaBackpressureTests
     [Test]
     public async Task ArenaOutOfMemory_WithBatchInFlight_AppendsOnceAnInFlightBatchFreesItsArena()
     {
-        var options = CreateOptions(bufferMemory: 10_000_000, arenaCapacity: InjectedArenaCapacity);
+        ProducerOptions options = CreateOptions(bufferMemory: 10_000_000, arenaCapacity: InjectedArenaCapacity);
         await using var accumulator = new RecordAccumulator(options);
 
         await Assert.That(await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 0, PartitionCount)).IsTrue();
         await AccumulatorTestHelpers.SealAllAsync(accumulator);
 
         SetArenaCapacity(options, UnallocatableArenaCapacity);
-        var waiting = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 1, PartitionCount);
+        ValueTask<bool> waiting = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 1, PartitionCount);
         await Assert.That(waiting.IsCompleted).IsFalse();
 
         // Appends to other partitions queue behind the arena debt instead of failing.
-        var queuedBehind = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 2, PartitionCount);
+        ValueTask<bool> queuedBehind = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 2, PartitionCount);
         await Assert.That(queuedBehind.IsCompleted).IsFalse();
 
         // Memory is available again when the in-flight batch frees its arena.
@@ -277,16 +277,16 @@ public sealed class LiveArenaBackpressureTests
     [Test]
     public async Task ArenaOutOfMemory_SingleBatchInFlight_RetriesOnceItsArenaIsReleased()
     {
-        var options = CreateOptions(bufferMemory: 10_000_000, arenaCapacity: InjectedArenaCapacity);
+        ProducerOptions options = CreateOptions(bufferMemory: 10_000_000, arenaCapacity: InjectedArenaCapacity);
         await using var accumulator = new RecordAccumulator(options);
 
         // The only live arena belongs to one in-flight batch.
         await Assert.That(await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 0, PartitionCount)).IsTrue();
         await AccumulatorTestHelpers.SealAllAsync(accumulator);
-        await Assert.That(accumulator.TryDrainBatch(new TopicPartition(Topic, 0), out var inFlight)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(new TopicPartition(Topic, 0), out ReadyBatch? inFlight)).IsTrue();
 
         SetArenaCapacity(options, UnallocatableArenaCapacity);
-        var waiting = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 1, PartitionCount);
+        ValueTask<bool> waiting = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 1, PartitionCount);
         await Assert.That(waiting.IsCompleted).IsFalse();
 
         // A resource pin (the sender still serializing or holding the request) defers the batch's
@@ -313,7 +313,7 @@ public sealed class LiveArenaBackpressureTests
     [Test]
     public async Task ArenaOutOfMemory_RetryStillFailing_RequeuesWhileOtherBatchesAreInFlight()
     {
-        var options = CreateOptions(bufferMemory: 10_000_000, arenaCapacity: InjectedArenaCapacity);
+        ProducerOptions options = CreateOptions(bufferMemory: 10_000_000, arenaCapacity: InjectedArenaCapacity);
         await using var accumulator = new RecordAccumulator(options);
 
         // Two batches in flight.
@@ -323,7 +323,7 @@ public sealed class LiveArenaBackpressureTests
         await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(2);
 
         SetArenaCapacity(options, UnallocatableArenaCapacity);
-        var waiting = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 2, PartitionCount);
+        ValueTask<bool> waiting = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 2, PartitionCount);
         await Assert.That(waiting.IsCompleted).IsFalse();
 
         // The first exit drains the waiter, whose retry fails again: with a batch still in
@@ -348,9 +348,9 @@ public sealed class LiveArenaBackpressureTests
         // Both the swap and its retry fail on this thread until the flag clears; appends here
         // run synchronously on the test thread, and other tests' swaps are unaffected.
         const int oversizedValueSize = 600_000;
-        var testThread = Environment.CurrentManagedThreadId;
-        var failSwaps = 0;
-        var failedSwaps = 0;
+        int testThread = Environment.CurrentManagedThreadId;
+        int failSwaps = 0;
+        int failedSwaps = 0;
         BatchArena.BeforeArenaSwapRentForTest = _ =>
         {
             if (Environment.CurrentManagedThreadId == testThread && Volatile.Read(ref failSwaps) != 0)
@@ -378,7 +378,7 @@ public sealed class LiveArenaBackpressureTests
             // arenas and try the next partition until the append needs the swap.
             Volatile.Write(ref failSwaps, 1);
             ValueTask<bool> waiting = default;
-            var partition = 1;
+            int partition = 1;
             for (; partition < PartitionCount; partition++)
             {
                 BatchArena.ReleaseIdleArenasAfterOutOfMemory();
@@ -421,9 +421,9 @@ public sealed class LiveArenaBackpressureTests
         var budget = new LiveArenaBudget(0);
         accumulator.UseLiveArenaBudgetForTest(budget);
 
-        var partition = await OpenBatchWithFreshArenaAsync(accumulator, budget);
-        var liveBeforeGrowth = budget.LiveBytes;
-        for (var i = 1; i < GrowthRecordCount; i++)
+        int partition = await OpenBatchWithFreshArenaAsync(accumulator, budget);
+        long liveBeforeGrowth = budget.LiveBytes;
+        for (int i = 1; i < GrowthRecordCount; i++)
         {
             await Assert.That(await AppendValueAsync(accumulator, partition)).IsTrue();
         }
@@ -444,8 +444,8 @@ public sealed class LiveArenaBackpressureTests
     {
         // Growth fails on this thread only: appends here run synchronously on the test thread,
         // and other tests' growths are unaffected.
-        var testThread = Environment.CurrentManagedThreadId;
-        var failedGrowths = 0;
+        int testThread = Environment.CurrentManagedThreadId;
+        int failedGrowths = 0;
         BatchArena.BeforeArenaGrowForTest = _ =>
         {
             if (Environment.CurrentManagedThreadId == testThread)
@@ -466,8 +466,8 @@ public sealed class LiveArenaBackpressureTests
             accumulator.UseLiveArenaBudgetForTest(budget);
 
             // Growing is optional: every append succeeds, the full batch is sealed instead.
-            var partition = await OpenBatchWithFreshArenaAsync(accumulator, budget);
-            for (var i = 1; i < GrowthRecordCount; i++)
+            int partition = await OpenBatchWithFreshArenaAsync(accumulator, budget);
+            for (int i = 1; i < GrowthRecordCount; i++)
             {
                 await Assert.That(await AppendValueAsync(accumulator, partition)).IsTrue();
             }
@@ -475,9 +475,9 @@ public sealed class LiveArenaBackpressureTests
             await Assert.That(failedGrowths).IsGreaterThan(0);
 
             await AccumulatorTestHelpers.SealAllAsync(accumulator);
-            var batches = 0;
-            var records = 0;
-            while (accumulator.TryDrainBatch(new TopicPartition(Topic, partition), out var batch))
+            int batches = 0;
+            int records = 0;
+            while (accumulator.TryDrainBatch(new TopicPartition(Topic, partition), out ReadyBatch? batch))
             {
                 batches++;
                 records += batch.RecordCount;
@@ -508,10 +508,10 @@ public sealed class LiveArenaBackpressureTests
     /// </summary>
     private static async Task<int> OpenBatchWithFreshArenaAsync(RecordAccumulator accumulator, LiveArenaBudget budget)
     {
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             BatchArena.ReleaseIdleArenasAfterOutOfMemory();
-            var liveBefore = budget.LiveBytes;
+            long liveBefore = budget.LiveBytes;
             await Assert.That(await AppendValueAsync(accumulator, partition)).IsTrue();
             if (budget.LiveBytes - liveBefore == InjectedArenaCapacity)
             {
@@ -544,7 +544,7 @@ public sealed class LiveArenaBackpressureTests
         await Assert.That(await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 0, PartitionCount)).IsTrue();
 
         ValueTask<bool> queued = default;
-        var filledBytes = 0L;
+        long filledBytes = 0L;
         accumulator.AfterRentBatchForTest = () =>
         {
             // A has rented a batch but not installed it. B installs its own batch first, so
@@ -557,7 +557,7 @@ public sealed class LiveArenaBackpressureTests
             }
 
             // X leaves the pipeline, so A's append seals B's batch.
-            if (!accumulator.TryDrainBatch(partition, out var x))
+            if (!accumulator.TryDrainBatch(partition, out ReadyBatch? x))
             {
                 throw new InvalidOperationException("X was not sealed.");
             }
@@ -614,10 +614,10 @@ public sealed class LiveArenaBackpressureTests
         // The rejected source is larger than the children's BatchSize, so it splits into several.
         var sourceOptions = new ProducerOptions { BootstrapServers = ["localhost:9092"], BatchSize = 64 * 1024 };
         var source = new PartitionBatch(new TopicPartition(Topic, 0), sourceOptions);
-        for (var i = 0; i < 30; i++)
+        for (int i = 0; i < 30; i++)
         {
-            var value = new byte[120];
-            var result = source.TryAppendFromSpans(
+            byte[] value = new byte[120];
+            RecordAppendResult result = source.TryAppendFromSpans(
                 timestamp: 1_000 + i,
                 keyData: default,
                 keyIsNull: true,
@@ -634,7 +634,7 @@ public sealed class LiveArenaBackpressureTests
             }
         }
 
-        var ready = source.Complete()!;
+        ReadyBatch ready = source.Complete()!;
         ready.TrySetMemoryReleased();
 
         await using var accumulator = new RecordAccumulator(new ProducerOptions
@@ -646,13 +646,13 @@ public sealed class LiveArenaBackpressureTests
         var budget = new LiveArenaBudget(0);
         accumulator.UseLiveArenaBudgetForTest(budget);
 
-        var children = accumulator.SplitForSenderRetry(ready, ready.Generation, static () =>
+        List<ReadyBatch> children = accumulator.SplitForSenderRetry(ready, ready.Generation, static () =>
         {
         })!;
 
         await Assert.That(children.Count).IsGreaterThan(1);
-        var childArenaBytes = 0L;
-        foreach (var child in children)
+        long childArenaBytes = 0L;
+        foreach (ReadyBatch child in children)
         {
             childArenaBytes += child.ArenaCapacityForTest;
         }
@@ -662,8 +662,8 @@ public sealed class LiveArenaBackpressureTests
         await Assert.That(budget.LiveBytes).IsEqualTo(childArenaBytes);
         await Assert.That(accumulator.ArenaChargedBytes).IsEqualTo(childArenaBytes);
 
-        var baseOffset = 0L;
-        foreach (var child in children)
+        long baseOffset = 0L;
+        foreach (ReadyBatch child in children)
         {
             child.CompleteSend(baseOffset, DateTimeOffset.UnixEpoch);
             accumulator.ReleaseBatchMemory(child);
@@ -687,10 +687,10 @@ public sealed class LiveArenaBackpressureTests
     /// </summary>
     private static void TrainCompressionEstimate(RecordAccumulator accumulator)
     {
-        var estimator = AccumulatorTestHelpers.GetPrivateField<CompressionRatioEstimator>(
+        CompressionRatioEstimator estimator = AccumulatorTestHelpers.GetPrivateField<CompressionRatioEstimator>(
             accumulator,
             "_compressionRatioEstimator");
-        for (var i = 0; i < 200; i++)
+        for (int i = 0; i < 200; i++)
         {
             estimator.Update(Topic, CompressionType.Gzip, observedRatio: 0.1);
         }
@@ -701,7 +701,7 @@ public sealed class LiveArenaBackpressureTests
         int partition,
         int valueSize = GrowthValueSize)
     {
-        var buffer = ProducerDataPool.BytePool.Rent(valueSize);
+        byte[] buffer = ProducerDataPool.BytePool.Rent(valueSize);
         buffer.AsSpan(0, valueSize).Fill((byte)'x');
         return accumulator.AppendAsync(
             Topic,
@@ -731,9 +731,9 @@ public sealed class LiveArenaBackpressureTests
         RecordAccumulator accumulator,
         CancellationToken cancellationToken)
     {
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
-            var append = accumulator.AppendAsync(
+            ValueTask<bool> append = accumulator.AppendAsync(
                 Topic,
                 partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -763,9 +763,9 @@ public sealed class LiveArenaBackpressureTests
     private static async Task CompleteAllBatchesAsync(RecordAccumulator accumulator, int partitions)
     {
         await AccumulatorTestHelpers.SealAllAsync(accumulator);
-        for (var partition = 0; partition < partitions; partition++)
+        for (int partition = 0; partition < partitions; partition++)
         {
-            while (accumulator.TryDrainBatch(new TopicPartition(Topic, partition), out var batch))
+            while (accumulator.TryDrainBatch(new TopicPartition(Topic, partition), out ReadyBatch? batch))
             {
                 accumulator.ReleaseBatchMemory(batch);
                 batch.CompleteSend(0, DateTimeOffset.UnixEpoch);

@@ -24,7 +24,7 @@ public sealed class InMemoryTopicReadinessTests
         await using var admin = new InMemoryAdminClient(cluster);
         IAdminClient client = admin;
 
-        var wait = client.WaitForTopicsAsync(["orders"]).AsTask();
+        Task wait = client.WaitForTopicsAsync(["orders"]).AsTask();
         await Assert.That(wait.IsCompleted).IsFalse();
         cluster.CreateTopic("orders");
 
@@ -38,7 +38,7 @@ public sealed class InMemoryTopicReadinessTests
         await using var admin = new InMemoryAdminClient(cluster);
         IAdminClient client = admin;
 
-        var error = await Assert.ThrowsAsync<KafkaTimeoutException>(() => client.WaitForTopicsAsync(
+        KafkaTimeoutException? error = await Assert.ThrowsAsync<KafkaTimeoutException>(() => client.WaitForTopicsAsync(
             ["orders"],
             new WaitForTopicsOptions { TimeoutMs = 50 }).AsTask());
 
@@ -68,7 +68,7 @@ public sealed class InMemoryTopicReadinessTests
         await using var admin = new InMemoryAdminClient(new InMemoryKafkaCluster());
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
 
-        var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => admin.WaitForTopicsAsync(
+        OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(() => admin.WaitForTopicsAsync(
             ["orders"], cancellationToken: cancellation.Token).AsTask());
 
         // The caller's token, not the internal linked timeout token, as AdminClient reports it.

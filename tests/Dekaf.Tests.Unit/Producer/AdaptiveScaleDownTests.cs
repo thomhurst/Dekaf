@@ -66,13 +66,13 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task PartitionLimitedPressure_RealSendLoopWiring_RecordsOncePerDelta()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             scaleCooldownMs: 0,
             enableDeliveryDiagnostics: true);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         try
         {
@@ -81,10 +81,10 @@ public sealed class AdaptiveScaleDownTests
             GetField<HashSet<TopicPartition>>(sender, "_knownPartitions")
                 .Add(new TopicPartition(Topic, 0));
 
-            var recordPressure = typeof(BrokerSender).GetMethod(
+            MethodInfo recordPressure = typeof(BrokerSender).GetMethod(
                 "RecordSendLoopPressureIfScaleUseful",
                 BindingFlags.Instance | BindingFlags.NonPublic)!;
-            for (var i = 0; i < 100; i++)
+            for (int i = 0; i < 100; i++)
             {
                 recordPressure.Invoke(sender, null);
             }
@@ -92,7 +92,7 @@ public sealed class AdaptiveScaleDownTests
             InvokeMaybeScaleConnections(sender);
             InvokeMaybeScaleConnections(sender);
 
-            var diagnostic = accumulator.GetDeliveryDiagnosticsSnapshot()
+            ProducerConnectionScaleDiagnostic diagnostic = accumulator.GetDeliveryDiagnosticsSnapshot()
                 .ConnectionScaleEvents.Single();
             await Assert.That(diagnostic.Direction).IsEqualTo("capped");
             await Assert.That(diagnostic.SendLoopPressureDelta).IsEqualTo(100);
@@ -111,13 +111,13 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task PartitionLimitedPressure_CoalescesUntilDiagnosticInterval()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             scaleCooldownMs: 0,
             enableDeliveryDiagnostics: true);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         try
         {
@@ -126,7 +126,7 @@ public sealed class AdaptiveScaleDownTests
             GetField<HashSet<TopicPartition>>(sender, "_knownPartitions")
                 .Add(new TopicPartition(Topic, 0));
 
-            for (var observation = 0; observation < 3; observation++)
+            for (int observation = 0; observation < 3; observation++)
             {
                 SetField(sender, "_partitionLimitedPressureEvents", (observation + 1L) * 100L);
                 if (observation == 2)
@@ -140,7 +140,7 @@ public sealed class AdaptiveScaleDownTests
                 InvokeMaybeScaleConnections(sender);
             }
 
-            var diagnostics = accumulator.GetDeliveryDiagnosticsSnapshot().ConnectionScaleEvents;
+            List<ProducerConnectionScaleDiagnostic> diagnostics = accumulator.GetDeliveryDiagnosticsSnapshot().ConnectionScaleEvents;
             await Assert.That(diagnostics.Count).IsEqualTo(2);
             await Assert.That(diagnostics[0].ObservationCount).IsEqualTo(1);
             await Assert.That(diagnostics[1].ObservationCount).IsEqualTo(2);
@@ -157,29 +157,29 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task PartitionLimitedPressure_DisposeFlushesPartialWindow()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             scaleCooldownMs: 0,
             enableDeliveryDiagnostics: true);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         try
         {
             sender.RequestCancellation();
             await GetField<Task>(sender, "_sendLoopTask");
 
-            var observe = typeof(BrokerSender).GetMethod(
+            MethodInfo observe = typeof(BrokerSender).GetMethod(
                 "ObservePartitionLimitedPressure",
                 BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var now = Dekaf.MonotonicClock.GetMilliseconds();
+            long now = Dekaf.MonotonicClock.GetMilliseconds();
             observe.Invoke(sender, [now, 0.5, 10L, 20L]);
             observe.Invoke(sender, [now + 1, 0.6, 30L, 40L]);
 
             await sender.DisposeAsync();
 
-            var diagnostics = accumulator.GetDeliveryDiagnosticsSnapshot().ConnectionScaleEvents;
+            List<ProducerConnectionScaleDiagnostic> diagnostics = accumulator.GetDeliveryDiagnosticsSnapshot().ConnectionScaleEvents;
             await Assert.That(diagnostics.Count).IsEqualTo(2);
             await Assert.That(diagnostics[1].ObservationCount).IsEqualTo(1);
             await Assert.That(diagnostics[1].BufferPressureDelta).IsEqualTo(30);
@@ -195,13 +195,13 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task PartitionLimitedPressure_DisposeTimeout_DoesNotFlushPartialWindow()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             scaleCooldownMs: 0,
             enableDeliveryDiagnostics: true);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -215,17 +215,17 @@ public sealed class AdaptiveScaleDownTests
             sender.RequestCancellation();
             await GetField<Task>(sender, "_sendLoopTask");
 
-            var observe = typeof(BrokerSender).GetMethod(
+            MethodInfo observe = typeof(BrokerSender).GetMethod(
                 "ObservePartitionLimitedPressure",
                 BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var now = Dekaf.MonotonicClock.GetMilliseconds();
+            long now = Dekaf.MonotonicClock.GetMilliseconds();
             observe.Invoke(sender, [now, 0.5, 10L, 20L]);
             observe.Invoke(sender, [now + 1, 0.6, 30L, 40L]);
             SetField(sender, "_sendLoopTask", incompleteSendLoop.Task);
 
             await sender.DisposeAsync();
 
-            var diagnostics = accumulator.GetDeliveryDiagnosticsSnapshot().ConnectionScaleEvents;
+            List<ProducerConnectionScaleDiagnostic> diagnostics = accumulator.GetDeliveryDiagnosticsSnapshot().ConnectionScaleEvents;
             await Assert.That(diagnostics).HasSingleItem();
             await Assert.That(diagnostics[0].ObservationCount).IsEqualTo(1);
         }
@@ -240,13 +240,13 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task PartitionLimitedBufferPressure_RecordsCappedEventOncePerDelta()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             scaleCooldownMs: 0,
             enableDeliveryDiagnostics: true);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         try
         {
@@ -260,7 +260,7 @@ public sealed class AdaptiveScaleDownTests
             InvokeMaybeScaleConnections(sender);
             InvokeMaybeScaleConnections(sender);
 
-            var diagnostic = accumulator.GetDeliveryDiagnosticsSnapshot()
+            ProducerConnectionScaleDiagnostic diagnostic = accumulator.GetDeliveryDiagnosticsSnapshot()
                 .ConnectionScaleEvents.Single();
             await Assert.That(diagnostic.Direction).IsEqualTo("capped");
             await Assert.That(diagnostic.BufferPressureDelta).IsEqualTo(100);
@@ -277,16 +277,16 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task PartitionLimitedAdmissionPressure_ScalesAfterAnotherPartitionAppears()
     {
-        var options = CreateOptions(idempotent: false, scaleCooldownMs: 0);
+        ProducerOptions options = CreateOptions(idempotent: false, scaleCooldownMs: 0);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.ScaleConnectionGroupAsync(1, 2, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<int>(2));
         var budget = new BrokerUnackedByteBudget(
             targetSeconds: 0.010,
             floorBytes: 100,
             initialCapBytes: 100);
-        var sender = CreateSender(
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -297,9 +297,9 @@ public sealed class AdaptiveScaleDownTests
         {
             sender.RequestCancellation();
             await GetField<Task>(sender, "_sendLoopTask");
-            var knownPartitions = GetField<HashSet<TopicPartition>>(sender, "_knownPartitions");
+            HashSet<TopicPartition> knownPartitions = GetField<HashSet<TopicPartition>>(sender, "_knownPartitions");
             knownPartitions.Add(new TopicPartition(Topic, 0));
-            for (var i = 0; i < 100; i++)
+            for (int i = 0; i < 100; i++)
             {
                 budget.RecordAdmissionBlock();
             }
@@ -348,10 +348,10 @@ public sealed class AdaptiveScaleDownTests
     public async Task FloorWidth_ReapsNeverRoutedSlots_ButKeepsRoutedSlot()
     {
         const int connectionCount = 3;
-        var (pool, connections) = CreateIdleConnectionPool(connectionCount);
-        var options = CreateOptions(idempotent: false, connectionsPerBroker: connectionCount);
+        (ConnectionPool pool, ConnectionPoolTests.TestIdleConnection[] connections) = CreateIdleConnectionPool(connectionCount);
+        ProducerOptions options = CreateOptions(idempotent: false, connectionsPerBroker: connectionCount);
         var accumulator = new RecordAccumulator(options);
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         await using (pool)
         {
@@ -360,13 +360,13 @@ public sealed class AdaptiveScaleDownTests
                 pool.RegisterBroker(1, "localhost", 9092);
                 await pool.GetConnectionAsync(1);
 
-                var getConnection = typeof(BrokerSender).GetMethod(
+                MethodInfo getConnection = typeof(BrokerSender).GetMethod(
                     "GetConnectionForPartition",
                     BindingFlags.Instance | BindingFlags.NonPublic)!;
-                var routedIndex = (int)getConnection.Invoke(
+                int routedIndex = (int)getConnection.Invoke(
                     sender,
                     [new TopicPartition(Topic, 0)])!;
-                var reaped = await pool.ReapIdleConnectionsAsync();
+                int reaped = await pool.ReapIdleConnectionsAsync();
 
                 await Assert.That(routedIndex).IsEqualTo(0);
                 await Assert.That(reaped).IsEqualTo(2);
@@ -387,10 +387,10 @@ public sealed class AdaptiveScaleDownTests
     public async Task MetadataWithoutBrokerPartitions_ReleasesRoutedSlot(
         CancellationToken cancellationToken)
     {
-        var (pool, connections) = CreateIdleConnectionPool(connectionCount: 2);
-        var options = CreateOptions(idempotent: false, connectionsPerBroker: 2);
+        (ConnectionPool pool, ConnectionPoolTests.TestIdleConnection[] connections) = CreateIdleConnectionPool(connectionCount: 2);
+        ProducerOptions options = CreateOptions(idempotent: false, connectionsPerBroker: 2);
         var accumulator = new RecordAccumulator(options);
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         await using (pool)
         {
@@ -398,14 +398,14 @@ public sealed class AdaptiveScaleDownTests
             {
                 pool.RegisterBroker(1, "localhost", 9092);
                 await pool.GetConnectionAsync(1, cancellationToken);
-                var metadataManager = GetField<MetadataManager>(sender, "_metadataManager");
+                MetadataManager metadataManager = GetField<MetadataManager>(sender, "_metadataManager");
                 metadataManager.Metadata.Update(CreateMetadata(leaderId: 1));
 
                 typeof(BrokerSender).GetMethod(
                         "GetConnectionForPartition",
                         BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(sender, [new TopicPartition(Topic, 0)]);
-                var reapedBeforeLeadershipLoss = await pool.ReapIdleConnectionsAsync();
+                int reapedBeforeLeadershipLoss = await pool.ReapIdleConnectionsAsync();
                 await Assert.That(reapedBeforeLeadershipLoss).IsEqualTo(1)
                     .Because("the routed slot remains retained while the broker still owns work");
 
@@ -423,12 +423,12 @@ public sealed class AdaptiveScaleDownTests
 
                 await Assert.That(metadataManager.GetPartitionsForNode(1)).IsEmpty();
                 await Assert.That(GetField<int>(sender, "_retainedConnectionIndexCount")).IsEqualTo(0);
-                foreach (var connection in connections)
+                foreach (ConnectionPoolTests.TestIdleConnection connection in connections)
                 {
                     connection.LastUsedTimestampMs = StaleIdleTimestamp();
                 }
 
-                var reaped = await pool.ReapIdleConnectionsAsync();
+                int reaped = await pool.ReapIdleConnectionsAsync();
 
                 await Assert.That(reaped).IsEqualTo(1);
                 await Assert.That(connections.Sum(static connection => connection.DisposeCount))
@@ -446,10 +446,10 @@ public sealed class AdaptiveScaleDownTests
     public async Task HighIndexRetention_DoesNotAliasIndexZero()
     {
         const int connectionCount = 33;
-        var (pool, connections) = CreateIdleConnectionPool(connectionCount);
-        var options = CreateOptions(idempotent: false, connectionsPerBroker: connectionCount);
+        (ConnectionPool pool, ConnectionPoolTests.TestIdleConnection[] connections) = CreateIdleConnectionPool(connectionCount);
+        ProducerOptions options = CreateOptions(idempotent: false, connectionsPerBroker: connectionCount);
         var accumulator = new RecordAccumulator(options);
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         await using (pool)
         {
@@ -460,13 +460,13 @@ public sealed class AdaptiveScaleDownTests
                 GetField<MetadataManager>(sender, "_metadataManager")
                     .Metadata.Update(CreateMetadata(leaderId: 1));
 
-                var getConnection = typeof(BrokerSender).GetMethod(
+                MethodInfo getConnection = typeof(BrokerSender).GetMethod(
                     "GetConnectionForPartition",
                     BindingFlags.Instance | BindingFlags.NonPublic)!;
                 getConnection.Invoke(sender, [new TopicPartition(Topic, 0)]);
                 getConnection.Invoke(sender, [new TopicPartition(Topic, 32)]);
 
-                var reaped = await pool.ReapIdleConnectionsAsync();
+                int reaped = await pool.ReapIdleConnectionsAsync();
 
                 await Assert.That(reaped).IsEqualTo(31);
                 await Assert.That(connections[0].DisposeCount).IsEqualTo(0);
@@ -484,10 +484,10 @@ public sealed class AdaptiveScaleDownTests
     public async Task ScaleDown_ReleasesRemovedIndex_AndWidthOneRetainsGroupSlot()
     {
         const int initialConnectionCount = 2;
-        var (pool, connections) = CreateIdleConnectionPool(initialConnectionCount);
-        var options = CreateOptions(idempotent: false, connectionsPerBroker: initialConnectionCount);
+        (ConnectionPool pool, ConnectionPoolTests.TestIdleConnection[] connections) = CreateIdleConnectionPool(initialConnectionCount);
+        ProducerOptions options = CreateOptions(idempotent: false, connectionsPerBroker: initialConnectionCount);
         var accumulator = new RecordAccumulator(options);
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         await using (pool)
         {
@@ -496,15 +496,15 @@ public sealed class AdaptiveScaleDownTests
                 pool.RegisterBroker(1, "localhost", 9092);
                 await pool.GetConnectionAsync(1);
 
-                var senderType = typeof(BrokerSender);
+                Type senderType = typeof(BrokerSender);
                 GetField<MetadataManager>(sender, "_metadataManager")
                     .Metadata.Update(CreateMetadata(leaderId: 1));
-                var getConnection = senderType.GetMethod(
+                MethodInfo getConnection = senderType.GetMethod(
                     "GetConnectionForPartition",
                     BindingFlags.Instance | BindingFlags.NonPublic)!;
                 getConnection.Invoke(sender, [new TopicPartition(Topic, 1)]);
 
-                var removedConnection = await pool.ShrinkConnectionGroupAsync(1, 1);
+                IKafkaConnection? removedConnection = await pool.ShrinkConnectionGroupAsync(1, 1);
                 senderType.GetField("_connectionCount", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .SetValue(sender, 1);
                 senderType.GetField("_hasScaledConnectionGroup", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -522,7 +522,7 @@ public sealed class AdaptiveScaleDownTests
                 connections[0].LastUsedTimestampMs = StaleIdleTimestamp();
                 connections[1].LastUsedTimestampMs = StaleIdleTimestamp();
 
-                var reaped = await pool.ReapIdleConnectionsAsync();
+                int reaped = await pool.ReapIdleConnectionsAsync();
 
                 await Assert.That(reaped).IsEqualTo(1);
                 await Assert.That(connections[0].DisposeCount).IsEqualTo(0);
@@ -540,7 +540,7 @@ public sealed class AdaptiveScaleDownTests
         ValueTaskSourcePool<RecordMetadata> pool, int partition, int dataSize = 100)
     {
         var batch = new ReadyBatch();
-        var sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
+        PooledValueTaskSource<RecordMetadata>[] sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
         sources[0] = pool.Rent();
 
         batch.Initialize(
@@ -667,7 +667,7 @@ public sealed class AdaptiveScaleDownTests
         IRetirableKafkaConnection retirableConnection,
         CancellationToken cancellationToken)
     {
-        var disposalTask = sender.DisposeAsync().AsTask();
+        Task disposalTask = sender.DisposeAsync().AsTask();
         try
         {
             await connection.LeaseCountObserved.Task.WaitAsync(cancellationToken);
@@ -698,7 +698,7 @@ public sealed class AdaptiveScaleDownTests
     [Timeout(120_000)]
     public async Task ScaleDown_UnderContinuousIdempotentTraffic_LosesNoBatches(CancellationToken cancellationToken)
     {
-        var options = CreateOptions(idempotent: true, scaleCooldownMs: 0, scaleDownSustainedMs: 0);
+        ProducerOptions options = CreateOptions(idempotent: true, scaleCooldownMs: 0, scaleDownSustainedMs: 0);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -717,7 +717,7 @@ public sealed class AdaptiveScaleDownTests
                 SingleWriter = false
             });
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(connection);
         pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -725,7 +725,7 @@ public sealed class AdaptiveScaleDownTests
         pool.ScaleConnectionGroupAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var targetCount = (int)callInfo[1]!;
+                int targetCount = (int)callInfo[1]!;
                 scaleUpApplied.TrySetResult(targetCount);
                 return new ValueTask<int>(targetCount);
             });
@@ -736,18 +736,18 @@ public sealed class AdaptiveScaleDownTests
                 return new ValueTask<IKafkaConnection?>(removedConnection);
             });
 
-        var sender = CreateSender(pool, options, accumulator, (topicPartition, _, _, count, error) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (topicPartition, _, _, count, error) =>
             acknowledgements.Writer.TryWrite((topicPartition, count, error)));
         try
         {
             // Wave 1: enough backlog across more partitions than connections to build
             // send-loop pressure and trigger a scale-up.
-            for (var i = 0; i < 512; i++)
+            for (int i = 0; i < 512; i++)
             {
                 sender.Enqueue(CreateTestBatch(vtPool, i % PartitionCount));
             }
 
-            var scaledConnectionCount = await scaleUpApplied.Task.WaitAsync(cancellationToken);
+            int scaledConnectionCount = await scaleUpApplied.Task.WaitAsync(cancellationToken);
             await Assert.That(scaledConnectionCount).IsGreaterThan(options.ConnectionsPerBroker);
             await WaitForSuccessfulAcknowledgementsAsync(
                 acknowledgements.Reader, expectedCount: 512, cancellationToken);
@@ -755,7 +755,7 @@ public sealed class AdaptiveScaleDownTests
             // Keep traffic flowing one acknowledged batch at a time until scale-down starts.
             // Zero-duration test-only scale gates remove wall-clock sleeps while preserving
             // the send-loop iterations and an empty in-flight boundary required by shrink.
-            for (var bridgeBatchCount = 0;
+            for (int bridgeBatchCount = 0;
                  bridgeBatchCount < PartitionCount && !shrinkRequested.Task.IsCompleted;
                  bridgeBatchCount++)
             {
@@ -775,7 +775,7 @@ public sealed class AdaptiveScaleDownTests
             // Wave 2: continued traffic after the scale-down apply. Under the pre-fix code
             // the send loop is already dead at this point and every one of these fails with
             // ObjectDisposedException.
-            for (var i = 0; i < 128; i++)
+            for (int i = 0; i < 128; i++)
             {
                 sender.Enqueue(CreateTestBatch(vtPool, i % PartitionCount));
             }
@@ -802,10 +802,10 @@ public sealed class AdaptiveScaleDownTests
         int expectedCount,
         CancellationToken cancellationToken)
     {
-        var acknowledgedCount = 0;
+        int acknowledgedCount = 0;
         while (acknowledgedCount < expectedCount)
         {
-            var acknowledgement = await acknowledgements.ReadAsync(cancellationToken);
+            (TopicPartition TopicPartition, int Count, Exception? Error) acknowledgement = await acknowledgements.ReadAsync(cancellationToken);
             if (acknowledgement.Error is not null)
             {
                 throw new InvalidOperationException(
@@ -821,18 +821,18 @@ public sealed class AdaptiveScaleDownTests
     [Timeout(30_000)]
     public async Task RedeliverOrFailOnLoopExit_Shutdown_FailsWithObjectDisposed(CancellationToken cancellationToken)
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
         Exception? ackException = null;
-        var sender = CreateSender(pool, options, accumulator,
+        BrokerSender sender = CreateSender(pool, options, accumulator,
             (_, _, _, _, ex) => ackException = ex);
 
         try
         {
-            var batch = CreateTestBatch(vtPool, partition: 0);
+            ReadyBatch batch = CreateTestBatch(vtPool, partition: 0);
             sender.RedeliverOrFailOnLoopExit(batch, redeliver: false,
                 new ObjectDisposedException(nameof(BrokerSender)));
 
@@ -850,21 +850,21 @@ public sealed class AdaptiveScaleDownTests
     [Timeout(30_000)]
     public async Task RedeliverOrFailOnLoopExit_UnexpectedExit_ReroutesBatchForRedelivery(CancellationToken cancellationToken)
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
         Exception? ackException = null;
         ReadyBatch? rerouted = null;
-        var sender = CreateSender(pool, options, accumulator,
+        BrokerSender sender = CreateSender(pool, options, accumulator,
             (_, _, _, _, ex) => ackException = ex,
             rerouteBatch: (b, _) => rerouted = b);
 
         try
         {
-            var batch = CreateTestBatch(vtPool, partition: 0);
-            var topicPartition = batch.TopicPartition;
+            ReadyBatch batch = CreateTestBatch(vtPool, partition: 0);
+            TopicPartition topicPartition = batch.TopicPartition;
             const long retryNotBefore = 123;
             batch.RetryNotBefore = retryNotBefore;
             sender.RedeliverOrFailOnLoopExit(batch, redeliver: true,
@@ -894,13 +894,13 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task SharedInfrastructure_DoesNotShrinkConnectionGroup()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             scaleCooldownMs: 0,
             scaleDownSustainedMs: 0);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -920,7 +920,7 @@ public sealed class AdaptiveScaleDownTests
             InvokeMaybeScaleConnections(sender);
             InvokeMaybeScaleConnections(sender);
 
-            var connectionCount = GetField<int>(sender, "_connectionCount");
+            int connectionCount = GetField<int>(sender, "_connectionCount");
 
             await pool.DidNotReceive().ShrinkConnectionGroupAsync(
                 Arg.Any<int>(),
@@ -938,13 +938,13 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task ScaleDown_SaturatedInFlightCapacity_DoesNotShrink()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             scaleCooldownMs: 0,
             scaleDownSustainedMs: 0);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         try
         {
@@ -971,14 +971,14 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task ScaleDown_NonIdempotentPendingRequestOnRetainedConnection_DoesNotRemap()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             maxInFlightRequests: 100,
             scaleCooldownMs: 0,
             scaleDownSustainedMs: 0);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         try
         {
@@ -1006,13 +1006,13 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task ScaleDown_MutedPartitionWithQueuedBatch_DoesNotShrink()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             scaleCooldownMs: 0,
             scaleDownSustainedMs: 0);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         var topicPartition = new TopicPartition(Topic, 0);
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -1050,13 +1050,13 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task ScaleDown_MutedPartitionWithOnlyInFlightBatch_DoesNotShrink()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             scaleCooldownMs: 0,
             scaleDownSustainedMs: 0);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         var topicPartition = new TopicPartition(Topic, 0);
 
         try
@@ -1093,24 +1093,24 @@ public sealed class AdaptiveScaleDownTests
     [Arguments(4)]
     public async Task ScaleDown_MuteOnSend_ActiveLoadDoesNotShrink(int activePartitionCount)
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             maxInFlightRequests: 100,
             scaleCooldownMs: 0,
             scaleDownSustainedMs: 0);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         try
         {
             SetField(sender, "_connectionCount", 3);
             SetField(sender, "_totalMaxInFlight", 300);
             SetField(sender, "_totalPendingResponseCount", 1);
-            var mutePartition = typeof(BrokerSender).GetMethod(
+            MethodInfo mutePartition = typeof(BrokerSender).GetMethod(
                 "MutePartition",
                 BindingFlags.Instance | BindingFlags.NonPublic)!;
-            for (var partition = 0; partition < activePartitionCount; partition++)
+            for (int partition = 0; partition < activePartitionCount; partition++)
             {
                 mutePartition.Invoke(sender, [new TopicPartition(Topic, partition)]);
             }
@@ -1134,14 +1134,14 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task ScaleDown_LoadBearingMutedActivityBetweenChecks_SurvivesMomentaryClear()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             maxInFlightRequests: 100,
             scaleCooldownMs: 0,
             scaleDownSustainedMs: 60_000);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         try
         {
@@ -1150,10 +1150,10 @@ public sealed class AdaptiveScaleDownTests
             SetField(sender, "_totalMaxInFlight", 300);
             SetField(sender, "_totalPendingResponseCount", 1);
             SetField(sender, "_lowUtilizationStartTicks", 1L);
-            var mutePartition = typeof(BrokerSender).GetMethod(
+            MethodInfo mutePartition = typeof(BrokerSender).GetMethod(
                 "MutePartition",
                 BindingFlags.Instance | BindingFlags.NonPublic)!;
-            for (var partition = 0; partition < 3; partition++)
+            for (int partition = 0; partition < 3; partition++)
             {
                 mutePartition.Invoke(sender, [new TopicPartition(Topic, partition)]);
             }
@@ -1183,16 +1183,16 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task ScaleDown_MutedPartitionWithCarryOverBatch_DoesNotShrink()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             scaleCooldownMs: 0,
             scaleDownSustainedMs: 0);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         var topicPartition = new TopicPartition(Topic, 0);
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
-        var carryOver = CreateCarryOver(CreateTestBatch(valueTaskSourcePool, partition: 0));
+        object carryOver = CreateCarryOver(CreateTestBatch(valueTaskSourcePool, partition: 0));
 
         try
         {
@@ -1225,13 +1225,13 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task ScaleDown_MutedPartitionWithUnreadChannelTail_DoesNotShrink()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             idempotent: false,
             scaleCooldownMs: 0,
             scaleDownSustainedMs: 0);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         var topicPartition = new TopicPartition(Topic, 0);
 
         try
@@ -1263,19 +1263,19 @@ public sealed class AdaptiveScaleDownTests
 
     private static object CreateCarryOver(ReadyBatch? batch = null)
     {
-        var carryOverType = typeof(BrokerSender).GetNestedType(
+        Type carryOverType = typeof(BrokerSender).GetNestedType(
             "PartitionCarryOver",
             BindingFlags.NonPublic)!;
-        var carryOver = Activator.CreateInstance(carryOverType)!;
+        object carryOver = Activator.CreateInstance(carryOverType)!;
         if (batch is null)
         {
             return carryOver;
         }
 
-        var batchReferenceType = typeof(BrokerSender).GetNestedType(
+        Type batchReferenceType = typeof(BrokerSender).GetNestedType(
             "BatchReference",
             BindingFlags.NonPublic)!;
-        var batchReference = Activator.CreateInstance(
+        object batchReference = Activator.CreateInstance(
             batchReferenceType,
             [batch, batch.Generation])!;
         carryOverType.GetMethod("Add")!.Invoke(carryOver, [batchReference]);
@@ -1316,22 +1316,22 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task FirstScaleUp_InvalidatesEndpointPinnedSingleton()
     {
-        var options = CreateOptions(idempotent: true);
+        ProducerOptions options = CreateOptions(idempotent: true);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var endpointConnection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection endpointConnection = Substitute.For<IKafkaConnection>();
         endpointConnection.IsConnected.Returns(true);
-        var indexedConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection indexedConnection = Substitute.For<IKafkaConnection>();
         indexedConnection.IsConnected.Returns(true);
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(endpointConnection);
         pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(indexedConnection);
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
 
         try
         {
-            using (var endpointLease = await GetConnectionLeaseAtIndexAsync(sender, 0))
+            using (KafkaConnectionLease endpointLease = await GetConnectionLeaseAtIndexAsync(sender, 0))
             {
                 await Assert.That(endpointLease.Connection).IsSameReferenceAs(endpointConnection);
             }
@@ -1341,7 +1341,7 @@ public sealed class AdaptiveScaleDownTests
                     BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(sender, [2, true]);
 
-            using var indexedLease = await GetConnectionLeaseAtIndexAsync(sender, 0);
+            using KafkaConnectionLease indexedLease = await GetConnectionLeaseAtIndexAsync(sender, 0);
             await Assert.That(indexedLease.Connection).IsSameReferenceAs(indexedConnection);
         }
         finally
@@ -1356,12 +1356,12 @@ public sealed class AdaptiveScaleDownTests
     [Arguments(false)]
     public async Task FirstScaleUp_WaitsForEndpointRequestsBeforeSwitchingSlotZero(bool idempotent)
     {
-        var options = CreateOptions(idempotent);
+        ProducerOptions options = CreateOptions(idempotent);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var endpointConnection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection endpointConnection = Substitute.For<IKafkaConnection>();
         endpointConnection.IsConnected.Returns(true);
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         await StopSendLoopAsync(sender);
 
         try
@@ -1370,7 +1370,7 @@ public sealed class AdaptiveScaleDownTests
             SetField(sender, "_pendingScaleTask", Task.FromResult(2));
             SetField(sender, "_totalPendingResponseCount", 1);
 
-            var draining = InvokeMaybeScaleConnections(sender);
+            int draining = InvokeMaybeScaleConnections(sender);
 
             await Assert.That(draining).IsEqualTo(-1);
             await Assert.That(GetField<int>(sender, "_connectionCount")).IsEqualTo(1);
@@ -1378,7 +1378,7 @@ public sealed class AdaptiveScaleDownTests
             await Assert.That(GetPinnedConnections(sender)[0]).IsSameReferenceAs(endpointConnection);
 
             SetField(sender, "_totalPendingResponseCount", 0);
-            var scaled = InvokeMaybeScaleConnections(sender);
+            int scaled = InvokeMaybeScaleConnections(sender);
 
             await Assert.That(scaled).IsEqualTo(2);
             await Assert.That(GetField<int>(sender, "_connectionCount")).IsEqualTo(2);
@@ -1395,13 +1395,13 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task FirstScaleUp_DrainExpiresCarryOverBeforeWaiting()
     {
-        var options = CreateOptions(idempotent: true, deliveryTimeoutMs: 1);
+        ProducerOptions options = CreateOptions(idempotent: true, deliveryTimeoutMs: 1);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
         Exception? acknowledgementException = null;
-        var testTimestamp = 0L;
-        var sender = CreateSender(
+        long testTimestamp = 0L;
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -1411,16 +1411,16 @@ public sealed class AdaptiveScaleDownTests
 
         try
         {
-            var batch = CreateTestBatch(valueTaskSourcePool, partition: 0);
-            var carryOver = CreateCarryOver(batch);
+            ReadyBatch batch = CreateTestBatch(valueTaskSourcePool, partition: 0);
+            object carryOver = CreateCarryOver(batch);
             Volatile.Write(
                 ref testTimestamp,
                 batch.StopwatchCreatedTicks + options.DeliveryTimeoutTicks);
             SetField(sender, "_pendingScaleTask", Task.FromResult(2));
             SetField(sender, "_totalPendingResponseCount", 1);
 
-            var draining = InvokeMaybeScaleConnections(sender, carryOver);
-            var carryOverCount = (int)carryOver.GetType().GetProperty("Count")!.GetValue(carryOver)!;
+            int draining = InvokeMaybeScaleConnections(sender, carryOver);
+            int carryOverCount = (int)carryOver.GetType().GetProperty("Count")!.GetValue(carryOver)!;
 
             await Assert.That(draining).IsEqualTo(-1);
             await Assert.That(carryOverCount).IsEqualTo(0);
@@ -1437,9 +1437,9 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task FirstScaleUp_SlotZeroReplacementAfterIdentityProofSkipsDrainAndKeepsPin()
     {
-        var options = CreateOptions(idempotent: true);
+        ProducerOptions options = CreateOptions(idempotent: true);
         var accumulator = new RecordAccumulator(options);
-        var indexedConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection indexedConnection = Substitute.For<IKafkaConnection>();
         indexedConnection.IsConnected.Returns(true);
         var pool = new IdentityAwareConnectionPool(
             Substitute.For<IConnectionPool>(),
@@ -1447,7 +1447,7 @@ public sealed class AdaptiveScaleDownTests
             index: 0,
             indexedConnection,
             replaceAfterFirstIdentityCheck: true);
-        var sender = CreateSender(
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -1461,7 +1461,7 @@ public sealed class AdaptiveScaleDownTests
             SetField(sender, "_pendingScaleTask", Task.FromResult(2));
             SetField(sender, "_totalPendingResponseCount", 1);
 
-            var scaled = InvokeMaybeScaleConnections(sender);
+            int scaled = InvokeMaybeScaleConnections(sender);
 
             await Assert.That(scaled).IsEqualTo(2);
             await Assert.That(GetField<int>(sender, "_connectionCount")).IsEqualTo(2);
@@ -1485,18 +1485,18 @@ public sealed class AdaptiveScaleDownTests
         bool scaleBeforeReconnect,
         bool expectsIndexedConnection)
     {
-        var options = CreateOptions(idempotent: true);
+        ProducerOptions options = CreateOptions(idempotent: true);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var disconnectedConnection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection disconnectedConnection = Substitute.For<IKafkaConnection>();
         disconnectedConnection.IsConnected.Returns(false);
-        var unindexedConnection = Substitute.For<IKafkaConnection>();
-        var indexedConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection unindexedConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection indexedConnection = Substitute.For<IKafkaConnection>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(unindexedConnection);
         pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(indexedConnection);
-        var sender = CreateSender(
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -1517,11 +1517,11 @@ public sealed class AdaptiveScaleDownTests
                     .SetValue(sender, 1);
             }
 
-            var pinnedConnections = GetPinnedConnections(sender);
+            IKafkaConnection?[] pinnedConnections = GetPinnedConnections(sender);
             pinnedConnections[0] = disconnectedConnection;
 
-            using var connectionLease = await GetConnectionLeaseAtIndexAsync(sender, 0);
-            var connection = connectionLease.Connection;
+            using KafkaConnectionLease connectionLease = await GetConnectionLeaseAtIndexAsync(sender, 0);
+            IKafkaConnection connection = connectionLease.Connection;
 
             await Assert.That(connection).IsSameReferenceAs(
                 expectsIndexedConnection ? indexedConnection : unindexedConnection);
@@ -1550,11 +1550,11 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task GetConnectionLeaseAtIndexAsync_PinnedConnection_HoldsLeaseUntilDisposed()
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         await using var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var connection = new TestKafkaConnection();
-        var sender = CreateSender(
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -1563,10 +1563,10 @@ public sealed class AdaptiveScaleDownTests
 
         try
         {
-            var pinnedConnections = GetPinnedConnections(sender);
+            IKafkaConnection?[] pinnedConnections = GetPinnedConnections(sender);
             pinnedConnections[0] = connection;
 
-            using (var connectionLease = await GetConnectionLeaseAtIndexAsync(sender, 0))
+            using (KafkaConnectionLease connectionLease = await GetConnectionLeaseAtIndexAsync(sender, 0))
             {
                 await Assert.That(connectionLease.Connection).IsSameReferenceAs(connection);
                 await Assert.That(((IRetirableKafkaConnection)connection).LeaseCount).IsEqualTo(1);
@@ -1587,14 +1587,14 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task GetConnectionLeaseAtIndexAsync_RetiredPinnedConnection_UsesCurrentPoolSlot()
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         await using var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var retiredConnection = new TestKafkaConnection();
         var replacementConnection = new TestKafkaConnection();
         pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>())
             .Returns(replacementConnection);
-        var sender = CreateSender(
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -1603,11 +1603,11 @@ public sealed class AdaptiveScaleDownTests
 
         try
         {
-            var pinnedConnections = GetPinnedConnections(sender);
+            IKafkaConnection?[] pinnedConnections = GetPinnedConnections(sender);
             pinnedConnections[0] = retiredConnection;
             ((IRetirableKafkaConnection)retiredConnection).BeginRetirement();
 
-            using (var connectionLease = await GetConnectionLeaseAtIndexAsync(sender, 0))
+            using (KafkaConnectionLease connectionLease = await GetConnectionLeaseAtIndexAsync(sender, 0))
             {
                 await Assert.That(connectionLease.Connection).IsSameReferenceAs(replacementConnection);
                 await Assert.That(((IRetirableKafkaConnection)replacementConnection).LeaseCount).IsEqualTo(1);
@@ -1628,10 +1628,10 @@ public sealed class AdaptiveScaleDownTests
     public async Task DisposeAsync_LateShrinkCompletion_DisposesRemovedConnection(
         CancellationToken cancellationToken)
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         await using var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         var shrinkCompletion = new TaskCompletionSource<IKafkaConnection?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var removedConnection = new TestKafkaConnection();
@@ -1659,10 +1659,10 @@ public sealed class AdaptiveScaleDownTests
     public async Task DisposeAsync_CompletedShrinkResult_WaitsForLeasedConnection(
         CancellationToken cancellationToken)
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         await using var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         var removedConnection = new TestKafkaConnection();
         var retirableConnection = (IRetirableKafkaConnection)removedConnection;
         await Assert.That(retirableConnection.TryAcquireLease()).IsTrue();
@@ -1689,10 +1689,10 @@ public sealed class AdaptiveScaleDownTests
         string connectionFieldName,
         CancellationToken cancellationToken)
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         await using var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         var removedConnection = new TestKafkaConnection();
         var retirableConnection = (IRetirableKafkaConnection)removedConnection;
         await Assert.That(retirableConnection.TryAcquireLease()).IsTrue();
@@ -1716,10 +1716,10 @@ public sealed class AdaptiveScaleDownTests
     public async Task DisposeAsync_InFlightRetirementDrain_WaitsForLeasedConnection(
         CancellationToken cancellationToken)
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         await using var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         var removedConnection = new TestKafkaConnection();
         var retirableConnection = (IRetirableKafkaConnection)removedConnection;
         await Assert.That(retirableConnection.TryAcquireLease()).IsTrue();
@@ -1748,10 +1748,10 @@ public sealed class AdaptiveScaleDownTests
     public async Task DisposeAsync_SharedDrainTimeout_ContinuesWaitingForLease(
         CancellationToken cancellationToken)
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         await using var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -1791,10 +1791,10 @@ public sealed class AdaptiveScaleDownTests
     public async Task DisposeAsync_OwnedDrain_WaitsForLeaseWithoutTimeout(
         CancellationToken cancellationToken)
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         await using var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         var removedConnection = new TestKafkaConnection();
         var retirableConnection = (IRetirableKafkaConnection)removedConnection;
         await Assert.That(retirableConnection.TryAcquireLease()).IsTrue();
@@ -1805,7 +1805,7 @@ public sealed class AdaptiveScaleDownTests
             BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(sender, removedConnection);
 
-        var dispose = sender.DisposeAsync().AsTask();
+        Task dispose = sender.DisposeAsync().AsTask();
         try
         {
             await removedConnection.LeaseCountObserved.Task.WaitAsync(cancellationToken);
@@ -1826,10 +1826,10 @@ public sealed class AdaptiveScaleDownTests
     public async Task ApplyScaleDown_CancelledSender_KeepsRetirementDrainAlive(
         CancellationToken cancellationToken)
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         var removedConnection = new TestKafkaConnection();
         var retirableConnection = (IRetirableKafkaConnection)removedConnection;
         await Assert.That(retirableConnection.TryAcquireLease()).IsTrue();
@@ -1866,11 +1866,11 @@ public sealed class AdaptiveScaleDownTests
     [Test]
     public async Task ApplyScaleDown_EmptyRemovedSlot_DisposesConnectionImmediately()
     {
-        var options = CreateOptions(idempotent: false);
+        ProducerOptions options = CreateOptions(idempotent: false);
         var accumulator = new RecordAccumulator(options);
-        var pool = Substitute.For<IConnectionPool>();
-        var disposeThreadId = 0;
-        var removedConnection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        int disposeThreadId = 0;
+        IKafkaConnection removedConnection = Substitute.For<IKafkaConnection>();
         removedConnection.DisposeAsync().Returns(_ =>
         {
             Interlocked.CompareExchange(
@@ -1879,17 +1879,17 @@ public sealed class AdaptiveScaleDownTests
                 comparand: 0);
             return ValueTask.CompletedTask;
         });
-        var sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
+        BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null);
         sender.RequestCancellation();
         await GetField<Task>(sender, "_sendLoopTask");
 
         try
         {
-            var applyScaleDown = typeof(BrokerSender).GetMethod(
+            MethodInfo applyScaleDown = typeof(BrokerSender).GetMethod(
                 "ApplyScaleDown",
                 BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-            var applyThreadId = Environment.CurrentManagedThreadId;
+            int applyThreadId = Environment.CurrentManagedThreadId;
             applyScaleDown.Invoke(sender, [removedConnection]);
 
             await Assert.That(Volatile.Read(ref disposeThreadId)).IsEqualTo(applyThreadId);
@@ -1905,20 +1905,20 @@ public sealed class AdaptiveScaleDownTests
     [Timeout(30_000)]
     public async Task RedeliverOrFailOnLoopExit_PastDeliveryDeadline_FailsWithTimeout(CancellationToken cancellationToken)
     {
-        var options = CreateOptions(idempotent: false, deliveryTimeoutMs: 1);
+        ProducerOptions options = CreateOptions(idempotent: false, deliveryTimeoutMs: 1);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
 
         Exception? ackException = null;
-        var reroutedCount = 0;
-        var sender = CreateSender(pool, options, accumulator,
+        int reroutedCount = 0;
+        BrokerSender sender = CreateSender(pool, options, accumulator,
             (_, _, _, _, ex) => ackException = ex,
             rerouteBatch: (_, _) => reroutedCount++);
 
         try
         {
-            var batch = CreateTestBatch(vtPool, partition: 0);
+            ReadyBatch batch = CreateTestBatch(vtPool, partition: 0);
             await Task.Delay(20, cancellationToken); // Let the 1ms delivery deadline pass
 
             sender.RedeliverOrFailOnLoopExit(batch, redeliver: true,
@@ -2010,7 +2010,7 @@ public sealed class AdaptiveScaleDownTests
             int requestedIndex,
             IKafkaConnection requestedConnection)
         {
-            var identityCheckCount = Interlocked.Increment(ref _identityCheckCount);
+            int identityCheckCount = Interlocked.Increment(ref _identityCheckCount);
             return requestedBrokerId == brokerId
             && requestedIndex == index
             && ReferenceEquals(requestedConnection, connection)

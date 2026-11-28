@@ -13,7 +13,7 @@ public sealed class AdminClientPartitionReassignmentTests
     [Test]
     public async Task AlterPartitionReassignmentsAsync_SendsControllerRequest()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
         AlterPartitionReassignmentsRequest? capturedRequest = null;
 
         connection.SendAsync<AlterPartitionReassignmentsRequest, AlterPartitionReassignmentsResponse>(
@@ -52,7 +52,7 @@ public sealed class AdminClientPartitionReassignmentTests
     [Test]
     public async Task AlterPartitionReassignmentsAsync_PartitionError_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
 
         connection.SendAsync<AlterPartitionReassignmentsRequest, AlterPartitionReassignmentsResponse>(
                 Arg.Any<AlterPartitionReassignmentsRequest>(),
@@ -60,7 +60,7 @@ public sealed class AdminClientPartitionReassignmentTests
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(CreateAlterResponse(ErrorCode.InvalidReplicaAssignment)));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.AlterPartitionReassignmentsAsync(
                 new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
                 {
@@ -73,9 +73,9 @@ public sealed class AdminClientPartitionReassignmentTests
     [Test]
     public async Task AlterPartitionReassignmentsAsync_Retry_ToleratesAlreadyAppliedResult()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
         var originalReplicas = new List<int> { 1, 2 };
-        var sendCalls = 0;
+        int sendCalls = 0;
         AlterPartitionReassignmentsRequest? retryRequest = null;
 
         connection.SendAsync<AlterPartitionReassignmentsRequest, AlterPartitionReassignmentsResponse>(
@@ -109,8 +109,8 @@ public sealed class AdminClientPartitionReassignmentTests
     [Test]
     public async Task AlterPartitionReassignmentsAsync_AlreadyAppliedAfterNonAmbiguousRetry_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
-        var sendCalls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
+        int sendCalls = 0;
 
         connection.SendAsync<AlterPartitionReassignmentsRequest, AlterPartitionReassignmentsResponse>(
                 Arg.Any<AlterPartitionReassignmentsRequest>(),
@@ -121,7 +121,7 @@ public sealed class AdminClientPartitionReassignmentTests
                     ? ErrorCode.NotController
                     : ErrorCode.ReassignmentInProgress)));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.AlterPartitionReassignmentsAsync(
                 new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
                 {
@@ -135,7 +135,7 @@ public sealed class AdminClientPartitionReassignmentTests
     [Test]
     public async Task ListPartitionReassignmentsAsync_MapsResponseToResult()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
         ListPartitionReassignmentsRequest? capturedRequest = null;
 
         connection.SendAsync<ListPartitionReassignmentsRequest, ListPartitionReassignmentsResponse>(
@@ -168,7 +168,7 @@ public sealed class AdminClientPartitionReassignmentTests
                 });
             });
 
-        var result = await admin.ListPartitionReassignmentsAsync([new TopicPartition("test-topic", 0)]);
+        IReadOnlyDictionary<TopicPartition, PartitionReassignment> result = await admin.ListPartitionReassignmentsAsync([new TopicPartition("test-topic", 0)]);
 
         await Assert.That(capturedRequest).IsNotNull();
         await Assert.That(capturedRequest!.Topics).IsNotNull();
@@ -181,7 +181,7 @@ public sealed class AdminClientPartitionReassignmentTests
     [Test]
     public async Task ListPartitionReassignmentsAsync_TopLevelError_Throws()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
 
         connection.SendAsync<ListPartitionReassignmentsRequest, ListPartitionReassignmentsResponse>(
                 Arg.Any<ListPartitionReassignmentsRequest>(),
@@ -194,7 +194,7 @@ public sealed class AdminClientPartitionReassignmentTests
                 Topics = []
             }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.ListPartitionReassignmentsAsync());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
@@ -225,13 +225,13 @@ public sealed class AdminClientPartitionReassignmentTests
 
     private static (AdminClient Admin, IKafkaConnection Connection) CreateAdminWithMockConnection()
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())

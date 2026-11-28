@@ -184,10 +184,10 @@ public class ConsumeResultTests
         await Assert.That(Unsafe.SizeOf<PackedProcessingEpoch>()).IsEqualTo(8);
         var original = PackedProcessingEpoch.FromEpoch(epoch);
         await Assert.That(original.Index).IsEqualTo(0);
-        foreach (var index in new[] { 0, 1, 255, 256, 65535, PackedProcessingEpoch.IndexCapacity - 1 })
+        foreach (int index in new[] { 0, 1, 255, 256, 65535, PackedProcessingEpoch.IndexCapacity - 1 })
         {
             PackedProcessingEpoch[] copies = [original.WithIndex(index)];
-            var copied = copies[0];
+            PackedProcessingEpoch copied = copies[0];
             await Assert.That(copied.LeaderEpoch).IsEqualTo(epoch);
             await Assert.That(copied.Index).IsEqualTo(index);
             await Assert.That(copied.WithIndex(0)).IsEqualTo(original);
@@ -201,7 +201,7 @@ public class ConsumeResultTests
     public async Task PackedEpoch_IgnoresUnspecifiedNullablePadding(int? epoch)
     {
         var expected = PackedProcessingEpoch.FromEpoch(epoch);
-        ref var firstByte = ref Unsafe.As<int?, byte>(ref epoch);
+        ref byte firstByte = ref Unsafe.As<int?, byte>(ref epoch);
         Unsafe.Add(ref firstByte, 1) = 0xff;
         Unsafe.Add(ref firstByte, 2) = 0xff;
         Unsafe.Add(ref firstByte, 3) = 0xff;
@@ -241,7 +241,7 @@ public class ConsumeResultTests
             "key", "replacement", null, 0, TimestampType.CreateTime, 8)
         { ProcessingIndex = 255 };
 
-        var result = replacement.WithBrokerIdentityFrom(in original);
+        ConsumeResult<string, string> result = replacement.WithBrokerIdentityFrom(in original);
 
         await Assert.That(result.TopicPartitionOffset).IsEqualTo(original.TopicPartitionOffset);
         await Assert.That(result.LeaderEpoch).IsEqualTo(epoch);
@@ -402,15 +402,15 @@ public class ConsumeResultTests
     [Test]
     public async Task LazyConsumeHeaders_CountDoesNotMaterialize()
     {
-        var pooledHeaders = new[]
+        Header[] pooledHeaders = new[]
         {
             new Header("trace-id", "abc"u8.ToArray())
         };
-        var pending = CreatePendingFetchData(pooledHeaders);
+        PendingFetchData pending = CreatePendingFetchData(pooledHeaders);
         pending.EagerParseAll();
         pending.MoveNext();
 
-        var headers = LazyConsumeHeaders.Create(pooledHeaders, 1, pending, pending.HeaderGeneration);
+        IReadOnlyList<Header> headers = LazyConsumeHeaders.Create(pooledHeaders, 1, pending, pending.HeaderGeneration);
 
         await Assert.That(headers).IsNotNull();
         await Assert.That(headers!.Count).IsEqualTo(1);
@@ -421,16 +421,16 @@ public class ConsumeResultTests
     [Test]
     public async Task LazyConsumeHeaders_FirstAccessCopiesSnapshot()
     {
-        var pooledHeaders = new[]
+        Header[] pooledHeaders = new[]
         {
             new Header("trace-id", "abc"u8.ToArray())
         };
-        var pending = CreatePendingFetchData(pooledHeaders);
+        PendingFetchData pending = CreatePendingFetchData(pooledHeaders);
         pending.EagerParseAll();
         pending.MoveNext();
 
-        var headers = LazyConsumeHeaders.Create(pooledHeaders, 1, pending, pending.HeaderGeneration);
-        var header = headers[0];
+        IReadOnlyList<Header> headers = LazyConsumeHeaders.Create(pooledHeaders, 1, pending, pending.HeaderGeneration);
+        Header header = headers[0];
 
         pooledHeaders[0] = new Header("changed", "def"u8.ToArray());
 
@@ -443,19 +443,19 @@ public class ConsumeResultTests
     [Test]
     public async Task LazyConsumeHeaders_SnapshotOwnsValuesAfterFetchDisposed()
     {
-        var backing = "abcdef"u8.ToArray();
-        var pooledHeaders = new[]
+        byte[] backing = "abcdef"u8.ToArray();
+        Header[] pooledHeaders = new[]
         {
             new Header("trace-id", backing.AsMemory(0, 3)),
             new Header("nullable", ReadOnlyMemory<byte>.Empty, isNull: true),
             new Header("empty", ReadOnlyMemory<byte>.Empty),
             new Header("span-id", backing.AsMemory(3, 3))
         };
-        var pending = CreatePendingFetchData(pooledHeaders);
+        PendingFetchData pending = CreatePendingFetchData(pooledHeaders);
         pending.EagerParseAll();
         pending.MoveNext();
 
-        var headers = LazyConsumeHeaders.Create(pooledHeaders, pooledHeaders.Length, pending, pending.HeaderGeneration);
+        IReadOnlyList<Header> headers = LazyConsumeHeaders.Create(pooledHeaders, pooledHeaders.Length, pending, pending.HeaderGeneration);
         _ = headers[0];
         pending.Dispose();
         "zzzzzz"u8.CopyTo(backing);
@@ -470,15 +470,15 @@ public class ConsumeResultTests
     [Test]
     public async Task LazyConsumeHeaders_AccessAfterDisposeBeforeMaterialize_ThrowsObjectDisposedException()
     {
-        var pooledHeaders = new[]
+        Header[] pooledHeaders = new[]
         {
             new Header("trace-id", "abc"u8.ToArray())
         };
-        var pending = CreatePendingFetchData(pooledHeaders);
+        PendingFetchData pending = CreatePendingFetchData(pooledHeaders);
         pending.EagerParseAll();
         pending.MoveNext();
 
-        var headers = LazyConsumeHeaders.Create(pooledHeaders, 1, pending, pending.HeaderGeneration);
+        IReadOnlyList<Header> headers = LazyConsumeHeaders.Create(pooledHeaders, 1, pending, pending.HeaderGeneration);
         pending.Dispose();
 
         _ = headers.Count;
@@ -488,11 +488,11 @@ public class ConsumeResultTests
     [Test]
     public async Task ConsumeResult_PooledHeaders_MaterializesOnHeadersAccess()
     {
-        var pooledHeaders = new[]
+        Header[] pooledHeaders = new[]
         {
             new Header("trace-id", "abc"u8.ToArray())
         };
-        var pending = CreatePendingFetchData(pooledHeaders);
+        PendingFetchData pending = CreatePendingFetchData(pooledHeaders);
         pending.EagerParseAll();
         pending.MoveNext();
 
@@ -513,8 +513,8 @@ public class ConsumeResultTests
             keyDeserializer: null,
             valueDeserializer: null);
 
-        var headers = result.Headers;
-        var first = headers[0];
+        IReadOnlyList<Header> headers = result.Headers;
+        Header first = headers[0];
         pooledHeaders[0] = new Header("changed", "def"u8.ToArray());
 
         await Assert.That(first.Key).IsEqualTo("trace-id");
@@ -531,7 +531,7 @@ public class ConsumeResultTests
     public async Task PreserveStorageOwner_PreservesCallerOwnedHeaders(bool useList, bool deferSnapshot)
     {
         Header[] headers = [new("trace-id", "abc"u8.ToArray())];
-        using var pending = CreatePendingFetchData(headers);
+        using PendingFetchData pending = CreatePendingFetchData(headers);
         var original = new ConsumeResult<string, string>("topic", 0, 1,
             default, true, default, true, headers, headers.Length, pending,
             0, TimestampType.CreateTime, null, null, null);
@@ -540,9 +540,9 @@ public class ConsumeResultTests
             "topic", 0, 1, default, true, default, true, replacementHeaders,
             0, TimestampType.CreateTime, null, Serializers.String, Serializers.String, deferSnapshot);
 
-        var result = replacement;
+        ConsumeResult<string, string> result = replacement;
         ConsumeResult<string, string>.PreserveStorageOwner(ref result, in original);
-        var retained = result.RetainStorage();
+        PendingFetchData? retained = result.RetainStorage();
         try
         {
             await Assert.That(retained).IsSameReferenceAs(pending);
@@ -562,21 +562,21 @@ public class ConsumeResultTests
     [Test]
     public async Task TryGetHeader_PooledHeaders_ReturnsFirstMatchWithoutCopying()
     {
-        var backing = "abcdef"u8.ToArray();
+        byte[] backing = "abcdef"u8.ToArray();
         Header[] pooledHeaders =
         [
             new("ce_id", backing.AsMemory(0, 3)),
             new("nullable", ReadOnlyMemory<byte>.Empty, isNull: true),
             new("ce_id", backing.AsMemory(3, 3))
         ];
-        using var pending = CreatePendingFetchData(pooledHeaders);
+        using PendingFetchData pending = CreatePendingFetchData(pooledHeaders);
         pending.EagerParseAll();
         pending.MoveNext();
-        var result = CreatePooledResult(pooledHeaders, pending);
+        ConsumeResult<string, string> result = CreatePooledResult(pooledHeaders, pending);
 
-        var found = result.TryGetHeader("ce_id", out var header);
-        var nullFound = result.TryGetHeader("nullable", out var nullHeader);
-        var missing = result.TryGetHeader("attempts", out var missingHeader);
+        bool found = result.TryGetHeader("ce_id", out Header header);
+        bool nullFound = result.TryGetHeader("nullable", out Header nullHeader);
+        bool missing = result.TryGetHeader("attempts", out Header missingHeader);
         "zzz"u8.CopyTo(backing);
 
         await Assert.That(found).IsTrue();
@@ -592,10 +592,10 @@ public class ConsumeResultTests
     public async Task TryGetHeader_AfterFetchDisposed_ThrowsObjectDisposedException()
     {
         Header[] pooledHeaders = [new("ce_id", "abc"u8.ToArray())];
-        var pending = CreatePendingFetchData(pooledHeaders);
+        PendingFetchData pending = CreatePendingFetchData(pooledHeaders);
         pending.EagerParseAll();
         pending.MoveNext();
-        var result = CreatePooledResult(pooledHeaders, pending);
+        ConsumeResult<string, string> result = CreatePooledResult(pooledHeaders, pending);
         pending.Dispose();
 
         await Assert.That(() => result.TryGetHeader("ce_id", out _)).Throws<ObjectDisposedException>();
@@ -609,7 +609,7 @@ public class ConsumeResultTests
             "topic", 0, 1, default, true, default, true, headers,
             0, TimestampType.CreateTime, null, Serializers.String, Serializers.String, deferHeaderSnapshot: true);
 
-        await Assert.That(result.TryGetHeader("ce_type", out var header)).IsTrue();
+        await Assert.That(result.TryGetHeader("ce_type", out Header header)).IsTrue();
         await Assert.That(header.GetValueAsString()).IsEqualTo("t");
         await Assert.That(result.TryGetHeader("ce_id", out _)).IsFalse();
     }
@@ -637,8 +637,8 @@ public class ConsumeResultTests
     private static long MeasureLookupAllocations(ConsumeResult<string, string> result)
     {
         _ = result.TryGetHeader("ce_id", out _);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 100; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
         {
             _ = result.TryGetHeader("ce_id", out _);
             _ = result.TryGetHeader("attempts", out _);

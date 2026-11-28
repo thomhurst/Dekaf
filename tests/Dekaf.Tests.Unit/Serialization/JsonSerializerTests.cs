@@ -24,11 +24,11 @@ public class JsonSerializerTests
     {
         var serializer = new JsonSerializer<TestPerson>();
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var person = new TestPerson { Name = "Alice", Age = 30 };
 
         serializer.Serialize(person, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        TestPerson result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result.Name).IsEqualTo("Alice");
         await Assert.That(result.Age).IsEqualTo(30);
@@ -39,12 +39,12 @@ public class JsonSerializerTests
     {
         var serializer = new JsonSerializer<TestPerson>();
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var person = new TestPerson { Name = "Bob", Age = 25 };
 
         serializer.Serialize(person, ref buffer, context);
 
-        var json = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+        string json = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
         await Assert.That(json).Contains("\"name\"");
         await Assert.That(json).Contains("\"age\"");
         // Should NOT contain PascalCase
@@ -56,14 +56,14 @@ public class JsonSerializerTests
     public async Task Serialize_RepeatedCalls_ResetsWriterAndBuffer()
     {
         var serializer = new JsonSerializer<TestPerson>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var firstBuffer = new ArrayBufferWriter<byte>();
         var secondBuffer = new ArrayBufferWriter<byte>();
 
         serializer.Serialize(new TestPerson { Name = "Longer name", Age = 41 }, ref firstBuffer, context);
         serializer.Serialize(new TestPerson { Name = "Al", Age = 7 }, ref secondBuffer, context);
 
-        var json = System.Text.Encoding.UTF8.GetString(secondBuffer.WrittenSpan);
+        string json = System.Text.Encoding.UTF8.GetString(secondBuffer.WrittenSpan);
         await Assert.That(json).IsEqualTo("{\"name\":\"Al\",\"age\":7}");
     }
 
@@ -81,7 +81,7 @@ public class JsonSerializerTests
 
         serializer.Serialize(new TestPerson { Name = "Alice", Age = 30 }, ref buffer, CreateContext());
         // The scratch buffer is thread-static, so read it before the first await.
-        var retained = JsonSerializer<TestPerson>.RetainedBufferCapacity;
+        int retained = JsonSerializer<TestPerson>.RetainedBufferCapacity;
 
         await Assert.That(retained).IsGreaterThan(0);
         await Assert.That(retained).IsLessThanOrEqualTo(MaxRetainedBufferBytes);
@@ -91,20 +91,20 @@ public class JsonSerializerTests
     public async Task Serialize_OversizedValue_ReleasesScratchBuffer()
     {
         var serializer = new JsonSerializer<TestPerson>();
-        var context = CreateContext();
-        var largeName = new string('x', 2 * MaxRetainedBufferBytes);
+        SerializationContext context = CreateContext();
+        string largeName = new string('x', 2 * MaxRetainedBufferBytes);
         var largeBuffer = new ArrayBufferWriter<byte>();
         var smallBuffer = new ArrayBufferWriter<byte>();
 
         serializer.Serialize(new TestPerson { Name = largeName, Age = 1 }, ref largeBuffer, context);
-        var retainedAfterLarge = JsonSerializer<TestPerson>.RetainedBufferCapacity;
+        int retainedAfterLarge = JsonSerializer<TestPerson>.RetainedBufferCapacity;
         serializer.Serialize(new TestPerson { Name = "Al", Age = 7 }, ref smallBuffer, context);
-        var retainedAfterSmall = JsonSerializer<TestPerson>.RetainedBufferCapacity;
+        int retainedAfterSmall = JsonSerializer<TestPerson>.RetainedBufferCapacity;
 
         await Assert.That(retainedAfterLarge).IsEqualTo(0);
         await Assert.That(retainedAfterSmall).IsGreaterThan(0);
         await Assert.That(retainedAfterSmall).IsLessThanOrEqualTo(MaxRetainedBufferBytes);
-        var large = serializer.Deserialize(largeBuffer.WrittenMemory, context);
+        TestPerson large = serializer.Deserialize(largeBuffer.WrittenMemory, context);
         await Assert.That(large.Name).IsEqualTo(largeName);
         await Assert.That(System.Text.Encoding.UTF8.GetString(smallBuffer.WrittenSpan))
             .IsEqualTo("{\"name\":\"Al\",\"age\":7}");
@@ -117,7 +117,7 @@ public class JsonSerializerTests
         var buffer = new ArrayBufferWriter<byte>();
         var payload = new OversizedThrowingPayload { Data = new string('x', 2 * MaxRetainedBufferBytes) };
 
-        var thrown = false;
+        bool thrown = false;
         try
         {
             serializer.Serialize(payload, ref buffer, CreateContext());
@@ -127,7 +127,7 @@ public class JsonSerializerTests
             thrown = true;
         }
 
-        var retained = JsonSerializer<OversizedThrowingPayload>.RetainedBufferCapacity;
+        int retained = JsonSerializer<OversizedThrowingPayload>.RetainedBufferCapacity;
 
         await Assert.That(thrown).IsTrue();
         await Assert.That(retained).IsEqualTo(0);
@@ -138,25 +138,25 @@ public class JsonSerializerTests
     public async Task Serialize_RepeatedOversizedValues_DoesNotAllocateAfterWarmup()
     {
         var serializer = new JsonSerializer<string>();
-        var context = CreateContext();
-        var payload = new string('x', 2 * MaxRetainedBufferBytes);
+        SerializationContext context = CreateContext();
+        string payload = new string('x', 2 * MaxRetainedBufferBytes);
         var buffer = new ArrayBufferWriter<byte>(payload.Length + 2);
 
-        for (var i = 0; i < 8; i++)
+        for (int i = 0; i < 8; i++)
         {
             buffer.ResetWrittenCount();
             serializer.Serialize(payload, ref buffer, context);
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 8; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 8; i++)
         {
             buffer.ResetWrittenCount();
             serializer.Serialize(payload, ref buffer, context);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        var retained = JsonSerializer<string>.RetainedBufferCapacity;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        int retained = JsonSerializer<string>.RetainedBufferCapacity;
 
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(retained).IsEqualTo(0);
@@ -169,10 +169,10 @@ public class JsonSerializerTests
     public async Task Serialize_OversizedValueWithThrowingDestination_ReleasesScratchBuffer(bool throwOnAdvance)
     {
         var serializer = new JsonSerializer<string>();
-        var context = CreateContext();
-        var payload = new string('x', 2 * MaxRetainedBufferBytes);
+        SerializationContext context = CreateContext();
+        string payload = new string('x', 2 * MaxRetainedBufferBytes);
         var destination = new ThrowingBufferWriter(throwOnAdvance, payload.Length + 2);
-        var thrown = false;
+        bool thrown = false;
         try
         {
             serializer.Serialize(payload, ref destination, context);
@@ -182,7 +182,7 @@ public class JsonSerializerTests
             thrown = true;
         }
 
-        var retained = JsonSerializer<string>.RetainedBufferCapacity;
+        int retained = JsonSerializer<string>.RetainedBufferCapacity;
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize("ok", ref buffer, context);
 
@@ -218,8 +218,8 @@ public class JsonSerializerTests
     public async Task Serialize_AlternatingWriterOptions_MatchesSystemTextJson(bool useTypeInfo)
     {
         var person = new SourceGeneratedPerson { Name = "<Ava> é", Age = 42 };
-        var context = CreateContext();
-        var options = new[]
+        SerializationContext context = CreateContext();
+        JsonSerializerOptions[] options = new[]
         {
             new JsonSerializerOptions(),
             new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping },
@@ -230,10 +230,10 @@ public class JsonSerializerTests
         options[1].IndentSize = 1;
         options[1].NewLine = "\n";
         var serializers = new JsonSerializer<SourceGeneratedPerson>[options.Length];
-        var expected = new string[options.Length];
-        for (var i = 0; i < options.Length; i++)
+        string[] expected = new string[options.Length];
+        for (int i = 0; i < options.Length; i++)
         {
-            var typeInfo = new JsonSerializerTestsJsonContext(options[i]).SourceGeneratedPerson;
+            JsonTypeInfo<SourceGeneratedPerson> typeInfo = new JsonSerializerTestsJsonContext(options[i]).SourceGeneratedPerson;
             serializers[i] = useTypeInfo
                 ? new JsonSerializer<SourceGeneratedPerson>(typeInfo)
                 : new JsonSerializer<SourceGeneratedPerson>(options[i]);
@@ -243,16 +243,16 @@ public class JsonSerializerTests
         }
 
         // No awaits: all configurations must exercise the same thread-static cache.
-        var actual = new string[12];
+        string[] actual = new string[12];
         var buffer = new ArrayBufferWriter<byte>();
-        for (var i = 0; i < actual.Length; i++)
+        for (int i = 0; i < actual.Length; i++)
         {
             buffer.ResetWrittenCount();
             serializers[i % serializers.Length].Serialize(person, ref buffer, context);
             actual[i] = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
         }
 
-        for (var i = 0; i < actual.Length; i++)
+        for (int i = 0; i < actual.Length; i++)
         {
             await Assert.That(actual[i]).IsEqualTo(expected[i % expected.Length]);
         }
@@ -263,7 +263,7 @@ public class JsonSerializerTests
     [Arguments(4)]
     public async Task Serialize_AlternatingWriterOptions_DoesNotAllocateAfterWarmup(int configurationCount)
     {
-        var serializers = new[]
+        JsonSerializer<SourceGeneratedPerson>[] serializers = new[]
         {
             new JsonSerializer<SourceGeneratedPerson>(JsonSerializerTestsJsonContext.Default.SourceGeneratedPerson),
             new JsonSerializer<SourceGeneratedPerson>(new JsonSerializerTestsJsonContext(
@@ -275,21 +275,21 @@ public class JsonSerializerTests
         };
         var person = new SourceGeneratedPerson { Name = "Ava", Age = 42 };
         var buffer = new ArrayBufferWriter<byte>(256);
-        var context = CreateContext();
-        for (var i = 0; i < 16; i++)
+        SerializationContext context = CreateContext();
+        for (int i = 0; i < 16; i++)
         {
             buffer.ResetWrittenCount();
             serializers[i % configurationCount].Serialize(person, ref buffer, context);
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 16; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 16; i++)
         {
             buffer.ResetWrittenCount();
             serializers[i % configurationCount].Serialize(person, ref buffer, context);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(allocated).IsEqualTo(0);
     }
 
@@ -303,12 +303,12 @@ public class JsonSerializerTests
         };
         var serializer = new JsonSerializer<TestPerson>(options);
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var person = new TestPerson { Name = "Charlie", Age = 35 };
 
         serializer.Serialize(person, ref buffer, context);
 
-        var json = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+        string json = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
         await Assert.That(json).Contains("\"Name\"");
         await Assert.That(json).Contains("\"Age\"");
     }
@@ -319,11 +319,11 @@ public class JsonSerializerTests
         var serializer = new JsonSerializer<SourceGeneratedPerson>(
             JsonSerializerTestsJsonContext.Default.SourceGeneratedPerson);
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var person = new SourceGeneratedPerson { Name = "Ava", Age = 42 };
 
         serializer.Serialize(person, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        SourceGeneratedPerson result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result.Name).IsEqualTo("Ava");
         await Assert.That(result.Age).IsEqualTo(42);
@@ -335,13 +335,13 @@ public class JsonSerializerTests
         var serializer = new JsonSerializer<SourceGeneratedOrderKey>(
             JsonSerializerTestsJsonContext.Default.SourceGeneratedOrderKey);
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext(component: SerializationComponent.Key);
+        SerializationContext context = CreateContext(component: SerializationComponent.Key);
         var key = new SourceGeneratedOrderKey { Id = "order-123" };
 
         serializer.Serialize(key, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        SourceGeneratedOrderKey result = serializer.Deserialize(buffer.WrittenMemory, context);
 
-        var json = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+        string json = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
         await Assert.That(json).IsEqualTo("{\"id\":\"order-123\"}");
         await Assert.That(result.Id).IsEqualTo("order-123");
     }
@@ -352,11 +352,11 @@ public class JsonSerializerTests
         var serializer = new JsonSerializer<SourceGeneratedPerson>(
             JsonSerializerTestsJsonContext.Default.SourceGeneratedPerson);
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(new SourceGeneratedPerson { Name = "Ivy", Age = 11 }, ref buffer, context);
 
-        var json = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+        string json = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
         await Assert.That(json).IsEqualTo("{\"name\":\"Ivy\",\"age\":11}");
     }
 
@@ -366,10 +366,10 @@ public class JsonSerializerTests
         var producerBuilder = new ProducerBuilder<SourceGeneratedOrderKey, SourceGeneratedPerson>();
         var consumerBuilder = new ConsumerBuilder<SourceGeneratedOrderKey, SourceGeneratedPerson>();
 
-        var configuredProducerBuilder = producerBuilder
+        ProducerBuilder<SourceGeneratedOrderKey, SourceGeneratedPerson> configuredProducerBuilder = producerBuilder
             .UseJsonKeySerializer(JsonSerializerTestsJsonContext.Default.SourceGeneratedOrderKey)
             .UseJsonSerializer(JsonSerializerTestsJsonContext.Default.SourceGeneratedPerson);
-        var configuredConsumerBuilder = consumerBuilder
+        ConsumerBuilder<SourceGeneratedOrderKey, SourceGeneratedPerson> configuredConsumerBuilder = consumerBuilder
             .UseJsonKeyDeserializer(JsonSerializerTestsJsonContext.Default.SourceGeneratedOrderKey)
             .UseJsonDeserializer(JsonSerializerTestsJsonContext.Default.SourceGeneratedPerson);
 
@@ -380,7 +380,7 @@ public class JsonSerializerTests
     [Test]
     public async Task Constructor_NullTypeInfo_ThrowsArgumentNullException()
     {
-        var act = () => new JsonSerializer<SourceGeneratedPerson>((JsonTypeInfo<SourceGeneratedPerson>)null!);
+        Func<JsonSerializer<SourceGeneratedPerson>> act = () => new JsonSerializer<SourceGeneratedPerson>((JsonTypeInfo<SourceGeneratedPerson>)null!);
 
         await Assert.That(act).Throws<ArgumentNullException>();
     }
@@ -393,10 +393,10 @@ public class JsonSerializerTests
     public async Task Deserialize_InvalidJson_Throws()
     {
         var serializer = new JsonSerializer<TestPerson>();
-        var context = CreateContext();
-        var invalidJson = "not valid json"u8.ToArray();
+        SerializationContext context = CreateContext();
+        byte[] invalidJson = "not valid json"u8.ToArray();
 
-        var act = () => serializer.Deserialize((ReadOnlyMemory<byte>)invalidJson, context);
+        Func<TestPerson> act = () => serializer.Deserialize((ReadOnlyMemory<byte>)invalidJson, context);
 
         await Assert.That(act).Throws<JsonException>();
     }
@@ -408,15 +408,15 @@ public class JsonSerializerTests
         options.Converters.Add(new ThrowingPayloadConverter());
         var throwingSerializer = new JsonSerializer<ThrowingPayload>(options);
         var serializer = new JsonSerializer<ThrowingPayload>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var failedBuffer = new ArrayBufferWriter<byte>();
         var buffer = new ArrayBufferWriter<byte>();
 
-        var act = () => throwingSerializer.Serialize(new ThrowingPayload("boom"), ref failedBuffer, context);
+        Action act = () => throwingSerializer.Serialize(new ThrowingPayload("boom"), ref failedBuffer, context);
         await Assert.That(act).Throws<InvalidOperationException>();
 
         serializer.Serialize(new ThrowingPayload("ok"), ref buffer, context);
-        var json = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+        string json = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
         await Assert.That(json).IsEqualTo("{\"value\":\"ok\"}");
     }
 
@@ -429,11 +429,11 @@ public class JsonSerializerTests
     {
         var serializer = new JsonSerializer<TestPerson>();
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var person = new TestPerson { Name = null!, Age = 0 };
 
         serializer.Serialize(person, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        TestPerson result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result.Name).IsNull();
     }
@@ -442,9 +442,9 @@ public class JsonSerializerTests
     public async Task Deserialize_Tombstone_ReturnsNull()
     {
         var serializer = new JsonSerializer<TestPerson>();
-        var context = CreateContext() with { IsNull = true };
+        SerializationContext context = CreateContext() with { IsNull = true };
 
-        var result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
+        TestPerson result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
 
         await Assert.That(result).IsNull();
     }
@@ -454,9 +454,9 @@ public class JsonSerializerTests
     {
         var serializer = new JsonSerializer<SourceGeneratedPerson>(
             JsonSerializerTestsJsonContext.Default.SourceGeneratedPerson);
-        var context = CreateContext() with { IsNull = true };
+        SerializationContext context = CreateContext() with { IsNull = true };
 
-        var result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
+        SourceGeneratedPerson result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
 
         await Assert.That(result).IsNull();
     }
@@ -465,9 +465,9 @@ public class JsonSerializerTests
     public async Task Deserialize_Tombstone_ValueType_ReturnsDefault()
     {
         var serializer = new JsonSerializer<int>();
-        var context = CreateContext() with { IsNull = true };
+        SerializationContext context = CreateContext() with { IsNull = true };
 
-        var result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
+        int result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
 
         await Assert.That(result).IsEqualTo(0);
     }
@@ -476,9 +476,9 @@ public class JsonSerializerTests
     public async Task Deserialize_EmptyNonNullData_Throws()
     {
         var serializer = new JsonSerializer<TestPerson>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
-        var act = () => serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
+        Func<TestPerson> act = () => serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
 
         await Assert.That(act).Throws<JsonException>();
     }
@@ -492,7 +492,7 @@ public class JsonSerializerTests
     {
         var serializer = new JsonSerializer<TestOrder>();
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var order = new TestOrder
         {
             OrderId = "ORD-001",
@@ -500,7 +500,7 @@ public class JsonSerializerTests
         };
 
         serializer.Serialize(order, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        TestOrder result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result.OrderId).IsEqualTo("ORD-001");
         await Assert.That(result.Items.Count).IsEqualTo(3);

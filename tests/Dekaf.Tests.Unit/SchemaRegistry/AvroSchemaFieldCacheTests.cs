@@ -27,8 +27,8 @@ public class AvroSchemaFieldCacheTests
     public async Task GetSchemaField_ReturnsSameInstance_OnRepeatedCalls()
     {
         // Act
-        var first = AvroSchemaFieldCache.GetSchemaField(typeof(TypeWithSchemaField));
-        var second = AvroSchemaFieldCache.GetSchemaField(typeof(TypeWithSchemaField));
+        System.Reflection.FieldInfo? first = AvroSchemaFieldCache.GetSchemaField(typeof(TypeWithSchemaField));
+        System.Reflection.FieldInfo? second = AvroSchemaFieldCache.GetSchemaField(typeof(TypeWithSchemaField));
 
         // Assert - should return the exact same FieldInfo instance (cached)
         await Assert.That(first).IsNotNull();
@@ -40,7 +40,7 @@ public class AvroSchemaFieldCacheTests
     public async Task GetSchemaField_ReturnsFieldInfo_ForTypeWithSchemaField()
     {
         // Act
-        var fieldInfo = AvroSchemaFieldCache.GetSchemaField(typeof(TypeWithSchemaField));
+        System.Reflection.FieldInfo? fieldInfo = AvroSchemaFieldCache.GetSchemaField(typeof(TypeWithSchemaField));
 
         // Assert
         await Assert.That(fieldInfo).IsNotNull();
@@ -53,7 +53,7 @@ public class AvroSchemaFieldCacheTests
     public async Task GetSchemaField_ReturnsNull_ForTypeWithoutSchemaField()
     {
         // Act
-        var fieldInfo = AvroSchemaFieldCache.GetSchemaField(typeof(TypeWithoutSchemaField));
+        System.Reflection.FieldInfo? fieldInfo = AvroSchemaFieldCache.GetSchemaField(typeof(TypeWithoutSchemaField));
 
         // Assert
         await Assert.That(fieldInfo).IsNull();
@@ -63,7 +63,7 @@ public class AvroSchemaFieldCacheTests
     public async Task GetSchemaField_ReturnsNull_ForBuiltInType()
     {
         // Act - string has no _SCHEMA field
-        var fieldInfo = AvroSchemaFieldCache.GetSchemaField(typeof(string));
+        System.Reflection.FieldInfo? fieldInfo = AvroSchemaFieldCache.GetSchemaField(typeof(string));
 
         // Assert
         await Assert.That(fieldInfo).IsNull();

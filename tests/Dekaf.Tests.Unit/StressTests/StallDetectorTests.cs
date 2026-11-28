@@ -15,7 +15,7 @@ public sealed class StallDetectorTests
         var detector = new StallDetector(CaptureAfter, ExitAfter);
         detector.Reset(messageCount: 42, TimeSpan.Zero);
 
-        var action = detector.Observe(messageCount: 42, TimeSpan.FromSeconds(29));
+        StallAction action = detector.Observe(messageCount: 42, TimeSpan.FromSeconds(29));
 
         await Assert.That(action).IsEqualTo(StallAction.None);
     }
@@ -26,10 +26,10 @@ public sealed class StallDetectorTests
         var detector = new StallDetector(CaptureAfter, ExitAfter);
         detector.Reset(messageCount: 42, TimeSpan.Zero);
 
-        var first = detector.Observe(messageCount: 42, CaptureAfter);
-        var repeated = detector.Observe(messageCount: 42, TimeSpan.FromMinutes(1));
-        var resumed = detector.Observe(messageCount: 43, TimeSpan.FromMinutes(2));
-        var secondStall = detector.Observe(messageCount: 43, TimeSpan.FromMinutes(2.5));
+        StallAction first = detector.Observe(messageCount: 42, CaptureAfter);
+        StallAction repeated = detector.Observe(messageCount: 42, TimeSpan.FromMinutes(1));
+        StallAction resumed = detector.Observe(messageCount: 43, TimeSpan.FromMinutes(2));
+        StallAction secondStall = detector.Observe(messageCount: 43, TimeSpan.FromMinutes(2.5));
 
         await Assert.That(first).IsEqualTo(StallAction.Capture);
         await Assert.That(repeated).IsEqualTo(StallAction.None);
@@ -44,7 +44,7 @@ public sealed class StallDetectorTests
         detector.Reset(messageCount: 42, TimeSpan.Zero);
         _ = detector.Observe(messageCount: 42, CaptureAfter);
 
-        var action = detector.Observe(messageCount: 42, ExitAfter);
+        StallAction action = detector.Observe(messageCount: 42, ExitAfter);
 
         await Assert.That(action).IsEqualTo(StallAction.CaptureAndExit);
     }
@@ -55,8 +55,8 @@ public sealed class StallDetectorTests
         var detector = new StallDetector(CaptureAfter, ExitAfter);
         detector.Reset(messageCount: 42, TimeSpan.Zero);
 
-        var capture = detector.Observe(messageCount: 42, ExitAfter);
-        var exit = detector.Observe(messageCount: 42, ExitAfter);
+        StallAction capture = detector.Observe(messageCount: 42, ExitAfter);
+        StallAction exit = detector.Observe(messageCount: 42, ExitAfter);
 
         await Assert.That(capture).IsEqualTo(StallAction.Capture);
         await Assert.That(exit).IsEqualTo(StallAction.CaptureAndExit);
@@ -65,7 +65,7 @@ public sealed class StallDetectorTests
     [Test]
     public async Task Watchdog_Stall_CapturesThreadStacksBeforeProducerDiagnostics()
     {
-        var outputDirectory = CreateOutputDirectory();
+        string outputDirectory = CreateOutputDirectory();
         try
         {
             var throughput = new ThroughputTracker();
@@ -104,11 +104,11 @@ public sealed class StallDetectorTests
             // finish the capture in progress; join it so no artifact is still being written.
             watchdog.Dispose();
             await Assert.That(watchdog.WaitForWorkerExit(Timeout.InfiniteTimeSpan)).IsTrue();
-            var diagnosticsDirectory = Path.Combine(outputDirectory, ProgressWatchdog.ArtifactsDirectoryName);
+            string diagnosticsDirectory = Path.Combine(outputDirectory, ProgressWatchdog.ArtifactsDirectoryName);
             await Assert.That(Directory.GetFiles(diagnosticsDirectory, "*-stacks.txt").Length).IsEqualTo(1);
             await Assert.That(Directory.GetFiles(diagnosticsDirectory, "*-producer.json").Length).IsEqualTo(1);
 
-            var order = captureOrder.ToArray();
+            string[] order = captureOrder.ToArray();
             await Assert.That(order.Length).IsEqualTo(2);
             await Assert.That(order[0]).IsEqualTo("stacks");
             await Assert.That(order[1]).IsEqualTo("producer");
@@ -127,7 +127,7 @@ public sealed class StallDetectorTests
     [Test]
     public async Task Watchdog_FatalStall_CapturesStacksBeforeNonZeroExit()
     {
-        var outputDirectory = CreateOutputDirectory();
+        string outputDirectory = CreateOutputDirectory();
         try
         {
             var exitCode = new WatchdogTestSignal();
@@ -138,13 +138,13 @@ public sealed class StallDetectorTests
                 pollInterval: TimeSpan.FromMilliseconds(5),
                 exitProcess: exitCode.Complete,
                 captureManagedStackReport: () => "test managed stack");
-            using var registration = watchdog.Track(new ThroughputTracker(), "Dekaf", "consumer");
+            using IDisposable registration = watchdog.Track(new ThroughputTracker(), "Dekaf", "consumer");
 
-            var actualExitCode = await exitCode.WaitAsync();
+            int actualExitCode = await exitCode.WaitAsync();
 
             await Assert.That(actualExitCode).IsEqualTo(1);
             // The watchdog writes every fatal artifact before it calls exitProcess.
-            var diagnosticsDirectory = Path.Combine(outputDirectory, ProgressWatchdog.ArtifactsDirectoryName);
+            string diagnosticsDirectory = Path.Combine(outputDirectory, ProgressWatchdog.ArtifactsDirectoryName);
             await Assert.That(Directory.GetFiles(diagnosticsDirectory, "*-fatal-stacks.txt").Length).IsEqualTo(1);
         }
         finally
@@ -155,7 +155,7 @@ public sealed class StallDetectorTests
 
     private static string CreateOutputDirectory()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"dekaf-watchdog-tests-{Guid.NewGuid():N}");
+        string path = Path.Combine(Path.GetTempPath(), $"dekaf-watchdog-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
     }

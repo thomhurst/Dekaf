@@ -12,18 +12,18 @@ public sealed class StreamTaskTests
     [Test]
     public async Task Restore_RebuildsStoresFromTheirChangelogs()
     {
-        var topology = BuildCountingTopology();
+        Topology topology = BuildCountingTopology();
         var changelog = new RecordingCollector();
         using (var original = new StreamTask(topology, subtopology: 0, partition: 3, changelog))
         {
-            for (var i = 0; i < 6; i++)
+            for (int i = 0; i < 6; i++)
             {
                 original.Process("numbers", Raw(key: i % 2, value: i, timestamp: i * 1_000));
             }
         }
 
         using var restored = new StreamTask(topology, subtopology: 0, partition: 3, new RecordingCollector());
-        foreach (var record in changelog.Records)
+        foreach (Sent record in changelog.Records)
         {
             if (record.Topic.EndsWith("-changelog", StringComparison.Ordinal))
             {
@@ -35,27 +35,27 @@ public sealed class StreamTaskTests
 
         var counts = (IReadOnlyKeyValueStore<long, long>)restored.GetStore("counts")!;
         await Assert.That(counts.Count).IsEqualTo(2);
-        await Assert.That(counts.TryGet(1, out var odd)).IsTrue();
+        await Assert.That(counts.TryGet(1, out long odd)).IsTrue();
         await Assert.That(odd).IsEqualTo(3);
 
         // The window [0, 2s) closed at stream time 2s and was removed by its tombstone, so the restored
         // store continues from the open windows only.
         var output = new RecordingCollector();
         using var continued = new StreamTask(topology, subtopology: 0, partition: 3, output);
-        foreach (var record in changelog.Records.Where(static r => r.Topic == "app-windowed-changelog"))
+        foreach (Sent record in changelog.Records.Where(static r => r.Topic == "app-windowed-changelog"))
         {
             continued.Restore(record.Topic, record.Key, record.Value, record.Value is null);
         }
 
         continued.Process("numbers", Raw(key: 1, value: 0, timestamp: 5_500));
-        var update = output.Records.Single(static r => r.Topic == "windowed-out");
+        Sent update = output.Records.Single(static r => r.Topic == "windowed-out");
         await Assert.That(BinaryPrimitives.ReadInt64BigEndian(update.Value)).IsEqualTo(2);
     }
 
     [Test]
     public async Task Restore_KeepsClosedWindowsClosed()
     {
-        var topology = BuildCountingTopology();
+        Topology topology = BuildCountingTopology();
         var changelog = new RecordingCollector();
         using (var original = new StreamTask(topology, 0, 0, changelog))
         {
@@ -65,7 +65,7 @@ public sealed class StreamTaskTests
 
         var output = new RecordingCollector();
         using var restored = new StreamTask(topology, 0, 0, output);
-        foreach (var record in changelog.Records.Where(static r => r.Topic.EndsWith("-changelog", StringComparison.Ordinal)))
+        foreach (Sent record in changelog.Records.Where(static r => r.Topic.EndsWith("-changelog", StringComparison.Ordinal)))
         {
             restored.Restore(record.Topic, record.Key, record.Value, record.Value is null);
         }
@@ -76,7 +76,7 @@ public sealed class StreamTaskTests
         await Assert.That(restored.DroppedRecords).IsEqualTo(1);
 
         restored.Process("numbers", Raw(key: 1, value: 0, timestamp: 20_500));
-        var update = output.Records.Single(static r => r.Topic == "windowed-out");
+        Sent update = output.Records.Single(static r => r.Topic == "windowed-out");
         await Assert.That(BinaryPrimitives.ReadInt64BigEndian(update.Value)).IsEqualTo(2);
     }
 
@@ -110,7 +110,7 @@ public sealed class StreamTaskTests
     public async Task SteadyStateProcessing_AllocatesNothing()
     {
         var builder = new StreamsBuilder("app");
-        var numbers = builder.Stream("numbers", Long, Long);
+        IStream<long, long> numbers = builder.Stream("numbers", Long, Long);
         numbers
             .Where(static (_, value) => value >= 0)
             .Select(static (_, value) => value * 2)
@@ -122,37 +122,37 @@ public sealed class StreamTaskTests
 
         using var task = new StreamTask(builder.Build(), 0, 0, new DiscardingCollector());
         var records = new RawRecord[64];
-        for (var i = 0; i < records.Length; i++)
+        for (int i = 0; i < records.Length; i++)
         {
             records[i] = Raw(key: i % 8, value: i, timestamp: i);
         }
 
         // Warm-up creates the store entries and compiles the path.
-        for (var round = 0; round < 50; round++)
+        for (int round = 0; round < 50; round++)
         {
-            foreach (ref readonly var record in records.AsSpan())
+            foreach (ref readonly RawRecord record in records.AsSpan())
             {
                 task.Process("numbers", in record);
             }
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var round = 0; round < 20; round++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int round = 0; round < 20; round++)
         {
-            foreach (ref readonly var record in records.AsSpan())
+            foreach (ref readonly RawRecord record in records.AsSpan())
             {
                 task.Process("numbers", in record);
             }
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(allocated).IsEqualTo(0);
     }
 
     private static Topology BuildCountingTopology()
     {
         var builder = new StreamsBuilder("app");
-        var numbers = builder.Stream("numbers", Long, Long);
+        IStream<long, long> numbers = builder.Stream("numbers", Long, Long);
         numbers.GroupByKey().Count("counts");
         numbers.GroupByKey()
             .WindowedBy(TimeWindows.Tumbling(TimeSpan.FromSeconds(2)))
@@ -164,8 +164,8 @@ public sealed class StreamTaskTests
 
     private static RawRecord Raw(long key, long value, long timestamp)
     {
-        var keyBytes = new byte[sizeof(long)];
-        var valueBytes = new byte[sizeof(long)];
+        byte[] keyBytes = new byte[sizeof(long)];
+        byte[] valueBytes = new byte[sizeof(long)];
         BinaryPrimitives.WriteInt64BigEndian(keyBytes, key);
         BinaryPrimitives.WriteInt64BigEndian(valueBytes, value);
         return new RawRecord(keyBytes, false, valueBytes, false, timestamp, offset: 0, headers: null);

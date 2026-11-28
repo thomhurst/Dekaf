@@ -22,7 +22,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task PublicConstructor_PreservesSixParameterBinarySignature()
     {
-        var constructor = typeof(ConsumerCoordinator).GetConstructor(
+        ConstructorInfo? constructor = typeof(ConsumerCoordinator).GetConstructor(
             BindingFlags.Public | BindingFlags.Instance,
             binder: null,
             [
@@ -44,8 +44,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await using var coordinator = new ConsumerCoordinator(
             new ConsumerOptions { BootstrapServers = ["localhost:9092"], GroupId = "telemetry" },
             _connectionPool, _metadataManager);
-        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var type = typeof(ConsumerCoordinator);
+        BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        Type type = typeof(ConsumerCoordinator);
         type.GetField("_memberId", flags)!.SetValue(coordinator, "old-member");
         type.GetField("_generationId", flags)!.SetValue(coordinator, 1);
         await Assert.That(coordinator.CaptureTelemetryMemberId()).IsNull();
@@ -183,7 +183,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await using var coordinator = new ConsumerCoordinator(CreateConsumerProtocolOptions(), _connectionPool, _metadataManager);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
-        var exception = await Assert.That(async () =>
+        AuthorizationException? exception = await Assert.That(async () =>
                 await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, timeout.Token))
             .Throws<AuthorizationException>();
 
@@ -246,12 +246,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
     private static async ValueTask InvokeSteadyConsumerGroupHeartbeatAsync(ConsumerCoordinator coordinator)
     {
-        var method = typeof(ConsumerCoordinator).GetMethod(
+        MethodInfo? method = typeof(ConsumerCoordinator).GetMethod(
             "SendConsumerGroupHeartbeatAsync",
             BindingFlags.NonPublic | BindingFlags.Instance);
 
-        var coordinatorId = GetPrivateField<int>(coordinator, "_coordinatorId");
-        var result = method!.Invoke(
+        int coordinatorId = GetPrivateField<int>(coordinator, "_coordinatorId");
+        object result = method!.Invoke(
             coordinator,
             [coordinatorId, false, true, new System.Runtime.CompilerServices.StrongBox<int>(), CancellationToken.None])!;
         var task = (Task)result.GetType().GetMethod("AsTask")!.Invoke(result, null)!;
@@ -272,7 +272,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             .GetMethod("FenceMembership", BindingFlags.NonPublic | BindingFlags.Instance)!
             .Invoke(coordinator, [false]);
 
-        var drain = typeof(ConsumerCoordinator).GetMethod(
+        MethodInfo drain = typeof(ConsumerCoordinator).GetMethod(
             "InvokePendingRebalanceCallbacksAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("InvokePendingRebalanceCallbacksAsync method not found.");
@@ -285,7 +285,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         ConsumerCoordinator coordinator,
         CancellationToken cancellationToken)
     {
-        var method = typeof(ConsumerCoordinator).GetMethod(
+        MethodInfo? method = typeof(ConsumerCoordinator).GetMethod(
             "ConsumerProtocolHeartbeatLoopAsync",
             BindingFlags.NonPublic | BindingFlags.Instance);
 
@@ -296,7 +296,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         ConsumerCoordinator coordinator,
         CancellationToken cancellationToken)
     {
-        var method = typeof(ConsumerCoordinator).GetMethod(
+        MethodInfo? method = typeof(ConsumerCoordinator).GetMethod(
             "FindCoordinatorAsync",
             BindingFlags.NonPublic | BindingFlags.Instance);
 
@@ -342,7 +342,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
     private static long GetCoordinatorLongField(ConsumerCoordinator coordinator, string fieldName)
     {
-        var field = typeof(ConsumerCoordinator).GetField(
+        FieldInfo field = typeof(ConsumerCoordinator).GetField(
             fieldName,
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{fieldName} field not found.");
@@ -355,7 +355,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         string fieldName,
         long value)
     {
-        var field = typeof(ConsumerCoordinator).GetField(
+        FieldInfo field = typeof(ConsumerCoordinator).GetField(
             fieldName,
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{fieldName} field not found.");
@@ -373,7 +373,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await Assert.That(topicPartitions![0].TopicId).IsEqualTo(topicId);
         await Assert.That(topicPartitions![0].Partitions).Count().IsEqualTo(partitions.Length);
 
-        for (var i = 0; i < partitions.Length; i++)
+        for (int i = 0; i < partitions.Length; i++)
         {
             await Assert.That(topicPartitions![0].Partitions[i]).IsEqualTo(partitions[i]);
         }
@@ -417,7 +417,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_SuccessfulJoin_TransitionsToStable()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -445,7 +445,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_SuccessfulJoin_SetsMemberId()
     {
         SetupSuccessfulConsumerProtocolJoin(memberId: "kip848-member-42");
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -457,7 +457,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_SuccessfulJoin_SetsMemberEpochAsGenerationId()
     {
         SetupSuccessfulConsumerProtocolJoin(memberEpoch: 5);
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -471,9 +471,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_SuccessfulSlowJoin_RefreshesPollDeadline()
     {
         SetupFindCoordinator();
-        var options = CreateConsumerProtocolOptions(maxPollIntervalMs: 50);
+        ConsumerOptions options = CreateConsumerProtocolOptions(maxPollIntervalMs: 50);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
-        var staleTimestamp = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
+        long staleTimestamp = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
@@ -508,7 +508,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_BackgroundRejoin_DoesNotRefreshPollDeadline()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000);
+        ConsumerOptions options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
         coordinator.BeginForegroundPollActivity();
@@ -524,7 +524,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await coordinator.StopHeartbeatAsync();
 
         coordinator.RequestRejoin();
-        var staleTimestamp = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
+        long staleTimestamp = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
         SetCoordinatorLongField(coordinator, "_lastPollTimestamp", staleTimestamp);
 
         await coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None);
@@ -538,7 +538,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_InitialJoin_SendsConfiguredRebalanceTimeout()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             rebalanceTimeoutMs: 30_000,
             maxPollIntervalMs: 12_345);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
@@ -558,15 +558,15 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupConsumerGroupHeartbeat(
             heartbeatIntervalMs: 60_000,
             assignment: CreateAssignment(TestTopicId, 0, 1));
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             maxPollIntervalMs: 300_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
 
-        var overdueTimestamp = Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L);
+        long overdueTimestamp = Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L);
         SetCoordinatorLongField(coordinator, "_lastPollTimestamp", overdueTimestamp);
-        var pollVersion = GetCoordinatorLongField(coordinator, "_pollVersion");
+        long pollVersion = GetCoordinatorLongField(coordinator, "_pollVersion");
 
         await coordinator.RecordPollAsync(CancellationToken.None);
 
@@ -585,11 +585,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task RecordPollAsync_OverdueUnjoinedMember_RefreshesDeadline()
     {
-        var options = CreateConsumerProtocolOptions(maxPollIntervalMs: 50);
+        ConsumerOptions options = CreateConsumerProtocolOptions(maxPollIntervalMs: 50);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
-        var overdueTimestamp = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
+        long overdueTimestamp = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
         SetCoordinatorLongField(coordinator, "_lastPollTimestamp", overdueTimestamp);
-        var pollVersion = GetCoordinatorLongField(coordinator, "_pollVersion");
+        long pollVersion = GetCoordinatorLongField(coordinator, "_pollVersion");
 
         await coordinator.RecordPollAsync(CancellationToken.None);
 
@@ -604,7 +604,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task RecordPollAsync_ActiveForegroundPollActivity_DoesNotExpireMember()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             maxPollIntervalMs: 50);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
@@ -637,7 +637,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_SteadyHeartbeat_CrossesMaxPollWhileAcquiringConnection_DoesNotSend()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             maxPollIntervalMs: 50);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
@@ -659,7 +659,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return new ValueTask<IKafkaConnection>(connectionAvailable.Task);
             });
 
-        var heartbeat = InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask();
+        Task heartbeat = InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask();
         await connectionRequested.Task.WaitAsync(TimeSpan.FromSeconds(1));
         SetCoordinatorLongField(
             coordinator,
@@ -682,7 +682,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             maxPollIntervalMs: 50);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
@@ -702,7 +702,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return new ValueTask<ConsumerGroupHeartbeatResponse>(heartbeatResponse.Task);
             });
 
-        var heartbeat = InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask();
+        Task heartbeat = InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask();
         await heartbeatSent.Task.WaitAsync(cancellationToken);
         SetCoordinatorLongField(
             coordinator,
@@ -725,14 +725,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_RejoinCommitFence_DoesNotSuppressSteadyHeartbeat()
     {
         SetupFindCoordinator();
-        var steadyHeartbeatCount = 0;
+        int steadyHeartbeatCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
                 if (request.MemberEpoch > 0)
                 {
                     Interlocked.Increment(ref steadyHeartbeatCount);
@@ -748,7 +748,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000);
+        ConsumerOptions options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.RecordPollAsync(CancellationToken.None);
         SetCoordinatorLongField(coordinator, "_maxPollExpiredAtPollVersion", 0);
@@ -777,7 +777,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
                 if (request.MemberEpoch == -1)
                 {
                     leaveRequest.TrySetResult(request);
@@ -792,14 +792,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 10,
             maxPollIntervalMs: 50);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
 
-        var request = await leaveRequest.Task.WaitAsync(cancellationToken);
+        ConsumerGroupHeartbeatRequest request = await leaveRequest.Task.WaitAsync(cancellationToken);
         await Assert.That(request.MemberEpoch).IsEqualTo(-1);
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
     }
@@ -815,7 +815,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             TaskCreationOptions.RunContinuationsAsynchronously);
         var rejoinRequest = new TaskCompletionSource<ConsumerGroupHeartbeatRequest>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var rejoining = 0;
+        int rejoining = 0;
 
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
@@ -823,7 +823,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
                 if (Volatile.Read(ref rejoining) == 1)
                 {
                     rejoinRequest.TrySetResult(request);
@@ -850,7 +850,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             groupInstanceId: "static-1",
             heartbeatIntervalMs: 10,
             maxPollIntervalMs: 50);
@@ -858,7 +858,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         var topics = new HashSet<string> { "test-topic" };
 
         await coordinator.EnsureActiveGroupAsync(topics, cancellationToken);
-        var leave = await leaveRequest.Task.WaitAsync(cancellationToken);
+        ConsumerGroupHeartbeatRequest leave = await leaveRequest.Task.WaitAsync(cancellationToken);
 
         await Assert.That(leave.MemberId).IsEqualTo("member-1");
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
@@ -873,7 +873,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await coordinator.RecordPollAsync(cancellationToken);
         await coordinator.EnsureActiveGroupAsync(topics, cancellationToken);
 
-        var rejoin = await rejoinRequest.Task.WaitAsync(cancellationToken);
+        ConsumerGroupHeartbeatRequest rejoin = await rejoinRequest.Task.WaitAsync(cancellationToken);
         await Assert.That(rejoin.MemberId).IsEqualTo("member-1");
         // Epoch -2 would be another temporary static leave; a static member rejoins with 0.
         await Assert.That(rejoin.MemberEpoch).IsEqualTo(0);
@@ -895,7 +895,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
                 if (request.MemberEpoch == -1)
                 {
                     leaveAttempted.TrySetResult();
@@ -916,7 +916,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             ApiKey.OffsetCommit,
             OffsetCommitRequest.LowestSupportedVersion,
             OffsetCommitRequest.HighestSupportedVersion);
-        var commitRequestCount = 0;
+        int commitRequestCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -927,7 +927,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             maxPollIntervalMs: 300_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
@@ -942,7 +942,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, cancellationToken);
         await Assert.That(leaveAttempted.Task.IsCompleted).IsTrue();
 
-        var exception = await Assert.That(async () =>
+        GroupException? exception = await Assert.That(async () =>
                 await coordinator.CommitOffsetsAsync(
                     [new TopicPartitionOffset("test-topic", 0, 1)],
                     cancellationToken))
@@ -961,7 +961,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         var leaveStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var leaveResponse = new TaskCompletionSource<ConsumerGroupHeartbeatResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var steadyHeartbeatCount = 0;
+        int steadyHeartbeatCount = 0;
 
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
@@ -969,7 +969,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
                 if (request.MemberEpoch == 0)
                 {
                     return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
@@ -992,7 +992,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     new GroupException(ErrorCode.FencedMemberEpoch, "stale heartbeat"));
             });
 
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             maxPollIntervalMs: 300_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
@@ -1002,9 +1002,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             "_lastPollTimestamp",
             Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
 
-        var foregroundPoll = coordinator.RecordPollAsync(cancellationToken).AsTask();
+        Task foregroundPoll = coordinator.RecordPollAsync(cancellationToken).AsTask();
         await leaveStarted.Task.WaitAsync(cancellationToken);
-        var competingHeartbeat = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, cancellationToken);
+        Task competingHeartbeat = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, cancellationToken);
 
         leaveResponse.TrySetException(new InvalidOperationException("leave failed"));
         await foregroundPoll;
@@ -1023,7 +1023,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             TaskCreationOptions.RunContinuationsAsynchronously);
         var steadyHeartbeatResponse = new TaskCompletionSource<ConsumerGroupHeartbeatResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var joinCount = 0;
+        int joinCount = 0;
 
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
@@ -1031,10 +1031,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
                 if (request.MemberEpoch == 0)
                 {
-                    var memberEpoch = Interlocked.Increment(ref joinCount) == 1 ? 1 : 3;
+                    int memberEpoch = Interlocked.Increment(ref joinCount) == 1 ? 1 : 3;
                     return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                     {
                         ErrorCode = ErrorCode.None,
@@ -1060,14 +1060,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return new ValueTask<ConsumerGroupHeartbeatResponse>(steadyHeartbeatResponse.Task);
             });
 
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             maxPollIntervalMs: 300_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
         await coordinator.EnsureActiveGroupAsync(topics, cancellationToken);
 
-        var inFlightHeartbeat = InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask();
+        Task inFlightHeartbeat = InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask();
         await steadyHeartbeatStarted.Task.WaitAsync(cancellationToken);
         SetCoordinatorLongField(
             coordinator,
@@ -1103,8 +1103,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRevocation = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var assignedCallbackCount = 0;
-        var listener = Substitute.For<IRebalanceListener>();
+        int assignedCallbackCount = 0;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsRevokedAsync(
                 Arg.Any<IEnumerable<TopicPartition>>(),
                 Arg.Any<CancellationToken>())
@@ -1128,7 +1128,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
                 if (request.MemberEpoch == -1)
                 {
                     return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
@@ -1140,7 +1140,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     });
                 }
 
-                var isInitial = request.MemberEpoch == 0;
+                bool isInitial = request.MemberEpoch == 0;
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -1151,7 +1151,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             rebalanceListener: listener,
             heartbeatIntervalMs: 60_000,
             maxPollIntervalMs: 300_000);
@@ -1159,14 +1159,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
         await coordinator.StopHeartbeatAsync();
 
-        var steadyHeartbeat = InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask();
+        Task steadyHeartbeat = InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask();
         await revocationStarted.Task.WaitAsync(cancellationToken);
         SetCoordinatorLongField(
             coordinator,
             "_lastPollTimestamp",
             Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
 
-        var expiration = coordinator.RecordPollAsync(cancellationToken).AsTask();
+        Task expiration = coordinator.RecordPollAsync(cancellationToken).AsTask();
         await Assert.That(expiration.IsCompleted).IsFalse();
 
         releaseRevocation.TrySetResult();
@@ -1184,14 +1184,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         SetupFindCoordinator();
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref heartbeatCount);
+                int count = Interlocked.Increment(ref heartbeatCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -1204,8 +1204,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         var topics = new HashSet<string> { "test-topic" };
         ConsumerCoordinator? coordinator = null;
-        var assignmentCallbackCount = 0;
-        var listener = Substitute.For<IRebalanceListener>();
+        int assignmentCallbackCount = 0;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsAssignedAsync(
                 Arg.Any<IEnumerable<TopicPartition>>(),
                 Arg.Any<CancellationToken>())
@@ -1213,7 +1213,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 ? ValueTask.CompletedTask
                 : coordinator!.EnsureActiveGroupAsync(topics, cancellationToken));
 
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             rebalanceListener: listener,
             heartbeatIntervalMs: 60_000);
         await using var ownedCoordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
@@ -1230,7 +1230,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_SteadyHeartbeat_ReleasesConnectionLeaseBeforeCallbacks()
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         var retirableConnection = new RetirableTestConnection(connection);
         _connectionPool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(retirableConnection));
@@ -1254,14 +1254,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     }
                 ]
             }));
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref heartbeatCount);
+                int count = Interlocked.Increment(ref heartbeatCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -1273,7 +1273,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             });
 
         var leaseStatesDuringCallbacks = new List<int>();
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsAssignedAsync(
                 Arg.Any<IEnumerable<TopicPartition>>(),
                 Arg.Any<CancellationToken>())
@@ -1282,7 +1282,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 leaseStatesDuringCallbacks.Add(retirableConnection.LeaseCount);
                 return ValueTask.CompletedTask;
             });
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             rebalanceListener: listener,
             heartbeatIntervalMs: 60_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
@@ -1302,9 +1302,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
         var lossStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseLoss = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var assignmentCount = 0;
-        var joinRequestCount = 0;
-        var listener = Substitute.For<IRebalanceListener>();
+        int assignmentCount = 0;
+        int joinRequestCount = 0;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsAssignedAsync(
                 Arg.Any<IEnumerable<TopicPartition>>(),
                 Arg.Any<CancellationToken>())
@@ -1328,7 +1328,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
                 if (request.MemberEpoch == -1)
                 {
                     return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
@@ -1340,7 +1340,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     });
                 }
 
-                var join = Interlocked.Increment(ref joinRequestCount);
+                int join = Interlocked.Increment(ref joinRequestCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -1351,7 +1351,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             rebalanceListener: listener,
             heartbeatIntervalMs: 60_000,
             maxPollIntervalMs: 300_000);
@@ -1363,13 +1363,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             "_lastPollTimestamp",
             Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
 
-        var heartbeatExpiry = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, cancellationToken);
+        Task heartbeatExpiry = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, cancellationToken);
         await lossStarted.Task.WaitAsync(cancellationToken);
 
         await coordinator.RecordPollAsync(cancellationToken);
         await coordinator.EnsureActiveGroupAsync(topics, cancellationToken);
-        var joinsWhileLossPending = Volatile.Read(ref joinRequestCount);
-        var assignmentsWhileLossPending = Volatile.Read(ref assignmentCount);
+        int joinsWhileLossPending = Volatile.Read(ref joinRequestCount);
+        int assignmentsWhileLossPending = Volatile.Read(ref assignmentCount);
 
         releaseLoss.TrySetResult();
         await heartbeatExpiry.WaitAsync(cancellationToken);
@@ -1390,7 +1390,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
         var lossStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseLoss = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsLostAsync(
                 Arg.Any<IEnumerable<TopicPartition>>(),
                 Arg.Any<CancellationToken>())
@@ -1400,14 +1400,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return new ValueTask(releaseLoss.Task);
             });
 
-        var joinRequestCount = 0;
+        int joinRequestCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = callInfo.Arg<ConsumerGroupHeartbeatRequest>()!;
                 if (request.MemberEpoch == -1)
                 {
                     return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
@@ -1419,7 +1419,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     });
                 }
 
-                var join = Interlocked.Increment(ref joinRequestCount);
+                int join = Interlocked.Increment(ref joinRequestCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -1430,7 +1430,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             rebalanceListener: listener,
             heartbeatIntervalMs: 60_000,
             maxPollIntervalMs: 300_000);
@@ -1441,7 +1441,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             coordinator,
             "_lastPollTimestamp",
             Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
-        var pollVersion = GetCoordinatorLongField(coordinator, "_pollVersion");
+        long pollVersion = GetCoordinatorLongField(coordinator, "_pollVersion");
         var coordinatorLock = (SemaphoreSlim)typeof(ConsumerCoordinator).GetField(
             "_lock",
             BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(coordinator)!;
@@ -1462,7 +1462,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         try
         {
             await lossStarted.Task.WaitAsync(cancellationToken);
-            var nonExpiringPoll = await Task.WhenAny(firstPoll, secondPoll).WaitAsync(cancellationToken);
+            Task nonExpiringPoll = await Task.WhenAny(firstPoll, secondPoll).WaitAsync(cancellationToken);
             await nonExpiringPoll;
             await coordinator.EnsureActiveGroupAsync(topics, cancellationToken);
 
@@ -1487,13 +1487,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task RecordPollIfLossNotificationComplete_PendingLoss_DoesNotAdvancePollVersion()
     {
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
-        var pollVersion = GetCoordinatorLongField(coordinator, "_pollVersion");
+        long pollVersion = GetCoordinatorLongField(coordinator, "_pollVersion");
         typeof(ConsumerCoordinator).GetField(
             "_maxPollLossNotificationPending",
             BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(coordinator, 1);
-        var method = typeof(ConsumerCoordinator).GetMethod(
+        MethodInfo method = typeof(ConsumerCoordinator).GetMethod(
             "RecordPollIfLossNotificationComplete",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
 
@@ -1506,7 +1506,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task CommitOffsetsAsync_UnknownCoordinator_RediscoversBeforeCommit()
     {
-        var findCoordinatorCount = 0;
+        int findCoordinatorCount = 0;
         _connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(),
@@ -1535,7 +1535,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             OffsetCommitRequest.LowestSupportedVersion,
             OffsetCommitRequest.HighestSupportedVersion);
 
-        var commitRequestCount = 0;
+        int commitRequestCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -1546,7 +1546,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         SetPrivateField(coordinator, "_coordinatorId", -1);
@@ -1574,7 +1574,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupConsumerGroupHeartbeat(memberEpoch: 7, heartbeatIntervalMs: 60_000);
         _metadataManager.SetApiVersion(ApiKey.OffsetCommit, 9, 9);
 
-        var options = CreateConsumerProtocolOptions(retryBackoffMs: 0, retryBackoffMaxMs: 0);
+        ConsumerOptions options = CreateConsumerProtocolOptions(retryBackoffMs: 0, retryBackoffMaxMs: 0);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         var capturedEpochs = new List<int>();
@@ -1584,7 +1584,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<OffsetCommitRequest>()!;
+                OffsetCommitRequest request = callInfo.Arg<OffsetCommitRequest>()!;
                 capturedEpochs.Add(request.GenerationIdOrMemberEpoch);
                 if (capturedEpochs.Count == 1)
                 {
@@ -1634,7 +1634,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             OffsetCommitRequest.LowestSupportedVersion,
             OffsetCommitRequest.HighestSupportedVersion);
 
-        var commitRequestCount = 0;
+        int commitRequestCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -1645,7 +1645,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
-        var options = CreateConsumerProtocolOptions(maxPollIntervalMs: 300_000);
+        ConsumerOptions options = CreateConsumerProtocolOptions(maxPollIntervalMs: 300_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         SetCoordinatorLongField(
@@ -1653,7 +1653,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             "_lastPollTimestamp",
             Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
 
-        var exception = await Assert.That(async () =>
+        GroupException? exception = await Assert.That(async () =>
                 await coordinator.CommitOffsetsAsync(
                     [new TopicPartitionOffset("test-topic", 0, 1)],
                     CancellationToken.None))
@@ -1675,7 +1675,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             OffsetCommitRequest.LowestSupportedVersion,
             OffsetCommitRequest.HighestSupportedVersion);
 
-        var options = CreateConsumerProtocolOptions(maxPollIntervalMs: 300_000);
+        ConsumerOptions options = CreateConsumerProtocolOptions(maxPollIntervalMs: 300_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
 
@@ -1692,7 +1692,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return new ValueTask<IKafkaConnection>(releaseConnection.Task);
             });
 
-        var commitRequestCount = 0;
+        int commitRequestCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -1703,7 +1703,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
-        var commit = coordinator.CommitOffsetsAsync(
+        Task commit = coordinator.CommitOffsetsAsync(
             [new TopicPartitionOffset("test-topic", 0, 1)],
             cancellationToken).AsTask();
         await connectionRequested.Task.WaitAsync(cancellationToken);
@@ -1713,7 +1713,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
         releaseConnection.TrySetResult(_connection);
 
-        var exception = await Assert.That(async () => await commit).Throws<GroupException>();
+        GroupException? exception = await Assert.That(async () => await commit).Throws<GroupException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
         await Assert.That(commitRequestCount).IsEqualTo(0);
@@ -1727,7 +1727,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             OffsetCommitRequest.LowestSupportedVersion,
             OffsetCommitRequest.HighestSupportedVersion);
         SetupSuccessfulConsumerProtocolJoin();
-        var commitRequestCount = 0;
+        int commitRequestCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -1738,7 +1738,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         SetCoordinatorLongField(
@@ -1774,7 +1774,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             OffsetCommitRequest.LowestSupportedVersion,
             OffsetCommitRequest.HighestSupportedVersion);
 
-        var commitRequestCount = 0;
+        int commitRequestCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -1785,14 +1785,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.RecordPollAsync(CancellationToken.None);
         SetCoordinatorLongField(coordinator, "_maxPollExpiredAtPollVersion", 0);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
 
-        var exception = await Assert.That(async () =>
+        GroupException? exception = await Assert.That(async () =>
                 await coordinator.CommitOffsetsAsync(
                     [new TopicPartitionOffset("test-topic", 0, 1)],
                     CancellationToken.None))
@@ -1801,7 +1801,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
         await Assert.That(commitRequestCount).IsEqualTo(0);
 
-        var (_, assignmentVersion, _, _, _) = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(
+        (IReadOnlySet<TopicPartition> _, int assignmentVersion, HashSet<TopicPartition>? _, HashSet<TopicPartition> _, Dictionary<TopicPartition, long>? _) = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(
             CancellationToken.None);
         coordinator.AcknowledgeAssignmentSync(assignmentVersion);
         await coordinator.CommitOffsetsAsync(
@@ -1816,7 +1816,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         SetupFindCoordinator();
         SetupConsumerGroupHeartbeat(memberEpoch: 7, heartbeatIntervalMs: 60_000);
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.RecordPollAsync(CancellationToken.None);
         SetCoordinatorLongField(coordinator, "_maxPollExpiredAtPollVersion", 0);
@@ -1837,7 +1837,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             OffsetCommitRequest.LowestSupportedVersion,
             OffsetCommitRequest.HighestSupportedVersion);
 
-        var commitRequestCount = 0;
+        int commitRequestCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -1848,7 +1848,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         SetCoordinatorLongField(
@@ -1856,11 +1856,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             "_maxPollExpiredAtPollVersion",
             GetCoordinatorLongField(coordinator, "_pollVersion"));
 
-        var (_, assignmentVersion, _, _, _) = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(
+        (IReadOnlySet<TopicPartition> _, int assignmentVersion, HashSet<TopicPartition>? _, HashSet<TopicPartition> _, Dictionary<TopicPartition, long>? _) = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(
             CancellationToken.None);
         coordinator.AcknowledgeAssignmentSync(assignmentVersion);
 
-        var exception = await Assert.That(async () =>
+        GroupException? exception = await Assert.That(async () =>
                 await coordinator.CommitOffsetsAsync(
                     [new TopicPartitionOffset("test-topic", 0, 1)],
                     CancellationToken.None))
@@ -1873,9 +1873,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_SuccessfulJoin_WithAssignment_SetsPartitions()
     {
-        var assignment = CreateAssignment(TestTopicId, 0, 1);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(TestTopicId, 0, 1);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -1888,13 +1888,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_Assignment_PublishesNewPartitionClassification()
     {
-        var assignment = CreateAssignmentWithNewPartitions(TestTopicId, [0, 1], [1]);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignmentWithNewPartitions(TestTopicId, [0, 1], [1]);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
-        var (_, _, _, newlyExpandedPartitions, _) =
+        (IReadOnlySet<TopicPartition> _, int _, HashSet<TopicPartition>? _, HashSet<TopicPartition> newlyExpandedPartitions, Dictionary<TopicPartition, long>? _) =
             await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
 
         await Assert.That(newlyExpandedPartitions).IsEquivalentTo(
@@ -1905,14 +1905,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_NewPartitionClassification_PersistsUntilInitializationAcknowledged()
     {
         SetupFindCoordinator();
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref heartbeatCount);
+                int count = Interlocked.Increment(ref heartbeatCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -1930,10 +1930,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
-        var (_, firstVersion, _, _, _) = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(
+        (IReadOnlySet<TopicPartition> _, int firstVersion, HashSet<TopicPartition>? _, HashSet<TopicPartition> _, Dictionary<TopicPartition, long>? _) = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(
             CancellationToken.None);
         await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
-        var (_, secondVersion, _, classifications, _) =
+        (IReadOnlySet<TopicPartition> _, int secondVersion, HashSet<TopicPartition>? _, HashSet<TopicPartition> classifications, Dictionary<TopicPartition, long>? _) =
             await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
 
         var expandedPartition = new TopicPartition("test-topic", 1);
@@ -1941,7 +1941,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await Assert.That(classifications).IsEquivalentTo([expandedPartition]);
 
         coordinator.AcknowledgeInitializedPartitions([expandedPartition], secondVersion);
-        var (_, acknowledgedVersion, _, acknowledgedClassifications, _) =
+        (IReadOnlySet<TopicPartition> _, int acknowledgedVersion, HashSet<TopicPartition>? _, HashSet<TopicPartition> acknowledgedClassifications, Dictionary<TopicPartition, long>? _) =
             await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
 
         await Assert.That(acknowledgedVersion).IsEqualTo(firstVersion);
@@ -1952,14 +1952,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_StaleInitializationCannotAcknowledgeNewerClassification()
     {
         SetupFindCoordinator();
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref heartbeatCount);
+                int count = Interlocked.Increment(ref heartbeatCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -1977,15 +1977,15 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
-        var (_, staleVersion, _, _, _) = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(
+        (IReadOnlySet<TopicPartition> _, int staleVersion, HashSet<TopicPartition>? _, HashSet<TopicPartition> _, Dictionary<TopicPartition, long>? _) = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(
             CancellationToken.None);
         await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
-        var (_, currentVersion, _, currentClassifications, _) =
+        (IReadOnlySet<TopicPartition> _, int currentVersion, HashSet<TopicPartition>? _, HashSet<TopicPartition> currentClassifications, Dictionary<TopicPartition, long>? _) =
             await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
 
         var partition = new TopicPartition("test-topic", 1);
         coordinator.AcknowledgeInitializedPartitions([partition], staleVersion);
-        var (_, _, _, afterStaleAcknowledgement, _) =
+        (IReadOnlySet<TopicPartition> _, int _, HashSet<TopicPartition>? _, HashSet<TopicPartition> afterStaleAcknowledgement, Dictionary<TopicPartition, long>? _) =
             await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
 
         await Assert.That(currentVersion).IsGreaterThan(staleVersion);
@@ -1994,7 +1994,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await Assert.That(afterStaleAcknowledgement).IsEquivalentTo(currentClassifications);
 
         coordinator.AcknowledgeInitializedPartitions([partition], currentVersion);
-        var (_, _, _, afterCurrentAcknowledgement, _) =
+        (IReadOnlySet<TopicPartition> _, int _, HashSet<TopicPartition>? _, HashSet<TopicPartition> afterCurrentAcknowledgement, Dictionary<TopicPartition, long>? _) =
             await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
 
         await Assert.That(afterCurrentAcknowledgement).IsEquivalentTo(
@@ -2006,15 +2006,15 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         SetupFindCoordinator();
 
-        var callCount = 0;
+        int callCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref callCount);
-                var assignment = count switch
+                int count = Interlocked.Increment(ref callCount);
+                ConsumerGroupHeartbeatAssignment assignment = count switch
                 {
                     1 => CreateAssignment(TestTopicId, 0),
                     2 => CreateAssignment(TestTopicId, 0),
@@ -2031,13 +2031,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60000);
+        ConsumerOptions options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
 
         await coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
-        var versionAfterInitialAssignment = coordinator.AssignmentVersion;
+        int versionAfterInitialAssignment = coordinator.AssignmentVersion;
         await Assert.That(versionAfterInitialAssignment).IsEqualTo(1);
 
         coordinator.RequestRejoin();
@@ -2056,14 +2056,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         SetupFindCoordinator();
 
-        var callCount = 0;
+        int callCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref callCount);
+                int count = Interlocked.Increment(ref callCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -2078,10 +2078,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         ConsumerCoordinator? coordinator = null;
         HashSet<TopicPartition>? assignmentObservedByRevokingCallback = null;
-        var versionObservedByRevokingCallback = -1;
-        var assignmentSyncObservedByRevokingCallback = true;
+        int versionObservedByRevokingCallback = -1;
+        bool assignmentSyncObservedByRevokingCallback = true;
         HashSet<TopicPartition>? assignmentObservedByCallback = null;
-        var versionObservedByCallback = -1;
+        int versionObservedByCallback = -1;
 
         void OnPartitionsRevoking(IReadOnlyList<TopicPartition> _)
         {
@@ -2097,7 +2097,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             versionObservedByCallback = coordinator.AssignmentVersion;
         }
 
-        var options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60000);
+        ConsumerOptions options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60000);
         coordinator = new ConsumerCoordinator(
             options,
             _connectionPool,
@@ -2106,12 +2106,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             getConnectionCount: null,
             onPartitionsRevoked: OnPartitionsRevoked,
             onPartitionsRevoking: OnPartitionsRevoking);
-        await using var coordinatorLifetime = coordinator;
+        await using ConsumerCoordinator coordinatorLifetime = coordinator;
         var topics = new HashSet<string> { "test-topic" };
 
         await coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
-        var versionAfterInitialAssignment = coordinator.AssignmentVersion;
+        int versionAfterInitialAssignment = coordinator.AssignmentVersion;
 
         coordinator.RequestRejoin();
         await coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None);
@@ -2135,14 +2135,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         SetupFindCoordinator();
 
-        var callCount = 0;
+        int callCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref callCount);
+                int count = Interlocked.Increment(ref callCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -2157,8 +2157,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         var hookStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseHook = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var listenerCallCount = 0;
-        var listener = Substitute.For<IRebalanceListener>();
+        int listenerCallCount = 0;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsRevokedAsync(
                 Arg.Any<IEnumerable<TopicPartition>>(),
                 Arg.Any<CancellationToken>())
@@ -2176,7 +2176,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             await releaseHook.Task;
         }
 
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             rebalanceListener: listener,
             heartbeatIntervalMs: 60_000);
         await using var coordinator = new ConsumerCoordinator(
@@ -2194,7 +2194,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await coordinator.StopHeartbeatAsync();
 
         coordinator.RequestRejoin();
-        var rejoin = coordinator.EnsureActiveGroupAsync(topics, cancellationToken).AsTask();
+        Task rejoin = coordinator.EnsureActiveGroupAsync(topics, cancellationToken).AsTask();
         await hookStarted.Task.WaitAsync(cancellationToken);
 
         await Assert.That(Volatile.Read(ref listenerCallCount)).IsEqualTo(0);
@@ -2211,14 +2211,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         SetupFindCoordinator();
 
-        var callCount = 0;
+        int callCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref callCount);
+                int count = Interlocked.Increment(ref callCount);
                 if (count == 2)
                 {
                     return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
@@ -2239,7 +2239,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60000);
+        ConsumerOptions options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
 
@@ -2260,7 +2260,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_WhenAlreadyStable_ReturnsImmediately()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
 
@@ -2287,7 +2287,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
                 requests.Add(request);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
@@ -2298,7 +2298,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -2334,16 +2334,16 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
 
         var requests = new List<ConsumerGroupHeartbeatRequest>();
-        var failNext = false;
+        bool failNext = false;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
                 requests.Add(request);
-                var fail = failNext;
+                bool fail = failNext;
                 failNext = false;
                 if (fail && transportFailure)
                 {
@@ -2360,7 +2360,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -2408,9 +2408,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
                 requests.Add(request);
-                var call = requests.Count;
+                int call = requests.Count;
 
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
@@ -2422,7 +2422,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -2450,9 +2450,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
                 requests.Add(request);
-                var call = requests.Count;
+                int call = requests.Count;
 
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
@@ -2465,7 +2465,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -2493,7 +2493,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_InitialJoin_SendsMemberEpochZero()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -2508,7 +2508,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_InitialJoin_SendsSubscribedTopics()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -2528,9 +2528,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_UnknownTopicId_SkipsPartitions()
     {
         var unknownTopicId = Guid.Parse("00000000-0000-0000-0000-999999999999");
-        var assignment = CreateAssignment(unknownTopicId, 0, 1);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(unknownTopicId, 0, 1);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -2542,11 +2542,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_AssignmentWithRebalanceListener_FiresOnPartitionsAssigned()
     {
-        var assignment = CreateAssignment(TestTopicId, 0, 1);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(TestTopicId, 0, 1);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
 
         var assignedPartitions = new List<TopicPartition>();
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsAssignedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
@@ -2554,7 +2554,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return ValueTask.CompletedTask;
             });
 
-        var options = CreateConsumerProtocolOptions(rebalanceListener: listener);
+        ConsumerOptions options = CreateConsumerProtocolOptions(rebalanceListener: listener);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -2565,18 +2565,18 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_Assignment_InvokesAdditiveListenersInOrderAndIsolatesFailure()
     {
-        var assignment = CreateAssignment(TestTopicId, 0);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(TestTopicId, 0);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
         var calls = new List<string>();
-        var configured = CreateListener("configured");
-        var failing = CreateListener("failing", fail: true);
-        var additional = CreateListener("additional");
-        var runtime = CreateListener("runtime");
-        var options = CreateConsumerProtocolOptions(
+        IRebalanceListener configured = CreateListener("configured");
+        IRebalanceListener failing = CreateListener("failing", fail: true);
+        IRebalanceListener additional = CreateListener("additional");
+        IRebalanceListener runtime = CreateListener("runtime");
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             rebalanceListener: configured,
             additionalRebalanceListeners: [failing, additional]);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
-        using var runtimeRegistration = coordinator.RegisterRuntimeRebalanceListener(runtime);
+        using IDisposable runtimeRegistration = coordinator.RegisterRuntimeRebalanceListener(runtime);
 
         await coordinator.EnsureActiveGroupAsync(
             new HashSet<string> { "test-topic" },
@@ -2590,7 +2590,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         IRebalanceListener CreateListener(string name, bool fail = false)
         {
-            var listener = Substitute.For<IRebalanceListener>();
+            IRebalanceListener listener = Substitute.For<IRebalanceListener>();
             listener.OnPartitionsAssignedAsync(
                     Arg.Any<IEnumerable<TopicPartition>>(),
                     Arg.Any<CancellationToken>())
@@ -2609,14 +2609,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_Revocation_InvokesAllAdditiveListenersInOrder()
     {
         SetupFindCoordinator();
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref heartbeatCount);
+                int count = Interlocked.Increment(ref heartbeatCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -2629,7 +2629,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
         var calls = new List<string>();
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             rebalanceListener: CreateListener("configured"),
             additionalRebalanceListeners: [
@@ -2651,7 +2651,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         IRebalanceListener CreateListener(string name)
         {
-            var listener = Substitute.For<IRebalanceListener>();
+            IRebalanceListener listener = Substitute.For<IRebalanceListener>();
             listener.OnPartitionsRevokedAsync(
                     Arg.Any<IEnumerable<TopicPartition>>(),
                     Arg.Any<CancellationToken>())
@@ -2668,7 +2668,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_Lost_InvokesAllAdditiveListenersInOrder()
     {
         var calls = new List<string>();
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             rebalanceListener: CreateListener("configured"),
             additionalRebalanceListeners: [
                 CreateListener("first"),
@@ -2687,7 +2687,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         IRebalanceListener CreateListener(string name)
         {
-            var listener = Substitute.For<IRebalanceListener>();
+            IRebalanceListener listener = Substitute.For<IRebalanceListener>();
             listener.OnPartitionsLostAsync(
                     Arg.Any<IEnumerable<TopicPartition>>(),
                     Arg.Any<CancellationToken>())
@@ -2703,9 +2703,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_ConsumerAwareAssignment_UsesAndInvalidatesScopedView()
     {
-        var assignment = CreateAssignment(TestTopicId, 0, 1);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(TestTopicId, 0, 1);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
-        var listener = Substitute.For<IConsumerAwareRebalanceListener>();
+        IConsumerAwareRebalanceListener listener = Substitute.For<IConsumerAwareRebalanceListener>();
         IRebalanceConsumer? capturedView = null;
         listener.OnPartitionsAssignedAsync(
                 Arg.Any<IRebalanceConsumer>(),
@@ -2716,12 +2716,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 capturedView = callInfo.Arg<IRebalanceConsumer>();
                 return ValueTask.CompletedTask;
             });
-        var consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
+        IKafkaConsumer<byte[], byte[]> consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
         RebalanceConsumerScope<byte[], byte[]>? scope = null;
         TopicPartition[]? callbackAssignment = null;
         TopicPartition[]? newlyAssigned = null;
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             consumerAwareRebalanceListener: listener);
         await using var coordinator = new ConsumerCoordinator(
             options,
@@ -2755,18 +2755,18 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_ConsumerAwareFailure_StillInvalidatesScopedView()
     {
-        var assignment = CreateAssignment(TestTopicId, 0);
+        ConsumerGroupHeartbeatAssignment assignment = CreateAssignment(TestTopicId, 0);
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
-        var listener = Substitute.For<IConsumerAwareRebalanceListener>();
+        IConsumerAwareRebalanceListener listener = Substitute.For<IConsumerAwareRebalanceListener>();
         listener.OnPartitionsAssignedAsync(
                 Arg.Any<IRebalanceConsumer>(),
                 Arg.Any<IEnumerable<TopicPartition>>(),
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException(new InvalidOperationException("callback failed")));
-        var consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
+        IKafkaConsumer<byte[], byte[]> consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
         RebalanceConsumerScope<byte[], byte[]>? scope = null;
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             consumerAwareRebalanceListener: listener);
         await using var coordinator = new ConsumerCoordinator(
             options,
@@ -2791,14 +2791,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_ConsumerAwareRevocation_ReceivesScopedView()
     {
         SetupFindCoordinator();
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref heartbeatCount);
+                int count = Interlocked.Increment(ref heartbeatCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -2812,7 +2812,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             });
         IRebalanceConsumer? revokedView = null;
         TopicPartition[]? revokedPartitions = null;
-        var listener = Substitute.For<IConsumerAwareRebalanceListener>();
+        IConsumerAwareRebalanceListener listener = Substitute.For<IConsumerAwareRebalanceListener>();
         listener.OnPartitionsRevokedAsync(
                 Arg.Any<IRebalanceConsumer>(),
                 Arg.Any<IEnumerable<TopicPartition>>(),
@@ -2823,9 +2823,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 revokedPartitions = callInfo.Arg<IEnumerable<TopicPartition>>()!.ToArray();
                 return ValueTask.CompletedTask;
             });
-        var consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
+        IKafkaConsumer<byte[], byte[]> consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             consumerAwareRebalanceListener: listener);
         await using var coordinator = new ConsumerCoordinator(
@@ -2855,7 +2855,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_ConsumerAwareLostCancellation_InvalidatesScopedView()
     {
         IRebalanceConsumer? lostView = null;
-        var listener = Substitute.For<IConsumerAwareRebalanceListener>();
+        IConsumerAwareRebalanceListener listener = Substitute.For<IConsumerAwareRebalanceListener>();
         listener.OnPartitionsLostAsync(
                 Arg.Any<IRebalanceConsumer>(),
                 Arg.Any<IEnumerable<TopicPartition>>(),
@@ -2865,9 +2865,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 lostView = callInfo.Arg<IRebalanceConsumer>();
                 return ValueTask.FromException(new OperationCanceledException("cancelled"));
             });
-        var consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
+        IKafkaConsumer<byte[], byte[]> consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             consumerAwareRebalanceListener: listener);
         await using var coordinator = new ConsumerCoordinator(
             options,
@@ -2906,7 +2906,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             ]
         };
         SetupSuccessfulConsumerProtocolJoin(assignment: assignment);
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -2932,7 +2932,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var request = ci.Arg<OffsetCommitRequest>()!;
+                OffsetCommitRequest request = ci.Arg<OffsetCommitRequest>()!;
                 topicSnapshots.Add(request.Topics
                     .Select(static topic => (topic.Name, topic.Partitions.Count))
                     .ToArray());
@@ -2943,7 +2943,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.CommitOffsetsAsync([new TopicPartitionOffset("alpha", 0, 42)], CancellationToken.None);
@@ -2968,7 +2968,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var request = ci.Arg<OffsetFetchRequest>()!;
+                OffsetFetchRequest request = ci.Arg<OffsetFetchRequest>()!;
                 topicSnapshots.Add(request.Topics!
                     .Select(static topic => (topic.Name, topic.PartitionIndexes.Count))
                     .ToArray());
@@ -2980,7 +2980,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
 
@@ -3029,7 +3029,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.CommitOffsetsAsync(
@@ -3095,7 +3095,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 ]
             }));
 
-        var metadataRequestCount = 0;
+        int metadataRequestCount = 0;
         _connection.SendAsync<MetadataRequest, MetadataResponse>(
                 Arg.Any<MetadataRequest>(),
                 Arg.Any<short>(),
@@ -3143,7 +3143,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.CommitOffsetsAsync(
@@ -3201,11 +3201,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
 
-        var result = await coordinator.FetchOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> result = await coordinator.FetchOffsetsAsync(
             [new TopicPartition("test-topic", 0)],
             CancellationToken.None);
 
@@ -3218,7 +3218,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task FetchOffsetsAsync_UnknownCoordinator_RediscoversBeforeFetch()
     {
-        var findCoordinatorCount = 0;
+        int findCoordinatorCount = 0;
         _connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(),
@@ -3247,7 +3247,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             OffsetFetchRequest.LowestSupportedVersion,
             OffsetFetchRequest.HighestSupportedVersion);
 
-        var fetchRequestCount = 0;
+        int fetchRequestCount = 0;
         _connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -3262,7 +3262,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         SetPrivateField(coordinator, "_coordinatorId", -1);
@@ -3309,7 +3309,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
 
@@ -3349,7 +3349,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 ]
             }));
 
-        var commitRequestCount = 0;
+        int commitRequestCount = 0;
         _connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -3360,7 +3360,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             retryBackoffMs: 0,
             retryBackoffMaxMs: 0);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
@@ -3376,7 +3376,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     CancellationToken.None))
             .Throws<GroupException>();
 
-        var exception = await Assert.That(async () =>
+        GroupException? exception = await Assert.That(async () =>
                 await coordinator.CommitOffsetsAsync(
                     [new TopicPartitionOffset("test-topic", 0, 1)],
                     CancellationToken.None))
@@ -3398,7 +3398,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
         SetupConsumerGroupHeartbeat(heartbeatIntervalMs: 60_000);
 
-        var requestCount = 0;
+        int requestCount = 0;
         _connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -3429,12 +3429,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     ]
                 }));
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
         await coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None);
 
-        var result = await coordinator.FetchOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> result = await coordinator.FetchOffsetsAsync(
             [new TopicPartition("test-topic", 0)],
             CancellationToken.None);
 
@@ -3454,7 +3454,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
 
         // First call: FencedMemberEpoch, second call: success
-        var callCount = 0;
+        int callCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
@@ -3482,7 +3482,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -3497,7 +3497,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
         SetupConsumerGroupHeartbeat(errorCode: ErrorCode.UnreleasedInstanceId);
 
-        var options = CreateConsumerProtocolOptions(groupInstanceId: "static-1", rebalanceTimeoutMs: 1000);
+        ConsumerOptions options = CreateConsumerProtocolOptions(groupInstanceId: "static-1", rebalanceTimeoutMs: 1000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await Assert.That(async () =>
@@ -3511,7 +3511,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
         SetupConsumerGroupHeartbeat(errorCode: ErrorCode.UnsupportedAssignor);
 
-        var options = CreateConsumerProtocolOptions(groupRemoteAssignor: "invalid-assignor");
+        ConsumerOptions options = CreateConsumerProtocolOptions(groupRemoteAssignor: "invalid-assignor");
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         GroupException? caught = null;
@@ -3536,7 +3536,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_LeaveGroup_SendsMemberEpochNegativeOne()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -3558,7 +3558,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_StaticMemberLeaveGroup_SendsMemberEpochNegativeTwo()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(groupInstanceId: "static-instance-1");
+        ConsumerOptions options = CreateConsumerProtocolOptions(groupInstanceId: "static-instance-1");
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -3581,7 +3581,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_StaticMemberPermanentLeave_SendsMemberEpochNegativeOne()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(groupInstanceId: "static-instance-1");
+        ConsumerOptions options = CreateConsumerProtocolOptions(groupInstanceId: "static-instance-1");
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -3604,7 +3604,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_RemainInGroup_SendsNoTerminalHeartbeat()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -3626,7 +3626,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_EmptyStaticMemberLeaveGroup_SendsMemberEpochNegativeTwo()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(groupInstanceId: string.Empty);
+        ConsumerOptions options = CreateConsumerProtocolOptions(groupInstanceId: string.Empty);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -3647,7 +3647,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_LeaveGroup_ResetsState()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -3694,7 +3694,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_WithRemoteAssignor_SendsServerAssignor()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(groupRemoteAssignor: "uniform");
+        ConsumerOptions options = CreateConsumerProtocolOptions(groupRemoteAssignor: "uniform");
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -3710,7 +3710,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         SetupFindCoordinator();
 
-        var callCount = 0;
+        int callCount = 0;
         var fencingProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ConsumerGroupHeartbeatRequest? lastRequest = null;
 
@@ -3720,7 +3720,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var count = Interlocked.Increment(ref callCount);
+                int count = Interlocked.Increment(ref callCount);
                 Volatile.Write(ref lastRequest, ci.Arg<ConsumerGroupHeartbeatRequest>()!);
 
                 if (count == 1)
@@ -3755,7 +3755,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 100);
+        ConsumerOptions options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 100);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
 
@@ -3784,7 +3784,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // Rejoin — should send MemberEpoch=0, not the stale 5
         await coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None);
 
-        var rejoinReq = Volatile.Read(ref lastRequest);
+        ConsumerGroupHeartbeatRequest? rejoinReq = Volatile.Read(ref lastRequest);
         await Assert.That(rejoinReq).IsNotNull();
         await Assert.That(rejoinReq!.MemberEpoch).IsEqualTo(0);
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
@@ -3796,7 +3796,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         SetupFindCoordinator();
 
-        var callCount = 0;
+        int callCount = 0;
         var fencingProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ConsumerGroupHeartbeatRequest? lastRequest = null;
 
@@ -3806,7 +3806,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var count = Interlocked.Increment(ref callCount);
+                int count = Interlocked.Increment(ref callCount);
                 Volatile.Write(ref lastRequest, ci.Arg<ConsumerGroupHeartbeatRequest>()!);
 
                 if (count == 1)
@@ -3841,7 +3841,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(groupInstanceId: "static-1", heartbeatIntervalMs: 100);
+        ConsumerOptions options = CreateConsumerProtocolOptions(groupInstanceId: "static-1", heartbeatIntervalMs: 100);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
 
@@ -3868,7 +3868,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // and instance id. Epoch -2 would make the broker treat it as a temporary static leave.
         await coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None);
 
-        var rejoinReq = Volatile.Read(ref lastRequest);
+        ConsumerGroupHeartbeatRequest? rejoinReq = Volatile.Read(ref lastRequest);
         await Assert.That(rejoinReq).IsNotNull();
         await Assert.That(rejoinReq!.MemberEpoch).IsEqualTo(0);
         await Assert.That(rejoinReq.MemberId).IsEqualTo("member-1");
@@ -3885,7 +3885,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // handler), so only the heartbeat loop can keep the membership alive: it must re-discover
         // the coordinator and send the next heartbeat itself instead of waiting for a foreground
         // EnsureActiveGroup to restart it.
-        var findCoordinatorCount = 0;
+        int findCoordinatorCount = 0;
         _connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(),
@@ -3909,7 +3909,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
         SetupConsumerGroupHeartbeat();
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
@@ -3917,9 +3917,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
         await coordinator.StopHeartbeatAsync();
-        var findCoordinatorCountAfterJoin = Volatile.Read(ref findCoordinatorCount);
+        int findCoordinatorCountAfterJoin = Volatile.Read(ref findCoordinatorCount);
 
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         var recovered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
@@ -3945,7 +3945,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
 
         using var loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopCts.Token);
+        Task loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopCts.Token);
         await recovered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
         await loopCts.CancelAsync();
         await loop.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
@@ -3963,7 +3963,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // assignment only on a full request. Without one a revocation sent in the lost response is
         // never seen again and the member keeps its partitions (#4162).
         SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(TestTopicId, 0));
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
@@ -4004,12 +4004,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
 
         using var loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopCts.Token);
+        Task loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopCts.Token);
         await fourthSent.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
         await loopCts.CancelAsync();
         await loop.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
 
-        var sent = requests.ToArray();
+        ConsumerGroupHeartbeatRequest[] sent = requests.ToArray();
         await Assert.That(sent[0].TopicPartitions).IsNotNull();
         await Assert.That(sent[0].TopicPartitions!.Count).IsEqualTo(1);
 
@@ -4040,7 +4040,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // carries. The broker counts it as delivered, so the rejoin, which resumes the same epoch,
         // must be a full request or the assignment is never sent again.
         SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(TestTopicId, 0));
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
@@ -4087,7 +4087,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await coordinator.EnsureActiveGroupAsync(topics, cancellationToken);
         await coordinator.StopHeartbeatAsync();
 
-        var sent = requests.ToArray();
+        ConsumerGroupHeartbeatRequest[] sent = requests.ToArray();
         await Assert.That(sent.Length).IsGreaterThanOrEqualTo(3);
         await Assert.That(sent[1].RebalanceTimeoutMs).IsEqualTo(options.RebalanceTimeoutMs);
         await Assert.That(sent[2].MemberEpoch).IsEqualTo(1);
@@ -4105,7 +4105,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // carried drops it. The broker counts it as delivered, so the next heartbeat must be a full
         // request or the assignment is never sent again.
         SetupSuccessfulConsumerProtocolJoin(assignment: CreateAssignment(TestTopicId, 0));
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
@@ -4119,7 +4119,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         var requests = new System.Collections.Concurrent.ConcurrentQueue<ConsumerGroupHeartbeatRequest>();
         var secondSent = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thirdSent = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var stateLock = GetPrivateField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim stateLock = GetPrivateField<SemaphoreSlim>(coordinator, "_lock");
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
@@ -4127,7 +4127,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             .Returns(call =>
             {
                 requests.Enqueue(call.Arg<ConsumerGroupHeartbeatRequest>());
-                var count = requests.Count;
+                int count = requests.Count;
                 if (count == 2)
                 {
                     // Hold the state lock so the loop waits to apply this response.
@@ -4153,7 +4153,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         using (var loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
-            var loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopCts.Token);
+            Task loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopCts.Token);
             await secondSent.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
             await loopCts.CancelAsync();
             try
@@ -4168,13 +4168,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         using (var loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
-            var loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopCts.Token);
+            Task loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopCts.Token);
             await thirdSent.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
             await loopCts.CancelAsync();
             await loop.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
         }
 
-        var sent = requests.ToArray();
+        ConsumerGroupHeartbeatRequest[] sent = requests.ToArray();
         await Assert.That(sent[1].RebalanceTimeoutMs).IsEqualTo(-1);
         await Assert.That(sent[2].MemberEpoch).IsEqualTo(1);
         await Assert.That(sent[2].RebalanceTimeoutMs).IsEqualTo(options.RebalanceTimeoutMs);
@@ -4189,7 +4189,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // Once a whole session timeout passes without a successful heartbeat the broker has
         // expired the member anyway: the loop stops and the foreground rejoin path takes over.
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1,
@@ -4222,17 +4222,17 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         var oldHeartbeatCancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var oldHeartbeatResponse = new TaskCompletionSource<ConsumerGroupHeartbeatResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var call = Interlocked.Increment(ref heartbeatCount);
+                int call = Interlocked.Increment(ref heartbeatCount);
                 if (call == 2)
                 {
-                    var heartbeatToken = callInfo.ArgAt<CancellationToken>(2);
+                    CancellationToken heartbeatToken = callInfo.ArgAt<CancellationToken>(2);
                     heartbeatToken.Register(
                         static state => ((TaskCompletionSource<bool>)state!).TrySetResult(true),
                         oldHeartbeatCancelled);
@@ -4249,7 +4249,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 1);
+        ConsumerOptions options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 1);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
 
@@ -4257,7 +4257,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await oldHeartbeatStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         coordinator.RequestRejoin();
-        var rejoin = coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None).AsTask();
+        Task rejoin = coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None).AsTask();
         await oldHeartbeatCancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
         oldHeartbeatResponse.TrySetException(new IOException("retired coordinator connection closed"));
         await rejoin.WaitAsync(TimeSpan.FromSeconds(5));
@@ -4269,8 +4269,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_FindCoordinator_TransportFailureTriesNextBroker()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var availableConnection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection availableConnection = Substitute.For<IKafkaConnection>();
         connectionPool.GetConnectionByIndexAsync(
                 Arg.Is(0),
                 Arg.Any<int>(),
@@ -4344,7 +4344,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task ConsumerProtocol_FindCoordinator_TransportFailureExhaustionThrowsGroupException()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         connectionPool.GetConnectionByIndexAsync(
                 Arg.Any<int>(),
                 Arg.Any<int>(),
@@ -4362,10 +4362,10 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             ],
             Topics = []
         });
-        var options = CreateConsumerProtocolOptions(retryBackoffMs: 1, retryBackoffMaxMs: 1);
+        ConsumerOptions options = CreateConsumerProtocolOptions(retryBackoffMs: 1, retryBackoffMaxMs: 1);
         await using var coordinator = new ConsumerCoordinator(options, connectionPool, metadataManager);
 
-        var exception = await Assert.That(async () =>
+        GroupException? exception = await Assert.That(async () =>
                 await InvokeFindCoordinatorAsync(coordinator, CancellationToken.None))
             .Throws<GroupException>();
 
@@ -4415,9 +4415,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         CoordinatorTransportFailure failure)
     {
         await using var topology = new SplitCoordinatorTopology();
-        var transportFailure = CreateCoordinatorTransportFailure(failure);
+        Exception transportFailure = CreateCoordinatorTransportFailure(failure);
         topology.FailCoordinatorLease(attempt => attempt == 1 ? transportFailure : null);
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
@@ -4438,7 +4438,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_Join_HeartbeatTransportFailure_RediscoversAndRetries()
     {
         await using var topology = new SplitCoordinatorTopology();
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         topology.CoordinatorConnection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
@@ -4447,7 +4447,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 ? ValueTask.FromException<ConsumerGroupHeartbeatResponse>(
                     new IOException("Socket closed while writing a Kafka request frame."))
                 : ValueTask.FromResult(SplitCoordinatorTopology.CreateJoinResponse()));
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
@@ -4468,14 +4468,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             "Received an unexpected EOF or 0 bytes from the transport stream.",
             new SocketException((int)SocketError.ConnectionReset));
         topology.FailCoordinatorLease(_ => transportFailure);
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             rebalanceTimeoutMs: 300,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 5);
         await using var coordinator = new ConsumerCoordinator(options, topology.Pool, topology.MetadataManager);
 
-        var exception = await Assert.That(async () =>
+        KafkaTimeoutException? exception = await Assert.That(async () =>
                 await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None))
             .Throws<KafkaTimeoutException>();
 
@@ -4492,14 +4492,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await using var topology = new SplitCoordinatorTopology();
         var transportFailure = new SocketException((int)SocketError.ConnectionRefused);
         topology.FailCoordinatorLease(_ => transportFailure);
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             rebalanceTimeoutMs: 300,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 5);
         await using var coordinator = new ConsumerCoordinator(options, topology.Pool, topology.MetadataManager);
 
-        var exception = await Assert.That(async () =>
+        KafkaTimeoutException? exception = await Assert.That(async () =>
                 await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None))
             .Throws<KafkaTimeoutException>();
 
@@ -4519,21 +4519,21 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var leaseToken = callInfo.ArgAt<CancellationToken>(2);
+                CancellationToken leaseToken = callInfo.ArgAt<CancellationToken>(2);
                 var blocked = new TaskCompletionSource<IKafkaConnection>(
                     TaskCreationOptions.RunContinuationsAsynchronously);
                 leaseToken.Register(() => blocked.TrySetCanceled(leaseToken));
                 return new ValueTask<IKafkaConnection>(blocked.Task);
             });
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             rebalanceTimeoutMs: 200,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
         await using var coordinator = new ConsumerCoordinator(options, topology.Pool, topology.MetadataManager);
 
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken).AsTask();
-        var exception = await Assert.That(async () => await join.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken).AsTask();
+        KafkaTimeoutException? exception = await Assert.That(async () => await join.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
             .Throws<KafkaTimeoutException>();
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Rebalance);
@@ -4551,7 +4551,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             callerCancellation.Cancel();
             return new IOException("connection reset");
         });
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
@@ -4572,7 +4572,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // is disposed the join must stop instead of spinning under the state lock until the
         // rebalance timeout.
         await using var topology = new SplitCoordinatorTopology();
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             rebalanceTimeoutMs: 60_000,
             retryBackoffMs: 1,
@@ -4589,7 +4589,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             return new ObjectDisposedException(nameof(ConnectionPool));
         });
 
-        var join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken).AsTask();
+        Task join = coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken).AsTask();
         await retried.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
         SetPrivateField(coordinator, "_disposed", 1);
 
@@ -4605,7 +4605,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await using var topology = new SplitCoordinatorTopology();
         topology.FailCoordinatorLease(attempt =>
             attempt == 1 ? new UnknownBrokerException(SplitCoordinatorTopology.CoordinatorBrokerId) : null);
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
@@ -4624,7 +4624,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         topology.FailCoordinatorLease(attempt => attempt == 1
             ? new MetadataRefreshFailedException(new SocketException((int)SocketError.ConnectionRefused))
             : null);
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
@@ -4643,7 +4643,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // refused far more often than the count-bounded retry allows for.
         await using var topology = new SplitCoordinatorTopology();
         topology.MetadataManager.SetApiVersion(ApiKey.OffsetCommit, 8, 8);
-        var commitRequests = 0;
+        int commitRequests = 0;
         topology.CoordinatorConnection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -4653,14 +4653,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Interlocked.Increment(ref commitRequests);
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
         await using var coordinator = new ConsumerCoordinator(options, topology.Pool, topology.MetadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
-        var leasesAfterJoin = topology.CoordinatorLeaseAttempts;
+        int leasesAfterJoin = topology.CoordinatorLeaseAttempts;
         topology.FailCoordinatorLease(attempt => attempt <= leasesAfterJoin + 10
             ? new SocketException((int)SocketError.ConnectionRefused)
             : null);
@@ -4683,7 +4683,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         await using var topology = new SplitCoordinatorTopology();
         topology.MetadataManager.SetApiVersion(ApiKey.OffsetCommit, 8, 8);
         const int notCoordinatorAnswers = RetryHelper.MaxRetries + 3;
-        var commitRequests = 0;
+        int commitRequests = 0;
         topology.CoordinatorConnection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
                 Arg.Any<short>(),
@@ -4708,14 +4708,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     }
                 ]
             }));
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
         await using var coordinator = new ConsumerCoordinator(options, topology.Pool, topology.MetadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
-        var lookupsAfterJoin = topology.FindCoordinatorCount;
+        int lookupsAfterJoin = topology.FindCoordinatorCount;
 
         await coordinator.CommitOffsetsAsync(
             [new TopicPartitionOffset("test-topic", 0, 1)],
@@ -4732,7 +4732,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         await using var topology = new SplitCoordinatorTopology();
         topology.MetadataManager.SetApiVersion(ApiKey.OffsetCommit, 8, 8);
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 5,
@@ -4743,7 +4743,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         var transportFailure = new SocketException((int)SocketError.ConnectionRefused);
         topology.FailCoordinatorLease(_ => transportFailure);
 
-        var exception = await Assert.That(async () =>
+        KafkaTimeoutException? exception = await Assert.That(async () =>
                 await coordinator.CommitOffsetsAsync(
                     [new TopicPartitionOffset("test-topic", 0, 1)],
                     retryUntilApiTimeout: true,
@@ -4762,14 +4762,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // the commit lock or delay a shutdown for the length of an outage.
         await using var topology = new SplitCoordinatorTopology();
         topology.MetadataManager.SetApiVersion(ApiKey.OffsetCommit, 8, 8);
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
         await using var coordinator = new ConsumerCoordinator(options, topology.Pool, topology.MetadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
-        var leasesAfterJoin = topology.CoordinatorLeaseAttempts;
+        int leasesAfterJoin = topology.CoordinatorLeaseAttempts;
         topology.FailCoordinatorLease(_ => new SocketException((int)SocketError.ConnectionRefused));
 
         await Assert.That(async () =>
@@ -4786,7 +4786,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         // Position initialization on the application's poll: the crash in #3339's sibling path.
         await using var topology = new SplitCoordinatorTopology();
         topology.MetadataManager.SetApiVersion(ApiKey.OffsetFetch, 7, 7);
-        var fetchRequests = 0;
+        int fetchRequests = 0;
         topology.CoordinatorConnection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -4796,14 +4796,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Interlocked.Increment(ref fetchRequests);
                 return ValueTask.FromResult(new OffsetFetchResponse { Topics = [], ErrorCode = ErrorCode.None });
             });
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
         await using var coordinator = new ConsumerCoordinator(options, topology.Pool, topology.MetadataManager);
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
-        var leasesAfterJoin = topology.CoordinatorLeaseAttempts;
+        int leasesAfterJoin = topology.CoordinatorLeaseAttempts;
         topology.FailCoordinatorLease(attempt => attempt <= leasesAfterJoin + 6
             ? new SocketException((int)SocketError.ConnectionRefused)
             : null);
@@ -4818,7 +4818,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         await using var topology = new SplitCoordinatorTopology();
         topology.MetadataManager.SetApiVersion(ApiKey.OffsetFetch, 7, 7);
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 5,
@@ -4831,7 +4831,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             new SocketException((int)SocketError.ConnectionReset));
         topology.FailCoordinatorLease(_ => transportFailure);
 
-        var exception = await Assert.That(async () =>
+        KafkaTimeoutException? exception = await Assert.That(async () =>
                 await coordinator.FetchOffsetsAsync([new TopicPartition("test-topic", 0)], CancellationToken.None))
             .Throws<KafkaTimeoutException>();
 
@@ -4843,9 +4843,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         // Broker 0 refuses connections. The first lookup pays for that once; the second must
         // not try the dead broker first again.
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var availableConnection = Substitute.For<IKafkaConnection>();
-        var deadBrokerAttempts = 0;
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection availableConnection = Substitute.For<IKafkaConnection>();
+        int deadBrokerAttempts = 0;
         connectionPool.GetConnectionByIndexAsync(Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -4884,7 +4884,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             ],
             Topics = []
         });
-        var options = CreateConsumerProtocolOptions(retryBackoffMs: 1, retryBackoffMaxMs: 1);
+        ConsumerOptions options = CreateConsumerProtocolOptions(retryBackoffMs: 1, retryBackoffMaxMs: 1);
         await using var coordinator = new ConsumerCoordinator(options, connectionPool, metadataManager);
 
         await InvokeFindCoordinatorAsync(coordinator, CancellationToken.None);
@@ -4901,13 +4901,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             "TLS handshake failed: The remote certificate is invalid according to the validation procedure.",
             new System.Security.Authentication.AuthenticationException("The remote certificate is invalid."));
         topology.FailCoordinatorLease(_ => handshakeFailure);
-        var options = CreateConsumerProtocolOptions(
+        ConsumerOptions options = CreateConsumerProtocolOptions(
             heartbeatIntervalMs: 60_000,
             retryBackoffMs: 1,
             retryBackoffMaxMs: 1);
         await using var coordinator = new ConsumerCoordinator(options, topology.Pool, topology.MetadataManager);
 
-        var exception = await Assert.That(async () =>
+        AuthenticationException? exception = await Assert.That(async () =>
                 await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None))
             .Throws<AuthenticationException>();
 
@@ -4926,7 +4926,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         SetupFindCoordinator();
 
-        var callCount = 0;
+        int callCount = 0;
 
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
@@ -4934,7 +4934,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref callCount);
+                int count = Interlocked.Increment(ref callCount);
 
                 if (count == 1)
                 {
@@ -4955,7 +4955,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000);
+        ConsumerOptions options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
 
@@ -4997,7 +4997,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     {
         SetupFindCoordinator();
 
-        var callCount = 0;
+        int callCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
@@ -5026,7 +5026,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 };
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -5044,7 +5044,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_StaticMembership_SendsInstanceId()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(groupInstanceId: "static-instance-1");
+        ConsumerOptions options = CreateConsumerProtocolOptions(groupInstanceId: "static-instance-1");
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -5059,7 +5059,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_InitialJoin_SendsClientRack()
     {
         SetupSuccessfulConsumerProtocolJoin();
-        var options = CreateConsumerProtocolOptions(clientRack: "rack-a");
+        ConsumerOptions options = CreateConsumerProtocolOptions(clientRack: "rack-a");
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -5099,7 +5099,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string>(), "orders-.*", CancellationToken.None);
@@ -5124,7 +5124,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
                 requests.Add(request);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
@@ -5135,7 +5135,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string>(), "orders-.*", CancellationToken.None);
@@ -5166,7 +5166,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest request = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
                 requests.Add(request);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
@@ -5177,7 +5177,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -5199,7 +5199,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     public async Task ConsumerProtocol_ServerSideRegex_BrokerWithoutV1_ThrowsBrokerVersionException()
     {
         SetupFindCoordinator();
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await Assert.That(async () =>
@@ -5215,7 +5215,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
         SetupConsumerGroupHeartbeat(heartbeatIntervalMs: 60_000);
 
-        var options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000);
+        ConsumerOptions options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(
@@ -5246,7 +5246,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
         SetupConsumerGroupHeartbeat(heartbeatIntervalMs: 60_000);
 
-        var options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000);
+        ConsumerOptions options = CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000);
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string>();
 
@@ -5271,7 +5271,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
         SetupConsumerGroupHeartbeat(errorCode: ErrorCode.InvalidRegularExpression);
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         GroupException? caught = null;
@@ -5317,7 +5317,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -5352,7 +5352,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -5369,14 +5369,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
 
         var requests = new List<ConsumerGroupHeartbeatRequest>();
-        var callCount = 0;
+        int callCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var req = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest req = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
                 requests.Add(req);
                 callCount++;
 
@@ -5409,13 +5409,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 };
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
 
         // First join succeeds
         await coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None);
-        var firstUuid = requests[0].MemberId;
+        string firstUuid = requests[0].MemberId;
 
         // Force Unjoined so EnsureActiveGroupAsync re-enters the join path.
         // The join path will hit UnknownMemberId, which calls ResetMemberState(),
@@ -5425,7 +5425,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         // The third request (after reset) should have a different UUID
         await Assert.That(requests).Count().IsGreaterThanOrEqualTo(3);
-        var thirdUuid = requests[2].MemberId;
+        string thirdUuid = requests[2].MemberId;
 
         await Assert.That(firstUuid).IsNotEmpty();
         await Assert.That(thirdUuid).IsNotEmpty();
@@ -5441,14 +5441,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupFindCoordinator();
 
         var requests = new List<ConsumerGroupHeartbeatRequest>();
-        var callCount = 0;
+        int callCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(ci =>
             {
-                var req = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
+                ConsumerGroupHeartbeatRequest req = ci.Arg<ConsumerGroupHeartbeatRequest>()!;
                 requests.Add(req);
                 callCount++;
 
@@ -5485,20 +5485,20 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         var topics = new HashSet<string> { "test-topic" };
 
         // First join
         await coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None);
-        var firstUuid = requests[0].MemberId;
+        string firstUuid = requests[0].MemberId;
 
         // Force Unjoined so EnsureActiveGroupAsync re-enters the join path
         coordinator.RequestRejoin();
         await coordinator.EnsureActiveGroupAsync(topics, CancellationToken.None);
 
         // After fencing, the rejoin should use the SAME member ID
-        var rejoinUuid = requests[^1].MemberId;
+        string rejoinUuid = requests[^1].MemberId;
         await Assert.That(rejoinUuid).IsEqualTo(firstUuid);
     }
 
@@ -5526,7 +5526,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 });
             });
 
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -5538,7 +5538,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task JoinRetryDelay_DoesNotExceedRemainingRebalanceTimeout()
     {
-        var delay = ConsumerCoordinator.GetJoinRetryDelay(
+        TimeSpan delay = ConsumerCoordinator.GetJoinRetryDelay(
             retryDelayMs: 10_000,
             elapsed: TimeSpan.FromMilliseconds(900),
             rebalanceTimeout: TimeSpan.FromSeconds(1));
@@ -5549,7 +5549,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task JoinRetryDelay_WhenDeadlinePassed_ReturnsZero()
     {
-        var delay = ConsumerCoordinator.GetJoinRetryDelay(
+        TimeSpan delay = ConsumerCoordinator.GetJoinRetryDelay(
             retryDelayMs: 10_000,
             elapsed: TimeSpan.FromSeconds(1),
             rebalanceTimeout: TimeSpan.FromSeconds(1));
@@ -5560,7 +5560,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task IsAssignmentSyncCurrent_PendingFatalHeartbeat_ReturnsFalse()
     {
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         const int assignmentVersion = 7;
         SetPrivateField(coordinator, "_state", CoordinatorState.Stable);
@@ -5579,7 +5579,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task TryRecordPollFast_PendingFatalHeartbeat_ThrowsBeforeLockPath()
     {
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
 
         await Assert.That(coordinator.TryRecordPollFast()).IsTrue();
@@ -5596,7 +5596,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
     [Test]
     public async Task IsAssignmentSyncCurrent_HeartbeatAssignmentProcessing_ReturnsFalse()
     {
-        var options = CreateConsumerProtocolOptions();
+        ConsumerOptions options = CreateConsumerProtocolOptions();
         await using var coordinator = new ConsumerCoordinator(options, _connectionPool, _metadataManager);
         const int assignmentVersion = 7;
         SetPrivateField(coordinator, "_state", CoordinatorState.Stable);
@@ -5613,7 +5613,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
     private static T GetPrivateField<T>(ConsumerCoordinator coordinator, string fieldName)
     {
-        var field = typeof(ConsumerCoordinator).GetField(
+        FieldInfo field = typeof(ConsumerCoordinator).GetField(
             fieldName,
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{fieldName} field not found.");
@@ -5622,7 +5622,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
     private static void SetPrivateField<T>(ConsumerCoordinator coordinator, string fieldName, T value)
     {
-        var field = typeof(ConsumerCoordinator).GetField(
+        FieldInfo field = typeof(ConsumerCoordinator).GetField(
             fieldName,
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{fieldName} field not found.");
@@ -5659,7 +5659,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
         public SplitCoordinatorTopology()
         {
-            var metadataConnection = Substitute.For<IKafkaConnection>();
+            IKafkaConnection metadataConnection = Substitute.For<IKafkaConnection>();
             metadataConnection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                     Arg.Any<FindCoordinatorRequest>(),
                     Arg.Any<short>(),
@@ -5735,7 +5735,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                     Arg.Any<CancellationToken>())
                 .Returns(_ =>
                 {
-                    var failure = failureForAttempt(Interlocked.Increment(ref _coordinatorLeaseAttempts));
+                    Exception? failure = failureForAttempt(Interlocked.Increment(ref _coordinatorLeaseAttempts));
                     return failure is null
                         ? ValueTask.FromResult(CoordinatorConnection)
                         : ValueTask.FromException<IKafkaConnection>(failure);

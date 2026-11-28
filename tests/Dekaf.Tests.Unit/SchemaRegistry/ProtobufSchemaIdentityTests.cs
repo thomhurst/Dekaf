@@ -15,10 +15,10 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_Header_WritesGuidAndMessageIndexesOutsidePayload()
     {
         var registry = new MockSchemaRegistryClient();
-        var schema = CreateSchema();
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", schema);
-        var registered = await registry.GetSchemaBySubjectAsync("identity-value");
-        var context = CreateContext(headers: new Headers());
+        Schema schema = CreateSchema();
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", schema);
+        RegisteredSchema registered = await registry.GetSchemaBySubjectAsync("identity-value");
+        SerializationContext context = CreateContext(headers: new Headers());
         var config = new ProtobufSerializerConfig
         {
             AutoRegisterSchemas = false,
@@ -31,9 +31,9 @@ public class ProtobufSchemaIdentityTests
         serializer.Serialize(message, ref destination, context);
 
         await Assert.That(destination.WrittenSpan.ToArray()).IsEquivalentTo(message.ToByteArray());
-        var header = context.Headers!.GetFirst(SchemaIdentityHeaderNames.Value);
+        Header? header = context.Headers!.GetFirst(SchemaIdentityHeaderNames.Value);
         await Assert.That(header).IsNotNull();
-        var headerValue = header!.Value.Value;
+        ReadOnlyMemory<byte> headerValue = header!.Value.Value;
         await Assert.That(headerValue.Length).IsEqualTo(18);
         await Assert.That(headerValue.Span[0]).IsEqualTo((byte)1);
         await Assert.That(new Guid(headerValue.Span[1..17], bigEndian: true))
@@ -46,7 +46,7 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_ExplicitId_WinsOverLatestAndRegistration()
     {
         var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", CreateSchema());
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", CreateSchema());
         var config = new ProtobufSerializerConfig
         {
             UseSchemaId = schemaId,
@@ -67,9 +67,9 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_ExplicitId_AcceptsRegistrySerializedDescriptorWithDefaultFileName()
     {
         var registry = new MockSchemaRegistryClient();
-        var registryDescriptor = TestMessage.Descriptor.File.ToProto();
+        Google.Protobuf.Reflection.FileDescriptorProto registryDescriptor = TestMessage.Descriptor.File.ToProto();
         registryDescriptor.Name = "default";
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = registryDescriptor.ToByteString().ToBase64()
@@ -89,9 +89,9 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_ExplicitId_RejectsDescriptorWithDifferentNonCanonicalFileName()
     {
         var registry = new MockSchemaRegistryClient();
-        var registryDescriptor = TestMessage.Descriptor.File.ToProto();
+        Google.Protobuf.Reflection.FileDescriptorProto registryDescriptor = TestMessage.Descriptor.File.ToProto();
         registryDescriptor.Name = "different.proto";
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = registryDescriptor.ToByteString().ToBase64()
@@ -101,7 +101,7 @@ public class ProtobufSchemaIdentityTests
             new ProtobufSerializerConfig { UseSchemaId = schemaId });
         var destination = new ArrayBufferWriter<byte>();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
         {
             serializer.Serialize(new TestMessage(), ref destination, CreateContext());
             return Task.CompletedTask;
@@ -115,7 +115,7 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_ExplicitId_RejectsNonProtobufSchema()
     {
         var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = "{}"
@@ -124,7 +124,7 @@ public class ProtobufSchemaIdentityTests
         await using var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(registry, config);
         var destination = new ArrayBufferWriter<byte>();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
         {
             serializer.Serialize(new TestMessage(), ref destination, CreateContext());
             return Task.CompletedTask;
@@ -137,7 +137,7 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_ExplicitId_RejectsDifferentProtobufDescriptor()
     {
         var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = Google.Protobuf.WellKnownTypes.StringValue.Descriptor.File.SerializedData.ToBase64()
@@ -146,7 +146,7 @@ public class ProtobufSchemaIdentityTests
         await using var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(registry, config);
         var destination = new ArrayBufferWriter<byte>();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
         {
             serializer.Serialize(new TestMessage(), ref destination, CreateContext());
             return Task.CompletedTask;
@@ -161,8 +161,8 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_ExplicitId_AcceptsMatchingProtobufReferenceGraph()
     {
         var registry = new MockSchemaRegistryClient();
-        var registered = await RegisterReferenceGraphAsync(registry);
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", registered.Schema);
+        RegisteredSchema registered = await RegisterReferenceGraphAsync(registry);
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", registered.Schema);
         var config = new ProtobufSerializerConfig { UseSchemaId = schemaId };
         await using var serializer = new ProtobufSchemaRegistrySerializer<ReferenceGraphMessage>(registry, config);
         var destination = new ArrayBufferWriter<byte>();
@@ -177,8 +177,8 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_ExplicitId_NonConcreteClientRequestsSerializedReferenceGraph()
     {
         var backingRegistry = new MockSchemaRegistryClient();
-        var registered = await RegisterReferenceGraphAsync(backingRegistry);
-        var registry = Substitute.For<IFormattedSchemaRegistryClient>();
+        RegisteredSchema registered = await RegisterReferenceGraphAsync(backingRegistry);
+        IFormattedSchemaRegistryClient registry = Substitute.For<IFormattedSchemaRegistryClient>();
         registry.GetSchemaWithFormatAsync(
                 registered.Id,
                 "identity-value",
@@ -221,7 +221,7 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_ExplicitId_WithoutSchemaReferences_AcceptsMatchingRootDescriptor()
     {
         var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = ReferenceGraphMessage.Descriptor.File.SerializedData.ToBase64()
@@ -244,11 +244,11 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_ExplicitId_AcceptsKnownTypeReferencesFromDifferentSkipSetting()
     {
         var registry = new MockSchemaRegistryClient();
-        var descriptor = Google.Protobuf.WellKnownTypes.Api.Descriptor.File;
+        Google.Protobuf.Reflection.FileDescriptor descriptor = Google.Protobuf.WellKnownTypes.Api.Descriptor.File;
         var references = new SchemaReference[descriptor.Dependencies.Count];
-        for (var index = 0; index < descriptor.Dependencies.Count; index++)
+        for (int index = 0; index < descriptor.Dependencies.Count; index++)
         {
-            var dependency = descriptor.Dependencies[index];
+            Google.Protobuf.Reflection.FileDescriptor dependency = descriptor.Dependencies[index];
             _ = await registry.RegisterSchemaAsync(dependency.Name, new Schema
             {
                 SchemaType = SchemaType.Protobuf,
@@ -262,7 +262,7 @@ public class ProtobufSchemaIdentityTests
             };
         }
 
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = descriptor.SerializedData.ToBase64(),
@@ -285,8 +285,8 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_ExplicitId_RejectsDifferentNestedProtobufReferenceVersion()
     {
         var registry = new MockSchemaRegistryClient();
-        var registered = await RegisterReferenceGraphAsync(registry);
-        var registeredLeft = await registry.GetSchemaBySubjectAsync("deps/left.proto", "1");
+        RegisteredSchema registered = await RegisterReferenceGraphAsync(registry);
+        RegisteredSchema registeredLeft = await registry.GetSchemaBySubjectAsync("deps/left.proto", "1");
         _ = await registry.RegisterSchemaAsync("shared/base.proto", new Schema
         {
             SchemaType = SchemaType.Protobuf,
@@ -305,7 +305,7 @@ public class ProtobufSchemaIdentityTests
                 })
                 .ToArray()
         });
-        var references = registered.Schema.References!
+        SchemaReference[] references = registered.Schema.References!
             .Select(static reference => new SchemaReference
             {
                 Name = reference.Name,
@@ -313,7 +313,7 @@ public class ProtobufSchemaIdentityTests
                 Version = reference.Name == "deps/left.proto" ? 2 : reference.Version
             })
             .ToArray();
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = registered.Schema.SchemaString,
@@ -323,7 +323,7 @@ public class ProtobufSchemaIdentityTests
         await using var serializer = new ProtobufSchemaRegistrySerializer<ReferenceGraphMessage>(registry, config);
         var destination = new ArrayBufferWriter<byte>();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
         {
             serializer.Serialize(new ReferenceGraphMessage(), ref destination, CreateContext());
             return Task.CompletedTask;
@@ -346,7 +346,7 @@ public class ProtobufSchemaIdentityTests
         await using var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(registry, config);
         var destination = new ArrayBufferWriter<byte>();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
         {
             serializer.Serialize(new TestMessage(), ref destination, CreateContext());
             return Task.CompletedTask;
@@ -362,14 +362,14 @@ public class ProtobufSchemaIdentityTests
     public async Task Deserialize_Header_RoundTripsGuidIdentity(SchemaIdDeserializerStrategy strategy)
     {
         var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", CreateSchema());
-        var registered = await registry.GetSchemaBySubjectAsync("identity-value");
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", CreateSchema());
+        RegisteredSchema registered = await registry.GetSchemaBySubjectAsync("identity-value");
         var message = new TestMessage { Id = 91, Name = "guid", Value = 9.5 };
-        var context = CreateContext(headers: CreateIdentityHeaders(Guid.Parse(registered.Guid!), [0]));
+        SerializationContext context = CreateContext(headers: CreateIdentityHeaders(Guid.Parse(registered.Guid!), [0]));
         var config = new ProtobufDeserializerConfig { SchemaIdStrategy = strategy };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
 
-        var result = deserializer.Deserialize(message.ToByteArray(), context);
+        TestMessage result = deserializer.Deserialize(message.ToByteArray(), context);
 
         await Assert.That(result.Id).IsEqualTo(message.Id);
         await Assert.That(result.Name).IsEqualTo(message.Name);
@@ -381,22 +381,22 @@ public class ProtobufSchemaIdentityTests
     public async Task Deserialize_Header_ValidationOnly_DoesNotRequireConsumerSubject()
     {
         var identityGuid = Guid.NewGuid();
-        var schema = CreateSchema();
-        var registry = Substitute.For<ISchemaRegistryClient>();
+        Schema schema = CreateSchema();
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         registry.GetSchemaByGuidAsync(
                 identityGuid.ToString("D"),
                 null,
                 Arg.Is<CancellationToken>(static token => token.CanBeCanceled))
             .Returns(schema);
         var message = new TestMessage { Id = 92, Name = "record-name-subject" };
-        var headers = CreateIdentityHeaders(identityGuid, [0]);
+        Headers headers = CreateIdentityHeaders(identityGuid, [0]);
         var config = new ProtobufDeserializerConfig
         {
             SchemaIdStrategy = SchemaIdDeserializerStrategy.Header
         };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
 
-        var result = deserializer.Deserialize(message.ToByteArray(), CreateContext(headers: headers));
+        TestMessage result = deserializer.Deserialize(message.ToByteArray(), CreateContext(headers: headers));
 
         await Assert.That(result.Id).IsEqualTo(message.Id);
         await Assert.That(result.Name).IsEqualTo(message.Name);
@@ -417,9 +417,9 @@ public class ProtobufSchemaIdentityTests
     {
         var registry = new MockSchemaRegistryClient();
         await registry.RegisterSchemaAsync("identity-value", CreateSchema());
-        var registered = await registry.GetSchemaBySubjectAsync("identity-value");
+        RegisteredSchema registered = await registry.GetSchemaBySubjectAsync("identity-value");
         var message = new TestMessage { Id = 17, Name = "nested" };
-        var context = CreateContext(
+        SerializationContext context = CreateContext(
             headers: CreateIdentityHeaders(Guid.Parse(registered.Guid!), messageIndexes));
         var config = new ProtobufDeserializerConfig
         {
@@ -428,7 +428,7 @@ public class ProtobufSchemaIdentityTests
         };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
 
-        var result = deserializer.Deserialize(message.ToByteArray(), context);
+        TestMessage result = deserializer.Deserialize(message.ToByteArray(), context);
 
         await Assert.That(result.Id).IsEqualTo(message.Id);
         await Assert.That(result.Name).IsEqualTo(message.Name);
@@ -438,13 +438,13 @@ public class ProtobufSchemaIdentityTests
     public async Task Deserialize_Dual_FallsBackToPrefix()
     {
         var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", CreateSchema());
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", CreateSchema());
         var message = new TestMessage { Id = 22 };
-        var payload = CreatePrefixPayload(schemaId, message);
+        byte[] payload = CreatePrefixPayload(schemaId, message);
         var config = new ProtobufDeserializerConfig { SchemaIdStrategy = SchemaIdDeserializerStrategy.Dual };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
 
-        var result = deserializer.Deserialize(payload, CreateContext(headers: new Headers()));
+        TestMessage result = deserializer.Deserialize(payload, CreateContext(headers: new Headers()));
 
         await Assert.That(result.Id).IsEqualTo(message.Id);
     }
@@ -453,13 +453,13 @@ public class ProtobufSchemaIdentityTests
     public async Task Deserialize_Header_UseLatestVersion_PreservesMigrationContext()
     {
         var registry = new MockSchemaRegistryClient();
-        var subject = "identity-value";
-        var writerId = await registry.RegisterSchemaAsync(subject, CreateSchema());
-        var readerId = await registry.RegisterSchemaAsync(subject, CreateSchema());
-        var writer = await registry.GetSchemaBySubjectAsync(subject, "1");
+        string subject = "identity-value";
+        int writerId = await registry.RegisterSchemaAsync(subject, CreateSchema());
+        int readerId = await registry.RegisterSchemaAsync(subject, CreateSchema());
+        RegisteredSchema writer = await registry.GetSchemaBySubjectAsync(subject, "1");
         var replacement = new TestMessage { Id = 88, Name = "migrated" };
         var executor = new CapturingRuleExecutor(replacement.ToByteArray());
-        var context = CreateContext(
+        SerializationContext context = CreateContext(
             headers: CreateIdentityHeaders(Guid.Parse(writer.Guid!), [0]));
         var config = new ProtobufDeserializerConfig
         {
@@ -469,7 +469,7 @@ public class ProtobufSchemaIdentityTests
         };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
 
-        var result = deserializer.Deserialize(new TestMessage { Id = 1 }.ToByteArray(), context);
+        TestMessage result = deserializer.Deserialize(new TestMessage { Id = 1 }.ToByteArray(), context);
 
         await Assert.That(result.Id).IsEqualTo(replacement.Id);
         await Assert.That(result.Name).IsEqualTo(replacement.Name);
@@ -482,7 +482,7 @@ public class ProtobufSchemaIdentityTests
     [Test]
     public async Task Deserialize_Header_DistinctGuidsResolveSubjectsIndependently()
     {
-        var firstSchema = CreateSchema();
+        Schema firstSchema = CreateSchema();
         var secondSchema = new Schema
         {
             SchemaType = SchemaType.Protobuf,
@@ -491,8 +491,8 @@ public class ProtobufSchemaIdentityTests
         var registry = new MockSchemaRegistryClient();
         await registry.RegisterSchemaAsync("identity-first", firstSchema);
         await registry.RegisterSchemaAsync("identity-second", secondSchema);
-        var firstRegistered = await registry.GetSchemaBySubjectAsync("identity-first");
-        var secondRegistered = await registry.GetSchemaBySubjectAsync("identity-second");
+        RegisteredSchema firstRegistered = await registry.GetSchemaBySubjectAsync("identity-first");
+        RegisteredSchema secondRegistered = await registry.GetSchemaBySubjectAsync("identity-second");
         var firstGuid = Guid.Parse(firstRegistered.Guid!);
         var secondGuid = Guid.Parse(secondRegistered.Guid!);
         var subjectStrategy = new SequencedSubjectNameStrategy("identity-first", "identity-second");
@@ -518,13 +518,13 @@ public class ProtobufSchemaIdentityTests
     public async Task Deserialize_Prefix_IgnoresIdentityHeader()
     {
         var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", CreateSchema());
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", CreateSchema());
         var message = new TestMessage { Id = 23 };
-        var headers = CreateIdentityHeaders(Guid.NewGuid(), [0]);
+        Headers headers = CreateIdentityHeaders(Guid.NewGuid(), [0]);
         var config = new ProtobufDeserializerConfig { SchemaIdStrategy = SchemaIdDeserializerStrategy.Prefix };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
 
-        var result = deserializer.Deserialize(CreatePrefixPayload(schemaId, message), CreateContext(headers: headers));
+        TestMessage result = deserializer.Deserialize(CreatePrefixPayload(schemaId, message), CreateContext(headers: headers));
 
         await Assert.That(result.Id).IsEqualTo(message.Id);
     }
@@ -532,11 +532,11 @@ public class ProtobufSchemaIdentityTests
     [Test]
     public async Task Deserialize_Header_RejectsMissingIdentity()
     {
-        var registry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         var config = new ProtobufDeserializerConfig { SchemaIdStrategy = SchemaIdDeserializerStrategy.Header };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
 
-        var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+        InvalidDataException? exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
             Task.FromResult(deserializer.Deserialize(new TestMessage().ToByteArray(), CreateContext())));
 
         await Assert.That(exception!.Message).Contains("identity header is missing");
@@ -546,17 +546,17 @@ public class ProtobufSchemaIdentityTests
     public async Task Deserialize_Header_RejectsNonProtobufGuidSchema()
     {
         var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = "{}"
         });
-        var registered = await registry.GetSchemaBySubjectAsync("identity-value");
-        var headers = CreateIdentityHeaders(Guid.Parse(registered.Guid!), [0]);
+        RegisteredSchema registered = await registry.GetSchemaBySubjectAsync("identity-value");
+        Headers headers = CreateIdentityHeaders(Guid.Parse(registered.Guid!), [0]);
         var config = new ProtobufDeserializerConfig { SchemaIdStrategy = SchemaIdDeserializerStrategy.Header };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.FromResult(deserializer.Deserialize(new TestMessage().ToByteArray(), CreateContext(headers: headers))));
 
         await Assert.That(exception!.Message).Contains("is not a Protobuf schema");
@@ -568,8 +568,8 @@ public class ProtobufSchemaIdentityTests
     public async Task Deserialize_Header_RejectsConflictingRegisteredGuid()
     {
         var identityGuid = Guid.NewGuid();
-        var schema = CreateSchema();
-        var registry = Substitute.For<ISchemaRegistryClient>();
+        Schema schema = CreateSchema();
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         registry.GetSchemaByGuidAsync(
                 identityGuid.ToString("D"),
                 null,
@@ -589,7 +589,7 @@ public class ProtobufSchemaIdentityTests
                 Version = 1,
                 Schema = schema
             });
-        var headers = CreateIdentityHeaders(identityGuid, [0]);
+        Headers headers = CreateIdentityHeaders(identityGuid, [0]);
         var config = new ProtobufDeserializerConfig
         {
             SchemaIdStrategy = SchemaIdDeserializerStrategy.Header,
@@ -597,7 +597,7 @@ public class ProtobufSchemaIdentityTests
         };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
 
-        var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+        InvalidDataException? exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
             Task.FromResult(deserializer.Deserialize(new TestMessage().ToByteArray(), CreateContext(headers: headers))));
 
         await Assert.That(exception!.Message).Contains("conflicting GUID");
@@ -609,12 +609,12 @@ public class ProtobufSchemaIdentityTests
     {
         var registry = new MockSchemaRegistryClient();
         await registry.RegisterSchemaAsync("identity-value", CreateSchema());
-        var registered = await registry.GetSchemaBySubjectAsync("identity-value");
-        var headers = CreateIdentityHeaders(Guid.Parse(registered.Guid!), [0, 42]);
+        RegisteredSchema registered = await registry.GetSchemaBySubjectAsync("identity-value");
+        Headers headers = CreateIdentityHeaders(Guid.Parse(registered.Guid!), [0, 42]);
         var config = new ProtobufDeserializerConfig { SchemaIdStrategy = SchemaIdDeserializerStrategy.Header };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
 
-        var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+        InvalidDataException? exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
             Task.FromResult(deserializer.Deserialize(new TestMessage().ToByteArray(), CreateContext(headers: headers))));
 
         await Assert.That(exception!.Message).Contains("trailing message-index data");
@@ -623,7 +623,7 @@ public class ProtobufSchemaIdentityTests
     [Test]
     public async Task Deserialize_LiveHeaderRouting_UsesReservedSlotWithManyHeaders()
     {
-        var registry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         var config = new ProtobufDeserializerConfig
         {
             SchemaIdStrategy = SchemaIdDeserializerStrategy.Header,
@@ -631,15 +631,15 @@ public class ProtobufSchemaIdentityTests
         };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
         var message = new TestMessage { Id = 31, Name = "routed" };
-        var identity = CreateIdentityHeaders(Guid.NewGuid(), [0])[0];
+        Header identity = CreateIdentityHeaders(Guid.NewGuid(), [0])[0];
         var headers = new Header[33];
-        for (var index = 0; index < 32; index++)
+        for (int index = 0; index < 32; index++)
         {
             headers[index] = new Header($"noise-{index}", ReadOnlyMemory<byte>.Empty);
         }
 
         headers[32] = identity;
-        var plan = RecordHeaderRoutingPlan.Create<string, TestMessage>(null, deserializer)!;
+        RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create<string, TestMessage>(null, deserializer)!;
         var lookup = new RecordHeaderRoutingLookup(
             plan,
             headers,
@@ -648,7 +648,7 @@ public class ProtobufSchemaIdentityTests
             secondIndex: 33,
             routedHeaderTailOffset: RecordHeaderRoutingPlan.FullyIndexedWithoutTail);
 
-        var result = RecordHeaderDeserializer.Deserialize(
+        TestMessage result = RecordHeaderDeserializer.Deserialize(
             deserializer,
             message.ToByteArray(),
             CreateContext(),
@@ -661,7 +661,7 @@ public class ProtobufSchemaIdentityTests
     [Test]
     public async Task Prepare_Header_SkipSchemaValidation_DoesNotResolveGuidSchema()
     {
-        var registry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         var config = new ProtobufDeserializerConfig
         {
             SchemaIdStrategy = SchemaIdDeserializerStrategy.Header,
@@ -669,22 +669,22 @@ public class ProtobufSchemaIdentityTests
         };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry, config);
         var message = new TestMessage { Id = 37, Name = "registry-unavailable" };
-        var identityHeader = CreateIdentityHeaders(Guid.NewGuid(), [0])
+        Header? identityHeader = CreateIdentityHeaders(Guid.NewGuid(), [0])
             .GetFirst(SchemaIdentityHeaderNames.Value)!;
-        var lookup = CreateRoutingLookup(deserializer, identityHeader);
-        var context = CreateContext();
+        RecordHeaderRoutingLookup lookup = CreateRoutingLookup(deserializer, identityHeader);
+        SerializationContext context = CreateContext();
         var preparer = (IRecordHeaderAsyncDeserializerPreparer<TestMessage>)deserializer;
 
-        var preparation = preparer.PrepareAsync(
+        ValueTask preparation = preparer.PrepareAsync(
             message.ToByteArray(),
             context,
             lookup,
             CancellationToken.None);
-        var prepared = preparer.TryDeserialize(
+        bool prepared = preparer.TryDeserialize(
             message.ToByteArray(),
             context,
             in lookup,
-            out var result);
+            out TestMessage result);
 
         await Assert.That(preparation.IsCompletedSuccessfully).IsTrue();
         await preparation;
@@ -698,23 +698,23 @@ public class ProtobufSchemaIdentityTests
     public async Task RoutedPreparation_Dual_DeserializesPrefixButPreparesIdentityHeader()
     {
         var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("identity-value", CreateSchema());
-        var registered = await registry.GetSchemaBySubjectAsync("identity-value");
+        int schemaId = await registry.RegisterSchemaAsync("identity-value", CreateSchema());
+        RegisteredSchema registered = await registry.GetSchemaBySubjectAsync("identity-value");
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(
             registry,
             new ProtobufDeserializerConfig { SchemaIdStrategy = SchemaIdDeserializerStrategy.Dual });
         var preparer = (IRecordHeaderAsyncDeserializerPreparer<TestMessage>)deserializer;
-        var prefixLookup = CreateRoutingLookup<TestMessage>(deserializer, identityHeader: null);
-        var identityHeader = CreateIdentityHeaders(Guid.Parse(registered.Guid!), [0])
+        RecordHeaderRoutingLookup prefixLookup = CreateRoutingLookup<TestMessage>(deserializer, identityHeader: null);
+        Header? identityHeader = CreateIdentityHeaders(Guid.Parse(registered.Guid!), [0])
             .GetFirst(SchemaIdentityHeaderNames.Value)!;
-        var headerLookup = CreateRoutingLookup(deserializer, identityHeader);
+        RecordHeaderRoutingLookup headerLookup = CreateRoutingLookup(deserializer, identityHeader);
 
-        var prefixPrepared = preparer.TryDeserialize(
+        bool prefixPrepared = preparer.TryDeserialize(
             CreatePrefixPayload(schemaId, new TestMessage()),
             CreateContext(),
             in prefixLookup,
             out _);
-        var headerPrepared = preparer.TryDeserialize(
+        bool headerPrepared = preparer.TryDeserialize(
             new TestMessage().ToByteArray(),
             CreateContext(),
             in headerLookup,
@@ -727,7 +727,7 @@ public class ProtobufSchemaIdentityTests
     [Test]
     public async Task Constructors_RejectUnknownIdentityStrategies()
     {
-        var registry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
 
         _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Task.FromResult(
             new ProtobufSchemaRegistrySerializer<TestMessage>(registry, new ProtobufSerializerConfig
@@ -744,9 +744,9 @@ public class ProtobufSchemaIdentityTests
     [Test]
     public async Task Serializer_RejectsNegativeExplicitId()
     {
-        var registry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
 
-        var exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Task.FromResult(
+        ArgumentOutOfRangeException? exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Task.FromResult(
             new ProtobufSchemaRegistrySerializer<TestMessage>(registry, new ProtobufSerializerConfig
             {
                 UseSchemaId = -1
@@ -759,7 +759,7 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_UseLatestVersion_Prefix_WritesIndexesOfLatestSchema()
     {
         var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             "identity-value",
             CreateSchemaWithLeadingMessages("Envelope"));
         await using var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(
@@ -770,8 +770,8 @@ public class ProtobufSchemaIdentityTests
 
         serializer.Serialize(message, ref destination, CreateContext());
 
-        var written = destination.WrittenMemory.ToArray();
-        var expectedIndexes = VarintEncoder.EncodeMessageIndexes([1]);
+        byte[] written = destination.WrittenMemory.ToArray();
+        byte[] expectedIndexes = VarintEncoder.EncodeMessageIndexes([1]);
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(written.AsSpan(1, 4))).IsEqualTo(schemaId);
         await Assert.That(written[5..(5 + expectedIndexes.Length)]).IsEquivalentTo(expectedIndexes);
         await Assert.That(written[(5 + expectedIndexes.Length)..]).IsEquivalentTo(message.ToByteArray());
@@ -782,7 +782,7 @@ public class ProtobufSchemaIdentityTests
     {
         var registry = new MockSchemaRegistryClient();
         await registry.RegisterSchemaAsync("identity-value", CreateSchemaWithLeadingMessages("Envelope", "Audit"));
-        var context = CreateContext(headers: new Headers());
+        SerializationContext context = CreateContext(headers: new Headers());
         await using var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(
             registry,
             new ProtobufSerializerConfig
@@ -795,16 +795,16 @@ public class ProtobufSchemaIdentityTests
 
         serializer.Serialize(new TestMessage { Id = 4 }, ref destination, context);
 
-        var expectedIndexes = VarintEncoder.EncodeMessageIndexes([2]);
-        var header = context.Headers!.GetFirst(SchemaIdentityHeaderNames.Value)!.Value.Value;
+        byte[] expectedIndexes = VarintEncoder.EncodeMessageIndexes([2]);
+        ReadOnlyMemory<byte> header = context.Headers!.GetFirst(SchemaIdentityHeaderNames.Value)!.Value.Value;
         await Assert.That(header.Span[17..].ToArray()).IsEquivalentTo(expectedIndexes);
     }
 
     [Test]
     public async Task Serialize_UseLatestVersion_TextSchema_ResolvesIndexesFromSerializedFormat()
     {
-        var serialized = CreateSchemaWithLeadingMessages("Envelope");
-        var registry = Substitute.For<IFormattedSchemaRegistryClient>();
+        Schema serialized = CreateSchemaWithLeadingMessages("Envelope");
+        IFormattedSchemaRegistryClient registry = Substitute.For<IFormattedSchemaRegistryClient>();
         registry.GetSchemaBySubjectAsync("identity-value", Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new RegisteredSchema
             {
@@ -837,7 +837,7 @@ public class ProtobufSchemaIdentityTests
 
         serializer.Serialize(new TestMessage { Id = 5 }, ref destination, CreateContext());
 
-        var expectedIndexes = VarintEncoder.EncodeMessageIndexes([1]);
+        byte[] expectedIndexes = VarintEncoder.EncodeMessageIndexes([1]);
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(destination.WrittenSpan[1..5])).IsEqualTo(21);
         await Assert.That(destination.WrittenSpan.Slice(5, expectedIndexes.Length).ToArray())
             .IsEquivalentTo(expectedIndexes);
@@ -846,7 +846,7 @@ public class ProtobufSchemaIdentityTests
     [Test]
     public async Task Serialize_UseLatestVersion_NestedMessage_WritesFullIndexPathOfLatestSchema()
     {
-        var proto = NestedIndexOuter.Types.Target.Descriptor.File.ToProto();
+        Google.Protobuf.Reflection.FileDescriptorProto proto = NestedIndexOuter.Types.Target.Descriptor.File.ToProto();
         proto.MessageType.Insert(0, new Google.Protobuf.Reflection.DescriptorProto { Name = "Leading" });
         proto.MessageType[1].NestedType.Insert(0, new Google.Protobuf.Reflection.DescriptorProto { Name = "Sibling" });
         var registry = new MockSchemaRegistryClient();
@@ -862,7 +862,7 @@ public class ProtobufSchemaIdentityTests
 
         serializer.Serialize(new NestedIndexOuter.Types.Target { Id = 6 }, ref destination, CreateContext());
 
-        var expectedIndexes = VarintEncoder.EncodeMessageIndexes([1, 1]);
+        byte[] expectedIndexes = VarintEncoder.EncodeMessageIndexes([1, 1]);
         await Assert.That(destination.WrittenSpan.Slice(5, expectedIndexes.Length).ToArray())
             .IsEquivalentTo(expectedIndexes);
     }
@@ -871,7 +871,7 @@ public class ProtobufSchemaIdentityTests
     public async Task Serialize_UseLatestVersion_SchemaWithoutMessage_Throws()
     {
         var registry = new MockSchemaRegistryClient();
-        var proto = TestMessage.Descriptor.File.ToProto();
+        Google.Protobuf.Reflection.FileDescriptorProto proto = TestMessage.Descriptor.File.ToProto();
         proto.MessageType[0].Name = "OtherMessage";
         await registry.RegisterSchemaAsync("identity-value", new Schema
         {
@@ -882,7 +882,7 @@ public class ProtobufSchemaIdentityTests
             registry,
             new ProtobufSerializerConfig { AutoRegisterSchemas = false, UseLatestVersion = true });
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
         {
             var destination = new ArrayBufferWriter<byte>();
             serializer.Serialize(new TestMessage(), ref destination, CreateContext());
@@ -894,8 +894,8 @@ public class ProtobufSchemaIdentityTests
 
     private static Schema CreateSchemaWithLeadingMessages(params string[] leadingMessages)
     {
-        var proto = TestMessage.Descriptor.File.ToProto();
-        for (var index = leadingMessages.Length - 1; index >= 0; index--)
+        Google.Protobuf.Reflection.FileDescriptorProto proto = TestMessage.Descriptor.File.ToProto();
+        for (int index = leadingMessages.Length - 1; index >= 0; index--)
         {
             proto.MessageType.Insert(0, new Google.Protobuf.Reflection.DescriptorProto { Name = leadingMessages[index] });
         }
@@ -940,7 +940,7 @@ public class ProtobufSchemaIdentityTests
 
     private static Headers CreateIdentityHeaders(Guid schemaGuid, ReadOnlySpan<byte> messageIndexes)
     {
-        var frame = new byte[17 + messageIndexes.Length];
+        byte[] frame = new byte[17 + messageIndexes.Length];
         frame[0] = 1;
         _ = schemaGuid.TryWriteBytes(frame.AsSpan(1, 16), bigEndian: true, out _);
         messageIndexes.CopyTo(frame.AsSpan(17));
@@ -952,7 +952,7 @@ public class ProtobufSchemaIdentityTests
         Header? identityHeader)
     {
         Header[]? headers = identityHeader is null ? null : [identityHeader.Value];
-        var plan = RecordHeaderRoutingPlan.Create<string, T>(null, deserializer)!;
+        RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create<string, T>(null, deserializer)!;
         return new RecordHeaderRoutingLookup(
             plan,
             headers,
@@ -964,8 +964,8 @@ public class ProtobufSchemaIdentityTests
 
     private static byte[] CreatePrefixPayload(int schemaId, TestMessage message)
     {
-        var protobuf = message.ToByteArray();
-        var payload = new byte[6 + protobuf.Length];
+        byte[] protobuf = message.ToByteArray();
+        byte[] payload = new byte[6 + protobuf.Length];
         payload[0] = 0;
         BinaryPrimitives.WriteInt32BigEndian(payload.AsSpan(1, 4), schemaId);
         payload[5] = 0;
@@ -1004,7 +1004,7 @@ public class ProtobufSchemaIdentityTests
 
         public string GetSubjectName(string topic, string? recordType, bool isKey)
         {
-            var index = Interlocked.Increment(ref _callCount) - 1;
+            int index = Interlocked.Increment(ref _callCount) - 1;
             return subjects[index];
         }
     }

@@ -9,53 +9,53 @@ public sealed class PatternSubscriptionTests
     [Test]
     public async Task Subscribe_WithNullFilter_ThrowsArgumentNullException()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
-        var act = () => consumer.Subscribe((Func<string, bool>)null!);
+        Action act = () => consumer.Subscribe((Func<string, bool>)null!);
         await Assert.That(act).Throws<ArgumentNullException>();
     }
 
     [Test]
     public async Task SubscribePattern_WithNullPattern_ThrowsArgumentNullException()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .Build();
 
-        var act = () => consumer.SubscribePattern(null!);
+        Action act = () => consumer.SubscribePattern(null!);
         await Assert.That(act).Throws<ArgumentNullException>();
     }
 
     [Test]
     public async Task SubscribePattern_WithEmptyPattern_ThrowsArgumentException()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .Build();
 
-        var act = () => consumer.SubscribePattern(" ");
+        Action act = () => consumer.SubscribePattern(" ");
         await Assert.That(act).Throws<ArgumentException>();
     }
 
     [Test]
     public async Task SubscribePattern_WithoutGroupId_ThrowsInvalidOperationException()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
-        var act = () => consumer.SubscribePattern("orders-.*");
+        Action act = () => consumer.SubscribePattern("orders-.*");
         await Assert.That(act).Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task Subscribe_WithFilter_ClearsExistingSubscription()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -71,7 +71,7 @@ public sealed class PatternSubscriptionTests
     [Test]
     public async Task SubscribePattern_ClearsExistingSubscription()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .Build();
@@ -87,7 +87,7 @@ public sealed class PatternSubscriptionTests
     [Test]
     public async Task Subscribe_WithTopics_ClearsServerSidePattern()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .Build();
@@ -103,7 +103,7 @@ public sealed class PatternSubscriptionTests
     [Test]
     public async Task Subscribe_WithFilter_ClearsServerSidePattern()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .Build();
@@ -119,7 +119,7 @@ public sealed class PatternSubscriptionTests
     [Test]
     public async Task Subscribe_WithTopics_ClearsFilter()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -135,7 +135,7 @@ public sealed class PatternSubscriptionTests
     [Test]
     public async Task Unsubscribe_ClearsFilter()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -152,7 +152,7 @@ public sealed class PatternSubscriptionTests
     [Test]
     public async Task Subscribe_WithFilter_ClearsAssignment()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -168,7 +168,7 @@ public sealed class PatternSubscriptionTests
     [Test]
     public async Task Subscribe_WithFilter_LeavesExplicitSubscriptionAndAssignmentEmpty()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 

@@ -27,8 +27,8 @@ public sealed class ConsumerLastFetchedEpochTests
     {
         // Epoch 0 wrote offsets 0-2, the leader changed, epoch 1 wrote offsets 3-5.
         var broker = new EpochAwareBroker((Epoch: 0, EndOffset: 3), (Epoch: 1, EndOffset: 6));
-        var harness = await Harness.CreateAsync(broker, AutoOffsetReset.Latest);
-        await using var _ = harness;
+        Harness harness = await Harness.CreateAsync(broker, AutoOffsetReset.Latest);
+        await using Harness _ = harness;
 
         // The position comes from a commit made under epoch 0; nothing is consumed afterwards,
         // so the consumed epoch stays 0 while the prefetch runs ahead into epoch 1.
@@ -47,8 +47,8 @@ public sealed class ConsumerLastFetchedEpochTests
     public async Task Prefetch_AheadAcrossEpochBoundary_WithNoAutoReset_DoesNotReportLogTruncation()
     {
         var broker = new EpochAwareBroker((Epoch: 0, EndOffset: 3), (Epoch: 1, EndOffset: 6));
-        var harness = await Harness.CreateAsync(broker, AutoOffsetReset.None);
-        await using var _ = harness;
+        Harness harness = await Harness.CreateAsync(broker, AutoOffsetReset.None);
+        await using Harness _ = harness;
         harness.Consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0, leaderEpoch: 0)]);
 
         await harness.PrefetchAsync();
@@ -65,8 +65,8 @@ public sealed class ConsumerLastFetchedEpochTests
     public async Task Prefetch_GenuineTruncationOfFetchedEpoch_IsStillReported()
     {
         var broker = new EpochAwareBroker((Epoch: 0, EndOffset: 3), (Epoch: 1, EndOffset: 6));
-        var harness = await Harness.CreateAsync(broker, AutoOffsetReset.None);
-        await using var _ = harness;
+        Harness harness = await Harness.CreateAsync(broker, AutoOffsetReset.None);
+        await using Harness _ = harness;
         harness.Consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0, leaderEpoch: 0)]);
 
         await harness.PrefetchAsync();
@@ -79,7 +79,7 @@ public sealed class ConsumerLastFetchedEpochTests
 
         await Assert.That(broker.Requests[1]).IsEqualTo((6L, 1));
         await Assert.That(broker.DivergingResponses).IsEqualTo(1);
-        var exception = await Assert.That(() => harness.ApplyStagedFetchClears())
+        LogTruncationException? exception = await Assert.That(() => harness.ApplyStagedFetchClears())
             .Throws<LogTruncationException>();
         await Assert.That(exception!.Message).Contains(Topic);
     }
@@ -88,8 +88,8 @@ public sealed class ConsumerLastFetchedEpochTests
     public async Task Seek_AfterPrefetchAhead_SendsTheSeekEpochNotTheFetchedOne()
     {
         var broker = new EpochAwareBroker((Epoch: 0, EndOffset: 3), (Epoch: 1, EndOffset: 6));
-        var harness = await Harness.CreateAsync(broker, AutoOffsetReset.Latest);
-        await using var _ = harness;
+        Harness harness = await Harness.CreateAsync(broker, AutoOffsetReset.Latest);
+        await using Harness _ = harness;
         harness.Consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0, leaderEpoch: 0)]);
 
         await harness.PrefetchAsync();
@@ -138,7 +138,7 @@ public sealed class ConsumerLastFetchedEpochTests
 
         public FetchResponse Fetch(FetchRequest request)
         {
-            var partition = request.Topics[0].Partitions[0];
+            FetchRequestPartition partition = request.Topics[0].Partitions[0];
             Requests.Add((partition.FetchOffset, partition.LastFetchedEpoch));
 
             var response = new FetchResponsePartition
@@ -148,7 +148,7 @@ public sealed class ConsumerLastFetchedEpochTests
             };
 
             if (partition.LastFetchedEpoch >= 0
-                && TryGetDivergence(partition.FetchOffset, partition.LastFetchedEpoch, out var diverging))
+                && TryGetDivergence(partition.FetchOffset, partition.LastFetchedEpoch, out EpochEndOffset diverging))
             {
                 DivergingResponses++;
                 response.DivergingEpoch = diverging;
@@ -167,9 +167,9 @@ public sealed class ConsumerLastFetchedEpochTests
         private bool TryGetDivergence(long fetchOffset, int lastFetchedEpoch, out EpochEndOffset diverging)
         {
             // The end offset of the largest epoch at or below the requested one.
-            var epoch = -1;
-            var endOffset = 0L;
-            foreach (var segment in _log)
+            int epoch = -1;
+            long endOffset = 0L;
+            foreach ((int Epoch, long EndOffset) segment in _log)
             {
                 if (segment.Epoch > lastFetchedEpoch)
                 {
@@ -187,14 +187,14 @@ public sealed class ConsumerLastFetchedEpochTests
         private List<RecordBatch>? ReadFrom(long fetchOffset)
         {
             List<RecordBatch>? batches = null;
-            var startOffset = 0L;
-            foreach (var segment in _log)
+            long startOffset = 0L;
+            foreach ((int Epoch, long EndOffset) segment in _log)
             {
-                var first = Math.Max(startOffset, fetchOffset);
+                long first = Math.Max(startOffset, fetchOffset);
                 if (first < segment.EndOffset)
                 {
                     var records = new Record[segment.EndOffset - first];
-                    for (var i = 0; i < records.Length; i++)
+                    for (int i = 0; i < records.Length; i++)
                     {
                         records[i] = new Record { OffsetDelta = i, Value = "value"u8.ToArray() };
                     }
@@ -232,8 +232,8 @@ public sealed class ConsumerLastFetchedEpochTests
 
         public static Task<Harness> CreateAsync(EpochAwareBroker broker, AutoOffsetReset autoOffsetReset)
         {
-            var pool = Substitute.For<IConnectionPool>();
-            var connection = Substitute.For<IKafkaConnection>();
+            IConnectionPool pool = Substitute.For<IConnectionPool>();
+            IKafkaConnection connection = Substitute.For<IKafkaConnection>();
             connection.SendAsync<FetchRequest, FetchResponse>(
                     Arg.Any<FetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(call => new ValueTask<FetchResponse>(broker.Fetch(call.Arg<FetchRequest>())));
@@ -259,7 +259,7 @@ public sealed class ConsumerLastFetchedEpochTests
 
         public ValueTask PrefetchAsync()
         {
-            var method = typeof(KafkaConsumer<string, string>).GetMethod(
+            MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
                 "PrefetchFromBrokerAsync", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("PrefetchFromBrokerAsync method not found");
             return (ValueTask)method.Invoke(
@@ -269,7 +269,7 @@ public sealed class ConsumerLastFetchedEpochTests
 
         public bool ApplyStagedFetchClears()
         {
-            var method = typeof(KafkaConsumer<string, string>).GetMethod(
+            MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
                 "ClearFetchBufferForPendingCoordinatorRevocations",
                 BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException(
@@ -279,7 +279,7 @@ public sealed class ConsumerLastFetchedEpochTests
 
         public long GetFetchPosition()
         {
-            var field = typeof(KafkaConsumer<string, string>).GetField(
+            FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
                 "_fetchPositions", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("_fetchPositions field not found");
             return ((System.Collections.Concurrent.ConcurrentDictionary<TopicPartition, long>)field.GetValue(Consumer)!)[Partition];
@@ -287,7 +287,7 @@ public sealed class ConsumerLastFetchedEpochTests
 
         private int GetFetchBufferEpoch()
         {
-            var field = typeof(KafkaConsumer<string, string>).GetField(
+            FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
                 "_fetchBufferEpoch", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("_fetchBufferEpoch field not found");
             return (int)field.GetValue(Consumer)!;

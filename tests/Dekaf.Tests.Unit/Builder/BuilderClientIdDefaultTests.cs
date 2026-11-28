@@ -11,7 +11,7 @@ public sealed class BuilderClientIdDefaultTests
     [Test]
     public async Task ProducerBuilder_WithoutClientId_UsesOptionsDefault()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092").Build();
 
         await Assert.That(GetPrivateOptions<ProducerOptions>(producer).ClientId).IsEqualTo("dekaf-producer");
@@ -20,7 +20,7 @@ public sealed class BuilderClientIdDefaultTests
     [Test]
     public async Task ProducerBuilder_WithClientId_UsesConfiguredValue()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092").WithClientId("orders-producer").Build();
 
         await Assert.That(GetPrivateOptions<ProducerOptions>(producer).ClientId).IsEqualTo("orders-producer");
@@ -29,7 +29,7 @@ public sealed class BuilderClientIdDefaultTests
     [Test]
     public async Task ConsumerBuilder_WithoutClientId_UsesOptionsDefault()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("group").Build();
 
         await Assert.That(GetPrivateOptions<ConsumerOptions>(consumer).ClientId).IsEqualTo("dekaf-consumer");
@@ -38,7 +38,7 @@ public sealed class BuilderClientIdDefaultTests
     [Test]
     public async Task ConsumerBuilder_WithClientId_UsesConfiguredValue()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("group").WithClientId("orders-consumer").Build();
 
         await Assert.That(GetPrivateOptions<ConsumerOptions>(consumer).ClientId).IsEqualTo("orders-consumer");
@@ -47,7 +47,7 @@ public sealed class BuilderClientIdDefaultTests
     [Test]
     public async Task ShareConsumerBuilder_WithoutClientId_UsesOptionsDefault()
     {
-        await using var consumer = Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("group").Build();
 
         await Assert.That(GetPrivateOptions<ShareConsumerOptions>(consumer).ClientId).IsEqualTo("dekaf-share-consumer");
@@ -56,7 +56,7 @@ public sealed class BuilderClientIdDefaultTests
     [Test]
     public async Task ShareConsumerBuilder_WithClientId_UsesConfiguredValue()
     {
-        await using var consumer = Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("group").WithClientId("orders-share").Build();
 
         await Assert.That(GetPrivateOptions<ShareConsumerOptions>(consumer).ClientId).IsEqualTo("orders-share");
@@ -65,7 +65,7 @@ public sealed class BuilderClientIdDefaultTests
     [Test]
     public async Task AdminClientBuilder_WithoutClientId_UsesOptionsDefault()
     {
-        await using var admin = Kafka.CreateAdminClient().WithBootstrapServers("localhost:9092").Build();
+        await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers("localhost:9092").Build();
 
         await Assert.That(GetPrivateOptions<AdminClientOptions>(admin).ClientId).IsEqualTo("dekaf-admin");
     }
@@ -73,7 +73,7 @@ public sealed class BuilderClientIdDefaultTests
     [Test]
     public async Task AdminClientBuilder_WithClientId_UsesConfiguredValue()
     {
-        await using var admin = Kafka.CreateAdminClient()
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers("localhost:9092").WithClientId("orders-admin").Build();
 
         await Assert.That(GetPrivateOptions<AdminClientOptions>(admin).ClientId).IsEqualTo("orders-admin");
@@ -81,7 +81,7 @@ public sealed class BuilderClientIdDefaultTests
 
     private static TOptions GetPrivateOptions<TOptions>(object client)
     {
-        var optionsField = client.GetType().GetField("_options", BindingFlags.NonPublic | BindingFlags.Instance)
+        FieldInfo optionsField = client.GetType().GetField("_options", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"Could not find _options on {client.GetType()}");
         return (TOptions)optionsField.GetValue(client)!;
     }

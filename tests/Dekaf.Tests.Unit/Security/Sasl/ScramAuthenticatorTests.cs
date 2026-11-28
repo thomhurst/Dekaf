@@ -10,10 +10,10 @@ public class ScramAuthenticatorTests
     [Test]
     public async Task Hmac_ScramSha256_MatchesInstanceHmac()
     {
-        var key = "test-key"u8.ToArray();
-        var message = "test-message"u8.ToArray();
+        byte[] key = "test-key"u8.ToArray();
+        byte[] message = "test-message"u8.ToArray();
 
-        var result = InvokeHmac(SaslMechanism.ScramSha256, key, message);
+        byte[] result = InvokeHmac(SaslMechanism.ScramSha256, key, message);
 
         using var hmac = new HMACSHA256(key);
         await Assert.That(result).IsEquivalentTo(hmac.ComputeHash(message));
@@ -22,10 +22,10 @@ public class ScramAuthenticatorTests
     [Test]
     public async Task Hmac_ScramSha512_MatchesInstanceHmac()
     {
-        var key = "test-key"u8.ToArray();
-        var message = "test-message"u8.ToArray();
+        byte[] key = "test-key"u8.ToArray();
+        byte[] message = "test-message"u8.ToArray();
 
-        var result = InvokeHmac(SaslMechanism.ScramSha512, key, message);
+        byte[] result = InvokeHmac(SaslMechanism.ScramSha512, key, message);
 
         using var hmac = new HMACSHA512(key);
         await Assert.That(result).IsEquivalentTo(hmac.ComputeHash(message));
@@ -36,7 +36,7 @@ public class ScramAuthenticatorTests
     {
         var authenticator = new ScramAuthenticator(SaslMechanism.ScramSha256, "user", "password");
 
-        var message = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
+        string message = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
 
         await Assert.That(message).DoesNotContain("tokenauth=true");
     }
@@ -50,7 +50,7 @@ public class ScramAuthenticatorTests
             "token-hmac",
             tokenAuth: true);
 
-        var message = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
+        string message = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
 
         await Assert.That(message).StartsWith("n,,n=token-id,r=");
         await Assert.That(message).Contains(",tokenauth=true");
@@ -59,7 +59,7 @@ public class ScramAuthenticatorTests
     private static byte[] InvokeHmac(SaslMechanism mechanism, byte[] key, byte[] message)
     {
         var authenticator = new ScramAuthenticator(mechanism, "user", "password");
-        var method = typeof(ScramAuthenticator).GetMethod(
+        MethodInfo? method = typeof(ScramAuthenticator).GetMethod(
             "Hmac",
             BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null,

@@ -34,7 +34,7 @@ public sealed class ShareConsumerSubscriptionTests
         await using var fixture = new Fixture();
         fixture.Consumer.Subscribe("first", "second");
         await fixture.Heartbeat();
-        var changed = fixture.Coordinator.GetAssignmentChangeTask();
+        Task changed = fixture.Coordinator.GetAssignmentChangeTask();
         fixture.Consumer.Subscribe("second", "first", "first");
         await fixture.Heartbeat();
         await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsNull();
@@ -70,7 +70,7 @@ public sealed class ShareConsumerSubscriptionTests
         fixture.Consumer.Subscribe("first");
         var response = new TaskCompletionSource<ShareGroupHeartbeatResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Response = _ => new(response.Task);
-        var heartbeat = fixture.Heartbeat();
+        ValueTask heartbeat = fixture.Heartbeat();
         fixture.Consumer.Subscribe("second");
         response.SetResult(Fixture.Success());
         await heartbeat;
@@ -87,7 +87,7 @@ public sealed class ShareConsumerSubscriptionTests
         await using var fixture = new Fixture();
         fixture.Consumer.Subscribe("first");
         await fixture.Heartbeat();
-        var memberId = fixture.Coordinator.MemberId;
+        string? memberId = fixture.Coordinator.MemberId;
         if (unknownCoordinator)
         {
             fixture.MarkCoordinatorUnknown();
@@ -120,7 +120,7 @@ public sealed class ShareConsumerSubscriptionTests
         await fixture.WaitForPendingRelease();
         await Assert.That(fixture.HeartbeatTask is null).IsTrue();
         await Assert.That(fixture.Requests[^1].MemberEpoch).IsEqualTo(-1);
-        var sent = fixture.Requests.Count;
+        int sent = fixture.Requests.Count;
         // CloseAsync leaves again; the membership already ended.
         await fixture.Coordinator.LeaveGroupAsync();
         await Assert.That(fixture.Requests.Count).IsEqualTo(sent);
@@ -173,9 +173,9 @@ public sealed class ShareConsumerSubscriptionTests
         var joined = new TaskCompletionSource<ShareGroupHeartbeatResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Response = request => request.MemberEpoch == 0 ? new(joined.Task) : new(Fixture.Success());
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await using var records = fixture.Consumer.PollAsync(timeout.Token).GetAsyncEnumerator();
-        await using var batches = fixture.Consumer.PollBatchesAsync(timeout.Token).GetAsyncEnumerator();
-        var pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = fixture.Consumer.PollAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batches = fixture.Consumer.PollBatchesAsync(timeout.Token).GetAsyncEnumerator();
+        Task<bool> pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
         await Assert.That(pending.IsCompleted).IsFalse();
         fixture.Consumer.Unsubscribe();
         joined.SetResult(Fixture.Success());
@@ -193,7 +193,7 @@ public sealed class ShareConsumerSubscriptionTests
         fixture.PrepareJoin();
         var joined = new TaskCompletionSource<ShareGroupHeartbeatResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         var published = new TaskCompletionSource<ShareGroupHeartbeatRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var failed = false;
+        bool failed = false;
         fixture.Response = request =>
         {
             if (request.MemberEpoch == 0)
@@ -214,13 +214,13 @@ public sealed class ShareConsumerSubscriptionTests
 
             return new(Fixture.Success());
         };
-        var activation = fixture.Coordinator.EnsureActiveGroupAsync(CancellationToken.None);
+        ValueTask activation = fixture.Coordinator.EnsureActiveGroupAsync(CancellationToken.None);
         await Assert.That(activation.IsCompleted).IsFalse();
         fixture.Consumer.Unsubscribe();
         joined.SetResult(Fixture.Success());
         await activation;
         await Assert.That(published.Task.IsCompletedSuccessfully).IsTrue();
-        var request = await published.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        ShareGroupHeartbeatRequest request = await published.Task.WaitAsync(TimeSpan.FromSeconds(3));
         await Assert.That(request.MemberEpoch).IsEqualTo(1);
         await Assert.That(request.SubscribedTopicNames!.Count).IsEqualTo(0);
         await Assert.That(failed).IsEqualTo(failFirstPublication);
@@ -264,12 +264,12 @@ public sealed class ShareConsumerSubscriptionTests
         public Fixture()
         {
             var options = new ShareConsumerOptions { BootstrapServers = ["localhost:9092"], GroupId = "subscription", ConnectionsPerBroker = 1, HeartbeatIntervalMs = 10 };
-            var connection = Substitute.For<IKafkaConnection>();
+            IKafkaConnection connection = Substitute.For<IKafkaConnection>();
             connection.SendAsync<ShareGroupHeartbeatRequest, ShareGroupHeartbeatResponse>(
                 Arg.Any<ShareGroupHeartbeatRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {
-                    var request = call.Arg<ShareGroupHeartbeatRequest>();
+                    ShareGroupHeartbeatRequest request = call.Arg<ShareGroupHeartbeatRequest>();
                     Requests.Add(request);
                     return Response(request);
                 });
@@ -296,7 +296,7 @@ public sealed class ShareConsumerSubscriptionTests
                         }]
                     };
                 });
-            var pool = Substitute.For<IConnectionPool>();
+            IConnectionPool pool = Substitute.For<IConnectionPool>();
             pool.GetConnectionAsync(1, Arg.Any<CancellationToken>()).Returns(connection);
             pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>()).Returns(connection);
             _metadata = new MetadataManager(pool, options.BootstrapServers);

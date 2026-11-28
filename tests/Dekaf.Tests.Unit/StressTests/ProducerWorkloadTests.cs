@@ -21,7 +21,7 @@ public sealed class ProducerWorkloadTests
     {
         var time = new ManualTimeProvider();
         var duration = TimeSpan.FromMilliseconds(100);
-        var directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
+        string directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
@@ -39,7 +39,7 @@ public sealed class ProducerWorkloadTests
             var finalFlush = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var finalDelivery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var throughput = new ThroughputTracker();
-            var producer = Substitute.For<IKafkaProducer<string, string>>();
+            IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
             producer.ProduceAsync("test", Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(ValueTask.FromResult(default(RecordMetadata)));
             producer.FireAsync("test", Arg.Any<string>(), Arg.Any<string>())
@@ -49,7 +49,7 @@ public sealed class ProducerWorkloadTests
                     time.Advance(duration);
                     return new ValueTask(admission.Task);
                 });
-            var flushes = 0;
+            int flushes = 0;
             producer.FlushAsync(Arg.Any<CancellationToken>()).Returns(_ =>
             {
                 if (Interlocked.Increment(ref flushes) == 1)
@@ -61,7 +61,7 @@ public sealed class ProducerWorkloadTests
                 finalFlush.TrySetResult();
                 return new ValueTask(finalDelivery.Task);
             });
-            var run = ProducerWorkload.RunAsync(producer, options, "Dekaf", "producer", throughput, new LatencyTracker(),
+            Task<ProducerWorkloadResult> run = ProducerWorkload.RunAsync(producer, options, "Dekaf", "producer", throughput, new LatencyTracker(),
                 duration, awaitDelivery: false, CancellationToken.None,
                 drainTimeout: NoDrainDeadline, ingressTimeProvider: time);
             try
@@ -82,7 +82,7 @@ public sealed class ProducerWorkloadTests
                     finalDelivery.TrySetResult();
                 }
 
-                var result = await run;
+                ProducerWorkloadResult result = await run;
                 await Assert.That(flushes).IsEqualTo(2);
                 // The flush timeout and shared drain cancellation can expire in either order.
                 await Assert.That(result.Throughput.ErrorSamples.Any(sample =>
@@ -111,7 +111,7 @@ public sealed class ProducerWorkloadTests
     public async Task FlushTimeout_IsRecordedBeforeDeliveryCancellation()
     {
         using var cancellation = new CancellationTokenSource();
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         producer.FlushAsync(cancellation.Token)
             .Returns(ValueTask.FromException(new TimeoutException("Controlled flush timeout")));
         var throughput = new ThroughputTracker();
@@ -119,7 +119,7 @@ public sealed class ProducerWorkloadTests
         await StressTestHelpers.FlushWithinDeadlineAsync(producer, throughput,
             TimeSpan.FromSeconds(30), cancellation.Token);
 
-        var result = throughput.GetSnapshot();
+        ThroughputSnapshot result = throughput.GetSnapshot();
         await Assert.That(cancellation.IsCancellationRequested).IsFalse();
         await Assert.That(result.TotalErrors).IsEqualTo(1);
         await Assert.That(result.ErrorSamples.Single().ExceptionType).IsEqualTo("FlushTimeout");
@@ -130,7 +130,7 @@ public sealed class ProducerWorkloadTests
     {
         var time = new ManualTimeProvider();
         var duration = TimeSpan.FromMilliseconds(100);
-        var directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
+        string directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
@@ -143,7 +143,7 @@ public sealed class ProducerWorkloadTests
                 MessageSizeBytes = 1000,
                 ProgressWatchdog = watchdog
             };
-            var producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
+            ConfluentKafka.IProducer<string, string> producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
             producer.ProduceAsync("test", Arg.Any<ConfluentKafka.Message<string, string>>(), Arg.Any<CancellationToken>())
                 .Returns(_ =>
                 {
@@ -154,7 +154,7 @@ public sealed class ProducerWorkloadTests
             var drainTimeout = TimeSpan.FromSeconds(30);
 
             // Finish ingress and delivery explicitly; no deadline expiry is needed to reach Flush.
-            var result = await ProducerWorkload.RunAsync(producer, options, "Confluent", "producer-async",
+            ProducerWorkloadResult result = await ProducerWorkload.RunAsync(producer, options, "Confluent", "producer-async",
                 new ThroughputTracker(), new LatencyTracker(), duration, awaitDelivery: true,
                 CancellationToken.None, drainTimeout: drainTimeout, ingressTimeProvider: time);
 
@@ -179,7 +179,7 @@ public sealed class ProducerWorkloadTests
     {
         var time = new ManualTimeProvider();
         var duration = TimeSpan.FromMilliseconds(100);
-        var directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
+        string directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
@@ -193,12 +193,12 @@ public sealed class ProducerWorkloadTests
                 ProgressWatchdog = watchdog
             };
             var throughput = new ThroughputTracker();
-            var flushed = false;
+            bool flushed = false;
             Task<ProducerWorkloadResult> run;
             if (confluent)
             {
-                var deliveryToken = CancellationToken.None;
-                var producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
+                CancellationToken deliveryToken = CancellationToken.None;
+                ConfluentKafka.IProducer<string, string> producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
                 producer.ProduceAsync("test", Arg.Any<ConfluentKafka.Message<string, string>>(), Arg.Any<CancellationToken>())
                     .Returns(async call =>
                     {
@@ -220,11 +220,11 @@ public sealed class ProducerWorkloadTests
             }
             else
             {
-                var producer = Substitute.For<IKafkaProducer<string, string>>();
+                IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
                 producer.ProduceAsync("test", Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
                     .Returns(call =>
                     {
-                        var pending = WaitForCancellationAsync(call.Arg<CancellationToken>());
+                        Task<RecordMetadata> pending = WaitForCancellationAsync(call.Arg<CancellationToken>());
                         // Capture before ingress expires: an expired drain can skip FlushAsync.
                         throughput.TakeSample();
                         time.Advance(duration);
@@ -239,7 +239,7 @@ public sealed class ProducerWorkloadTests
                     duration, awaitDelivery: true, CancellationToken.None, drainTimeout: TimeSpan.FromMilliseconds(drainTimeoutMs), ingressTimeProvider: time);
             }
 
-            var result = await run;
+            ProducerWorkloadResult result = await run;
             await Assert.That(result.Throughput.TotalErrors).IsGreaterThan(0);
             await Assert.That(result.Throughput.ErrorSamples.Any(sample => sample.ExceptionType == "DeliveryDrainTimeout")).IsTrue();
             if (drainTimeoutMs == 0)
@@ -252,7 +252,7 @@ public sealed class ProducerWorkloadTests
                 await Assert.That(result.Throughput.ErrorSamples.Any(sample => sample.ExceptionType == "FlushTimeout")).IsEqualTo(flushed);
             }
 
-            var json = JsonSerializer.Serialize(result.Throughput, JsonSerializerOptions.Web);
+            string json = JsonSerializer.Serialize(result.Throughput, JsonSerializerOptions.Web);
             using var document = JsonDocument.Parse(json);
             await Assert.That(document.RootElement.GetProperty("runtimeEnd").ValueKind).IsEqualTo(JsonValueKind.Object);
             await Assert.That(document.RootElement.GetProperty("intervalSamples").GetArrayLength()).IsGreaterThan(0);
@@ -269,8 +269,8 @@ public sealed class ProducerWorkloadTests
     [Arguments(true)]
     public async Task StalledWorkload_ReportsClientAndScenario(bool confluent)
     {
-        var client = confluent ? "Confluent" : "Dekaf";
-        var directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
+        string client = confluent ? "Confluent" : "Dekaf";
+        string directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
         var exited = new WatchdogTestSignal();
         using var cancellation = new CancellationTokenSource();
         try
@@ -292,7 +292,7 @@ public sealed class ProducerWorkloadTests
                 };
                 if (confluent)
                 {
-                    var producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
+                    ConfluentKafka.IProducer<string, string> producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
                     producer.ProduceAsync("test", Arg.Any<ConfluentKafka.Message<string, string>>(), Arg.Any<CancellationToken>())
                         .Returns(async call =>
                         {
@@ -304,7 +304,7 @@ public sealed class ProducerWorkloadTests
                 }
                 else
                 {
-                    var producer = Substitute.For<IKafkaProducer<string, string>>();
+                    IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
                     producer.ProduceAsync("test", Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
                         .Returns(call => new ValueTask<RecordMetadata>(WaitForCancellationAsync(call.Arg<CancellationToken>())));
                     run = ProducerWorkload.RunAsync(producer, options, client, "producer-async-idempotent", new ThroughputTracker(), new LatencyTracker(),
@@ -313,11 +313,11 @@ public sealed class ProducerWorkloadTests
 
                 await exited.WaitAsync();
                 await Assert.That(watchdog.WaitForWorkerExit(Timeout.InfiniteTimeSpan)).IsTrue();
-                var artifacts = Directory.GetFiles(Path.Join(directory, ProgressWatchdog.ArtifactsDirectoryName), "*-stacks.txt");
+                string[] artifacts = Directory.GetFiles(Path.Join(directory, ProgressWatchdog.ArtifactsDirectoryName), "*-stacks.txt");
                 await Assert.That(artifacts.Length).IsEqualTo(2);
-                foreach (var artifact in artifacts)
+                foreach (string artifact in artifacts)
                 {
-                    var text = await File.ReadAllTextAsync(artifact);
+                    string text = await File.ReadAllTextAsync(artifact);
                     await Assert.That(text).Contains($"Client: {(confluent ? "Confluent" : "Dekaf")}");
                     await Assert.That(text).Contains("Scenario: producer-async-idempotent");
                 }
@@ -350,7 +350,7 @@ public sealed class ProducerWorkloadTests
     {
         var time = new ManualTimeProvider();
         var duration = TimeSpan.FromMilliseconds(100);
-        var directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
+        string directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
@@ -374,11 +374,11 @@ public sealed class ProducerWorkloadTests
             if (confluent)
             {
                 Action<ConfluentKafka.DeliveryReport<string, string>>? deliveryHandler = null;
-                var producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
+                ConfluentKafka.IProducer<string, string> producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
                 producer.When(p => p.Produce("test", Arg.Any<ConfluentKafka.Message<string, string>>(),
                     Arg.Any<Action<ConfluentKafka.DeliveryReport<string, string>>>())).Do(call =>
                 {
-                    var handler = call.Arg<Action<ConfluentKafka.DeliveryReport<string, string>>>();
+                    Action<ConfluentKafka.DeliveryReport<string, string>> handler = call.Arg<Action<ConfluentKafka.DeliveryReport<string, string>>>();
                     if (handler is not null)
                     {
                         deliveryHandler = handler;
@@ -407,7 +407,7 @@ public sealed class ProducerWorkloadTests
             {
                 var sampledDelivery = new TaskCompletionSource<RecordMetadata>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var bufferedSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                var producer = Substitute.For<IKafkaProducer<string, string>>();
+                IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
                 producer.ProduceAsync("test", Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
                     .Returns(_ => new ValueTask<RecordMetadata>(sampledDelivery.Task));
                 producer.FireAsync("test", Arg.Any<string>(), Arg.Any<string>())
@@ -432,7 +432,7 @@ public sealed class ProducerWorkloadTests
                 await flushStarted.Task;
                 await Assert.That(run.IsCompleted).IsFalse();
                 completeDelivery();
-                var result = await run;
+                ProducerWorkloadResult result = await run;
                 await Assert.That(result.Throughput.TotalMessages).IsEqualTo(confluent ? 1 : 2);
                 await Assert.That(result.Throughput.TotalErrors).IsEqualTo(0);
                 await Assert.That(result.Throughput.TotalDeliveryErrors).IsEqualTo(0);
@@ -460,8 +460,8 @@ public sealed class ProducerWorkloadTests
     {
         var time = new ManualTimeProvider();
         var duration = TimeSpan.FromSeconds(1);
-        var client = confluent ? "Confluent" : "Dekaf";
-        var directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
+        string client = confluent ? "Confluent" : "Dekaf";
+        string directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
@@ -485,7 +485,7 @@ public sealed class ProducerWorkloadTests
             if (confluent)
             {
                 var delivery = new TaskCompletionSource<ConfluentKafka.DeliveryResult<string, string>>(TaskCreationOptions.RunContinuationsAsynchronously);
-                var producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
+                ConfluentKafka.IProducer<string, string> producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
                 producer.ProduceAsync("test", Arg.Any<ConfluentKafka.Message<string, string>>(), Arg.Any<CancellationToken>())
                     .Returns(_ =>
                     {
@@ -515,7 +515,7 @@ public sealed class ProducerWorkloadTests
             else
             {
                 var delivery = new TaskCompletionSource<RecordMetadata>(TaskCreationOptions.RunContinuationsAsynchronously);
-                var producer = Substitute.For<IKafkaProducer<string, string>>();
+                IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
                 producer.ProduceAsync("test", Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
                     .Returns(_ =>
                     {
@@ -547,7 +547,7 @@ public sealed class ProducerWorkloadTests
                 await flushStarted.Task;
                 await Assert.That(run.IsCompleted).IsFalse();
                 completeDelivery();
-                var result = await run;
+                ProducerWorkloadResult result = await run;
                 await Assert.That(result.Throughput.TotalMessages).IsEqualTo(fails ? 0 : 1);
                 await Assert.That(result.Throughput.TotalErrors).IsEqualTo(fails ? 1 : 0);
                 await Assert.That(latency.GetSnapshot().Count).IsEqualTo(fails ? 0 : 1);
@@ -570,8 +570,8 @@ public sealed class ProducerWorkloadTests
     [Arguments(true)]
     public async Task UnexpectedSendException_FaultsWorkload(bool confluent)
     {
-        var client = confluent ? "Confluent" : "Dekaf";
-        var directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
+        string client = confluent ? "Confluent" : "Dekaf";
+        string directory = Path.Join(Path.GetTempPath(), "dekaf-workload-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
@@ -588,7 +588,7 @@ public sealed class ProducerWorkloadTests
             Task<ProducerWorkloadResult> run;
             if (confluent)
             {
-                var producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
+                ConfluentKafka.IProducer<string, string> producer = Substitute.For<ConfluentKafka.IProducer<string, string>>();
                 producer.ProduceAsync("test", Arg.Any<ConfluentKafka.Message<string, string>>(), Arg.Any<CancellationToken>())
                     .Returns(Task.FromException<ConfluentKafka.DeliveryResult<string, string>>(error));
                 run = ProducerWorkload.RunAsync(producer, options, client, "producer-async-idempotent", new ThroughputTracker(), new LatencyTracker(),
@@ -596,7 +596,7 @@ public sealed class ProducerWorkloadTests
             }
             else
             {
-                var producer = Substitute.For<IKafkaProducer<string, string>>();
+                IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
                 producer.ProduceAsync("test", Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
                     .Returns(_ => ValueTask.FromException<RecordMetadata>(error));
                 run = ProducerWorkload.RunAsync(producer, options, client, "producer-async-idempotent", new ThroughputTracker(), new LatencyTracker(),

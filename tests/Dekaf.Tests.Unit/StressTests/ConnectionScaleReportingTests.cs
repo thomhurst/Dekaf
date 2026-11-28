@@ -74,7 +74,7 @@ public sealed class ConnectionScaleReportingTests
             }
         };
 
-        var markdown = MarkdownReporter.Generate(new StressTestResults
+        string markdown = MarkdownReporter.Generate(new StressTestResults
         {
             RunStartedAtUtc = result.StartedAtUtc,
             RunCompletedAtUtc = result.CompletedAtUtc,
@@ -323,8 +323,8 @@ public sealed class ConnectionScaleReportingTests
             Results = [result]
         };
 
-        var markdown = MarkdownReporter.Generate(results);
-        var json = result.ToJson();
+        string markdown = MarkdownReporter.Generate(results);
+        string json = result.ToJson();
 
         await Assert.That(markdown).Contains("Connection Scale Timeline - Fire-and-Forget");
         await Assert.That(markdown).Contains("1→3");
@@ -360,7 +360,7 @@ public sealed class ConnectionScaleReportingTests
         await Assert.That(json).Contains("\"requestCount\": 2000");
 
         result.ProducerDeliveryDiagnostics.BudgetProbeEvents.Clear();
-        var markdownWithoutProbeEvents = MarkdownReporter.Generate(results);
+        string markdownWithoutProbeEvents = MarkdownReporter.Generate(results);
 
         await Assert.That(markdownWithoutProbeEvents).DoesNotContain("Producer Budget Probe Events");
         await Assert.That(markdownWithoutProbeEvents).Contains("Producer Admission Block Durations");

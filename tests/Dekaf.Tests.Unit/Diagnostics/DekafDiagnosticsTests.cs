@@ -12,8 +12,8 @@ public sealed class DekafDiagnosticsTests
     [Arguments(1023)]
     public async Task PartitionIdTagValue_CachedPartition_ReturnsSameInvariantString(int partition)
     {
-        var first = DekafDiagnostics.PartitionIdTagValue(partition);
-        var second = DekafDiagnostics.PartitionIdTagValue(partition);
+        string first = DekafDiagnostics.PartitionIdTagValue(partition);
+        string second = DekafDiagnostics.PartitionIdTagValue(partition);
 
         await Assert.That(first).IsEqualTo(partition.ToString(System.Globalization.CultureInfo.InvariantCulture));
         await Assert.That(second).IsSameReferenceAs(first);
@@ -25,8 +25,8 @@ public sealed class DekafDiagnosticsTests
     [Arguments(int.MaxValue)]
     public async Task PartitionIdTagValue_PastTable_ReturnsSameInvariantString(int partition)
     {
-        var first = DekafDiagnostics.PartitionIdTagValue(partition);
-        var second = DekafDiagnostics.PartitionIdTagValue(partition);
+        string first = DekafDiagnostics.PartitionIdTagValue(partition);
+        string second = DekafDiagnostics.PartitionIdTagValue(partition);
 
         await Assert.That(first).IsEqualTo(partition.ToString(System.Globalization.CultureInfo.InvariantCulture));
         await Assert.That(second).IsSameReferenceAs(first);
@@ -50,7 +50,7 @@ public sealed class DekafDiagnosticsTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        using var activity = DekafDiagnostics.Source.StartActivity("send test", ActivityKind.Producer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("send test", ActivityKind.Producer);
         await Assert.That(activity).IsNotNull();
         await Assert.That(activity!.OperationName).IsEqualTo("send test");
         await Assert.That(activity.Kind).IsEqualTo(ActivityKind.Producer);
@@ -66,7 +66,7 @@ public sealed class DekafDiagnosticsTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        using var activity = DekafDiagnostics.Source.StartActivity("send test-topic", ActivityKind.Producer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("send test-topic", ActivityKind.Producer);
         await Assert.That(activity).IsNotNull();
 
         activity!.SetTag(DekafDiagnostics.MessagingSystem, DekafDiagnostics.MessagingSystemValue);
@@ -84,21 +84,21 @@ public sealed class DekafDiagnosticsTests
     [Test]
     public async Task ActivitySourceName_IsCorrect()
     {
-        var name = DekafDiagnostics.ActivitySourceName;
+        string name = DekafDiagnostics.ActivitySourceName;
         await Assert.That(name).IsEqualTo("Dekaf");
     }
 
     [Test]
     public async Task MeterName_IsCorrect()
     {
-        var name = DekafDiagnostics.MeterName;
+        string name = DekafDiagnostics.MeterName;
         await Assert.That(name).IsEqualTo("Dekaf");
     }
 
     [Test]
     public async Task Meter_HasCorrectName()
     {
-        var meter = DekafDiagnostics.Meter;
+        System.Diagnostics.Metrics.Meter meter = DekafDiagnostics.Meter;
         await Assert.That(meter.Name).IsEqualTo("Dekaf");
     }
 
@@ -113,7 +113,7 @@ public sealed class DekafDiagnosticsTests
         ActivitySource.AddActivityListener(listener);
 
         // OTel semantic convention: "{operation name} {destination}" for producer spans
-        using var activity = DekafDiagnostics.Source.StartActivity("send orders", ActivityKind.Producer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("send orders", ActivityKind.Producer);
         await Assert.That(activity).IsNotNull();
         await Assert.That(activity!.OperationName).IsEqualTo("send orders");
         await Assert.That(activity.Kind).IsEqualTo(ActivityKind.Producer);
@@ -130,7 +130,7 @@ public sealed class DekafDiagnosticsTests
         ActivitySource.AddActivityListener(listener);
 
         // OTel semantic convention: "{operation name} {destination}" for consumer spans
-        using var activity = DekafDiagnostics.Source.StartActivity("process orders", ActivityKind.Consumer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("process orders", ActivityKind.Consumer);
         await Assert.That(activity).IsNotNull();
         await Assert.That(activity!.OperationName).IsEqualTo("process orders");
         await Assert.That(activity.Kind).IsEqualTo(ActivityKind.Consumer);
@@ -146,7 +146,7 @@ public sealed class DekafDiagnosticsTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        using var activity = DekafDiagnostics.Source.StartActivity("send my-topic", ActivityKind.Producer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("send my-topic", ActivityKind.Producer);
         await Assert.That(activity).IsNotNull();
 
         // Simulate what the producer does (using string values for tag retrieval compatibility)
@@ -182,7 +182,7 @@ public sealed class DekafDiagnosticsTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        using var activity = DekafDiagnostics.Source.StartActivity("process my-topic", ActivityKind.Consumer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("process my-topic", ActivityKind.Consumer);
         await Assert.That(activity).IsNotNull();
 
         // Simulate what the consumer does (using string values for tag retrieval compatibility)
@@ -224,13 +224,13 @@ public sealed class DekafDiagnosticsTests
         ActivitySpanId producerSpanId;
         Dekaf.Serialization.Headers headers;
         {
-            using var producerActivity = DekafDiagnostics.Source.StartActivity("send orders", ActivityKind.Producer);
+            using Activity? producerActivity = DekafDiagnostics.Source.StartActivity("send orders", ActivityKind.Producer);
             await Assert.That(producerActivity).IsNotNull();
             producerTraceId = producerActivity!.TraceId;
             producerSpanId = producerActivity.SpanId;
 
             // Inject trace context into headers (simulating producer behavior)
-            var injected = TraceContextPropagator.InjectTraceContext(null, producerActivity);
+            Dekaf.Serialization.Headers? injected = TraceContextPropagator.InjectTraceContext(null, producerActivity);
             await Assert.That(injected).IsNotNull();
             headers = injected!;
         }
@@ -239,12 +239,12 @@ public sealed class DekafDiagnosticsTests
         Activity.Current = null;
 
         // Extract trace context (simulating consumer behavior)
-        var producerContext = TraceContextPropagator.ExtractTraceContext(headers.ToList());
+        ActivityContext? producerContext = TraceContextPropagator.ExtractTraceContext(headers.ToList());
         await Assert.That(producerContext).IsNotNull();
 
         // Consumer creates span with link (not parent-child) per OTel conventions
-        var links = new[] { new ActivityLink(producerContext!.Value) };
-        using var consumerActivity = DekafDiagnostics.Source.StartActivity(
+        ActivityLink[] links = new[] { new ActivityLink(producerContext!.Value) };
+        using Activity? consumerActivity = DekafDiagnostics.Source.StartActivity(
             "process orders",
             ActivityKind.Consumer,
             parentContext: default(ActivityContext),
@@ -254,7 +254,7 @@ public sealed class DekafDiagnosticsTests
 
         // Verify the span link exists and points to the producer's trace
         await Assert.That(consumerActivity!.Links.Count()).IsEqualTo(1);
-        var link = consumerActivity.Links.First();
+        ActivityLink link = consumerActivity.Links.First();
         await Assert.That(link.Context.TraceId.ToString())
             .IsEqualTo(producerTraceId.ToString());
         await Assert.That(link.Context.SpanId.ToString())
@@ -276,7 +276,7 @@ public sealed class DekafDiagnosticsTests
         ActivitySource.AddActivityListener(listener);
 
         // Consumer span without extracted producer context (no traceparent header)
-        using var consumerActivity = DekafDiagnostics.Source.StartActivity(
+        using Activity? consumerActivity = DekafDiagnostics.Source.StartActivity(
             "process orders",
             ActivityKind.Consumer,
             parentContext: default(ActivityContext),
@@ -311,7 +311,7 @@ public sealed class DekafDiagnosticsTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        using var activity = DekafDiagnostics.Source.StartActivity("send my-topic", ActivityKind.Producer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("send my-topic", ActivityKind.Producer);
         await Assert.That(activity).IsNotNull();
 
         // Simulate the producer's key-handling logic with a byte[] key.
@@ -328,7 +328,7 @@ public sealed class DekafDiagnosticsTests
         }
 
         // Verify the key tag is NOT set for byte[] keys
-        var keyTag = activity!.GetTagItem(DekafDiagnostics.MessagingMessageKey);
+        object? keyTag = activity!.GetTagItem(DekafDiagnostics.MessagingMessageKey);
         await Assert.That(keyTag).IsNull();
     }
 
@@ -342,7 +342,7 @@ public sealed class DekafDiagnosticsTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        using var activity = DekafDiagnostics.Source.StartActivity("send my-topic", ActivityKind.Producer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("send my-topic", ActivityKind.Producer);
         await Assert.That(activity).IsNotNull();
 
         // Simulate the producer's key-handling logic with an int key.
@@ -373,7 +373,7 @@ public sealed class DekafDiagnosticsTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        using var activity = DekafDiagnostics.Source.StartActivity("send test", ActivityKind.Producer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("send test", ActivityKind.Producer);
         await Assert.That(activity).IsNotNull();
 
         var exception = new InvalidOperationException("test error");

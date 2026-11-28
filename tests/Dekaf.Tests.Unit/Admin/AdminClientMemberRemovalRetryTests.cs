@@ -13,14 +13,14 @@ public sealed partial class AdminClientRemoveMembersTests
     [Arguments(true)]
     public async Task IdentityRemoval_ZeroDeadlineDoesNotStartDiscoveryOrRemoval(bool removeAll)
     {
-        var (admin, connection) = CreateAdmin(3, 5);
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = CreateAdmin(3, 5);
         SetupCoordinator(connection);
         SetupMemberDiscovery(connection);
         connection.SendAsync<LeaveGroupRequest, LeaveGroupResponse>(Arg.Any<LeaveGroupRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new LeaveGroupResponse { Members = [] }));
         await using (admin)
         {
-            var exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(GroupId,
+            KafkaTimeoutException? exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(GroupId,
                 new ConsumerGroupMemberRemovalOptions
                 {
                     RemoveAll = removeAll,
@@ -42,22 +42,22 @@ public sealed partial class AdminClientRemoveMembersTests
         // The call's deadline ends a LeaveGroup already being written (the mocked connection
         // reports every send as started). The removal may apply, so the caller must get the
         // non-retriable unknown outcome rather than a retriable timeout.
-        var (admin, connection) = CreateAdmin(3, 5);
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = CreateAdmin(3, 5);
         SetupCoordinator(connection);
         SetupMemberDiscovery(connection);
-        var attempts = 0;
+        int attempts = 0;
         connection.SendAsync<LeaveGroupRequest, LeaveGroupResponse>(Arg.Any<LeaveGroupRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 Interlocked.Increment(ref attempts);
-                var blocked = WaitForCancellationAsync(call.ArgAt<CancellationToken>(2));
+                Task<LeaveGroupResponse> blocked = WaitForCancellationAsync(call.ArgAt<CancellationToken>(2));
                 AdminDeadline.Expire(call.ArgAt<CancellationToken>(2));
                 return new ValueTask<LeaveGroupResponse>(blocked);
             });
         await using (admin)
         {
             // The broker never answers: the call ends through the deadline.
-            var exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(GroupId,
+            KafkaException? exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(GroupId,
                 new ConsumerGroupMemberRemovalOptions
                 {
                     TimeoutMs = 30_000,
@@ -77,20 +77,20 @@ public sealed partial class AdminClientRemoveMembersTests
         // as a real connection's response can race the cancellation it observes. The answer says
         // what happened, so it is returned rather than turned into a timeout, and the call still
         // ends at the deadline.
-        var (admin, connection) = CreateAdmin(3, 5);
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = CreateAdmin(3, 5);
         SetupCoordinator(connection);
         SetupMemberDiscovery(connection);
         var sendStarted = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendAsync<LeaveGroupRequest, LeaveGroupResponse>(Arg.Any<LeaveGroupRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var token = call.ArgAt<CancellationToken>(2);
+                CancellationToken token = call.ArgAt<CancellationToken>(2);
                 sendStarted.TrySetResult(token);
                 return new ValueTask<LeaveGroupResponse>(RespondAtCancellationAsync(token));
             });
         await using (admin)
         {
-            var removal = admin.RemoveMembersFromConsumerGroupAsync(GroupId,
+            Task<RemoveMembersFromConsumerGroupResult> removal = admin.RemoveMembersFromConsumerGroupAsync(GroupId,
                 new ConsumerGroupMemberRemovalOptions
                 {
                     TimeoutMs = 30_000,
@@ -106,7 +106,7 @@ public sealed partial class AdminClientRemoveMembersTests
 
             await Assert.That(sendStarted.Task.IsCompleted).IsTrue();
             AdminDeadline.Expire(await sendStarted.Task);
-            var result = await removal;
+            RemoveMembersFromConsumerGroupResult result = await removal;
             await Assert.That(result.Members.Count).IsEqualTo(1);
             await Assert.That(result.Members[0].ErrorCode).IsEqualTo(ErrorCode.None);
         }
@@ -125,7 +125,7 @@ public sealed partial class AdminClientRemoveMembersTests
     [Test]
     public async Task IdentityRemoval_CallerCancelsSendAfterWrite_ThrowsCancellation()
     {
-        var (admin, connection) = CreateAdmin(3, 5);
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = CreateAdmin(3, 5);
         SetupCoordinator(connection);
         SetupMemberDiscovery(connection);
         using var cancellation = new CancellationTokenSource();
@@ -159,9 +159,9 @@ public sealed partial class AdminClientRemoveMembersTests
     {
         // The legacy static-member overload: a lost response, or REQUEST_TIMED_OUT, may have
         // removed the member. A replay could evict a replacement with the same group.instance.id.
-        var (admin, connection) = CreateAdmin(3, 5);
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = CreateAdmin(3, 5);
         SetupCoordinator(connection);
-        var attempts = 0;
+        int attempts = 0;
         connection.SendAsync<LeaveGroupRequest, LeaveGroupResponse>(Arg.Any<LeaveGroupRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -172,7 +172,7 @@ public sealed partial class AdminClientRemoveMembersTests
             });
         await using (admin)
         {
-            var exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(
+            KafkaException? exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(
                 GroupId, [new ConsumerGroupMemberToRemove { GroupInstanceId = "instance" }])).Throws<KafkaException>();
             await Assert.That(exception!.IsRetriable).IsFalse();
             await Assert.That(attempts).IsEqualTo(1);
@@ -184,10 +184,10 @@ public sealed partial class AdminClientRemoveMembersTests
     {
         // REQUEST_TIMED_OUT completes the send normally, but the coordinator only stopped waiting
         // for the removal to commit. Replaying it could evict a replacement that joined meanwhile.
-        var (admin, connection) = CreateAdmin(3, 5);
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = CreateAdmin(3, 5);
         SetupCoordinator(connection);
         SetupMemberDiscovery(connection);
-        var attempts = 0;
+        int attempts = 0;
         connection.SendAsync<LeaveGroupRequest, LeaveGroupResponse>(Arg.Any<LeaveGroupRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -196,7 +196,7 @@ public sealed partial class AdminClientRemoveMembersTests
             });
         await using (admin)
         {
-            var exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(GroupId,
+            KafkaException? exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(GroupId,
                 new ConsumerGroupMemberRemovalOptions
                 {
                     Members = [new ConsumerGroupMemberIdentity { GroupInstanceId = "instance" }]
@@ -214,7 +214,7 @@ public sealed partial class AdminClientRemoveMembersTests
     [Arguments(true, true)]
     public async Task IdentityRemoval_LostResponseDoesNotRetryAmbiguousEviction(bool removeAll, bool staticMember)
     {
-        var (admin, connection) = CreateAdmin(3, 5);
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = CreateAdmin(3, 5);
         SetupCoordinator(connection);
         SetupMemberDiscovery(connection, new DescribeGroupsResponseMember
         {
@@ -222,7 +222,7 @@ public sealed partial class AdminClientRemoveMembersTests
             GroupInstanceId = staticMember ? "instance" : null
         });
         var transportError = new KafkaException(ErrorCode.NetworkException, "Removal applied; response lost.");
-        var attempts = 0;
+        int attempts = 0;
         connection.SendAsync<LeaveGroupRequest, LeaveGroupResponse>(Arg.Any<LeaveGroupRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ => ++attempts == 1
                 ? ValueTask.FromException<LeaveGroupResponse>(transportError)
@@ -237,7 +237,7 @@ public sealed partial class AdminClientRemoveMembersTests
                 }));
         await using (admin)
         {
-            var exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(GroupId,
+            KafkaException? exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(GroupId,
                 new ConsumerGroupMemberRemovalOptions
                 {
                     RemoveAll = removeAll,

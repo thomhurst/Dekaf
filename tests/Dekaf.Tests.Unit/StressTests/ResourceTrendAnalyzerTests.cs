@@ -10,9 +10,9 @@ public sealed class ResourceTrendAnalyzerTests
     [Test]
     public async Task Analyze_StablePostWarmupSamples_Passes()
     {
-        var samples = CreateSamples(90, static _ => 0);
+        List<ResourceSample> samples = CreateSamples(90, static _ => 0);
 
-        var analysis = ResourceTrendAnalyzer.Analyze(samples, CreateThresholds());
+        ResourceTrendAnalysis analysis = ResourceTrendAnalyzer.Analyze(samples, CreateThresholds());
 
         await Assert.That(analysis.Failures).IsEmpty();
         await Assert.That(analysis.SampleCount).IsEqualTo(60);
@@ -24,9 +24,9 @@ public sealed class ResourceTrendAnalyzerTests
     [Test]
     public async Task Analyze_GrowthBeforeWarmupOnly_Passes()
     {
-        var samples = CreateSamples(90, minute => minute < 30 ? minute * Mib : 30 * Mib);
+        List<ResourceSample> samples = CreateSamples(90, minute => minute < 30 ? minute * Mib : 30 * Mib);
 
-        var analysis = ResourceTrendAnalyzer.Analyze(samples, CreateThresholds());
+        ResourceTrendAnalysis analysis = ResourceTrendAnalyzer.Analyze(samples, CreateThresholds());
 
         await Assert.That(analysis.Failures).IsEmpty();
         await Assert.That(analysis.WorkingSetSlopeMibPerHour).IsBetween(-0.001, 0.001);
@@ -35,9 +35,9 @@ public sealed class ResourceTrendAnalyzerTests
     [Test]
     public async Task Analyze_SustainedWorkingSetGrowth_Fails()
     {
-        var samples = CreateSamples(90, minute => minute * Mib / 4);
+        List<ResourceSample> samples = CreateSamples(90, minute => minute * Mib / 4);
 
-        var analysis = ResourceTrendAnalyzer.Analyze(samples, CreateThresholds());
+        ResourceTrendAnalysis analysis = ResourceTrendAnalyzer.Analyze(samples, CreateThresholds());
 
         await Assert.That(analysis.WorkingSetSlopeMibPerHour).IsBetween(14.99, 15.01);
         await Assert.That(analysis.Failures).Contains(x => x.Contains("working set", StringComparison.OrdinalIgnoreCase));
@@ -46,13 +46,13 @@ public sealed class ResourceTrendAnalyzerTests
     [Test]
     public async Task Analyze_SustainedGcHeapAndLohGrowth_FailsBoth()
     {
-        var samples = CreateSamples(
+        List<ResourceSample> samples = CreateSamples(
             90,
             workingSetGrowth: static _ => 0,
             gcHeapGrowth: minute => minute * Mib / 8,
             lohGrowth: minute => minute * Mib / 10);
 
-        var analysis = ResourceTrendAnalyzer.Analyze(samples, CreateThresholds());
+        ResourceTrendAnalysis analysis = ResourceTrendAnalyzer.Analyze(samples, CreateThresholds());
 
         await Assert.That(analysis.Failures).Contains(x => x.Contains("GC heap", StringComparison.OrdinalIgnoreCase));
         await Assert.That(analysis.Failures).Contains(x => x.Contains("LOH", StringComparison.OrdinalIgnoreCase));
@@ -61,13 +61,13 @@ public sealed class ResourceTrendAnalyzerTests
     [Test]
     public async Task Analyze_SustainedThroughputDecay_Fails()
     {
-        var samples = CreateSamples(
+        List<ResourceSample> samples = CreateSamples(
             90,
             workingSetGrowth: static _ => 0,
             producedRate: minute => 1_000 - (minute * 2),
             consumedRate: minute => 1_000 - (minute * 2));
 
-        var analysis = ResourceTrendAnalyzer.Analyze(samples, CreateThresholds());
+        ResourceTrendAnalysis analysis = ResourceTrendAnalyzer.Analyze(samples, CreateThresholds());
 
         await Assert.That(analysis.ProducedThroughputSlopePercentPerHour).IsLessThan(-10);
         await Assert.That(analysis.ConsumedThroughputSlopePercentPerHour).IsLessThan(-10);
@@ -78,10 +78,10 @@ public sealed class ResourceTrendAnalyzerTests
     [Test]
     public async Task Analyze_TooFewPostWarmupSamples_FailsClosed()
     {
-        var thresholds = CreateThresholds() with { MinimumSampleCount = 60 };
-        var samples = CreateSamples(50, static _ => 0);
+        ResourceTrendThresholds thresholds = CreateThresholds() with { MinimumSampleCount = 60 };
+        List<ResourceSample> samples = CreateSamples(50, static _ => 0);
 
-        var analysis = ResourceTrendAnalyzer.Analyze(samples, thresholds);
+        ResourceTrendAnalysis analysis = ResourceTrendAnalyzer.Analyze(samples, thresholds);
 
         await Assert.That(analysis.Failures).Contains(x => x.Contains("at least 60", StringComparison.OrdinalIgnoreCase));
     }

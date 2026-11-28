@@ -25,7 +25,7 @@ public sealed class InMemoryDeliveryCallbackTests
         var deliveryFailure = new InvalidOperationException("delivery failure");
         var callbackFailure = new InvalidOperationException("callback failure");
         var serializer = new PausedSerializer(deliveryFails ? deliveryFailure : null);
-        await using var producer = suspended
+        await using InMemoryProducer<string, string> producer = suspended
             ? new InMemoryProducer<string, string>(cluster, Serializers.String, serializer)
             : new InMemoryProducer<string, string>(cluster);
         if (deliveryFails && !suspended)
@@ -33,7 +33,7 @@ public sealed class InMemoryDeliveryCallbackTests
             cluster.FailProduces("events", deliveryFailure);
         }
 
-        var invocations = 0;
+        int invocations = 0;
         RecordMetadata observedMetadata = default;
         Exception? observedError = null;
 
@@ -48,7 +48,7 @@ public sealed class InMemoryDeliveryCallbackTests
             }
         }
 
-        var pending = Send(producer, topicWrapper, Handler);
+        ValueTask pending = Send(producer, topicWrapper, Handler);
         if (suspended)
         {
             try
@@ -106,7 +106,7 @@ public sealed class InMemoryDeliveryCallbackTests
             cluster.FailProduces("events", failure);
         }
 
-        var invocations = 0;
+        int invocations = 0;
         Exception? observedError = null;
         await Send(producer, topicWrapper, (_, error) =>
         {
@@ -128,7 +128,7 @@ public sealed class InMemoryDeliveryCallbackTests
         cluster.CreateTopic("events");
         await using var producer = new InMemoryProducer<string, string>(cluster);
 
-        var exception = await Assert.ThrowsAsync<ArgumentNullException>(() => Send(producer, topicWrapper, null!).AsTask());
+        ArgumentNullException? exception = await Assert.ThrowsAsync<ArgumentNullException>(() => Send(producer, topicWrapper, null!).AsTask());
 
         await Assert.That(exception!.ParamName).IsEqualTo("deliveryHandler");
         await Assert.That(cluster.ReadRecords("events")).Count().IsEqualTo(0);

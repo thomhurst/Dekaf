@@ -14,17 +14,17 @@ public class BatchCheckpointTests
     [Arguments(true)]
     public async Task PartialAndFullTraversal_CaptureOnlyConsumedOffsets(bool raw)
     {
-        using var pending = CreatePending();
+        using PendingFetchData pending = CreatePending();
         var batch = new CheckpointBatch(pending, raw);
         await Assert.That(batch.Capture(out _)).IsFalse();
         await Assert.That(batch.MoveNext()).IsTrue();
-        await Assert.That(batch.Capture(out var partial)).IsTrue();
+        await Assert.That(batch.Capture(out TopicPartitionOffset partial)).IsTrue();
         await Assert.That(partial).IsEqualTo(new TopicPartitionOffset("checkpoint", 2, 11, 3));
         await Assert.That(batch.MoveNext()).IsTrue();
-        await Assert.That(batch.Capture(out var second)).IsTrue();
+        await Assert.That(batch.Capture(out TopicPartitionOffset second)).IsTrue();
         await Assert.That(second.Offset).IsEqualTo(13);
         await Assert.That(batch.MoveNext()).IsFalse();
-        await Assert.That(batch.Capture(out var full)).IsTrue();
+        await Assert.That(batch.Capture(out TopicPartitionOffset full)).IsTrue();
         await Assert.That(full).IsEqualTo(new TopicPartitionOffset("checkpoint", 2, 16, 3));
         await Assert.That(partial.Offset).IsEqualTo(11);
     }
@@ -34,11 +34,11 @@ public class BatchCheckpointTests
     [Arguments(true)]
     public async Task PollLimit_DoesNotIncludeBufferedRecord(bool raw)
     {
-        using var pending = CreatePending();
+        using PendingFetchData pending = CreatePending();
         var first = new CheckpointBatch(pending, raw, maxRecords: 1);
         await Assert.That(first.MoveNext()).IsTrue();
         await Assert.That(first.MoveNext()).IsFalse();
-        await Assert.That(first.Capture(out var checkpoint)).IsTrue();
+        await Assert.That(first.Capture(out TopicPartitionOffset checkpoint)).IsTrue();
         await Assert.That(checkpoint.Offset).IsEqualTo(11);
         first.End();
         var second = new CheckpointBatch(pending, raw, maxRecords: 1);
@@ -65,7 +65,7 @@ public class BatchCheckpointTests
         var batch = new CheckpointBatch(pending, raw);
         await Assert.That(batch.MoveNext()).IsTrue();
         await Assert.That(batch.MoveNext()).IsFalse();
-        await Assert.That(batch.Capture(out var checkpoint)).IsTrue();
+        await Assert.That(batch.Capture(out TopicPartitionOffset checkpoint)).IsTrue();
         await Assert.That(checkpoint).IsEqualTo(new TopicPartitionOffset("checkpoint", 2, 13, 5));
     }
 
@@ -80,7 +80,7 @@ public class BatchCheckpointTests
         var batch = new CheckpointBatch(pending, raw);
         await Assert.That(batch.Capture(out _)).IsFalse();
         await Assert.That(batch.MoveNext()).IsFalse();
-        await Assert.That(batch.Capture(out var checkpoint)).IsTrue();
+        await Assert.That(batch.Capture(out TopicPartitionOffset checkpoint)).IsTrue();
         await Assert.That(checkpoint).IsEqualTo(new TopicPartitionOffset("checkpoint", 2, 21, 6));
     }
 
@@ -93,7 +93,7 @@ public class BatchCheckpointTests
         TopicPartitionOffset checkpoint;
         // Dispose exactly once before checking the expired window: another test can
         // rent the returned instance while these assertions await.
-        using (var pending = CreatePending())
+        using (PendingFetchData pending = CreatePending())
         {
             batch = new CheckpointBatch(pending, raw);
             batch.MoveNext();
@@ -109,17 +109,17 @@ public class BatchCheckpointTests
     [Arguments(true)]
     public async Task PausePreservesCheckpoint_RevocationInvalidatesAccess(bool raw)
     {
-        using var pending = CreatePending();
+        using PendingFetchData pending = CreatePending();
         var epoch = new BatchIterationEpoch();
-        var status = BatchIterationStatus.Continue;
+        BatchIterationStatus status = BatchIterationStatus.Continue;
         var batch = new CheckpointBatch(pending, raw,
             guard: new BatchIterationGuard(epoch, 0, _ => status));
         batch.MoveNext();
         status = BatchIterationStatus.Paused;
         epoch.Invalidate();
-        var messageCount = pending.MessageCount;
-        var lastYieldedOffset = pending.LastYieldedOffset;
-        await Assert.That(batch.Capture(out var checkpoint)).IsTrue();
+        long messageCount = pending.MessageCount;
+        long lastYieldedOffset = pending.LastYieldedOffset;
+        await Assert.That(batch.Capture(out TopicPartitionOffset checkpoint)).IsTrue();
         await Assert.That(checkpoint.Offset).IsEqualTo(11);
         await Assert.That(epoch.BatchExhaustionProbePending).IsEqualTo(0);
         await Assert.That(pending.MessageCount).IsEqualTo(messageCount);
@@ -132,15 +132,15 @@ public class BatchCheckpointTests
     [Test]
     public async Task FilteredWindow_OnlyCheckpointsExaminedRecords()
     {
-        using var pending = CreatePending();
+        using PendingFetchData pending = CreatePending();
         var batch = new ConsumeBatch<byte[], byte[]>(pending, Serializers.ByteArray, Serializers.ByteArray,
             maxRecords: 1, recordFilter: new RejectAll());
-        foreach (var _ in batch)
+        foreach (ConsumeResult<byte[], byte[]> _ in batch)
         {
         }
 
         await Assert.That(batch.Count).IsEqualTo(0);
-        await Assert.That(batch.TryGetNextOffset(out var checkpoint)).IsTrue();
+        await Assert.That(batch.TryGetNextOffset(out TopicPartitionOffset checkpoint)).IsTrue();
         await Assert.That(checkpoint.Offset).IsEqualTo(11);
     }
 
@@ -149,7 +149,7 @@ public class BatchCheckpointTests
     [Arguments(true)]
     public async Task LaterWindow_InvalidatesEarlierWindowEvenWithoutExplicitEnd(bool raw)
     {
-        using var pending = CreatePending();
+        using PendingFetchData pending = CreatePending();
         var first = new CheckpointBatch(pending, raw, maxRecords: 1);
         first.MoveNext();
         first.MoveNext();
@@ -164,21 +164,21 @@ public class BatchCheckpointTests
     [Arguments(true)]
     public async Task CheckpointAccess_AllocatesNothing(bool raw)
     {
-        using var pending = CreatePending();
+        using PendingFetchData pending = CreatePending();
         var batch = new CheckpointBatch(pending, raw);
         batch.MoveNext();
         batch.Capture(out _);
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        long before = GC.GetAllocatedBytesForCurrentThread();
         long sum = 0;
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
-            if (batch.Capture(out var checkpoint))
+            if (batch.Capture(out TopicPartitionOffset checkpoint))
             {
                 sum += checkpoint.Offset;
             }
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(sum).IsEqualTo(1100);
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -219,31 +219,31 @@ public class BatchCheckpointTests
         var pending = PendingFetchData.Create("checkpoint", 2,
             [DataBatch(10, 3, [new Record(), new Record { OffsetDelta = 1 },
                 new Record { OffsetDelta = 2 }, new Record { OffsetDelta = 3 }])]);
-        await using var consumer = CreateConsumer(pending);
+        await using KafkaConsumer<byte[], byte[]> consumer = CreateConsumer(pending);
         // Opening another logical window on the same storage reproduces the ownership
         // overlap of pooled reuse without replacing the process-wide pool in this test.
         if (raw)
         {
-            await using var iterator = consumer.ConsumeRawBatchAsync().GetAsyncEnumerator();
+            await using IAsyncEnumerator<ConsumeRawBatch> iterator = consumer.ConsumeRawBatchAsync().GetAsyncEnumerator();
             await Assert.That(await iterator.MoveNextAsync()).IsTrue();
-            var records = iterator.Current.GetEnumerator();
+            ConsumeRawBatch.Enumerator records = iterator.Current.GetEnumerator();
             await Assert.That(records.MoveNext()).IsTrue();
             var newer = new CheckpointBatch(pending, raw, maxRecords: 1);
             await Assert.That(newer.MoveNext()).IsTrue();
             await iterator.DisposeAsync();
-            await Assert.That(newer.Capture(out var checkpoint)).IsTrue();
+            await Assert.That(newer.Capture(out TopicPartitionOffset checkpoint)).IsTrue();
             await Assert.That(checkpoint.Offset).IsEqualTo(12);
         }
         else
         {
-            await using var iterator = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
+            await using IAsyncEnumerator<ConsumeBatch<byte[], byte[]>> iterator = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
             await Assert.That(await iterator.MoveNextAsync()).IsTrue();
-            var records = iterator.Current.GetEnumerator();
+            ConsumeBatch<byte[], byte[]>.Enumerator records = iterator.Current.GetEnumerator();
             await Assert.That(records.MoveNext()).IsTrue();
             var newer = new CheckpointBatch(pending, raw, maxRecords: 1);
             await Assert.That(newer.MoveNext()).IsTrue();
             await iterator.DisposeAsync();
-            await Assert.That(newer.Capture(out var checkpoint)).IsTrue();
+            await Assert.That(newer.Capture(out TopicPartitionOffset checkpoint)).IsTrue();
             await Assert.That(checkpoint.Offset).IsEqualTo(12);
         }
     }
@@ -253,10 +253,10 @@ public class BatchCheckpointTests
     [Arguments(true)]
     public async Task ReusedCounterValue_DoesNotRestoreExpiredCheckpoint(bool raw)
     {
-        using var pending = CreatePending();
+        using PendingFetchData pending = CreatePending();
         // Accelerate a complete counter cycle on counter-based implementations.
         // Object identity needs no counter manipulation to exercise the same stale handle.
-        var counter = typeof(PendingFetchData).GetField("_checkpointVersion",
+        FieldInfo? counter = typeof(PendingFetchData).GetField("_checkpointVersion",
             BindingFlags.Instance | BindingFlags.NonPublic);
         counter?.SetValue(pending, 1);
         var earlier = new CheckpointBatch(pending, raw, maxRecords: 1);
@@ -267,7 +267,7 @@ public class BatchCheckpointTests
         var current = new CheckpointBatch(pending, raw, maxRecords: 1);
         await Assert.That(current.MoveNext()).IsTrue();
         await Assert.That(current.Capture(out _)).IsTrue();
-        await Assert.That(earlier.Capture(out var expired)).IsFalse();
+        await Assert.That(earlier.Capture(out TopicPartitionOffset expired)).IsFalse();
         await Assert.That(expired).IsEqualTo(default(TopicPartitionOffset));
     }
 
@@ -278,9 +278,9 @@ public class BatchCheckpointTests
     [Arguments(true, true)]
     public async Task InvalidationDuringFinalStatusCheck_DiscardsCheckpoint(bool raw, bool reuseWindow)
     {
-        using var pending = CreatePending();
-        var checkingCheckpoint = false;
-        var statusReads = 0;
+        using PendingFetchData pending = CreatePending();
+        bool checkingCheckpoint = false;
+        int statusReads = 0;
         var guard = new BatchIterationGuard(null, 0, _ =>
         {
             if (checkingCheckpoint && ++statusReads == 2)
@@ -301,7 +301,7 @@ public class BatchCheckpointTests
         await Assert.That(batch.MoveNext()).IsTrue();
         checkingCheckpoint = true;
 
-        await Assert.That(batch.Capture(out var checkpoint)).IsFalse();
+        await Assert.That(batch.Capture(out TopicPartitionOffset checkpoint)).IsFalse();
         await Assert.That(checkpoint).IsEqualTo(default(TopicPartitionOffset));
     }
 
@@ -316,7 +316,7 @@ public class BatchCheckpointTests
         }, Serializers.ByteArray, Serializers.ByteArray);
         consumer.Assign(pending.TopicPartition);
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
-        var type = consumer.GetType();
+        Type type = consumer.GetType();
         type.GetField("_initialized", flags)!.SetValue(consumer, true);
         ((ConcurrentDictionary<TopicPartition, long>)type.GetField("_fetchPositions", flags)!
             .GetValue(consumer)!)[pending.TopicPartition] = 10;
@@ -334,8 +334,8 @@ public class BatchCheckpointTests
 
     private static PendingFetchData CreatePending()
     {
-        var records = new[] { new Record { OffsetDelta = 0 }, new Record { OffsetDelta = 2 } };
-        var data = DataBatch(10, 3, records);
+        Record[] records = new[] { new Record { OffsetDelta = 0 }, new Record { OffsetDelta = 2 } };
+        RecordBatch data = DataBatch(10, 3, records);
         data.LastOffsetDelta = 5;
         var pending = PendingFetchData.Create("checkpoint", 2, [data]);
         pending.EagerParseAll();

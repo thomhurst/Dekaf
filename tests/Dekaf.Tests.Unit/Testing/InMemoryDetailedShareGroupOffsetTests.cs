@@ -15,7 +15,7 @@ public class InMemoryDetailedShareGroupOffsetTests
         await using IAdminClient admin = new InMemoryAdminClient(cluster);
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, "orders", 1, "group"),
             new KafkaException(ErrorCode.TopicAuthorizationFailed, "denied"));
-        var results = await admin.AlterShareGroupOffsetsDetailedAsync("group",
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = await admin.AlterShareGroupOffsetsDetailedAsync("group",
             [new() { TopicPartition = new("orders", 0), StartOffset = 42 },
              new() { TopicPartition = new("orders", 1), StartOffset = 54 },
              new() { TopicPartition = new("missing", 0), StartOffset = 0 }]);
@@ -23,7 +23,7 @@ public class InMemoryDetailedShareGroupOffsetTests
         await Assert.That(results[new("orders", 1)].ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
         await Assert.That(results[new("orders", 1)].ErrorMessage).IsEqualTo("denied");
         await Assert.That(results[new("missing", 0)].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
-        var stored = cluster.GetShareGroupOffsets("group");
+        IReadOnlyDictionary<TopicPartition, long> stored = cluster.GetShareGroupOffsets("group");
         await Assert.That(stored.Count).IsEqualTo(1);
         await Assert.That(stored[new("orders", 0)]).IsEqualTo(42);
     }
@@ -39,7 +39,7 @@ public class InMemoryDetailedShareGroupOffsetTests
             [new() { TopicPartition = new("orders", 0), StartOffset = 42 },
              new() { TopicPartition = new("orders", 1), StartOffset = 54 },
              new() { TopicPartition = new("retained", 0), StartOffset = 17 }]);
-        var results = await admin.DeleteShareGroupOffsetsDetailedAsync("group", ["orders", "missing"]);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteShareGroupOffsetsDetailedAsync("group", ["orders", "missing"]);
         await Assert.That(results["orders"].IsSuccess).IsTrue();
         await Assert.That(results["missing"].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(cluster.GetShareGroupOffsets("group").Keys).IsEquivalentTo([new TopicPartition("retained", 0)]);
@@ -57,11 +57,11 @@ public class InMemoryDetailedShareGroupOffsetTests
         await using var admin = new InMemoryAdminClient(cluster);
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, groupId: "group"),
             new KafkaException(ErrorCode.GroupAuthorizationFailed, "group denied"));
-        var results = delete
+        IEnumerable<AdminMutationResult> results = delete
             ? (await admin.DeleteShareGroupOffsetsDetailedAsync("group", ["first", "second"])).Values
             : (await admin.AlterShareGroupOffsetsDetailedAsync("group",
                 [new() { TopicPartition = new("first", 0), StartOffset = 0 }, new() { TopicPartition = new("second", 0), StartOffset = 0 }])).Values;
-        foreach (var result in results)
+        foreach (AdminMutationResult result in results)
         {
             await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
             await Assert.That(result.ErrorMessage).IsEqualTo("group denied");
@@ -74,15 +74,15 @@ public class InMemoryDetailedShareGroupOffsetTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders", 3);
         await using var admin = new InMemoryAdminClient(cluster);
-        var barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, "orders", 1, "group"));
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, "orders", 1, "group"));
         using var cancellation = new CancellationTokenSource();
-        var pending = admin.AlterShareGroupOffsetsDetailedAsync("group",
+        Task<IReadOnlyDictionary<TopicPartition, AdminMutationResult>> pending = admin.AlterShareGroupOffsetsDetailedAsync("group",
             [new() { TopicPartition = new("orders", 0), StartOffset = 42 },
              new() { TopicPartition = new("orders", 1), StartOffset = 54 },
              new() { TopicPartition = new("orders", 2), StartOffset = 61 }], cancellationToken: cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         cancellation.Cancel();
-        var results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
         barrier.Release();
         await Assert.That(results[new("orders", 0)].IsSuccess).IsTrue();
         await Assert.That(results[new("orders", 1)].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
@@ -95,7 +95,7 @@ public class InMemoryDetailedShareGroupOffsetTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("orders");
-        var member = cluster.RegisterShareGroupMember("group", "member");
+        ShareGroupMemberRegistration member = cluster.RegisterShareGroupMember("group", "member");
         await using var admin = new InMemoryAdminClient(cluster);
         ShareGroupOffsetAlteration[] offsets = [new() { TopicPartition = new("orders", 0), StartOffset = 7 }];
         await Assert.That((await admin.AlterShareGroupOffsetsDetailedAsync("group", offsets))[new("orders", 0)].ErrorCode).IsEqualTo(ErrorCode.NonEmptyGroup);

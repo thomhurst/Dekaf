@@ -12,11 +12,11 @@ public class PooledValueTaskSourceTests
     public async Task SetResult_CompletesWithValue()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         source.SetResult(42);
 
-        var result = await source.Task.ConfigureAwait(false);
+        int result = await source.Task.ConfigureAwait(false);
         await Assert.That(result).IsEqualTo(42);
     }
 
@@ -24,12 +24,12 @@ public class PooledValueTaskSourceTests
     public async Task SetException_ThrowsOnAwait()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         var expected = new InvalidOperationException("Test error");
         source.SetException(expected);
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await source.Task.ConfigureAwait(false));
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await source.Task.ConfigureAwait(false));
 
         await Assert.That(thrown!.Message).IsEqualTo("Test error");
     }
@@ -38,7 +38,7 @@ public class PooledValueTaskSourceTests
     public async Task TrySetCanceled_ThrowsOperationCanceledOnAwait()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         var cts = new CancellationTokenSource();
         cts.Cancel();
 
@@ -51,9 +51,9 @@ public class PooledValueTaskSourceTests
     public async Task TrySetResult_ReturnsTrue_WhenNotCompleted()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
-        var result = source.TrySetResult(42);
+        bool result = source.TrySetResult(42);
 
         await Assert.That(result).IsTrue();
     }
@@ -62,10 +62,10 @@ public class PooledValueTaskSourceTests
     public async Task TrySetResult_ReturnsFalse_WhenAlreadyCompleted()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         source.SetResult(1);
 
-        var result = source.TrySetResult(2);
+        bool result = source.TrySetResult(2);
 
         await Assert.That(result).IsFalse();
     }
@@ -74,9 +74,9 @@ public class PooledValueTaskSourceTests
     public async Task TrySetException_ReturnsTrue_WhenNotCompleted()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
-        var result = source.TrySetException(new InvalidOperationException("Test"));
+        bool result = source.TrySetException(new InvalidOperationException("Test"));
 
         await Assert.That(result).IsTrue();
     }
@@ -85,10 +85,10 @@ public class PooledValueTaskSourceTests
     public async Task TrySetException_ReturnsFalse_WhenAlreadyCompleted()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         source.SetResult(1);
 
-        var result = source.TrySetException(new InvalidOperationException("Test"));
+        bool result = source.TrySetException(new InvalidOperationException("Test"));
 
         await Assert.That(result).IsFalse();
     }
@@ -97,9 +97,9 @@ public class PooledValueTaskSourceTests
     public async Task TrySetCanceled_ReturnsTrue_WhenNotCompleted()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
-        var result = source.TrySetCanceled(CancellationToken.None);
+        bool result = source.TrySetCanceled(CancellationToken.None);
 
         await Assert.That(result).IsTrue();
     }
@@ -108,10 +108,10 @@ public class PooledValueTaskSourceTests
     public async Task TrySetCanceled_ReturnsFalse_WhenAlreadyCompleted()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         source.SetResult(1);
 
-        var result = source.TrySetCanceled(CancellationToken.None);
+        bool result = source.TrySetCanceled(CancellationToken.None);
 
         await Assert.That(result).IsFalse();
     }
@@ -120,13 +120,13 @@ public class PooledValueTaskSourceTests
     public async Task RegisterCancellation_CancelsSource()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         using var cts = new CancellationTokenSource();
 
         source.RegisterCancellation(cts.Token);
         cts.Cancel();
 
-        var exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await source.Task.ConfigureAwait(false));
+        OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await source.Task.ConfigureAwait(false));
 
         await Assert.That(exception!.CancellationToken).IsEqualTo(cts.Token);
     }
@@ -135,7 +135,7 @@ public class PooledValueTaskSourceTests
     public async Task RegisterCancellation_PreCanceledToken_IsNotReturnedToPool()
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
@@ -143,7 +143,7 @@ public class PooledValueTaskSourceTests
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await source.Task.ConfigureAwait(false));
 
-        var next = pool.Rent();
+        PooledValueTaskSource<int> next = pool.Rent();
         await Assert.That(next).IsNotSameReferenceAs(source);
         next.SetResult(42);
         await Assert.That(await next.Task.ConfigureAwait(false)).IsEqualTo(42);
@@ -155,7 +155,7 @@ public class PooledValueTaskSourceTests
         // Issue #3716: a batch that still holds the source completes it after the caller's
         // cancellation was observed. That completion must not reach any later rental.
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         using var cts = new CancellationTokenSource();
 
         source.RegisterCancellation(cts.Token);
@@ -163,7 +163,7 @@ public class PooledValueTaskSourceTests
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await source.Task.ConfigureAwait(false));
 
-        var next = pool.Rent();
+        PooledValueTaskSource<int> next = pool.Rent();
 
         await Assert.That(source.TrySetResult(1)).IsFalse();
         await Assert.That(source.TrySetException(new InvalidOperationException())).IsFalse();
@@ -179,7 +179,7 @@ public class PooledValueTaskSourceTests
     public async Task RegisterCancellation_HolderCompletesFirst_ReturnsToPool()
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         using var cts = new CancellationTokenSource();
 
         source.RegisterCancellation(cts.Token);
@@ -194,20 +194,20 @@ public class PooledValueTaskSourceTests
     public async Task RegisterCancellation_DisposesRegistrationBeforeReuse()
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         using var cts = new CancellationTokenSource();
 
         source.RegisterCancellation(cts.Token);
         source.SetResult(1);
         await source.Task.ConfigureAwait(false);
 
-        var reused = pool.Rent();
+        PooledValueTaskSource<int> reused = pool.Rent();
         await Assert.That(reused).IsSameReferenceAs(source);
 
         cts.Cancel();
 
         reused.SetResult(2);
-        var result = await reused.Task.ConfigureAwait(false);
+        int result = await reused.Task.ConfigureAwait(false);
 
         await Assert.That(result).IsEqualTo(2);
     }
@@ -219,17 +219,17 @@ public class PooledValueTaskSourceTests
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
 
         // First use
-        var source1 = pool.Rent();
+        PooledValueTaskSource<int> source1 = pool.Rent();
         source1.SetResult(1);
-        var result1 = await source1.Task.ConfigureAwait(false);
+        int result1 = await source1.Task.ConfigureAwait(false);
 
         // After await, source should be returned to pool and reset
         // Rent again - should get same instance
-        var source2 = pool.Rent();
+        PooledValueTaskSource<int> source2 = pool.Rent();
 
         // Should be able to complete again with different value
         source2.SetResult(2);
-        var result2 = await source2.Task.ConfigureAwait(false);
+        int result2 = await source2.Task.ConfigureAwait(false);
 
         await Assert.That(result1).IsEqualTo(1);
         await Assert.That(result2).IsEqualTo(2);
@@ -241,16 +241,16 @@ public class PooledValueTaskSourceTests
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
 
-        var source = pool.Rent();
-        var version1 = source.Version;
+        PooledValueTaskSource<int> source = pool.Rent();
+        short version1 = source.Version;
 
         source.SetResult(42);
         await source.Task.ConfigureAwait(false);
 
         // After await, the source is reset and returned to pool
         // Rent again to get the same instance
-        var sameSource = pool.Rent();
-        var version2 = sameSource.Version;
+        PooledValueTaskSource<int> sameSource = pool.Rent();
+        short version2 = sameSource.Version;
 
         await Assert.That(source).IsSameReferenceAs(sameSource);
         await Assert.That(version2).IsNotEqualTo(version1);
@@ -260,7 +260,7 @@ public class PooledValueTaskSourceTests
     public async Task DeliveryHandler_InvokedOnSuccess()
     {
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var source = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> source = pool.Rent();
 
         RecordMetadata receivedMetadata = default;
         Exception? receivedException = null;
@@ -291,7 +291,7 @@ public class PooledValueTaskSourceTests
     public async Task DeliveryHandler_InvokedOnException()
     {
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var source = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> source = pool.Rent();
 
         RecordMetadata receivedMetadata = default;
         Exception? receivedException = null;
@@ -325,9 +325,9 @@ public class PooledValueTaskSourceTests
     public async Task DeliveryHandler_ClearedAfterInvocation()
     {
         var pool = new ValueTaskSourcePool<RecordMetadata>(maxPoolSize: 1);
-        var invocationCount = 0;
+        int invocationCount = 0;
 
-        var source = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> source = pool.Rent();
         source.SetDeliveryHandler((_, _) => invocationCount++);
         source.SetResult(new RecordMetadata
         {
@@ -342,7 +342,7 @@ public class PooledValueTaskSourceTests
         await Assert.That(invocationCount).IsEqualTo(1);
 
         // Get the same instance back
-        var sameSource = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> sameSource = pool.Rent();
         sameSource.SetResult(new RecordMetadata
         {
             Topic = "test",
@@ -360,12 +360,12 @@ public class PooledValueTaskSourceTests
     public async Task Task_ReturnsValueTaskBoundToSource()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
-        var task = source.Task;
+        ValueTask<int> task = source.Task;
 
         source.SetResult(42);
-        var result = await task.ConfigureAwait(false);
+        int result = await task.ConfigureAwait(false);
 
         await Assert.That(result).IsEqualTo(42);
     }
@@ -376,13 +376,13 @@ public class PooledValueTaskSourceTests
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
 
         // Success
-        var source1 = pool.Rent();
+        PooledValueTaskSource<int> source1 = pool.Rent();
         source1.SetResult(1);
-        var result1 = await source1.Task.ConfigureAwait(false);
+        int result1 = await source1.Task.ConfigureAwait(false);
         await Assert.That(result1).IsEqualTo(1);
 
         // Exception (reusing same instance)
-        var source2 = pool.Rent();
+        PooledValueTaskSource<int> source2 = pool.Rent();
         source2.SetException(new InvalidOperationException("test"));
         try
         {
@@ -395,9 +395,9 @@ public class PooledValueTaskSourceTests
         }
 
         // Success again
-        var source3 = pool.Rent();
+        PooledValueTaskSource<int> source3 = pool.Rent();
         source3.SetResult(3);
-        var result3 = await source3.Task.ConfigureAwait(false);
+        int result3 = await source3.Task.ConfigureAwait(false);
         await Assert.That(result3).IsEqualTo(3);
     }
 
@@ -406,16 +406,16 @@ public class PooledValueTaskSourceTests
     {
         // Test that concurrent TrySetResult calls are safe and only one wins
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
-        var threadCount = Math.Max(2, Environment.ProcessorCount);
-        var successCount = 0;
+        int threadCount = Math.Max(2, Environment.ProcessorCount);
+        int successCount = 0;
         var barrier = new Barrier(threadCount);
         var tasks = new List<Task>();
 
         for (int i = 0; i < threadCount; i++)
         {
-            var value = i;
+            int value = i;
             tasks.Add(Task.Run(() =>
             {
                 barrier.SignalAndWait(); // Ensure all threads start simultaneously
@@ -432,7 +432,7 @@ public class PooledValueTaskSourceTests
         await Assert.That(successCount).IsEqualTo(1);
 
         // The task should complete with a value
-        var result = await source.Task.ConfigureAwait(false);
+        int result = await source.Task.ConfigureAwait(false);
         await Assert.That(result).IsGreaterThanOrEqualTo(0);
         await Assert.That(result).IsLessThan(threadCount);
     }
@@ -442,16 +442,16 @@ public class PooledValueTaskSourceTests
     {
         // Test mixed concurrent completion attempts
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
-        var successCount = 0;
+        int successCount = 0;
         var barrier = new Barrier(4);
         var tasks = new List<Task>();
 
         // 2 threads try SetResult
         for (int i = 0; i < 2; i++)
         {
-            var value = i;
+            int value = i;
             tasks.Add(Task.Run(() =>
             {
                 barrier.SignalAndWait();
@@ -485,11 +485,11 @@ public class PooledValueTaskSourceTests
     public async Task GetStatus_ReturnsPending_BeforeCompletion()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         // Access via interface to test GetStatus
         var valueTaskSource = (IValueTaskSource<int>)source;
-        var status = valueTaskSource.GetStatus(source.Version);
+        ValueTaskSourceStatus status = valueTaskSource.GetStatus(source.Version);
 
         await Assert.That(status).IsEqualTo(ValueTaskSourceStatus.Pending);
     }
@@ -498,12 +498,12 @@ public class PooledValueTaskSourceTests
     public async Task GetStatus_ReturnsSucceeded_AfterSetResult()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         source.SetResult(42);
 
         var valueTaskSource = (IValueTaskSource<int>)source;
-        var status = valueTaskSource.GetStatus(source.Version);
+        ValueTaskSourceStatus status = valueTaskSource.GetStatus(source.Version);
 
         await Assert.That(status).IsEqualTo(ValueTaskSourceStatus.Succeeded);
     }
@@ -512,12 +512,12 @@ public class PooledValueTaskSourceTests
     public async Task GetStatus_ReturnsFaulted_AfterSetException()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         source.SetException(new InvalidOperationException("test"));
 
         var valueTaskSource = (IValueTaskSource<int>)source;
-        var status = valueTaskSource.GetStatus(source.Version);
+        ValueTaskSourceStatus status = valueTaskSource.GetStatus(source.Version);
 
         await Assert.That(status).IsEqualTo(ValueTaskSourceStatus.Faulted);
     }
@@ -526,12 +526,12 @@ public class PooledValueTaskSourceTests
     public async Task GetStatus_ReturnsCanceled_AfterTrySetCanceled()
     {
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         source.TrySetCanceled(new CancellationToken(true));
 
         var valueTaskSource = (IValueTaskSource<int>)source;
-        var status = valueTaskSource.GetStatus(source.Version);
+        ValueTaskSourceStatus status = valueTaskSource.GetStatus(source.Version);
 
         // ManualResetValueTaskSourceCore correctly detects OperationCanceledException as Canceled
         await Assert.That(status).IsEqualTo(ValueTaskSourceStatus.Canceled);
@@ -541,7 +541,7 @@ public class PooledValueTaskSourceTests
     public async Task DeliveryHandler_ExceptionInHandler_DoesNotPreventCompletion()
     {
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var source = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> source = pool.Rent();
 
         source.SetDeliveryHandler((_, _) => throw new InvalidOperationException("Handler error"));
 
@@ -566,13 +566,13 @@ public class PooledValueTaskSourceTests
     {
         await using var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
         using var cts = new CancellationTokenSource();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         source.RegisterCancellation(cts.Token);
         var operationException = new InvalidOperationException("Operation failed");
         var callbackException = new InvalidOperationException("Callback failed");
         var secondCallbackException = new InvalidOperationException("Callback invoked twice");
-        var calls = 0;
-        var receivedValue = -1;
+        int calls = 0;
+        int receivedValue = -1;
         Exception? receivedException = null;
         source.SetDeliveryHandler((value, error) =>
         {
@@ -591,7 +591,7 @@ public class PooledValueTaskSourceTests
             source.SetException(operationException);
         }
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await source.Task.ConfigureAwait(false));
 
         await Assert.That(thrown).IsSameReferenceAs(callbackException);
@@ -599,7 +599,7 @@ public class PooledValueTaskSourceTests
         await Assert.That(receivedValue).IsEqualTo(succeeds ? 42 : 0);
         await Assert.That(receivedException).IsSameReferenceAs(succeeds ? null : operationException);
 
-        var reused = pool.Rent();
+        PooledValueTaskSource<int> reused = pool.Rent();
         await Assert.That(reused).IsSameReferenceAs(source);
         cts.Cancel();
         await Assert.That(reused.Task.IsCompleted).IsFalse();
@@ -618,12 +618,12 @@ public class PooledValueTaskSourceTests
     {
         await using var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
         using var cts = new CancellationTokenSource();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         source.RegisterCancellation(cts.Token);
         var operationException = new InvalidOperationException("Operation failed");
         var handlerRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = 0;
-        var receivedValue = -1;
+        int calls = 0;
+        int receivedValue = -1;
         Exception? receivedException = null;
         source.SetDeliveryHandler((value, error) =>
         {
@@ -656,7 +656,7 @@ public class PooledValueTaskSourceTests
         await handlerRan.Task.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
         // Pool publication happens after the callback and cleanup, so reuse also synchronizes
         // with the complete callback sequence on the asynchronous observation path.
-        var reused = await RentUntilReusedAsync(pool, source).ConfigureAwait(false);
+        PooledValueTaskSource<int> reused = await RentUntilReusedAsync(pool, source).ConfigureAwait(false);
         await Assert.That(reused).IsSameReferenceAs(source);
         await Assert.That(calls).IsEqualTo(1);
         await Assert.That(receivedValue).IsEqualTo(succeeds ? 42 : 0);
@@ -673,7 +673,7 @@ public class PooledValueTaskSourceTests
     {
         // Test that generic delivery handler works with any type (not just RecordMetadata)
         var pool = new ValueTaskSourcePool<int>();
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         int? receivedValue = null;
         Exception? receivedException = null;
@@ -685,7 +685,7 @@ public class PooledValueTaskSourceTests
         });
 
         source.SetResult(42);
-        var result = await source.Task.ConfigureAwait(false);
+        int result = await source.Task.ConfigureAwait(false);
 
         await Assert.That(result).IsEqualTo(42);
         await Assert.That(receivedValue).IsEqualTo(42);
@@ -697,7 +697,7 @@ public class PooledValueTaskSourceTests
     {
         // Test that generic delivery handler works with any type on exception
         var pool = new ValueTaskSourcePool<string>();
-        var source = pool.Rent();
+        PooledValueTaskSource<string> source = pool.Rent();
 
         string? receivedValue = null;
         Exception? receivedException = null;
@@ -731,7 +731,7 @@ public class PooledValueTaskSourceTests
         var source = new PooledValueTaskSource<int>();
 
         source.SetResult(42);
-        var result = await source.Task.ConfigureAwait(false);
+        int result = await source.Task.ConfigureAwait(false);
 
         await Assert.That(result).IsEqualTo(42);
         // No pool to return to - should not throw
@@ -742,19 +742,19 @@ public class PooledValueTaskSourceTests
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
 
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         // First completion
         await Assert.That(source.TrySetResult(1)).IsTrue();
         await source.Task.ConfigureAwait(false);
 
         // Get the same instance back
-        var sameSource = pool.Rent();
+        PooledValueTaskSource<int> sameSource = pool.Rent();
         await Assert.That(source).IsSameReferenceAs(sameSource);
 
         // Should be able to complete again (hasCompleted was reset)
         await Assert.That(sameSource.TrySetResult(2)).IsTrue();
-        var result = await sameSource.Task.ConfigureAwait(false);
+        int result = await sameSource.Task.ConfigureAwait(false);
         await Assert.That(result).IsEqualTo(2);
     }
 
@@ -763,7 +763,7 @@ public class PooledValueTaskSourceTests
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
 
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         // Complete before observing
         source.SetResult(42);
@@ -771,7 +771,7 @@ public class PooledValueTaskSourceTests
 
         // Already-completed observation returns synchronously, so rent again immediately
         // to verify the returned source is reusable deterministically.
-        var sameSource = pool.Rent();
+        PooledValueTaskSource<int> sameSource = pool.Rent();
 
         await Assert.That(source).IsSameReferenceAs(sameSource);
         sameSource.SetResult(43);
@@ -783,7 +783,7 @@ public class PooledValueTaskSourceTests
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
 
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         // The fire-and-forget continuation runs GetResult on a pool thread, and the delivery
         // handler is its last observable step before the finally block returns the source.
@@ -798,7 +798,7 @@ public class PooledValueTaskSourceTests
 
         await continuationRan.Task.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
 
-        var returned = await RentUntilReusedAsync(pool, source).ConfigureAwait(false);
+        PooledValueTaskSource<int> returned = await RentUntilReusedAsync(pool, source).ConfigureAwait(false);
         await Assert.That(returned).IsSameReferenceAs(source);
         returned.SetResult(43);
         await returned.Task.ConfigureAwait(false);
@@ -809,12 +809,12 @@ public class PooledValueTaskSourceTests
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
 
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         source.SetException(new InvalidOperationException("Test"));
         source.ObserveForFireAndForget();
 
-        var reused = pool.Rent();
+        PooledValueTaskSource<int> reused = pool.Rent();
         await Assert.That(reused).IsSameReferenceAs(source);
         reused.SetResult(42);
         await reused.Task.ConfigureAwait(false);
@@ -825,7 +825,7 @@ public class PooledValueTaskSourceTests
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
 
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         int? receivedValue = null;
         Exception? receivedException = null;
 
@@ -849,7 +849,7 @@ public class PooledValueTaskSourceTests
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
 
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         int? receivedValue = null;
         Exception? receivedException = null;
 
@@ -873,15 +873,15 @@ public class PooledValueTaskSourceTests
     public async Task RunContinuationsAsynchronously_SurvivesResetAndReuse()
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
 
         source.SetResult(1);
         await source.Task.ConfigureAwait(false);
 
-        var reused = pool.Rent();
+        PooledValueTaskSource<int> reused = pool.Rent();
         await Assert.That(reused).IsSameReferenceAs(source);
 
-        var result = await CompleteWithoutRunningContinuationInlineAsync(
+        int result = await CompleteWithoutRunningContinuationInlineAsync(
             reused.Task,
             () => reused.SetResult(2)).ConfigureAwait(false);
 
@@ -892,10 +892,10 @@ public class PooledValueTaskSourceTests
     public async Task InlineContinuationMode_ResetsToAsynchronousWhenReused()
     {
         var pool = new ValueTaskSourcePool<int>(maxPoolSize: 1);
-        var source = pool.Rent();
+        PooledValueTaskSource<int> source = pool.Rent();
         source.SetRunContinuationsAsynchronously(false);
-        var awaiter = source.Task.GetAwaiter();
-        var continuationRan = false;
+        System.Runtime.CompilerServices.ValueTaskAwaiter<int> awaiter = source.Task.GetAwaiter();
+        bool continuationRan = false;
         awaiter.UnsafeOnCompleted(() => continuationRan = true);
 
         source.SetResult(1);
@@ -903,9 +903,9 @@ public class PooledValueTaskSourceTests
         await Assert.That(continuationRan).IsTrue();
         await Assert.That(awaiter.GetResult()).IsEqualTo(1);
 
-        var reused = pool.Rent();
+        PooledValueTaskSource<int> reused = pool.Rent();
         await Assert.That(reused).IsSameReferenceAs(source);
-        var result = await CompleteWithoutRunningContinuationInlineAsync(
+        int result = await CompleteWithoutRunningContinuationInlineAsync(
             reused.Task,
             () => reused.SetResult(2)).ConfigureAwait(false);
 
@@ -918,14 +918,14 @@ public class PooledValueTaskSourceTests
     public async Task ReadyBatch_ThrowingInlineContinuation_DoesNotStrandLaterCompletions(bool succeeds)
     {
         await using var pool = new ValueTaskSourcePool<RecordMetadata>(maxPoolSize: 2);
-        var first = pool.Rent();
-        var second = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> first = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> second = pool.Rent();
         first.SetRunContinuationsAsynchronously(false);
         second.SetRunContinuationsAsynchronously(false);
-        var firstAwaiter = first.Task.GetAwaiter();
-        var secondTask = second.Task;
+        System.Runtime.CompilerServices.ValueTaskAwaiter<RecordMetadata> firstAwaiter = first.Task.GetAwaiter();
+        ValueTask<RecordMetadata> secondTask = second.Task;
         firstAwaiter.UnsafeOnCompleted(static () => throw new InvalidOperationException("expected"));
-        var sources = ProducerContainerPools.CompletionSources.Rent(2);
+        PooledValueTaskSource<RecordMetadata>[] sources = ProducerContainerPools.CompletionSources.Rent(2);
         sources[0] = first;
         sources[1] = second;
         var batch = new ReadyBatch();
@@ -936,7 +936,7 @@ public class PooledValueTaskSourceTests
             completionSourcesCount: 2,
             recordCount: 2,
             dataSize: 0);
-        var doneTask = batch.DoneTask;
+        ValueTask<bool> doneTask = batch.DoneTask;
 
         if (succeeds)
         {
@@ -965,15 +965,15 @@ public class PooledValueTaskSourceTests
     public async Task ReadyBatch_AsynchronousSourceFault_DoesNotStrandSiblingCompletions(bool succeeds)
     {
         await using var pool = new ValueTaskSourcePool<RecordMetadata>(maxPoolSize: 3);
-        var first = pool.Rent();
-        var faulted = pool.Rent();
-        var third = pool.Rent();
-        var firstTask = first.Task;
-        var faultedTask = faulted.Task;
-        var thirdTask = third.Task;
+        PooledValueTaskSource<RecordMetadata> first = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> faulted = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> third = pool.Rent();
+        ValueTask<RecordMetadata> firstTask = first.Task;
+        ValueTask<RecordMetadata> faultedTask = faulted.Task;
+        ValueTask<RecordMetadata> thirdTask = third.Task;
         CompleteCoreWithoutUpdatingSourceState(faulted);
 
-        var sources = ProducerContainerPools.CompletionSources.Rent(3);
+        PooledValueTaskSource<RecordMetadata>[] sources = ProducerContainerPools.CompletionSources.Rent(3);
         sources[0] = first;
         sources[1] = faulted;
         sources[2] = third;
@@ -1009,7 +1009,7 @@ public class PooledValueTaskSourceTests
     private static void CompleteCoreWithoutUpdatingSourceState(
         PooledValueTaskSource<RecordMetadata> source)
     {
-        var coreField = typeof(PooledValueTaskSource<RecordMetadata>).GetField(
+        FieldInfo coreField = typeof(PooledValueTaskSource<RecordMetadata>).GetField(
             "_core",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         var core = (ManualResetValueTaskSourceCore<RecordMetadata>)coreField.GetValue(source)!;
@@ -1023,13 +1023,13 @@ public class PooledValueTaskSourceTests
         var batch = new ReadyBatch();
 
         InitializeBatch(batch);
-        var firstTask = batch.DoneTask;
+        ValueTask<bool> firstTask = batch.DoneTask;
         batch.CompleteDelivery();
         await firstTask.ConfigureAwait(false);
         batch.Reset();
 
         InitializeBatch(batch);
-        var result = await CompleteWithoutRunningContinuationInlineAsync(
+        bool result = await CompleteWithoutRunningContinuationInlineAsync(
             batch.DoneTask,
             batch.CompleteDelivery).ConfigureAwait(false);
 
@@ -1047,9 +1047,9 @@ public class PooledValueTaskSourceTests
         using var continuationStarted = new ManualResetEventSlim();
         using var releaseContinuation = new ManualResetEventSlim();
         using var continuationFinished = new ManualResetEventSlim();
-        var awaiter = batch.DoneTask.GetAwaiter();
+        System.Runtime.CompilerServices.ValueTaskAwaiter<bool> awaiter = batch.DoneTask.GetAwaiter();
         Exception? continuationException = null;
-        var result = false;
+        bool result = false;
 
         awaiter.UnsafeOnCompleted(() =>
         {
@@ -1109,7 +1109,7 @@ public class PooledValueTaskSourceTests
             continueGetter.Wait();
         };
 
-        var getterTask = Task.Run(() => batch.DoneTask);
+        Task<ValueTask<bool>> getterTask = Task.Run(() => batch.DoneTask);
         try
         {
             await Assert.That(observerIntentPublished.Wait(TimeSpan.FromSeconds(5))).IsTrue();
@@ -1130,8 +1130,8 @@ public class PooledValueTaskSourceTests
 
             continueGetter.Set();
             await lifecycleTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-            var capturedTask = await getterTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-            var result = await capturedTask.AsTask().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            ValueTask<bool> capturedTask = await getterTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            bool result = await capturedTask.AsTask().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
 
             await Assert.That(result).IsFalse();
         }
@@ -1158,7 +1158,7 @@ public class PooledValueTaskSourceTests
             continueGetter.Wait();
         };
 
-        var getterTask = Task.Run(() => batch.DoneTask);
+        Task<ValueTask<bool>> getterTask = Task.Run(() => batch.DoneTask);
         try
         {
             await Assert.That(observerRegistered.Wait(TimeSpan.FromSeconds(5))).IsTrue();
@@ -1172,8 +1172,8 @@ public class PooledValueTaskSourceTests
             batch.AfterDoneTaskObserverRegisteredForTest = null;
 
             continueGetter.Set();
-            var capturedTask = await getterTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-            var result = await capturedTask.AsTask().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            ValueTask<bool> capturedTask = await getterTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            bool result = await capturedTask.AsTask().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
 
             await Assert.That(result).IsFalse();
         }
@@ -1190,7 +1190,7 @@ public class PooledValueTaskSourceTests
         ValueTask<T> valueTask,
         Action complete)
     {
-        var awaiter = valueTask.GetAwaiter();
+        System.Runtime.CompilerServices.ValueTaskAwaiter<T> awaiter = valueTask.GetAwaiter();
         var releaseContinuation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var continuationFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -1237,7 +1237,7 @@ public class PooledValueTaskSourceTests
             throw new TimeoutException("Completion probe thread did not start.");
         }
 
-        var completedBeforeRelease = completionReturned.Task.Wait(TimeSpan.FromSeconds(2));
+        bool completedBeforeRelease = completionReturned.Task.Wait(TimeSpan.FromSeconds(2));
 
         releaseContinuation.SetResult();
 
@@ -1268,10 +1268,10 @@ public class PooledValueTaskSourceTests
         ValueTaskSourcePool<int> pool,
         PooledValueTaskSource<int> expected)
     {
-        var deadline = Environment.TickCount64 + 30_000;
+        long deadline = Environment.TickCount64 + 30_000;
         while (true)
         {
-            var source = pool.Rent();
+            PooledValueTaskSource<int> source = pool.Rent();
             if (ReferenceEquals(source, expected))
             {
                 return source;

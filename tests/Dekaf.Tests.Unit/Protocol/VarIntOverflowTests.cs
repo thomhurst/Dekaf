@@ -28,7 +28,7 @@ public class VarIntOverflowTests
     [Arguments(VarIntKind.VarLong, new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F })]
     public async Task OverflowingTerminalByte_ThrowsMalformed(VarIntKind kind, byte[] data)
     {
-        foreach (var splitAt in SplitPositions(data))
+        foreach (int splitAt in SplitPositions(data))
         {
             await Assert.That(Read(kind, data, splitAt))
                 .IsEqualTo("malformed")
@@ -44,7 +44,7 @@ public class VarIntOverflowTests
     [Arguments(VarIntKind.VarLong, new byte[] { 0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01 }, "9223372036854775807")]
     public async Task MaximumValidEncoding_Decodes(VarIntKind kind, byte[] data, string expected)
     {
-        foreach (var splitAt in SplitPositions(data))
+        foreach (int splitAt in SplitPositions(data))
         {
             await Assert.That(Read(kind, data, splitAt))
                 .IsEqualTo(expected)
@@ -58,7 +58,7 @@ public class VarIntOverflowTests
     [Arguments(VarIntKind.VarLong, new byte[] { 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80 })]
     public async Task TruncatedBeforeTerminalByte_ThrowsInsufficientData(VarIntKind kind, byte[] data)
     {
-        foreach (var splitAt in SplitPositions(data))
+        foreach (int splitAt in SplitPositions(data))
         {
             await Assert.That(Read(kind, data, splitAt))
                 .IsEqualTo("insufficient")
@@ -72,7 +72,7 @@ public class VarIntOverflowTests
     [Arguments(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0x0F })]
     public async Task ConnectionHelper_TerminalByteBeyondInt32_ReturnsFailure(byte[] data)
     {
-        var (_, bytesRead, success) = ConnectionHelper.ReadUnsignedVarInt(data);
+        (int _, int bytesRead, bool success) = ConnectionHelper.ReadUnsignedVarInt(data);
 
         await Assert.That(success).IsFalse();
         await Assert.That(bytesRead).IsEqualTo(5);
@@ -86,12 +86,12 @@ public class VarIntOverflowTests
 
     private static string Read(VarIntKind kind, byte[] data, int splitAt)
     {
-        var reader = splitAt == 0
+        KafkaProtocolReader reader = splitAt == 0
             ? new KafkaProtocolReader(data)
             : new KafkaProtocolReader(SequenceTestHelpers.CreateMultiSegmentSequence(data, splitAt));
         try
         {
-            var value = kind switch
+            string value = kind switch
             {
                 VarIntKind.VarInt => reader.ReadVarInt().ToString(CultureInfo.InvariantCulture),
                 VarIntKind.UnsignedVarInt => reader.ReadUnsignedVarInt().ToString(CultureInfo.InvariantCulture),

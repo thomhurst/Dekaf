@@ -30,7 +30,7 @@ public sealed class MalformedRecordTailConsumeTests
         [Matrix(ConsumeApi.Record, ConsumeApi.Batch, ConsumeApi.RawBatch)] ConsumeApi api,
         [Matrix(false, true)] bool checkCrcs)
     {
-        var batch = RecordBatchTests.ReadBatchWithMalformedFinalRecord(checkCrcs);
+        RecordBatch batch = RecordBatchTests.ReadBatchWithMalformedFinalRecord(checkCrcs);
 
         await AssertCorruptionSurfacesWithoutStagingOffsets(batch, api);
     }
@@ -42,7 +42,7 @@ public sealed class MalformedRecordTailConsumeTests
     public async Task DeclaredRecordCountShortfall_SurfacesWithoutStagingUnreadOffsets(ConsumeApi api)
     {
         // A complete frame holding two records but declaring three (offsets 0..2).
-        var batch = ReadBatchDeclaringExtraRecord();
+        RecordBatch batch = ReadBatchDeclaringExtraRecord();
 
         await AssertCorruptionSurfacesWithoutStagingOffsets(batch, api);
     }
@@ -51,7 +51,7 @@ public sealed class MalformedRecordTailConsumeTests
     {
         var pending = PendingFetchData.Create(Partition.Topic, Partition.Partition, [batch]);
         await Assert.That(pending.FetchEndOffsetExclusive).IsEqualTo(3L);
-        await using var consumer = CreateConsumer(pending);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pending);
 
         var delivered = new List<long>();
         ConsumeException? exception = null;
@@ -77,7 +77,7 @@ public sealed class MalformedRecordTailConsumeTests
         switch (api)
         {
             case ConsumeApi.Record:
-                await foreach (var result in consumer.ConsumeAsync(cts.Token))
+                await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token))
                 {
                     delivered.Add(result.Offset);
                     break;
@@ -85,9 +85,9 @@ public sealed class MalformedRecordTailConsumeTests
 
                 break;
             case ConsumeApi.Batch:
-                await foreach (var batch in consumer.ConsumeBatchAsync(cts.Token))
+                await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(cts.Token))
                 {
-                    foreach (var result in batch)
+                    foreach (ConsumeResult<string, string> result in batch)
                     {
                         delivered.Add(result.Offset);
                     }
@@ -97,9 +97,9 @@ public sealed class MalformedRecordTailConsumeTests
 
                 break;
             case ConsumeApi.RawBatch:
-                await foreach (var batch in consumer.ConsumeRawBatchAsync(cts.Token))
+                await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(cts.Token))
                 {
-                    foreach (var result in batch)
+                    foreach (ConsumeRawRecord result in batch)
                     {
                         delivered.Add(result.Offset);
                     }
@@ -126,7 +126,7 @@ public sealed class MalformedRecordTailConsumeTests
             source.Write(buffer);
         }
 
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         // baseOffset(8) + batchLength(4) + partitionLeaderEpoch(4) + magic(1) + crc(4) + attributes(2).
         const int lastOffsetDeltaPosition = 23;
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(lastOffsetDeltaPosition), 2);

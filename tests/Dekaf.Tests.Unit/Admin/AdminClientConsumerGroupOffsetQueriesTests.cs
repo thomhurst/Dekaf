@@ -21,11 +21,11 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Arguments((short)9, true)]
     public async Task RequireStable_DoesNotRefreshMetadataForPendingTransaction(short version, bool groupError)
     {
-        var (admin, connection, _) = CreateQueryAdmin(version);
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateQueryAdmin(version);
+        await using AdminClient owned = admin;
         SetupFindCoordinator(connection);
-        var requests = 0;
-        var retryRefreshes = 0;
+        int requests = 0;
+        int retryRefreshes = 0;
         connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -39,8 +39,8 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var error = ++requests == 1 ? ErrorCode.UnstableOffsetCommit : ErrorCode.None;
-                var response = Response(call.ArgAt<OffsetFetchRequest>(0), version,
+                ErrorCode error = ++requests == 1 ? ErrorCode.UnstableOffsetCommit : ErrorCode.None;
+                OffsetFetchResponse response = Response(call.ArgAt<OffsetFetchRequest>(0), version,
                     [Partition(0, 42, groupError ? ErrorCode.None : error)]);
                 if (groupError)
                 {
@@ -60,7 +60,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                 return ValueTask.FromResult(response);
             });
 
-        var results = await admin.ListConsumerGroupOffsetsAsync(Specs(0), new() { RequireStable = true });
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await admin.ListConsumerGroupOffsetsAsync(Specs(0), new() { RequireStable = true });
         await Assert.That(results[Group].Offsets[new(Topic, 0)].Offset!.Value.Offset).IsEqualTo(42);
         await Assert.That(requests).IsEqualTo(2);
         await Assert.That(retryRefreshes).IsEqualTo(0);
@@ -69,8 +69,8 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Test]
     public async Task Query_CancellationDoesNotHideUnrelatedInvalidOperation()
     {
-        var (admin, connection, _) = CreateQueryAdmin(9);
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateQueryAdmin(9);
+        await using AdminClient owned = admin;
         SetupFindCoordinator(connection);
         using var cancellation = new CancellationTokenSource();
         var failure = new InvalidOperationException("Unrelated operation invariant failed");
@@ -80,7 +80,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                 cancellation.Cancel();
                 return ValueTask.FromException<OffsetFetchResponse>(failure);
             });
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admin.ListConsumerGroupOffsetsAsync(Specs(0), cancellationToken: cancellation.Token).AsTask());
         await Assert.That(exception).IsSameReferenceAs(failure);
     }
@@ -91,17 +91,17 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Arguments((short)10)]
     public async Task Query_PreservesCheckpointAbsenceAndPartitionErrors(short version)
     {
-        var (admin, connection, _) = CreateQueryAdmin(version);
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateQueryAdmin(version);
+        await using AdminClient owned = admin;
         SetupFindCoordinator(connection);
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult(Response(call.ArgAt<OffsetFetchRequest>(0), version,
                 [Partition(0, 42), Partition(1, -1), Partition(2, 123, ErrorCode.TopicAuthorizationFailed)])));
 
         IAdminClient client = admin;
-        var results = await client.ListConsumerGroupOffsetsAsync(Specs(0, 1, 2));
-        var group = results[Group];
-        var checkpoint = group.Offsets[new(Topic, 0)].Offset!.Value;
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await client.ListConsumerGroupOffsetsAsync(Specs(0, 1, 2));
+        ConsumerGroupOffsetsResult group = results[Group];
+        TopicPartitionOffset checkpoint = group.Offsets[new(Topic, 0)].Offset!.Value;
         await Assert.That(group.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(checkpoint).IsEqualTo(new TopicPartitionOffset(Topic, 0, 42, 7) { Metadata = "checkpoint" });
         await Assert.That(group.Offsets[new(Topic, 1)].Offset).IsNull();
@@ -119,13 +119,13 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Arguments((short)10, 1)]
     public async Task Query_BatchesGroupsAtCoordinatorWhenDestinationSupportsIt(short maximum, int expectedCalls)
     {
-        var (admin, connection, _) = CreateQueryAdmin(maximum);
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateQueryAdmin(maximum);
+        await using AdminClient owned = admin;
         SetupFindCoordinator(connection);
-        var negotiated = Math.Min(maximum, (short)9);
+        short negotiated = Math.Min(maximum, (short)9);
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult(Response(call.ArgAt<OffsetFetchRequest>(0), negotiated, [Partition(0, 42)])));
-        var results = await admin.ListConsumerGroupOffsetsAsync(new Dictionary<string, ListConsumerGroupOffsetsSpec>
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await admin.ListConsumerGroupOffsetsAsync(new Dictionary<string, ListConsumerGroupOffsetsSpec>
         {
             [Group] = new(),
             ["second"] = new()
@@ -139,8 +139,8 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Test]
     public async Task RequireStable_RejectsDestinationWithoutV7()
     {
-        var (admin, connection, _) = CreateQueryAdmin(6);
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateQueryAdmin(6);
+        await using AdminClient owned = admin;
         SetupFindCoordinator(connection);
         await Assert.That(async () => await admin.ListConsumerGroupOffsetsAsync(Specs(0),
             new ListConsumerGroupOffsetsOptions { RequireStable = true })).Throws<KafkaException>();
@@ -150,23 +150,23 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Test]
     public async Task RequireStable_RetriesBeyondNormalRetryCountAndKeepsCompletedGroups()
     {
-        var (admin, connection, _) = CreateQueryAdmin(9);
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateQueryAdmin(9);
+        await using AdminClient owned = admin;
         SetupFindCoordinator(connection);
         var fifthRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var stable = 0;
-        var requests = 0;
-        var completedGroupRequests = 0;
+        int stable = 0;
+        int requests = 0;
+        int completedGroupRequests = 0;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<OffsetFetchRequest>(0);
+                OffsetFetchRequest request = call.ArgAt<OffsetFetchRequest>(0);
                 if (Interlocked.Increment(ref requests) == 5)
                 {
                     fifthRequest.TrySetResult();
                 }
 
-                var groups = request.Groups!.Select(group =>
+                OffsetFetchResponseGroup[] groups = request.Groups!.Select(group =>
                 {
                     if (group.GroupId == "complete")
                     {
@@ -188,7 +188,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                 return ValueTask.FromResult(new OffsetFetchResponse { Groups = groups });
             });
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var pending = admin.ListConsumerGroupOffsetsAsync(new Dictionary<string, ListConsumerGroupOffsetsSpec>
+        Task<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(new Dictionary<string, ListConsumerGroupOffsetsSpec>
         {
             [Group] = new(),
             ["complete"] = new()
@@ -196,7 +196,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
         await fifthRequest.Task.WaitAsync(timeout.Token);
         await Assert.That(pending.IsCompleted).IsFalse();
         Volatile.Write(ref stable, 1);
-        var results = await pending;
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await pending;
         await Assert.That(results[Group].Offsets[new(Topic, 0)].Offset!.Value.Offset).IsEqualTo(42);
         await Assert.That(completedGroupRequests).IsEqualTo(1);
     }
@@ -204,8 +204,8 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Test]
     public async Task RequireStable_RespectsTotalTimeout()
     {
-        var (admin, connection, _) = CreateQueryAdmin(9);
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateQueryAdmin(9);
+        await using AdminClient owned = admin;
         SetupFindCoordinator(connection);
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult(Response(call.ArgAt<OffsetFetchRequest>(0), 9, [Partition(0, -1, ErrorCode.UnstableOffsetCommit)])));
@@ -216,8 +216,8 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Test]
     public async Task Query_CancellationInterruptsPendingNetworkRequest()
     {
-        var (admin, connection, _) = CreateQueryAdmin(9);
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateQueryAdmin(9);
+        await using AdminClient owned = admin;
         SetupFindCoordinator(connection);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var never = new TaskCompletionSource<OffsetFetchResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -228,7 +228,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                 return new ValueTask<OffsetFetchResponse>(never.Task.WaitAsync(call.ArgAt<CancellationToken>(2)));
             });
         using var cancellation = new CancellationTokenSource();
-        var pending = admin.ListConsumerGroupOffsetsAsync(Specs(0), cancellationToken: cancellation.Token).AsTask();
+        Task<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> pending = admin.ListConsumerGroupOffsetsAsync(Specs(0), cancellationToken: cancellation.Token).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         cancellation.Cancel();
         await Assert.That(async () => await pending).Throws<OperationCanceledException>();
@@ -237,9 +237,9 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Test]
     public async Task Query_RediscoversMovedCoordinatorAndRenegotiatesDestination()
     {
-        var (admin, bootstrap, pool) = CreateQueryAdmin(10);
-        await using var owned = admin;
-        var discoveries = 0;
+        (AdminClient admin, IKafkaConnection bootstrap, IConnectionPool pool) = CreateQueryAdmin(10);
+        await using AdminClient owned = admin;
+        int discoveries = 0;
         bootstrap.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(new FindCoordinatorResponse
             {
@@ -252,16 +252,16 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                     ErrorCode = ErrorCode.None
                 }]
             }));
-        var oldDestination = Substitute.For<IKafkaConnection>();
+        IKafkaConnection oldDestination = Substitute.For<IKafkaConnection>();
         oldDestination.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new OffsetFetchResponse { ErrorCode = ErrorCode.NotCoordinator, Topics = [] }));
-        var newDestination = Substitute.For<IKafkaConnection>();
+        IKafkaConnection newDestination = Substitute.For<IKafkaConnection>();
         newDestination.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult(Response(call.ArgAt<OffsetFetchRequest>(0), 10, [Partition(0, 42)])));
         pool.GetConnectionAsync(2, Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult<IKafkaConnection>(new CapabilityConnection(oldDestination, 2, 7)));
         pool.GetConnectionAsync(3, Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult<IKafkaConnection>(new CapabilityConnection(newDestination, 3, 10)));
 
-        var result = await admin.ListConsumerGroupOffsetsAsync(Specs(0), new ListConsumerGroupOffsetsOptions { RequireStable = true });
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> result = await admin.ListConsumerGroupOffsetsAsync(Specs(0), new ListConsumerGroupOffsetsOptions { RequireStable = true });
         await Assert.That(result[Group].Offsets[new(Topic, 0)].Offset!.Value.Offset).IsEqualTo(42);
         await oldDestination.Received(1).SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
             Arg.Is<OffsetFetchRequest>(request => request.Topics![0].Name == Topic && request.Groups == null), 7, Arg.Any<CancellationToken>());
@@ -274,13 +274,13 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Arguments((short)9)]
     public async Task Query_PreservesGroupFailureAlongsideSuccessfulGroup(short version)
     {
-        var (admin, connection, _) = CreateQueryAdmin(version);
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateQueryAdmin(version);
+        await using AdminClient owned = admin;
         SetupFindCoordinator(connection);
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<OffsetFetchRequest>(0);
+                OffsetFetchRequest request = call.ArgAt<OffsetFetchRequest>(0);
                 if (version < 8)
                 {
                     return ValueTask.FromResult(request.GroupId == Group
@@ -298,7 +298,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                     }).ToArray()
                 });
             });
-        var results = await admin.ListConsumerGroupOffsetsAsync(new Dictionary<string, ListConsumerGroupOffsetsSpec>
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> results = await admin.ListConsumerGroupOffsetsAsync(new Dictionary<string, ListConsumerGroupOffsetsSpec>
         {
             [Group] = new(),
             ["success"] = new()
@@ -311,14 +311,14 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Test]
     public async Task Query_ValidatesInputsAndHandlesEmptySelectionWithoutNetwork()
     {
-        var (admin, connection, _) = CreateQueryAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateQueryAdmin();
+        await using AdminClient owned = admin;
         await Assert.That(async () => await admin.ListConsumerGroupOffsetsAsync(Specs(0, 0))).Throws<ArgumentException>();
         await Assert.That(async () => await admin.ListConsumerGroupOffsetsAsync(Specs(-1))).Throws<ArgumentOutOfRangeException>();
         await Assert.That(async () => await admin.ListConsumerGroupOffsetsAsync(Specs(0),
             new ListConsumerGroupOffsetsOptions { TimeoutMs = -1 })).Throws<ArgumentOutOfRangeException>();
         await Assert.That(await admin.ListConsumerGroupOffsetsAsync(new Dictionary<string, ListConsumerGroupOffsetsSpec>())).IsEmpty();
-        var none = await admin.ListConsumerGroupOffsetsAsync(Specs());
+        IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> none = await admin.ListConsumerGroupOffsetsAsync(Specs());
         await Assert.That(none[Group].Offsets).IsEmpty();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -330,8 +330,8 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
     [Test]
     public async Task Query_CancellationWinsRaceWithMetadataRetryFailure()
     {
-        var (admin, connection, _) = CreateQueryAdmin(9);
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateQueryAdmin(9);
+        await using AdminClient owned = admin;
         SetupFindCoordinator(connection);
         using var cancellation = new CancellationTokenSource();
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -348,7 +348,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
 
     private static (AdminClient Admin, IKafkaConnection Connection, IConnectionPool Pool) CreateQueryAdmin(short maximum = 10)
     {
-        var fixture = CreateAdminWithPool(maximum, ownsResources: true);
+        (AdminClient Admin, IKafkaConnection Connection, IConnectionPool Pool) fixture = CreateAdminWithPool(maximum, ownsResources: true);
         fixture.Connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(MetadataResponseFor((Topic, TopicId))));
         return fixture;

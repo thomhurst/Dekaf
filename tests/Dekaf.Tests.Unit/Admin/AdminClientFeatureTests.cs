@@ -13,9 +13,9 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task DescribeFeaturesAsync_DefaultLiteralAndEmptyOptions_PreserveDefaultSelection()
     {
-        var (admin, _, second) = CreateAdmin(updateFeaturesVersion: 1);
-        var original = await admin.DescribeFeaturesAsync(default);
-        var optionsResult = await admin.DescribeFeaturesAsync(new DescribeFeaturesOptions());
+        (AdminClient admin, IKafkaConnection _, IKafkaConnection second) = CreateAdmin(updateFeaturesVersion: 1);
+        FeatureMetadata original = await admin.DescribeFeaturesAsync(default);
+        FeatureMetadata optionsResult = await admin.DescribeFeaturesAsync(new DescribeFeaturesOptions());
         await Assert.That(optionsResult.SupportedFeatures).IsEquivalentTo(original.SupportedFeatures);
         await Assert.That(optionsResult.FinalizedFeatures).IsEquivalentTo(original.FinalizedFeatures);
         await second.DidNotReceiveWithAnyArgs().SendAsync<ApiVersionsRequest, ApiVersionsResponse>(default!, default, default);
@@ -26,7 +26,7 @@ public sealed class AdminClientFeatureTests
     [Arguments(0)]
     public async Task DescribeFeaturesAsync_InvalidOrExpiredTimeout_DoesNotInitialize(int timeoutMs)
     {
-        var (admin, first, _) = CreateAdmin(updateFeaturesVersion: 1);
+        (AdminClient admin, IKafkaConnection first, IKafkaConnection _) = CreateAdmin(updateFeaturesVersion: 1);
         if (timeoutMs < 0)
         {
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
@@ -44,7 +44,7 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task DescribeFeaturesAsync_PreCancelled_DoesNotInitialize()
     {
-        var (admin, first, _) = CreateAdmin(updateFeaturesVersion: 1);
+        (AdminClient admin, IKafkaConnection first, IKafkaConnection _) = CreateAdmin(updateFeaturesVersion: 1);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
@@ -55,14 +55,14 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task DescribeFeaturesAsync_FailedExplicitNode_NeverQueriesAnotherNode()
     {
-        var (admin, first, second) = CreateAdmin(updateFeaturesVersion: 1);
+        (AdminClient admin, IKafkaConnection first, IKafkaConnection second) = CreateAdmin(updateFeaturesVersion: 1);
         await admin.DescribeClusterAsync();
         first.ClearReceivedCalls();
         second.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
             Arg.Any<ApiVersionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException<ApiVersionsResponse>(new KafkaException(ErrorCode.MismatchedEndpointType, "wrong endpoint")));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = 2 }));
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MismatchedEndpointType);
         await first.DidNotReceiveWithAnyArgs().SendAsync<ApiVersionsRequest, ApiVersionsResponse>(default!, default, default);
@@ -75,7 +75,7 @@ public sealed class AdminClientFeatureTests
     [Arguments(false, null)]
     public async Task DescribeFeaturesAsync_BlockedNode_ObservesCancellationAndTimeout(bool callerCancels, int? nodeId)
     {
-        var (admin, first, second) = CreateAdmin(updateFeaturesVersion: 1);
+        (AdminClient admin, IKafkaConnection first, IKafkaConnection second) = CreateAdmin(updateFeaturesVersion: 1);
         await admin.DescribeClusterAsync();
         first.ClearReceivedCalls();
         using var cancellation = new CancellationTokenSource();
@@ -90,7 +90,7 @@ public sealed class AdminClientFeatureTests
                 .Returns(call => WaitForCancellationAsync(started, call.Arg<CancellationToken>()));
         }
 
-        var operation = admin.DescribeFeaturesAsync(
+        Task<FeatureMetadata> operation = admin.DescribeFeaturesAsync(
             new DescribeFeaturesOptions { NodeId = nodeId, TimeoutMs = callerCancels ? 30_000 : 200 }, cancellation.Token).AsTask();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         if (callerCancels)
@@ -100,7 +100,7 @@ public sealed class AdminClientFeatureTests
         }
         else
         {
-            var exception = await Assert.ThrowsAsync<TimeoutException>(async () => await operation);
+            TimeoutException? exception = await Assert.ThrowsAsync<TimeoutException>(async () => await operation);
             await Assert.That(exception!.Message).Contains(nodeId is null ? "(default)" : "node 2");
         }
 
@@ -121,9 +121,9 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task DescribeFeaturesAsync_ExplicitNode_UsesDestinationCapabilities()
     {
-        var (admin, first, second) = CreateAdmin(updateFeaturesVersion: 1);
+        (AdminClient admin, IKafkaConnection first, IKafkaConnection second) = CreateAdmin(updateFeaturesVersion: 1);
         IAdminClient client = admin;
-        var result = await client.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = 2 });
+        FeatureMetadata result = await client.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = 2 });
 
         await Assert.That(result.SupportedFeatures["metadata.version"])
             .IsEqualTo(new FeatureVersionRange(7, 20));
@@ -141,7 +141,7 @@ public sealed class AdminClientFeatureTests
     {
         // A pooled connection can report BrokerId -1 (bootstrap identity). ApiVersions v5 needs the
         // cluster ID and node ID together, so the default query must use the node it leased.
-        var (admin, first, _) = CreateAdmin(updateFeaturesVersion: 1, firstApiVersionsMaxVersion: 5);
+        (AdminClient admin, IKafkaConnection first, IKafkaConnection _) = CreateAdmin(updateFeaturesVersion: 1, firstApiVersionsMaxVersion: 5);
         first.BrokerId.Returns(-1);
 
         await admin.DescribeFeaturesAsync();
@@ -154,13 +154,13 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task DescribeFeaturesAsync_UnknownNode_DoesNotFallBack()
     {
-        var (admin, first, second) = CreateAdmin(updateFeaturesVersion: 1);
+        (AdminClient admin, IKafkaConnection first, IKafkaConnection second) = CreateAdmin(updateFeaturesVersion: 1);
         IAdminClient client = admin;
         await admin.DescribeClusterAsync();
         first.ClearReceivedCalls();
         second.ClearReceivedCalls();
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await client.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = 99 }));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.BrokerNotAvailable);
@@ -171,7 +171,7 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task DescribeFeaturesAsync_InvalidNode_RejectsBeforeInitialization()
     {
-        var (admin, first, _) = CreateAdmin(updateFeaturesVersion: 1);
+        (AdminClient admin, IKafkaConnection first, IKafkaConnection _) = CreateAdmin(updateFeaturesVersion: 1);
         IAdminClient client = admin;
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
             await client.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = -1 }));
@@ -181,7 +181,7 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task DescribeFeaturesAsync_LegacyImplementation_RejectsUnsupportedCapability()
     {
-        var admin = Substitute.For<IAdminClient>();
+        IAdminClient admin = Substitute.For<IAdminClient>();
         await Assert.ThrowsAsync<NotSupportedException>(async () =>
             await admin.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = 2 }));
     }
@@ -189,9 +189,9 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task DescribeFeaturesAsync_MapsConnectionCapabilitySnapshot()
     {
-        var (admin, connection, _) = CreateAdmin(updateFeaturesVersion: 1);
+        (AdminClient admin, IKafkaConnection connection, IKafkaConnection _) = CreateAdmin(updateFeaturesVersion: 1);
 
-        var result = await admin.DescribeFeaturesAsync();
+        FeatureMetadata result = await admin.DescribeFeaturesAsync();
 
         await Assert.That(result.FinalizedFeaturesEpoch).IsEqualTo(42L);
         await Assert.That(result.SupportedFeatures["metadata.version"])
@@ -205,7 +205,7 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task UpdateFeaturesAsync_V1_PreservesRequestAndPerFeatureErrors()
     {
-        var (admin, connection, _) = CreateAdmin(updateFeaturesVersion: 1);
+        (AdminClient admin, IKafkaConnection connection, IKafkaConnection _) = CreateAdmin(updateFeaturesVersion: 1);
         UpdateFeaturesRequest? capturedRequest = null;
         short capturedVersion = -1;
         connection.SendAsync<UpdateFeaturesRequest, UpdateFeaturesResponse>(
@@ -237,7 +237,7 @@ public sealed class AdminClientFeatureTests
                 });
             });
 
-        var result = await admin.UpdateFeaturesAsync(
+        IReadOnlyDictionary<string, FeatureUpdateResultInfo> result = await admin.UpdateFeaturesAsync(
             new Dictionary<string, FeatureUpdate>
             {
                 ["metadata.version"] = new()
@@ -266,7 +266,7 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task UpdateFeaturesAsync_V2_MapsTopLevelSuccessToEachFeature()
     {
-        var (admin, connection, _) = CreateAdmin(updateFeaturesVersion: 2);
+        (AdminClient admin, IKafkaConnection connection, IKafkaConnection _) = CreateAdmin(updateFeaturesVersion: 2);
         connection.SendAsync<UpdateFeaturesRequest, UpdateFeaturesResponse>(
                 Arg.Any<UpdateFeaturesRequest>(),
                 Arg.Any<short>(),
@@ -277,7 +277,7 @@ public sealed class AdminClientFeatureTests
                 Results = []
             }));
 
-        var result = await admin.UpdateFeaturesAsync(new Dictionary<string, FeatureUpdate>
+        IReadOnlyDictionary<string, FeatureUpdateResultInfo> result = await admin.UpdateFeaturesAsync(new Dictionary<string, FeatureUpdate>
         {
             ["metadata.version"] = new() { MaxVersionLevel = 18 },
             ["transaction.version"] = new() { MaxVersionLevel = 2 }
@@ -290,7 +290,7 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task UpdateFeaturesAsync_TopLevelFailure_Throws()
     {
-        var (admin, connection, _) = CreateAdmin(updateFeaturesVersion: 1);
+        (AdminClient admin, IKafkaConnection connection, IKafkaConnection _) = CreateAdmin(updateFeaturesVersion: 1);
         connection.SendAsync<UpdateFeaturesRequest, UpdateFeaturesResponse>(
                 Arg.Any<UpdateFeaturesRequest>(),
                 Arg.Any<short>(),
@@ -302,7 +302,7 @@ public sealed class AdminClientFeatureTests
                 Results = []
             }));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.UpdateFeaturesAsync(new Dictionary<string, FeatureUpdate>()));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
@@ -311,7 +311,7 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task UpdateFeaturesAsync_NotController_RediscoversController()
     {
-        var (admin, firstController, secondController) = CreateAdmin(
+        (AdminClient admin, IKafkaConnection firstController, IKafkaConnection secondController) = CreateAdmin(
             updateFeaturesVersion: 1,
             changeControllerOnRefresh: true);
         firstController.SendAsync<UpdateFeaturesRequest, UpdateFeaturesResponse>(
@@ -340,7 +340,7 @@ public sealed class AdminClientFeatureTests
                 ]
             }));
 
-        var result = await admin.UpdateFeaturesAsync(new Dictionary<string, FeatureUpdate>
+        IReadOnlyDictionary<string, FeatureUpdateResultInfo> result = await admin.UpdateFeaturesAsync(new Dictionary<string, FeatureUpdate>
         {
             ["metadata.version"] = new() { MaxVersionLevel = 18 }
         });
@@ -355,7 +355,7 @@ public sealed class AdminClientFeatureTests
     [Test]
     public async Task UpdateFeaturesAsync_ValidateOnlyOnV0_ThrowsBrokerVersionException()
     {
-        var (admin, _, _) = CreateAdmin(updateFeaturesVersion: 0);
+        (AdminClient admin, IKafkaConnection _, IKafkaConnection _) = CreateAdmin(updateFeaturesVersion: 0);
 
         await Assert.ThrowsAsync<Dekaf.Errors.BrokerVersionException>(async () =>
             await admin.UpdateFeaturesAsync(
@@ -381,7 +381,7 @@ public sealed class AdminClientFeatureTests
             FinalizedFeaturesEpoch = 42,
             FinalizedFeatures = [new FinalizedFeature("metadata.version", 17, 7)]
         };
-        var first = CreateConnection(1, apiVersions);
+        IKafkaConnection first = CreateConnection(1, apiVersions);
         var secondApiVersions = new ApiVersionsResponse
         {
             ErrorCode = ErrorCode.None,
@@ -391,8 +391,8 @@ public sealed class AdminClientFeatureTests
             FinalizedFeaturesEpoch = 41,
             FinalizedFeatures = [new FinalizedFeature("metadata.version", 16, 7)]
         };
-        var second = CreateConnection(2, secondApiVersions);
-        var metadataCalls = 0;
+        IKafkaConnection second = CreateConnection(2, secondApiVersions);
+        int metadataCalls = 0;
         first.SendAsync<MetadataRequest, MetadataResponse>(
                 Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(CreateMetadataResponse(
@@ -403,7 +403,7 @@ public sealed class AdminClientFeatureTests
 
         IKafkaConnection firstEndpoint = new CapabilityConnection(first, apiVersions);
         IKafkaConnection secondEndpoint = new CapabilityConnection(second, secondApiVersions);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => ValueTask.FromResult(
                 callInfo.Arg<int>() == 2 ? secondEndpoint : firstEndpoint));
@@ -427,7 +427,7 @@ public sealed class AdminClientFeatureTests
         int brokerId,
         ApiVersionsResponse apiVersions)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(brokerId);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9091 + brokerId);

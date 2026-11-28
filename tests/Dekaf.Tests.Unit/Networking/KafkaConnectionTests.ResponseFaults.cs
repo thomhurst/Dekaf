@@ -25,23 +25,23 @@ public sealed partial class KafkaConnectionTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
         await using var connection = new KafkaConnection(IPAddress.Loopback.ToString(), port);
         await connection.ConnectAsync(cancellationToken);
-        using var client = await accept;
+        using TcpClient client = await accept;
 
-        var send = connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
+        Task<ApiVersionsResponse> send = connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
             new ApiVersionsRequest { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" },
             3,
             cancellationToken).AsTask();
         _ = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
 
-        var garbage = new byte[sizeof(int)];
+        byte[] garbage = new byte[sizeof(int)];
         BinaryPrimitives.WriteInt32BigEndian(garbage, frameSize);
         await client.GetStream().WriteAsync(garbage, cancellationToken);
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () => await send);
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () => await send);
         await Assert.That(exception!.IsRetriable).IsTrue();
         await Assert.That(exception.ErrorCode).IsEqualTo(ErrorCode.NetworkException);
         await Assert.That(TransportFailureClassifier.IsRetriable(exception, TransportRetryPolicy.Request, ownerDisposed: false)).IsTrue();
@@ -58,23 +58,23 @@ public sealed partial class KafkaConnectionTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
         await using var connection = new KafkaConnection(IPAddress.Loopback.ToString(), port);
         await connection.ConnectAsync(cancellationToken);
-        using var client = await accept;
+        using TcpClient client = await accept;
 
-        var send = connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
+        Task<ApiVersionsResponse> send = connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
             new ApiVersionsRequest { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" },
             3,
             cancellationToken).AsTask();
-        var request = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
-        var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4, 4));
+        byte[] request = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+        int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4, 4));
 
         await client.GetStream().WriteAsync(BuildApiVersionsV3ResponseFrame(correlationId + 1000), cancellationToken);
         await client.GetStream().WriteAsync(BuildApiVersionsV3ResponseFrame(correlationId), cancellationToken);
 
-        var response = await send;
+        ApiVersionsResponse response = await send;
         await Assert.That(response.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(connection.IsConnected).IsTrue();
     }

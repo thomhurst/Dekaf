@@ -24,8 +24,8 @@ public class RecordBatchTests
     public async Task PendingFetchData_MultipleBatchesShareParsedRecordSlab()
     {
         Header[] headers = [new Header("route", "value"u8.ToArray())];
-        var first = ReadWrittenBatch(CreateTwoRecordBatch(headers));
-        var second = ReadWrittenBatch(new RecordBatch
+        RecordBatch first = ReadWrittenBatch(CreateTwoRecordBatch(headers));
+        RecordBatch second = ReadWrittenBatch(new RecordBatch
         {
             BaseOffset = 2,
             BaseTimestamp = 1002,
@@ -42,14 +42,14 @@ public class RecordBatchTests
 
         pending.EagerParseAll();
 
-        var slab = first.GetParsedRecordsArray();
+        Record[]? slab = first.GetParsedRecordsArray();
         await Assert.That(slab).IsNotNull();
         await Assert.That(second.GetParsedRecordsArray()).IsSameReferenceAs(slab);
         await Assert.That(first.GetParsedRecordsOffset()).IsEqualTo(0);
         await Assert.That(second.GetParsedRecordsOffset()).IsEqualTo(2);
         await Assert.That(slab![0].Value.ToArray()).IsEquivalentTo("value-0"u8.ToArray());
         await Assert.That(slab[2].Value.ToArray()).IsEquivalentTo("value-2"u8.ToArray());
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await Assert.That(slab[i].Headers).IsNotNull();
         }
@@ -70,7 +70,7 @@ public class RecordBatchTests
 
         // Records hold pooled header arrays and frame slices; the owner scrubs the whole used
         // range once when the slab returns to its pool, so none of them ride back in.
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await Assert.That(slab[i]).IsEqualTo(default(Record));
         }
@@ -81,7 +81,7 @@ public class RecordBatchTests
     {
         // KIP-32: the broker stamps a LogAppendTime batch's max timestamp with the append time and
         // leaves the producer's base timestamp and deltas in place; every record takes the max (#4209).
-        var logAppend = ReadWrittenBatch(new RecordBatch
+        RecordBatch logAppend = ReadWrittenBatch(new RecordBatch
         {
             BaseOffset = 0,
             Attributes = RecordBatchAttributes.TimestampTypeLogAppendTime,
@@ -93,7 +93,7 @@ public class RecordBatchTests
                 new Record { OffsetDelta = 1, TimestampDelta = 5, Value = "b"u8.ToArray() }
             ]
         });
-        var createTime = ReadWrittenBatch(new RecordBatch
+        RecordBatch createTime = ReadWrittenBatch(new RecordBatch
         {
             BaseOffset = 2,
             BaseTimestamp = 2000,
@@ -107,7 +107,7 @@ public class RecordBatchTests
 
         long[] expectedTimestamps = [1_795_880_559_800L, 1_795_880_559_800L, 2007L];
         TimestampType[] expectedTypes = [TimestampType.LogAppendTime, TimestampType.LogAppendTime, TimestampType.CreateTime];
-        for (var i = 0; i < expectedTimestamps.Length; i++)
+        for (int i = 0; i < expectedTimestamps.Length; i++)
         {
             await Assert.That(pending.MoveNext()).IsTrue();
             await Assert.That(pending.GetRecordTimestamp(pending.CurrentRecord.TimestampDelta)).IsEqualTo(expectedTimestamps[i]);
@@ -118,11 +118,11 @@ public class RecordBatchTests
     [Test]
     public async Task PendingFetchData_TruncatedBatchDoesNotOverwriteNextSlabSlice()
     {
-        var truncated = ReadWrittenBatchWithDeclaredRecordCount(new RecordBatch
+        RecordBatch truncated = ReadWrittenBatchWithDeclaredRecordCount(new RecordBatch
         {
             Records = [new Record { Value = "first"u8.ToArray() }]
         }, declaredRecordCount: 3);
-        var next = ReadWrittenBatch(new RecordBatch
+        RecordBatch next = ReadWrittenBatch(new RecordBatch
         {
             BaseOffset = 3,
             Records = [new Record { Value = "next"u8.ToArray() }]
@@ -134,7 +134,7 @@ public class RecordBatchTests
 
         // Parsing the batches directly still honours each batch's own slab slice.
         next.EnsureAllRecordsParsed();
-        var slab = truncated.GetParsedRecordsArray();
+        Record[]? slab = truncated.GetParsedRecordsArray();
         await Assert.That(truncated.HasTruncatedRecordTail).IsTrue();
         await Assert.That(truncated.Records.Count).IsEqualTo(1);
         await Assert.That(next.GetParsedRecordsArray()).IsSameReferenceAs(slab);
@@ -148,7 +148,7 @@ public class RecordBatchTests
     [Test]
     public async Task PendingFetchData_DeclaredRecordCountIsBoundedByAvailableBytes()
     {
-        var batch = ReadWrittenBatchWithDeclaredRecordCount(new RecordBatch
+        RecordBatch batch = ReadWrittenBatchWithDeclaredRecordCount(new RecordBatch
         {
             Records = [new Record { Value = "first"u8.ToArray() }]
         }, declaredRecordCount: int.MaxValue);
@@ -165,7 +165,7 @@ public class RecordBatchTests
     [Test]
     public async Task PendingFetchData_MixedBatchKindsFallBackToOwnedParsedArray()
     {
-        var lazy = ReadWrittenBatch(CreateTwoRecordBatch());
+        RecordBatch lazy = ReadWrittenBatch(CreateTwoRecordBatch());
         var assigned = new RecordBatch
         {
             Records = [new Record { Value = "assigned"u8.ToArray() }]
@@ -184,7 +184,7 @@ public class RecordBatchTests
     [Test]
     public async Task PendingFetchData_InteriorRecordCorruption_ThrowsConsumeException()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = "value-0"u8.ToArray() },
             new Record { OffsetDelta = 1, Value = "value-1"u8.ToArray() },
@@ -198,9 +198,9 @@ public class RecordBatchTests
         var firstRecordWriter = new KafkaProtocolWriter(firstRecordBuffer);
         records[0].Write(ref firstRecordWriter);
 
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         bytes.AsSpan(RecordBatch.TotalBatchHeaderSize + firstRecordBuffer.WrittenCount, 6).Fill(0x80);
-        var corrupt = ReadBatch(bytes, checkCrcs: false);
+        RecordBatch corrupt = ReadBatch(bytes, checkCrcs: false);
         using var pending = PendingFetchData.Create("topic", 7, [corrupt]);
 
         ConsumeException? exception = null;
@@ -222,7 +222,7 @@ public class RecordBatchTests
     [Test]
     public async Task PendingFetchData_InteriorOversizedRecordLength_ThrowsConsumeException()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = "value-0"u8.ToArray() },
             new Record { OffsetDelta = 1, Value = "value-1"u8.ToArray() },
@@ -236,9 +236,9 @@ public class RecordBatchTests
         var firstRecordWriter = new KafkaProtocolWriter(firstRecordBuffer);
         records[0].Write(ref firstRecordWriter);
 
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         bytes[RecordBatch.TotalBatchHeaderSize + firstRecordBuffer.WrittenCount] = 0x7E;
-        var corrupt = ReadBatch(bytes, checkCrcs: false);
+        RecordBatch corrupt = ReadBatch(bytes, checkCrcs: false);
         using var pending = PendingFetchData.Create("topic", 7, [corrupt]);
 
         ConsumeException? exception = null;
@@ -259,7 +259,7 @@ public class RecordBatchTests
     [Test]
     public async Task PendingFetchData_InteriorValueLengthCannotConsumeFollowingRecord()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = new byte[] { 0x01 } },
             new Record { OffsetDelta = 1, Value = new byte[] { 0x02 } },
@@ -273,11 +273,11 @@ public class RecordBatchTests
         var firstRecordWriter = new KafkaProtocolWriter(firstRecordBuffer);
         records[0].Write(ref firstRecordWriter);
 
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         // One-byte length, attributes, timestamp delta, offset delta, then key length.
-        var secondValueLengthOffset = RecordBatch.TotalBatchHeaderSize + firstRecordBuffer.WrittenCount + 5;
+        int secondValueLengthOffset = RecordBatch.TotalBatchHeaderSize + firstRecordBuffer.WrittenCount + 5;
         bytes[secondValueLengthOffset] = 0x0E; // Zig-zag encoded length 7.
-        var corrupt = ReadBatch(bytes, checkCrcs: false);
+        RecordBatch corrupt = ReadBatch(bytes, checkCrcs: false);
         using var pending = PendingFetchData.Create("topic", 7, [corrupt]);
 
         ConsumeException? exception = null;
@@ -298,7 +298,7 @@ public class RecordBatchTests
     [Test]
     public async Task PendingFetchData_TruncatedPayloadEndingInRecordLikeBytes_ThrowsConsumeException()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = new byte[] { 0x01 } },
             new Record { OffsetDelta = 1, Value = new byte[] { 0x02 } },
@@ -312,13 +312,13 @@ public class RecordBatchTests
         var firstRecordWriter = new KafkaProtocolWriter(firstRecordBuffer);
         records[0].Write(ref firstRecordWriter);
 
-        var bytes = buffer.WrittenSpan.ToArray();
-        var secondRecordOffset = RecordBatch.TotalBatchHeaderSize + firstRecordBuffer.WrittenCount;
+        byte[] bytes = buffer.WrittenSpan.ToArray();
+        int secondRecordOffset = RecordBatch.TotalBatchHeaderSize + firstRecordBuffer.WrittenCount;
         // The oversized lengths make every remaining byte part of the truncated second
         // record. Its payload ends with bytes that also encode a complete third record.
         bytes[secondRecordOffset] = 0x7E;
         bytes[secondRecordOffset + 5] = 0x7E;
-        var corrupt = ReadBatch(bytes, checkCrcs: false);
+        RecordBatch corrupt = ReadBatch(bytes, checkCrcs: false);
         using var pending = PendingFetchData.Create("topic", 7, [corrupt]);
 
         await AssertEagerParseRejectsCorruption(pending, "topic-7");
@@ -331,7 +331,7 @@ public class RecordBatchTests
     [Test]
     public async Task PendingFetchData_LongTruncatedTail_ThrowsConsumeException()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = "value-0"u8.ToArray() },
             new Record { OffsetDelta = 1, Value = "value-1"u8.ToArray() },
@@ -346,15 +346,15 @@ public class RecordBatchTests
         records[0].Write(ref firstTwoWriter);
         records[1].Write(ref firstTwoWriter);
 
-        var truncatedLength = RecordBatch.TotalBatchHeaderSize + firstTwoBuffer.WrittenCount + 40;
-        var bytes = buffer.WrittenSpan[..truncatedLength].ToArray();
+        int truncatedLength = RecordBatch.TotalBatchHeaderSize + firstTwoBuffer.WrittenCount + 40;
+        byte[] bytes = buffer.WrittenSpan[..truncatedLength].ToArray();
         BinaryPrimitives.WriteInt32BigEndian(
             bytes.AsSpan(sizeof(long)),
             bytes.Length - sizeof(long) - sizeof(int));
         BinaryPrimitives.WriteInt32BigEndian(
             bytes.AsSpan(RecordBatch.TotalBatchHeaderSize - sizeof(int)),
             5);
-        var truncated = ReadBatch(bytes, checkCrcs: false);
+        RecordBatch truncated = ReadBatch(bytes, checkCrcs: false);
         using var pending = PendingFetchData.Create("topic", 7, [truncated]);
 
         await AssertEagerParseRejectsCorruption(pending, "topic-7");
@@ -367,7 +367,7 @@ public class RecordBatchTests
     [Test]
     public async Task PendingFetchData_ShortMalformedTail_ThrowsConsumeException()
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = "value-0"u8.ToArray() },
             new Record { OffsetDelta = 1, Value = "value-1"u8.ToArray() },
@@ -382,8 +382,8 @@ public class RecordBatchTests
         records[0].Write(ref firstTwoWriter);
         records[1].Write(ref firstTwoWriter);
 
-        var malformedOffset = RecordBatch.TotalBatchHeaderSize + firstTwoBuffer.WrittenCount;
-        var bytes = buffer.WrittenSpan[..(malformedOffset + 6)].ToArray();
+        int malformedOffset = RecordBatch.TotalBatchHeaderSize + firstTwoBuffer.WrittenCount;
+        byte[] bytes = buffer.WrittenSpan[..(malformedOffset + 6)].ToArray();
         bytes.AsSpan(malformedOffset, 5).Fill(0x80);
         BinaryPrimitives.WriteInt32BigEndian(
             bytes.AsSpan(sizeof(long)),
@@ -391,7 +391,7 @@ public class RecordBatchTests
         BinaryPrimitives.WriteInt32BigEndian(
             bytes.AsSpan(RecordBatch.TotalBatchHeaderSize - sizeof(int)),
             5);
-        var truncated = ReadBatch(bytes, checkCrcs: false);
+        RecordBatch truncated = ReadBatch(bytes, checkCrcs: false);
         using var pending = PendingFetchData.Create("topic", 7, [truncated]);
 
         await AssertEagerParseRejectsCorruption(pending, "topic-7");
@@ -406,10 +406,10 @@ public class RecordBatchTests
     [Arguments(true)]
     public async Task PendingFetchData_FinalRecordCorruption_ThrowsConsumeException(bool checkCrcs)
     {
-        var corrupt = ReadBatchWithMalformedFinalRecord(checkCrcs);
+        RecordBatch corrupt = ReadBatchWithMalformedFinalRecord(checkCrcs);
         using var pending = PendingFetchData.Create("topic", 7, [corrupt]);
 
-        var exception = await AssertEagerParseRejectsCorruption(pending, "topic-7");
+        ConsumeException exception = await AssertEagerParseRejectsCorruption(pending, "topic-7");
 
         // The malformed record itself surfaces, not a truncation diagnostic.
         await Assert.That(exception.InnerException!.Message).DoesNotContain("declares more");
@@ -419,13 +419,13 @@ public class RecordBatchTests
     [Test]
     public async Task LazyRecords_FinalRecordCorruption_ThrowsMalformedProtocolData()
     {
-        using var corrupt = ReadBatchWithMalformedFinalRecord(checkCrcs: false);
+        using RecordBatch corrupt = ReadBatchWithMalformedFinalRecord(checkCrcs: false);
 
         var yielded = new List<long>();
         MalformedProtocolDataException? exception = null;
         try
         {
-            foreach (var record in corrupt.Records)
+            foreach (Record record in corrupt.Records)
             {
                 yielded.Add(record.OffsetDelta);
             }
@@ -443,7 +443,7 @@ public class RecordBatchTests
     // checkCrcs the CRC is recomputed, modelling structurally invalid data with a valid checksum.
     internal static RecordBatch ReadBatchWithMalformedFinalRecord(bool checkCrcs)
     {
-        var records = new[]
+        Record[] records = new[]
         {
             new Record { OffsetDelta = 0, Value = "value-0"u8.ToArray() },
             new Record { OffsetDelta = 1, Value = "value-1"u8.ToArray() },
@@ -458,7 +458,7 @@ public class RecordBatchTests
         records[0].Write(ref firstTwoWriter);
         records[1].Write(ref firstTwoWriter);
 
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         bytes.AsSpan(RecordBatch.TotalBatchHeaderSize + firstTwoBuffer.WrittenCount, 6).Fill(0x80);
         if (checkCrcs)
         {
@@ -505,7 +505,7 @@ public class RecordBatchTests
     {
         var buffer = new ArrayBufferWriter<byte>();
         batch.Write(buffer);
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         BinaryPrimitives.WriteInt32BigEndian(
             bytes.AsSpan(RecordBatch.TotalBatchHeaderSize - sizeof(int)),
             declaredRecordCount);
@@ -574,19 +574,19 @@ public class RecordBatchTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // Read and verify header fields (no awaits between reader operations)
-        var baseOffset = reader.ReadInt64();
-        var batchLength = reader.ReadInt32();
-        var partitionLeaderEpoch = reader.ReadInt32();
-        var magic = reader.ReadUInt8();
-        var crc = reader.ReadInt32();
-        var attributes = reader.ReadInt16();
-        var lastOffsetDelta = reader.ReadInt32();
-        var baseTimestamp = reader.ReadInt64();
-        var maxTimestamp = reader.ReadInt64();
-        var producerId = reader.ReadInt64();
-        var producerEpoch = reader.ReadInt16();
-        var baseSequence = reader.ReadInt32();
-        var recordCount = reader.ReadInt32();
+        long baseOffset = reader.ReadInt64();
+        int batchLength = reader.ReadInt32();
+        int partitionLeaderEpoch = reader.ReadInt32();
+        byte magic = reader.ReadUInt8();
+        int crc = reader.ReadInt32();
+        short attributes = reader.ReadInt16();
+        int lastOffsetDelta = reader.ReadInt32();
+        long baseTimestamp = reader.ReadInt64();
+        long maxTimestamp = reader.ReadInt64();
+        long producerId = reader.ReadInt64();
+        short producerEpoch = reader.ReadInt16();
+        int baseSequence = reader.ReadInt32();
+        int recordCount = reader.ReadInt32();
 
         await Assert.That(baseOffset).IsEqualTo(0L);
         await Assert.That(batchLength).IsGreaterThan(0);
@@ -645,7 +645,7 @@ public class RecordBatchTests
         await Assert.That(ReferenceEquals(parsedBatch.Records, parsedBatch)).IsTrue();
         await Assert.That(parsedBatch.Records.Count).IsEqualTo(1);
 
-        var record = parsedBatch.Records[0];
+        Record record = parsedBatch.Records[0];
         await Assert.That(record.IsKeyNull).IsFalse();
         await Assert.That(record.Key.ToArray()).IsEquivalentTo("key"u8.ToArray());
         await Assert.That(record.IsValueNull).IsFalse();
@@ -739,7 +739,7 @@ public class RecordBatchTests
         const int highHeaderCount = 1024;
         // Reuse one key so this count boundary does not fill the process-global header-key cache.
         const string repeatedHeaderKey = "high";
-        var highHeaders = Enumerable.Range(0, highHeaderCount)
+        Header[] highHeaders = Enumerable.Range(0, highHeaderCount)
             .Select(i => new Header(repeatedHeaderKey, [(byte)(i % 251)]))
             .ToArray();
         var buffer = new ArrayBufferWriter<byte>();
@@ -795,10 +795,10 @@ public class RecordBatchTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         using var parsedBatch = RecordBatch.Read(ref reader);
-        var nullRecord = parsedBatch.Records[0];
-        var emptyRecord = parsedBatch.Records[1];
-        var duplicateHeaderRecord = parsedBatch.Records[2];
-        var highHeaderRecord = parsedBatch.Records[3];
+        Record nullRecord = parsedBatch.Records[0];
+        Record emptyRecord = parsedBatch.Records[1];
+        Record duplicateHeaderRecord = parsedBatch.Records[2];
+        Record highHeaderRecord = parsedBatch.Records[3];
 
         await Assert.That(nullRecord.IsKeyNull).IsTrue();
         await Assert.That(nullRecord.IsValueNull).IsTrue();
@@ -821,14 +821,14 @@ public class RecordBatchTests
         await Assert.That(duplicateHeaderRecord.Headers[2].GetValueAsString()).IsEqualTo("present");
 
         await Assert.That(highHeaderRecord.HeaderCount).IsEqualTo(highHeaderCount);
-        var roundTrippedHighHeaders = highHeaderRecord.Headers!;
+        Header[] roundTrippedHighHeaders = highHeaderRecord.Headers!;
         await Assert.That(roundTrippedHighHeaders
             .Take(highHeaderRecord.HeaderCount)
             .All(header => header.Key == repeatedHeaderKey)).IsTrue();
-        var actualValues = roundTrippedHighHeaders
+        IEnumerable<byte> actualValues = roundTrippedHighHeaders
             .Take(highHeaderRecord.HeaderCount)
             .Select(header => header.Value.Span[0]);
-        var expectedValues = Enumerable.Range(0, highHeaderCount).Select(i => (byte)(i % 251));
+        IEnumerable<byte> expectedValues = Enumerable.Range(0, highHeaderCount).Select(i => (byte)(i % 251));
         await Assert.That(actualValues.SequenceEqual(expectedValues)).IsTrue();
     }
 
@@ -840,11 +840,11 @@ public class RecordBatchTests
     public async Task RecordBatchAttributes_CompressionBits()
     {
         // Compression is stored in bits 0-2
-        var compressionNone = (int)RecordBatchAttributes.CompressionNone & 0x07;
-        var compressionGzip = (int)RecordBatchAttributes.CompressionGzip & 0x07;
-        var compressionSnappy = (int)RecordBatchAttributes.CompressionSnappy & 0x07;
-        var compressionLz4 = (int)RecordBatchAttributes.CompressionLz4 & 0x07;
-        var compressionZstd = (int)RecordBatchAttributes.CompressionZstd & 0x07;
+        int compressionNone = (int)RecordBatchAttributes.CompressionNone & 0x07;
+        int compressionGzip = (int)RecordBatchAttributes.CompressionGzip & 0x07;
+        int compressionSnappy = (int)RecordBatchAttributes.CompressionSnappy & 0x07;
+        int compressionLz4 = (int)RecordBatchAttributes.CompressionLz4 & 0x07;
+        int compressionZstd = (int)RecordBatchAttributes.CompressionZstd & 0x07;
 
         await Assert.That(compressionNone).IsEqualTo(0);
         await Assert.That(compressionGzip).IsEqualTo(1);
@@ -857,7 +857,7 @@ public class RecordBatchTests
     public async Task RecordBatchAttributes_TimestampTypeBit()
     {
         // Timestamp type is bit 3
-        var timestampType = (int)RecordBatchAttributes.TimestampTypeLogAppendTime;
+        int timestampType = (int)RecordBatchAttributes.TimestampTypeLogAppendTime;
         await Assert.That(timestampType).IsEqualTo(0x08);
     }
 
@@ -865,7 +865,7 @@ public class RecordBatchTests
     public async Task RecordBatchAttributes_TransactionalBit()
     {
         // Transactional is bit 4
-        var transactional = (int)RecordBatchAttributes.IsTransactional;
+        int transactional = (int)RecordBatchAttributes.IsTransactional;
         await Assert.That(transactional).IsEqualTo(0x10);
     }
 
@@ -923,12 +923,12 @@ public class RecordBatchTests
     [NotInParallel]
     public async Task RecordBatch_DisposedDuringEnumeration_ThrowsOnNextRecord()
     {
-        using var originalBatch = CreateTwoRecordBatch();
+        using RecordBatch originalBatch = CreateTwoRecordBatch();
         var buffer = new ArrayBufferWriter<byte>();
         originalBatch.Write(buffer);
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         using var parsedBatch = RecordBatch.Read(ref reader);
-        using var enumerator = parsedBatch.Records.GetEnumerator();
+        using IEnumerator<Record> enumerator = parsedBatch.Records.GetEnumerator();
 
         await Assert.That(enumerator.MoveNext()).IsTrue();
         parsedBatch.Dispose();
@@ -992,7 +992,7 @@ public class RecordBatchTests
             await Assert.That(ResponseParsingContext.WasMemoryUsed).IsTrue();
 
             // Taking the memory should return it
-            var takenMemory = ResponseParsingContext.TakePooledMemory();
+            IPooledMemory? takenMemory = ResponseParsingContext.TakePooledMemory();
             await Assert.That(takenMemory).IsEqualTo(mockMemory);
 
             // Disposing the taken memory disposes the mock
@@ -1031,7 +1031,7 @@ public class RecordBatchTests
         var parsedBatch = RecordBatch.Read(ref reader);
 
         // Access records to trigger lazy parsing
-        var record = parsedBatch.Records[0];
+        Record record = parsedBatch.Records[0];
         await Assert.That(record.Value.ToArray()).IsEquivalentTo("test"u8.ToArray());
 
         // Dispose should not throw even without memory owner
@@ -1050,7 +1050,7 @@ public class RecordBatchTests
         try
         {
             // Without marking as used, take should return null
-            var taken1 = ResponseParsingContext.TakePooledMemory();
+            IPooledMemory? taken1 = ResponseParsingContext.TakePooledMemory();
             await Assert.That(taken1).IsNull();
 
             // Mark as used
@@ -1058,7 +1058,7 @@ public class RecordBatchTests
             await Assert.That(ResponseParsingContext.WasMemoryUsed).IsTrue();
 
             // Now take should succeed
-            var taken2 = ResponseParsingContext.TakePooledMemory();
+            IPooledMemory? taken2 = ResponseParsingContext.TakePooledMemory();
             await Assert.That(taken2).IsNotNull();
         }
         finally
@@ -1139,12 +1139,12 @@ public class RecordBatchTests
         await Assert.That(batch.PreCompressedRecords).IsNotNull();
         await Assert.That(batch.PreCompressedLength).IsGreaterThan(0);
         await Assert.That(batch.PreCompressedType).IsEqualTo(CompressionType.Gzip);
-        var batchCrc = batch.PreCompressedRecordsCrc;
+        uint batchCrc = batch.PreCompressedRecordsCrc;
         await Assert.That(batchCrc)
             .IsEqualTo(Crc32C.Compute(batch.PreCompressedRecords!.AsSpan(0, batch.PreCompressedLength)));
 
         // Transfer to new batch via WithProducerState
-        var newBatch = batch.WithProducerState(42, 1, 10);
+        RecordBatch newBatch = batch.WithProducerState(42, 1, 10);
 
         // New batch should have the pre-compressed data
         await Assert.That(newBatch.PreCompressedRecords).IsNotNull();
@@ -1168,7 +1168,7 @@ public class RecordBatchTests
     [Test]
     public async Task PreCompress_None_PreSerializesRecords()
     {
-        using var batch = CreateTwoRecordBatch();
+        using RecordBatch batch = CreateTwoRecordBatch();
 
         batch.PreCompress(CompressionType.None, null);
 
@@ -1182,11 +1182,11 @@ public class RecordBatchTests
     [Test]
     public async Task PreCompress_None_WriteOutputMatchesInlineSerialization()
     {
-        using var inlineBatch = CreateTwoRecordBatch();
+        using RecordBatch inlineBatch = CreateTwoRecordBatch();
         var inlineBuffer = new ArrayBufferWriter<byte>();
         inlineBatch.Write(inlineBuffer);
 
-        using var preSerializedBatch = CreateTwoRecordBatch();
+        using RecordBatch preSerializedBatch = CreateTwoRecordBatch();
         preSerializedBatch.PreCompress(CompressionType.None, null);
         var preSerializedBuffer = new ArrayBufferWriter<byte>();
         preSerializedBatch.Write(preSerializedBuffer);
@@ -1197,33 +1197,33 @@ public class RecordBatchTests
     [Test]
     public async Task Write_WithPreCompressedRecords_WritesMatchingCrc()
     {
-        using var batch = CreateTwoRecordBatch();
+        using RecordBatch batch = CreateTwoRecordBatch();
         batch.PreCompress(CompressionType.Gzip, null);
 
         var buffer = new ArrayBufferWriter<byte>();
         batch.Write(buffer);
 
-        var (storedCrc, computedCrc) = ReadRecordBatchCrcs(buffer.WrittenSpan);
+        (uint storedCrc, uint computedCrc) = ReadRecordBatchCrcs(buffer.WrittenSpan);
         await Assert.That(storedCrc).IsEqualTo(computedCrc);
     }
 
     [Test]
     public async Task Write_WithPreEncodedRecords_WritesMatchingCrc()
     {
-        using var batch = CreateTwoRecordBatch();
+        using RecordBatch batch = CreateTwoRecordBatch();
         batch.SetPreEncodedRecords(EncodeRecords(batch.Records));
 
         var buffer = new ArrayBufferWriter<byte>();
         batch.Write(buffer);
 
-        var (storedCrc, computedCrc) = ReadRecordBatchCrcs(buffer.WrittenSpan);
+        (uint storedCrc, uint computedCrc) = ReadRecordBatchCrcs(buffer.WrittenSpan);
         await Assert.That(storedCrc).IsEqualTo(computedCrc);
     }
 
     [Test]
     public async Task PreCompress_None_RoundTripsThroughRead()
     {
-        using var batch = CreateTwoRecordBatch();
+        using RecordBatch batch = CreateTwoRecordBatch();
         batch.PreCompress(CompressionType.None, null);
 
         var buffer = new ArrayBufferWriter<byte>();
@@ -1242,11 +1242,11 @@ public class RecordBatchTests
     [Test]
     public async Task Read_CheckCrcs_ValidBatchSucceeds()
     {
-        using var batch = CreateTwoRecordBatch();
+        using RecordBatch batch = CreateTwoRecordBatch();
         var buffer = new ArrayBufferWriter<byte>();
         batch.Write(buffer);
 
-        using var parsed = ReadBatch(buffer.WrittenSpan.ToArray(), checkCrcs: true);
+        using RecordBatch parsed = ReadBatch(buffer.WrittenSpan.ToArray(), checkCrcs: true);
 
         await Assert.That(parsed.Records.Count).IsEqualTo(2);
     }
@@ -1254,10 +1254,10 @@ public class RecordBatchTests
     [Test]
     public async Task Read_CheckCrcs_CorruptHeaderThrows()
     {
-        using var batch = CreateTwoRecordBatch();
+        using RecordBatch batch = CreateTwoRecordBatch();
         var buffer = new ArrayBufferWriter<byte>();
         batch.Write(buffer);
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         bytes[RecordBatch.CrcContentOffset + 6] ^= 0x01;
 
         await Assert.That(() => ReadBatch(bytes, checkCrcs: true))
@@ -1268,13 +1268,13 @@ public class RecordBatchTests
     [Test]
     public async Task Read_CheckCrcsDisabled_CorruptHeaderSucceeds()
     {
-        using var batch = CreateTwoRecordBatch();
+        using RecordBatch batch = CreateTwoRecordBatch();
         var buffer = new ArrayBufferWriter<byte>();
         batch.Write(buffer);
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         bytes[RecordBatch.CrcContentOffset + 6] ^= 0x01;
 
-        using var parsed = ReadBatch(bytes, checkCrcs: false);
+        using RecordBatch parsed = ReadBatch(bytes, checkCrcs: false);
 
         await Assert.That(parsed.Records.Count).IsEqualTo(2);
     }
@@ -1282,7 +1282,7 @@ public class RecordBatchTests
     [Test]
     public async Task IReadOnlyList_ProducerBatch_ForwardsToAssignedRecords()
     {
-        using var batch = CreateTwoRecordBatch();
+        using RecordBatch batch = CreateTwoRecordBatch();
         var records = (IReadOnlyList<Record>)batch;
 
         await Assert.That(records.Count).IsEqualTo(2);
@@ -1293,16 +1293,16 @@ public class RecordBatchTests
     [Test]
     public async Task LazyRecords_TruncatedAfterValidRecords_DoesNotExposeDefaultRecord()
     {
-        using var originalBatch = CreateTwoRecordBatch();
+        using RecordBatch originalBatch = CreateTwoRecordBatch();
         var buffer = new ArrayBufferWriter<byte>();
         originalBatch.Write(buffer);
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         BinaryPrimitives.WriteInt32BigEndian(
             bytes.AsSpan(RecordBatch.TotalBatchHeaderSize - sizeof(int)),
             3);
 
-        using var parsed = ReadBatch(bytes, checkCrcs: false);
-        var records = parsed.Records.ToArray();
+        using RecordBatch parsed = ReadBatch(bytes, checkCrcs: false);
+        Record[] records = parsed.Records.ToArray();
 
         await Assert.That(records.Length).IsEqualTo(2);
         await Assert.That(records.Select(record => record.OffsetDelta)).IsEquivalentTo([0, 1]);
@@ -1311,7 +1311,7 @@ public class RecordBatchTests
     [Test]
     public async Task Read_ThreeParameterOverload_RemainsAvailable()
     {
-        var method = typeof(RecordBatch).GetMethod(
+        System.Reflection.MethodInfo? method = typeof(RecordBatch).GetMethod(
             nameof(RecordBatch.Read),
             [
                 typeof(KafkaProtocolReader).MakeByRefType(),
@@ -1369,7 +1369,7 @@ public class RecordBatchTests
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
 
-        foreach (var record in records)
+        foreach (Record record in records)
         {
             record.Write(ref writer);
         }
@@ -1382,8 +1382,8 @@ public class RecordBatchTests
         const int crcOffset = 8 + 4 + 4 + 1;
         const int crcContentOffset = crcOffset + 4;
 
-        var stored = BinaryPrimitives.ReadUInt32BigEndian(batch.Slice(crcOffset, 4));
-        var computed = Crc32C.Compute(batch[crcContentOffset..]);
+        uint stored = BinaryPrimitives.ReadUInt32BigEndian(batch.Slice(crcOffset, 4));
+        uint computed = Crc32C.Compute(batch[crcContentOffset..]);
         return (stored, computed);
     }
 
@@ -1579,8 +1579,8 @@ public class RecordBatchTests
         public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
         {
             SourceLength = checked((int)source.Length);
-            var memory = destination.GetMemory(Payload.Length);
-            if (!MemoryMarshal.TryGetArray<byte>(memory, out var segment) || segment.Array is null)
+            Memory<byte> memory = destination.GetMemory(Payload.Length);
+            if (!MemoryMarshal.TryGetArray<byte>(memory, out ArraySegment<byte> segment) || segment.Array is null)
             {
                 throw new InvalidOperationException("Expected array-backed compression destination.");
             }
@@ -1594,7 +1594,7 @@ public class RecordBatchTests
 
         public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
         {
-            foreach (var segment in source)
+            foreach (ReadOnlyMemory<byte> segment in source)
             {
                 destination.Write(segment.Span);
             }
@@ -1683,7 +1683,7 @@ public class RecordBatchTests
         var firstReader = new KafkaProtocolReader(buffer.WrittenMemory);
         var first = RecordBatch.Read(ref firstReader);
         var pending = PendingFetchData.Create("topic", 0, [first]);
-        var pendingGeneration = pending.HeaderGeneration;
+        int pendingGeneration = pending.HeaderGeneration;
 
         RecordBatch.BeginTrackingPoolReturnsForCurrentThread();
         int initialReturnCount;
@@ -1723,7 +1723,7 @@ public class RecordBatchTests
     [Test]
     public async Task RecordBatch_RatchetPoolSize_GrowsAndDoesNotShrink()
     {
-        var target = RecordBatch.MaxPoolSizeValue + 1;
+        int target = RecordBatch.MaxPoolSizeValue + 1;
 
         RecordBatch.RatchetPoolSize(target);
         RecordBatch.RatchetPoolSize(1);
@@ -1776,7 +1776,7 @@ public class RecordBatchTests
 
         originalBatch.Write(buffer);
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             var reader = new KafkaProtocolReader(buffer.WrittenMemory);
             var batch = RecordBatch.Read(ref reader);
@@ -1815,12 +1815,12 @@ public class RecordBatchTests
         };
 
         originalBatch.Write(buffer);
-        var fullBatchBytes = buffer.WrittenSpan.ToArray();
+        byte[] fullBatchBytes = buffer.WrittenSpan.ToArray();
 
-        var truncatedLength = RecordBatch.TotalBatchHeaderSize + 10;
+        int truncatedLength = RecordBatch.TotalBatchHeaderSize + 10;
         await Assert.That(fullBatchBytes.Length).IsGreaterThan(truncatedLength);
 
-        var combinedBuffer = new byte[fullBatchBytes.Length];
+        byte[] combinedBuffer = new byte[fullBatchBytes.Length];
         Array.Copy(fullBatchBytes, combinedBuffer, truncatedLength);
         Array.Fill(combinedBuffer, (byte)0xFF, truncatedLength, combinedBuffer.Length - truncatedLength);
 
@@ -1890,7 +1890,7 @@ public class RecordBatchTests
         batch.Write(buffer);
 
         // availableBytes covers the header we've already read but leaves 0 for records
-        var availableBytes = RecordBatch.TotalBatchHeaderSize;
+        int availableBytes = RecordBatch.TotalBatchHeaderSize;
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         try
@@ -1921,7 +1921,7 @@ public class RecordBatchTests
         batch.Write(buffer);
 
         // One byte short of the full batch
-        var availableBytes = (int)buffer.WrittenCount - 1;
+        int availableBytes = (int)buffer.WrittenCount - 1;
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         try
@@ -1971,7 +1971,7 @@ public class RecordBatchTests
         bodyWriter.WriteVarInt(-1); // null value
         bodyWriter.WriteVarInt(1024); // impossible: no bytes remain for headers
 
-        var exception = ReadRecordExpectingMalformedData(FrameRecordBody(body.WrittenSpan));
+        MalformedProtocolDataException exception = ReadRecordExpectingMalformedData(FrameRecordBody(body.WrittenSpan));
 
         await Assert.That(exception.Message).Contains("header count");
     }
@@ -1986,11 +1986,11 @@ public class RecordBatchTests
         bodyWriter.WriteVarInt(0); // offset delta
         bodyWriter.WriteVarInt(-1); // null key
         bodyWriter.WriteVarInt(-1); // null value
-        var headerCount = Record.MaxReasonableHeaderCount + 1;
+        int headerCount = Record.MaxReasonableHeaderCount + 1;
         bodyWriter.WriteVarInt(headerCount);
         bodyWriter.WriteRawBytes(new byte[headerCount * 2]); // minimal empty key/value headers
 
-        var exception = ReadRecordExpectingMalformedData(FrameRecordBody(body.WrittenSpan));
+        MalformedProtocolDataException exception = ReadRecordExpectingMalformedData(FrameRecordBody(body.WrittenSpan));
 
         await Assert.That(exception.Message).Contains("header count");
     }
@@ -2008,7 +2008,7 @@ public class RecordBatchTests
         bodyWriter.WriteVarInt(2); // header count
         bodyWriter.WriteRawBytes(new byte[] { 0, 0, 0x80, 0x80 });
 
-        var exception = ReadRecordExpectingMalformedData(FrameRecordBody(body.WrittenSpan));
+        MalformedProtocolDataException exception = ReadRecordExpectingMalformedData(FrameRecordBody(body.WrittenSpan));
 
         // Expected: the rented Header[] is returned before the exception escapes.
         await Assert.That(exception.InnerException).IsTypeOf<InsufficientDataException>();
@@ -2028,7 +2028,7 @@ public class RecordBatchTests
         bodyWriter.WriteVarInt(40); // key length: only 4 body bytes follow
         bodyWriter.WriteRawBytes(new byte[] { 1, 2, 3, 4 });
 
-        var exception = ReadRecordExpectingMalformedData(
+        MalformedProtocolDataException exception = ReadRecordExpectingMalformedData(
             FrameRecordBody(body.WrittenSpan, trailingBytes: 128));
 
         await Assert.That(exception.Message).Contains("declared length");
@@ -2050,7 +2050,7 @@ public class RecordBatchTests
         bodyWriter.WriteRawBytes("k"u8);
         bodyWriter.WriteVarInt(64); // header value length: no body bytes remain
 
-        var exception = ReadRecordExpectingMalformedData(
+        MalformedProtocolDataException exception = ReadRecordExpectingMalformedData(
             FrameRecordBody(body.WrittenSpan, trailingBytes: 128));
 
         await Assert.That(exception.Message).Contains("declared length");
@@ -2071,7 +2071,7 @@ public class RecordBatchTests
         bodyWriter.WriteVarInt(-1); // null value
         bodyWriter.WriteVarInt(0); // header count
 
-        var exception = ReadRecordExpectingMalformedData(
+        MalformedProtocolDataException exception = ReadRecordExpectingMalformedData(
             FrameRecordBody(body.WrittenSpan, declaredLength: body.WrittenCount - 2, trailingBytes: 128));
 
         await Assert.That(exception.Message).Contains("declared length");
@@ -2090,7 +2090,7 @@ public class RecordBatchTests
         bodyWriter.WriteVarInt(-1); // null value
         bodyWriter.WriteVarInt(0); // header count
 
-        var exception = ReadRecordExpectingMalformedData(
+        MalformedProtocolDataException exception = ReadRecordExpectingMalformedData(
             FrameRecordBody(body.WrittenSpan, declaredLength: body.WrittenCount + 3, trailingBytes: 128));
 
         await Assert.That(exception.Message).Contains("length mismatch");
@@ -2109,7 +2109,7 @@ public class RecordBatchTests
 
         var parsedFirst = Record.Read(ref reader);
         var parsedSecond = Record.Read(ref reader);
-        var readerAtEnd = reader.End;
+        bool readerAtEnd = reader.End;
 
         await Assert.That(parsedFirst.Key.ToArray()).IsEquivalentTo("key"u8.ToArray());
         await Assert.That(parsedFirst.Value.ToArray()).IsEquivalentTo("value"u8.ToArray());
@@ -2141,7 +2141,7 @@ public class RecordBatchTests
 
         var parsedFirst = Record.Read(ref reader);
         var parsedSecond = Record.Read(ref reader);
-        var readerAtEnd = reader.End;
+        bool readerAtEnd = reader.End;
 
         await Assert.That(parsedFirst.Key.ToArray()).IsEquivalentTo("key"u8.ToArray());
         await Assert.That(parsedFirst.Value.ToArray()).IsEquivalentTo("value"u8.ToArray());
@@ -2164,7 +2164,7 @@ public class RecordBatchTests
         bodyWriter.WriteVarInt(0); // offset delta
         bodyWriter.WriteVarInt(40); // key length: only 4 body bytes follow
         bodyWriter.WriteRawBytes(new byte[] { 1, 2, 3, 4 });
-        var framed = FrameRecordBody(body.WrittenSpan, trailingBytes: 128);
+        ReadOnlyMemory<byte> framed = FrameRecordBody(body.WrittenSpan, trailingBytes: 128);
 
         MalformedProtocolDataException? exception = null;
         try
@@ -2257,10 +2257,10 @@ public class RecordBatchTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var parsedBatch = RecordBatch.Read(ref reader);
 
-        var record = parsedBatch.Records[0];
+        Record record = parsedBatch.Records[0];
 
         // Copy headers using the same helper that KafkaConsumer.GetHeaders() delegates to
-        var copiedHeaders = Record.CopyHeaders(record.Headers, record.HeaderCount);
+        IReadOnlyList<Header>? copiedHeaders = Record.CopyHeaders(record.Headers, record.HeaderCount);
 
         // Dispose the batch — this returns pooled Header[] arrays to ArrayPool
         parsedBatch.Dispose();

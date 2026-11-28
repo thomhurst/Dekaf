@@ -27,7 +27,7 @@ public class IncrementalAssignmentTests
             Serializers.String,
             Serializers.String);
 
-        var partitions = new[]
+        TopicPartitionOffset[] partitions = new[]
         {
             new TopicPartitionOffset("topic1", 0, 100),
             new TopicPartitionOffset("topic1", 1, 200)
@@ -97,7 +97,7 @@ public class IncrementalAssignmentTests
             Serializers.String,
             Serializers.String);
 
-        var partitions = new[]
+        TopicPartitionOffset[] partitions = new[]
         {
             new TopicPartitionOffset("topic1", 0, 12345)
         };
@@ -106,7 +106,7 @@ public class IncrementalAssignmentTests
         consumer.IncrementalAssign(partitions);
 
         // Assert
-        var position = consumer.GetPosition(new TopicPartition("topic1", 0));
+        long? position = consumer.GetPosition(new TopicPartition("topic1", 0));
         await Assert.That(position).IsEqualTo(12345);
     }
 
@@ -120,7 +120,7 @@ public class IncrementalAssignmentTests
             Serializers.String);
 
         // Using -1 to indicate "no specific offset" - should be initialized lazily
-        var partitions = new[]
+        TopicPartitionOffset[] partitions = new[]
         {
             new TopicPartitionOffset("topic1", 0, -1)
         };
@@ -129,7 +129,7 @@ public class IncrementalAssignmentTests
         consumer.IncrementalAssign(partitions);
 
         // Assert - position should be null (not yet set, will be initialized lazily)
-        var position = consumer.GetPosition(new TopicPartition("topic1", 0));
+        long? position = consumer.GetPosition(new TopicPartition("topic1", 0));
         await Assert.That(position).IsNull();
     }
 
@@ -151,7 +151,7 @@ public class IncrementalAssignmentTests
         await Assert.That(consumer.Assignment).Count().IsEqualTo(1);
 
         // Position should be updated to the new offset
-        var position = consumer.GetPosition(new TopicPartition("topic1", 0));
+        long? position = consumer.GetPosition(new TopicPartition("topic1", 0));
         await Assert.That(position).IsEqualTo(500);
     }
 

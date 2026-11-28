@@ -16,7 +16,7 @@ public sealed class AdminClientDeleteShareGroupsTests
     [Test]
     public async Task DeleteShareGroupsAsync_RejectsInvalidInput()
     {
-        var (admin, _) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection _) = CreateAdmin();
 
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
             await admin.DeleteShareGroupsAsync(null!));
@@ -29,9 +29,9 @@ public sealed class AdminClientDeleteShareGroupsTests
     [Test]
     public async Task DeleteShareGroupsAsync_EmptyInputReturnsWithoutNetworkCall()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
 
-        var results = await admin.DeleteShareGroupsAsync([]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> results = await admin.DeleteShareGroupsAsync([]);
 
         await Assert.That(results).IsEmpty();
         await connection.DidNotReceive().SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
@@ -43,7 +43,7 @@ public sealed class AdminClientDeleteShareGroupsTests
     [Test]
     public async Task DeleteShareGroupsAsync_PreCancelledTokenStopsBeforeNetworkCall()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
@@ -58,7 +58,7 @@ public sealed class AdminClientDeleteShareGroupsTests
     [Test]
     public async Task DeleteShareGroupsAsync_PreservesPerGroupResultsAndUsesGroupCoordinator()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         SetupFindCoordinator(connection);
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
                 Arg.Any<DeleteGroupsRequest>(),
@@ -73,7 +73,7 @@ public sealed class AdminClientDeleteShareGroupsTests
                 ]
             }));
 
-        var results = await admin.DeleteShareGroupsAsync([FirstGroupId, SecondGroupId]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> results = await admin.DeleteShareGroupsAsync([FirstGroupId, SecondGroupId]);
 
         await Assert.That(results[FirstGroupId].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results[SecondGroupId].ErrorCode).IsEqualTo(ErrorCode.NonEmptyGroup);
@@ -95,7 +95,7 @@ public sealed class AdminClientDeleteShareGroupsTests
     [Test]
     public async Task DeleteShareGroupsAsync_SurfacesBrokerErrorMessagePerGroup()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         SetupFindCoordinator(connection);
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
                 Arg.Any<DeleteGroupsRequest>(),
@@ -115,7 +115,7 @@ public sealed class AdminClientDeleteShareGroupsTests
                 ]
             }));
 
-        var results = await admin.DeleteShareGroupsAsync([FirstGroupId, SecondGroupId]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> results = await admin.DeleteShareGroupsAsync([FirstGroupId, SecondGroupId]);
 
         await Assert.That(results[FirstGroupId].ErrorMessage).IsNull();
         await Assert.That(results[SecondGroupId].ErrorCode).IsEqualTo(ErrorCode.GroupDeletionFailed);
@@ -125,14 +125,14 @@ public sealed class AdminClientDeleteShareGroupsTests
     [Test]
     public async Task DeleteShareGroupsAsync_PreservesTerminalCoordinatorErrorPerGroup()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<FindCoordinatorRequest>()!;
+                FindCoordinatorRequest request = callInfo.Arg<FindCoordinatorRequest>()!;
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
                     Coordinators =
@@ -159,7 +159,7 @@ public sealed class AdminClientDeleteShareGroupsTests
                 Results = [Result(FirstGroupId, ErrorCode.None)]
             }));
 
-        var results = await admin.DeleteShareGroupsAsync([FirstGroupId, SecondGroupId]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> results = await admin.DeleteShareGroupsAsync([FirstGroupId, SecondGroupId]);
 
         await Assert.That(results[FirstGroupId].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results[SecondGroupId].ErrorCode)
@@ -176,7 +176,7 @@ public sealed class AdminClientDeleteShareGroupsTests
     [Test]
     public async Task DeleteShareGroupsAsync_TimeoutRetriesThenPropagates()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         SetupFindCoordinator(connection);
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
                 Arg.Any<DeleteGroupsRequest>(),
@@ -185,7 +185,7 @@ public sealed class AdminClientDeleteShareGroupsTests
             .Returns<ValueTask<DeleteGroupsResponse>>(_ =>
                 throw new KafkaException(ErrorCode.RequestTimedOut, "simulated timeout"));
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.DeleteShareGroupsAsync([FirstGroupId]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
@@ -198,9 +198,9 @@ public sealed class AdminClientDeleteShareGroupsTests
     [Test]
     public async Task DeleteShareGroupsAsync_GroupNotFoundAfterAmbiguousSendIsSuccess()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
                 Arg.Any<DeleteGroupsRequest>(),
                 Arg.Any<short>(),
@@ -218,7 +218,7 @@ public sealed class AdminClientDeleteShareGroupsTests
                 });
             });
 
-        var results = await admin.DeleteShareGroupsAsync([FirstGroupId]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> results = await admin.DeleteShareGroupsAsync([FirstGroupId]);
 
         await Assert.That(results[FirstGroupId].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(calls).IsEqualTo(2);
@@ -227,7 +227,7 @@ public sealed class AdminClientDeleteShareGroupsTests
     [Test]
     public async Task DeleteShareGroupsAsync_MissingResponseReturnsPerGroupError()
     {
-        var (admin, connection) = CreateAdmin();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
         SetupFindCoordinator(connection);
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
                 Arg.Any<DeleteGroupsRequest>(),
@@ -238,7 +238,7 @@ public sealed class AdminClientDeleteShareGroupsTests
                 Results = [Result(FirstGroupId, ErrorCode.None)]
             }));
 
-        var results = await admin.DeleteShareGroupsAsync([FirstGroupId, SecondGroupId]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> results = await admin.DeleteShareGroupsAsync([FirstGroupId, SecondGroupId]);
 
         await Assert.That(results[FirstGroupId].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results[SecondGroupId].ErrorCode).IsEqualTo(ErrorCode.UnknownServerError);
@@ -251,7 +251,7 @@ public sealed class AdminClientDeleteShareGroupsTests
     [Test]
     public async Task DeleteShareGroupsAsync_UnsupportedAdminClient_ThrowsNotSupportedException()
     {
-        var admin = Substitute.For<IAdminClient>();
+        IAdminClient admin = Substitute.For<IAdminClient>();
 
         async Task Act()
         {
@@ -278,7 +278,7 @@ public sealed class AdminClientDeleteShareGroupsTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<FindCoordinatorRequest>()!;
+                FindCoordinatorRequest request = callInfo.Arg<FindCoordinatorRequest>()!;
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
                     Coordinators =
@@ -298,13 +298,13 @@ public sealed class AdminClientDeleteShareGroupsTests
 
     private static (AdminClient Admin, IKafkaConnection Connection) CreateAdmin()
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())

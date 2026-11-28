@@ -24,7 +24,7 @@ public sealed class InMemoryShareIsolationTests
         await ConfigureAsync(cluster, isolation);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using (var transaction = producer.BeginTransaction())
+        await using (Dekaf.Producer.ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync("orders", "key", "aborted");
             await transaction.AbortAsync();
@@ -33,9 +33,9 @@ public sealed class InMemoryShareIsolationTests
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
         await ordinaryProducer.ProduceAsync("orders", "key", "ordinary");
         EnableFaultPath(cluster, withFault);
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = CreateConsumer(cluster);
 
-        var record = await consumer.PollAsync().FirstAsync();
+        Dekaf.ShareConsumer.ShareConsumeResult<string, string> record = await consumer.PollAsync().FirstAsync();
 
         await Assert.That(record.Value).IsEqualTo(isolation == "read_committed" ? "ordinary" : "aborted");
     }
@@ -53,14 +53,14 @@ public sealed class InMemoryShareIsolationTests
         await ConfigureAsync(cluster, isolation);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using Dekaf.Producer.ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync("orders", "key", "transactional");
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
         await ordinaryProducer.ProduceAsync("orders", "key", "ordinary");
         EnableFaultPath(cluster, withFault);
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = CreateConsumer(cluster);
 
-        var records = await consumer.PollAsync().ToListAsync();
+        List<Dekaf.ShareConsumer.ShareConsumeResult<string, string>> records = await consumer.PollAsync().ToListAsync();
         if (isolation == "read_committed")
         {
             await Assert.That(records).IsEmpty();
@@ -80,10 +80,10 @@ public sealed class InMemoryShareIsolationTests
         await ConfigureAsync(cluster, "read_committed");
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using Dekaf.Producer.ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync("orders", "key", "pending");
         EnableFaultPath(cluster, withFault);
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryShareConsumer<string, string> consumer = CreateConsumer(cluster);
         await Assert.That(await consumer.PollAsync().ToListAsync()).IsEmpty();
         await using var admin = new InMemoryAdminClient(cluster);
         await MutateAsync(admin, detailed: false, incremental: true, value: null);
@@ -139,12 +139,12 @@ public sealed class InMemoryShareIsolationTests
         await MutateAsync(admin, detailed, incremental, "read_committed");
         if (detailed)
         {
-            var result = await MutateDetailedAsync(admin, incremental, "invalid", validateOnly: false);
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await MutateDetailedAsync(admin, incremental, "invalid", validateOnly: false);
             await Assert.That(result[Workers].ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
         }
         else
         {
-            var error = await Assert.ThrowsAsync<KafkaException>(() => MutateAsync(admin, detailed, incremental, "invalid"));
+            KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() => MutateAsync(admin, detailed, incremental, "invalid"));
             await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
         }
 
@@ -162,14 +162,14 @@ public sealed class InMemoryShareIsolationTests
         await using var admin = new InMemoryAdminClient(cluster);
         await MutateAsync(admin, detailed: false, incremental, "read_committed");
         var other = new ConfigResource { Type = ConfigResourceType.Group, Name = "other" };
-        var resources = invalidFirst ? new[] { Workers, other } : new[] { other, Workers };
+        ConfigResource[] resources = invalidFirst ? new[] { Workers, other } : new[] { other, Workers };
 
-        var error = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? error = await Assert.ThrowsAsync<KafkaException>(async () =>
         {
             if (incremental)
             {
                 var configs = new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>();
-                foreach (var resource in resources)
+                foreach (ConfigResource resource in resources)
                 {
                     configs.Add(resource, [ConfigAlter.Set(IsolationConfig, resource == Workers ? "invalid" : "read_committed")]);
                 }
@@ -179,7 +179,7 @@ public sealed class InMemoryShareIsolationTests
             else
             {
                 var configs = new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>>();
-                foreach (var resource in resources)
+                foreach (ConfigResource resource in resources)
                 {
                     configs.Add(resource, [new() { Name = IsolationConfig, Value = resource == Workers ? "invalid" : "read_committed" }]);
                 }
@@ -200,7 +200,7 @@ public sealed class InMemoryShareIsolationTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
-        var result = await admin.IncrementalAlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await admin.IncrementalAlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [Workers] = [new() { Name = IsolationConfig, Value = "read_committed", Operation = operation }]
         });
@@ -213,9 +213,9 @@ public sealed class InMemoryShareIsolationTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
-        var barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, groupId: Workers.Name));
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, groupId: Workers.Name));
         using var cancellation = new CancellationTokenSource();
-        var mutation = admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
+        Task mutation = admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [Workers] = [ConfigAlter.Set(IsolationConfig, "read_committed")]
         }, cancellationToken: cancellation.Token).AsTask();
@@ -236,7 +236,7 @@ public sealed class InMemoryShareIsolationTests
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using Dekaf.Producer.ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync("orders", "key", "first");
         await transaction.ProduceAsync("orders", "key", "second");
         if (abort)
@@ -245,18 +245,18 @@ public sealed class InMemoryShareIsolationTests
         }
 
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
-        var ordinary = await ordinaryProducer.ProduceAsync("orders", "key", "ordinary");
+        Dekaf.Producer.RecordMetadata ordinary = await ordinaryProducer.ProduceAsync("orders", "key", "ordinary");
         await using var consumer = new InMemoryShareConsumer<string, string>(cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = Workers.Name, MaxPollRecords = 1 });
         consumer.Subscribe("orders");
         EnableFaultPath(cluster, withFault);
 
-        var first = await consumer.PollAsync().FirstAsync();
+        Dekaf.ShareConsumer.ShareConsumeResult<string, string> first = await consumer.PollAsync().FirstAsync();
         await Assert.That(first.Offset).IsEqualTo(0);
         await consumer.CommitAsync();
         await Assert.That(cluster.GetCommittedShareOffset(Workers.Name, new("orders", 0))).IsEqualTo(1);
 
-        var second = await consumer.PollAsync().FirstAsync();
+        Dekaf.ShareConsumer.ShareConsumeResult<string, string> second = await consumer.PollAsync().FirstAsync();
         await Assert.That(second.Offset).IsEqualTo(1);
         await Assert.That(second.Value).IsEqualTo("second");
         await consumer.CommitAsync();
@@ -266,7 +266,7 @@ public sealed class InMemoryShareIsolationTests
 
     private static async Task AssertIsolationAsync(InMemoryAdminClient admin, ConfigResource resource, string value, bool isDefault)
     {
-        var config = (await admin.DescribeConfigsAsync([resource]))[resource].Single(entry => entry.Name == IsolationConfig);
+        ConfigEntry config = (await admin.DescribeConfigsAsync([resource]))[resource].Single(entry => entry.Name == IsolationConfig);
         await Assert.That(config.Value).IsEqualTo(value);
         await Assert.That(config.IsDefault).IsEqualTo(isDefault);
     }
@@ -275,7 +275,7 @@ public sealed class InMemoryShareIsolationTests
     {
         if (detailed)
         {
-            var result = await MutateDetailedAsync(admin, incremental, value, validateOnly);
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await MutateDetailedAsync(admin, incremental, value, validateOnly);
             await Assert.That(result[Workers].IsSuccess).IsTrue();
         }
         else if (incremental)

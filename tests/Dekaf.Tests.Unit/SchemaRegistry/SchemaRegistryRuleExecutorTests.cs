@@ -19,7 +19,7 @@ public sealed class SchemaRegistryRuleExecutorTests
             PassthroughTaggedFieldTransformer.Instance);
 
         context.Return();
-        var transformerCleared = context.TaggedFieldTransformer is null;
+        bool transformerCleared = context.TaggedFieldTransformer is null;
         var reused = SchemaRegistryRuleContext.Rent(
             "plain",
             SerializationComponent.Value,
@@ -27,7 +27,7 @@ public sealed class SchemaRegistryRuleExecutorTests
             "plain-value",
             null,
             SchemaRegistryPayloadFormat.Custom);
-        var reusedWithoutTransformer = reused.TaggedFieldTransformer is null;
+        bool reusedWithoutTransformer = reused.TaggedFieldTransformer is null;
         reused.Return();
 
         await Assert.That(transformerCleared).IsTrue();
@@ -55,14 +55,14 @@ public sealed class SchemaRegistryRuleExecutorTests
 
         overflow.Return();
         primary.Return();
-        var primaryReferencesCleared =
+        bool primaryReferencesCleared =
             primary.Topic is null &&
             primary.Subject is null &&
             primary.Schema is null &&
             primary.SourceSchema is null &&
             primary.TargetSchema is null &&
             primary.RuleMode is null;
-        var overflowReferencesCleared =
+        bool overflowReferencesCleared =
             overflow.Topic is null &&
             overflow.Subject is null &&
             overflow.Schema is null &&
@@ -77,12 +77,12 @@ public sealed class SchemaRegistryRuleExecutorTests
             "reused-value",
             null,
             SchemaRegistryPayloadFormat.Avro);
-        var reusedPrimary = ReferenceEquals(primary, reused);
-        var topic = reused.Topic;
-        var component = reused.Component;
-        var schemaId = reused.SchemaId;
-        var subject = reused.Subject;
-        var payloadFormat = reused.PayloadFormat;
+        bool reusedPrimary = ReferenceEquals(primary, reused);
+        string topic = reused.Topic;
+        SerializationComponent component = reused.Component;
+        int schemaId = reused.SchemaId;
+        string? subject = reused.Subject;
+        SchemaRegistryPayloadFormat payloadFormat = reused.PayloadFormat;
         reused.Return();
 
         await Assert.That(reusedPrimary).IsTrue();
@@ -104,14 +104,14 @@ public sealed class SchemaRegistryRuleExecutorTests
             new AppendingRuleHandler("DOMAIN", calls),
             new AppendingRuleHandler("ENCODING", calls)
         ]);
-        var schema = CreateSchema(
+        Schema schema = CreateSchema(
             domainRules: [
                 CreateRule("domain-a", "DOMAIN", SchemaRuleMode.WriteRead),
                 CreateRule("disabled", "missing", SchemaRuleMode.WriteRead, disabled: true)
             ],
             encodingRules: [CreateRule("encoding-a", "ENCODING", SchemaRuleMode.WriteRead)]);
 
-        var result = executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema));
 
         await Assert.That(Encoding.UTF8.GetString(result.Span))
             .IsEqualTo("payload|DOMAINW|ENCODINGW");
@@ -131,14 +131,14 @@ public sealed class SchemaRegistryRuleExecutorTests
             new AppendingRuleHandler("DOMAIN-B", calls),
             new AppendingRuleHandler("ENCODING", calls)
         ]);
-        var schema = CreateSchema(
+        Schema schema = CreateSchema(
             domainRules: [
                 CreateRule("domain-a", "DOMAIN-A", SchemaRuleMode.WriteRead),
                 CreateRule("domain-b", "DOMAIN-B", SchemaRuleMode.Read)
             ],
             encodingRules: [CreateRule("encoding-a", "ENCODING", SchemaRuleMode.WriteRead)]);
 
-        var result = executor.TransformDeserializedPayload("payload"u8.ToArray(), CreateContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformDeserializedPayload("payload"u8.ToArray(), CreateContext(schema));
 
         await Assert.That(Encoding.UTF8.GetString(result.Span))
             .IsEqualTo("payload|ENCODINGR|DOMAIN-BR|DOMAIN-AR");
@@ -153,10 +153,10 @@ public sealed class SchemaRegistryRuleExecutorTests
     public async Task TransformSerializedPayload_SourceArrayMutationChangesCallerOwnedRuleSet()
     {
         var calls = new List<string>();
-        var originalRule = CreateRule("original", "ORIGINAL", SchemaRuleMode.Write);
-        var replacementRule = CreateRule("replacement", "REPLACEMENT", SchemaRuleMode.Write);
-        var rules = new[] { originalRule };
-        var schema = CreateSchema(domainRules: rules);
+        SchemaRule originalRule = CreateRule("original", "ORIGINAL", SchemaRuleMode.Write);
+        SchemaRule replacementRule = CreateRule("replacement", "REPLACEMENT", SchemaRuleMode.Write);
+        SchemaRule[] rules = new[] { originalRule };
+        Schema schema = CreateSchema(domainRules: rules);
         var executor = new SchemaRegistryRuleExecutor(
         [
             new AppendingRuleHandler("ORIGINAL", calls),
@@ -184,13 +184,13 @@ public sealed class SchemaRegistryRuleExecutorTests
             new AppendingRuleHandler("B", calls)
         ]);
 
-        var schema = CreateSchema(
+        Schema schema = CreateSchema(
             CreateRule("encrypt-a", "A", SchemaRuleMode.WriteRead),
             CreateRule("write-b", "B", SchemaRuleMode.Write),
             CreateRule("disabled", "missing", SchemaRuleMode.WriteRead, disabled: true),
             CreateRule("read-only", "missing", SchemaRuleMode.Read));
 
-        var result = executor.TransformSerializedPayload(
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(
             "payload"u8.ToArray(),
             CreateContext(schema));
 
@@ -211,12 +211,12 @@ public sealed class SchemaRegistryRuleExecutorTests
             new AppendingRuleHandler("B", calls)
         ]);
 
-        var schema = CreateSchema(
+        Schema schema = CreateSchema(
             CreateRule("encrypt-a", "A", SchemaRuleMode.WriteRead),
             CreateRule("read-b", "B", SchemaRuleMode.Read),
             CreateRule("write-only", "missing", SchemaRuleMode.Write));
 
-        var result = executor.TransformDeserializedPayload(
+        ReadOnlyMemory<byte> result = executor.TransformDeserializedPayload(
             "payload"u8.ToArray(),
             CreateContext(schema));
 
@@ -231,7 +231,7 @@ public sealed class SchemaRegistryRuleExecutorTests
     public async Task TransformSerializedPayload_MissingHandlerForActiveRule_Throws()
     {
         var executor = new SchemaRegistryRuleExecutor([]);
-        var schema = CreateSchema(CreateRule("encrypt", "ENCRYPT", SchemaRuleMode.Write));
+        Schema schema = CreateSchema(CreateRule("encrypt", "ENCRYPT", SchemaRuleMode.Write));
 
         await Assert.That(() => executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema)))
             .Throws<SchemaRegistryRuleException>()
@@ -244,9 +244,9 @@ public sealed class SchemaRegistryRuleExecutorTests
     public async Task TransformSerializedPayload_NullSchema_ReturnsOriginalPayload()
     {
         var executor = new SchemaRegistryRuleExecutor([]);
-        var payload = "payload"u8.ToArray();
+        byte[] payload = "payload"u8.ToArray();
 
-        var result = executor.TransformSerializedPayload(payload, CreateContext(schema: null));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(payload, CreateContext(schema: null));
 
         await Assert.That(result.ToArray()).IsEquivalentTo(payload);
     }
@@ -256,11 +256,11 @@ public sealed class SchemaRegistryRuleExecutorTests
     {
         var calls = new List<string>();
         var executor = new SchemaRegistryRuleExecutor([new AppendingRuleHandler("A", calls)]);
-        var payload = "payload"u8.ToArray();
-        var schema = CreateSchema(
+        byte[] payload = "payload"u8.ToArray();
+        Schema schema = CreateSchema(
             CreateRule("condition", "A", SchemaRuleMode.WriteRead, kind: SchemaRuleKind.Condition));
 
-        var result = executor.TransformSerializedPayload(payload, CreateContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(payload, CreateContext(schema));
 
         await Assert.That(Encoding.UTF8.GetString(result.Span)).IsEqualTo("payload|AW");
         await Assert.That(calls).IsEquivalentTo(["Write:condition:Json"]);
@@ -285,11 +285,11 @@ public sealed class SchemaRegistryRuleExecutorTests
     public async Task TransformSerializedPayload_FailureActionNone_SuppressesRuleFailure()
     {
         var executor = new SchemaRegistryRuleExecutor([]);
-        var rule = CreateRule("optional", "missing", SchemaRuleMode.Write, onFailure: "NONE");
-        var schema = CreateSchema(domainRules: [rule]);
-        var payload = "payload"u8.ToArray();
+        SchemaRule rule = CreateRule("optional", "missing", SchemaRuleMode.Write, onFailure: "NONE");
+        Schema schema = CreateSchema(domainRules: [rule]);
+        byte[] payload = "payload"u8.ToArray();
 
-        var result = executor.TransformSerializedPayload(payload, CreateContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(payload, CreateContext(schema));
 
         await Assert.That(result.ToArray()).IsEquivalentTo(payload);
     }
@@ -299,7 +299,7 @@ public sealed class SchemaRegistryRuleExecutorTests
     {
         var calls = new List<string>();
         var executor = new SchemaRegistryRuleExecutor([new AppendingRuleHandler("A", calls)]);
-        var schema = CreateSchema(
+        Schema schema = CreateSchema(
             domainRules: [CreateRule("client-rule", "A", SchemaRuleMode.Write)],
             enableAt: string.Empty);
 
@@ -315,12 +315,12 @@ public sealed class SchemaRegistryRuleExecutorTests
     public async Task TransformSerializedPayload_NonClientEnableAt_SkipsRules(string enableAt)
     {
         var executor = new SchemaRegistryRuleExecutor([]);
-        var schema = CreateSchema(
+        Schema schema = CreateSchema(
             domainRules: [CreateRule("server-only", "missing", SchemaRuleMode.Write)],
             enableAt: enableAt);
-        var payload = "payload"u8.ToArray();
+        byte[] payload = "payload"u8.ToArray();
 
-        var result = executor.TransformSerializedPayload(payload, CreateContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(payload, CreateContext(schema));
 
         await Assert.That(result.ToArray()).IsEquivalentTo(payload);
     }
@@ -329,7 +329,7 @@ public sealed class SchemaRegistryRuleExecutorTests
     public async Task TransformSerializedPayload_UnknownEnableAt_Throws()
     {
         var executor = new SchemaRegistryRuleExecutor([]);
-        var schema = CreateSchema(
+        Schema schema = CreateSchema(
             domainRules: [CreateRule("protected", "missing", SchemaRuleMode.Write)],
             enableAt: "client");
 
@@ -344,11 +344,11 @@ public sealed class SchemaRegistryRuleExecutorTests
         var calls = new List<string>();
         var rules = new List<SchemaRule>();
         var executor = new SchemaRegistryRuleExecutor([new AppendingRuleHandler("A", calls)]);
-        var schema = CreateSchema(domainRules: rules);
+        Schema schema = CreateSchema(domainRules: rules);
 
-        var before = executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema));
+        ReadOnlyMemory<byte> before = executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema));
         rules.Add(CreateRule("added", "A", SchemaRuleMode.Write));
-        var after = executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema));
+        ReadOnlyMemory<byte> after = executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema));
 
         await Assert.That(Encoding.UTF8.GetString(before.Span)).IsEqualTo("payload");
         await Assert.That(Encoding.UTF8.GetString(after.Span)).IsEqualTo("payload|AW");
@@ -362,12 +362,12 @@ public sealed class SchemaRegistryRuleExecutorTests
         var executor = new SchemaRegistryRuleExecutor(
             [new AppendingRuleHandler("A", calls)],
             [action]);
-        var rule = CreateRule(
+        SchemaRule rule = CreateRule(
             "transform",
             "A",
             SchemaRuleMode.WriteRead,
             onSuccess: "NONE,CAPTURE,UNKNOWN");
-        var schema = CreateSchema(domainRules: [rule]);
+        Schema schema = CreateSchema(domainRules: [rule]);
 
         _ = executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema));
         _ = executor.TransformDeserializedPayload("payload"u8.ToArray(), CreateContext(schema));
@@ -384,14 +384,14 @@ public sealed class SchemaRegistryRuleExecutorTests
     {
         var calls = new List<string>();
         var executor = new SchemaRegistryRuleExecutor([], [new CapturingRuleAction("CAPTURE", calls)]);
-        var rule = CreateRule(
+        SchemaRule rule = CreateRule(
             "missing-rule",
             "missing",
             SchemaRuleMode.Write,
             onFailure: "CAPTURE");
-        var schema = CreateSchema(domainRules: [rule]);
+        Schema schema = CreateSchema(domainRules: [rule]);
 
-        var result = executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema));
 
         await Assert.That(Encoding.UTF8.GetString(result.Span)).IsEqualTo("payload");
         await Assert.That(calls).IsEquivalentTo([
@@ -403,12 +403,12 @@ public sealed class SchemaRegistryRuleExecutorTests
     public async Task TransformSerializedPayload_UnknownFailureAction_Throws()
     {
         var executor = new SchemaRegistryRuleExecutor([]);
-        var rule = CreateRule(
+        SchemaRule rule = CreateRule(
             "missing-rule",
             "missing",
             SchemaRuleMode.Write,
             onFailure: "UNKNOWN");
-        var schema = CreateSchema(domainRules: [rule]);
+        Schema schema = CreateSchema(domainRules: [rule]);
 
         await Assert.That(() => executor.TransformSerializedPayload("payload"u8.ToArray(), CreateContext(schema)))
             .Throws<SchemaRegistryRuleException>()
@@ -419,15 +419,15 @@ public sealed class SchemaRegistryRuleExecutorTests
     public async Task TransformSerializedPayload_HandlerException_UsesConfiguredFailureAction()
     {
         var executor = new SchemaRegistryRuleExecutor([new ThrowingRuleHandler()]);
-        var rule = CreateRule(
+        SchemaRule rule = CreateRule(
             "failing-rule",
             ThrowingRuleHandler.RuleType,
             SchemaRuleMode.Write,
             onFailure: "NONE");
-        var schema = CreateSchema(domainRules: [rule]);
-        var payload = "payload"u8.ToArray();
+        Schema schema = CreateSchema(domainRules: [rule]);
+        byte[] payload = "payload"u8.ToArray();
 
-        var result = executor.TransformSerializedPayload(payload, CreateContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(payload, CreateContext(schema));
 
         await Assert.That(result.ToArray()).IsEquivalentTo(payload);
     }
@@ -513,8 +513,8 @@ public sealed class SchemaRegistryRuleExecutorTests
 
         private static ReadOnlyMemory<byte> Append(ReadOnlyMemory<byte> payload, string suffix)
         {
-            var suffixBytes = Encoding.UTF8.GetBytes(suffix);
-            var result = new byte[payload.Length + suffixBytes.Length];
+            byte[] suffixBytes = Encoding.UTF8.GetBytes(suffix);
+            byte[] result = new byte[payload.Length + suffixBytes.Length];
             payload.Span.CopyTo(result);
             suffixBytes.CopyTo(result.AsSpan(payload.Length));
             return result;

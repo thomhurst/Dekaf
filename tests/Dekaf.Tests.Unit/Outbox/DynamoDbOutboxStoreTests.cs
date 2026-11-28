@@ -35,11 +35,11 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task SteadyStateRound_IsOneHeartbeat_OneConsistentRead_AndOneRenewalPerOwnedBucket()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         ReturnCoordination(client, [.. Leases("relay-a", 0, 3), .. Leases("relay-b", 4, 7), Relay("relay-a"), Relay("relay-b")]);
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
-        var owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
 
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3");
         await client.Received(1).PutItemAsync(
@@ -59,12 +59,12 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task RefusedClaim_IsNotReportedAsOwned()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         ReturnCoordination(client, []);
         RefuseLeaseWrites(client, bucket: 2);
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
-        var owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
 
         // A peer claimed bucket 2 between this relay's read and its write.
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,3,4,5,6,7");
@@ -77,12 +77,12 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task RefusedRenewalDuringAcquisition_DropsTheBucket()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         ReturnCoordination(client, [.. Leases("relay-a", 0, 7), Relay("relay-a")]);
         RefuseLeaseWrites(client, bucket: 5);
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
-        var owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
 
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3,4,6,7");
     }
@@ -90,14 +90,14 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task CoordinationRead_FollowsEveryPage_BeforePlanning()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var lastKey = new Dictionary<string, AttributeValue> { ["SK"] = new() { S = "LEASE#0000000003" } };
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(
             new QueryResponse { Items = [.. Leases("relay-a", 0, 3)], LastEvaluatedKey = lastKey },
             new QueryResponse { Items = [.. Leases("relay-b", 4, 7), Relay("relay-a"), Relay("relay-b")] });
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
-        var owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
 
         // Stopping at the first page would hide the peer and send claims at its buckets.
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3");
@@ -112,7 +112,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Renewal_RequiresOwnerAndAnUnexpiredLease_AndHeartbeatsOnlyWhenEveryLeaseWasRenewed()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
         await Assert.That(await store.RenewBucketLeasesAsync(Request, [1, 6])).IsTrue();
@@ -135,7 +135,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Release_IsGuardedByOwner_SurvivesATakeoverAfterItsRead_AndTombstonesTheHeartbeat()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         // The second answer is what the release re-reads: the straggler it guards against did
         // not land, so nothing of this relay is left.
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(
@@ -168,7 +168,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Release_StampsTheRelayStopped_BeforeItTouchesALease_SoAFailedLeaseWriteCannotSkipIt()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var calls = new List<string>();
         ReturnCoordination(client, [.. Leases("relay-a", 0, 1)]);
         client.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
@@ -204,9 +204,9 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task ShutdownDeadlineDuringRelease_TombstoneStillWritten()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         using var deadline = new CancellationTokenSource();
-        var stopped = 0;
+        int stopped = 0;
         ReturnCoordination(client, [.. Leases("relay-a", 0, 1)]);
         client.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
@@ -236,15 +236,15 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task ClockSetBack_DoesNotMoveALeaseBackwards_AndDoesNotReportItOwned()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         // Bucket 5 was renewed while this host's clock ran 25 s ahead: its expiry lies beyond
         // anything a round at the corrected time would write.
-        var ahead = Leases("relay-a", 5, 5).Single();
+        Dictionary<string, AttributeValue> ahead = Leases("relay-a", 5, 5).Single();
         ahead["ExpiresAtUtc"] = DynamoDbOutboxSchema.Number(Now.AddSeconds(45).UtcTicks);
         ReturnCoordination(client, [.. Leases("relay-a", 0, 4), ahead, .. Leases("relay-a", 6, 7), Relay("relay-a")]);
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
-        var owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
 
         // The relay trusts a kept lease for a whole lease duration from now, which the later
         // expiry it would leave in place cannot promise on a peer's clock.
@@ -261,7 +261,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Release_RepeatsForAStragglerThatTakesABucketBack_AndStillGivesUpInTheEnd()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         // Every read names the relay again, as a cancelled round's claim landing after each
         // pass would. The release must not spin for a stopping host.
         ReturnCoordination(client, [.. Leases("relay-a", 0, 1)]);
@@ -278,7 +278,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Heartbeat_OnlyMovesForward_AndARefusedOneDoesNotFailTheRound()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         ReturnCoordination(client, [.. Leases("relay-a", 0, 7), Relay("relay-a")]);
         client.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>())
             .Returns<PutItemResponse>(_ => throw new ConditionalCheckFailedException("The conditional request failed"));
@@ -286,7 +286,7 @@ public sealed class DynamoDbOutboxStoreTests
 
         // A stopped relay's tombstone refuses this heartbeat. The round carries on: the
         // leases this relay still holds are renewed, and its peers keep the later record.
-        var owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
 
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3,4,5,6,7");
         await client.Received(1).PutItemAsync(
@@ -299,7 +299,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task RefusedHeartbeat_ClaimsNothing_AndStillKeepsWhatItHolds()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         // Buckets 4-7 are free. The refused heartbeat says this host's clock is behind a
         // timestamp written for its relay id, so a lease claimed now would expire early on a
         // peer's clock while this relay counted a whole lease duration.
@@ -308,7 +308,7 @@ public sealed class DynamoDbOutboxStoreTests
             .Returns<PutItemResponse>(_ => throw new ConditionalCheckFailedException("The conditional request failed"));
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
-        var owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
 
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3");
         await client.Received(4).UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>());
@@ -322,7 +322,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Arguments(-60)]
     public async Task StoppedRecord_IsStampedLaterThanEveryHeartbeatThisStoreSent(int clockStepSeconds)
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var writes = new List<PutItemRequest>();
         ReturnCoordination(client, [.. Leases("relay-a", 0, 7), Relay("relay-a")]);
         client.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
@@ -340,8 +340,8 @@ public sealed class DynamoDbOutboxStoreTests
         clock.Step(TimeSpan.FromSeconds(clockStepSeconds));
         await store.ReleaseBucketLeasesAsync(Request, previousBuckets: []);
 
-        var heartbeat = long.Parse(writes[0].Item["LastSeenUtc"].N, CultureInfo.InvariantCulture);
-        var stopped = long.Parse(writes[1].Item["LastSeenUtc"].N, CultureInfo.InvariantCulture);
+        long heartbeat = long.Parse(writes[0].Item["LastSeenUtc"].N, CultureInfo.InvariantCulture);
+        long stopped = long.Parse(writes[1].Item["LastSeenUtc"].N, CultureInfo.InvariantCulture);
         await Assert.That(writes[1].Item.ContainsKey("StoppedAtUtc")).IsTrue();
         await Assert.That(stopped).IsEqualTo(heartbeat + 1);
     }
@@ -349,7 +349,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_IsStronglyConsistent_AndThePendingProbeIsACheapOneKeyRead()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(new QueryResponse());
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
@@ -370,13 +370,13 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task LeaseWithoutAnExpiry_IsFree_NotStuckWithWhoeverItNames()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
-        var foreign = Leases("relay-gone", 2, 2).Single();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        Dictionary<string, AttributeValue> foreign = Leases("relay-gone", 2, 2).Single();
         foreign.Remove("ExpiresAtUtc");
         ReturnCoordination(client, [foreign]);
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
-        var owned = await store.AcquireBucketLeasesAsync(Request);
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request);
 
         // No comparison can match a missing expiry, so the claim names that case itself.
         await Assert.That(string.Join(',', owned)).IsEqualTo("0,1,2,3,4,5,6,7");
@@ -385,7 +385,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_ReadsAgain_WhenAMessageCommittedIntoAGapBehindTheQuery()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
@@ -402,7 +402,7 @@ public sealed class DynamoDbOutboxStoreTests
         });
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
-        var batch = await store.GetNextBatchAsync(4, 100);
+        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
 
         await Assert.That(string.Join(',', batch.Select(message => message.Id))).IsEqualTo("1,2,3");
         await Assert.That(queries.Count).IsEqualTo(3);
@@ -416,7 +416,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task FirstFetchOfABucket_ProbesEverythingBelowItsHead_BecauseAHandoverLeavesNoBaseline()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
@@ -440,9 +440,9 @@ public sealed class DynamoDbOutboxStoreTests
         client.BatchWriteItemAsync(Arg.Any<BatchWriteItemRequest>(), Arg.Any<CancellationToken>())
             .Returns(new BatchWriteItemResponse());
 
-        var first = await store.GetNextBatchAsync(4, 100);
+        IReadOnlyList<OutboxMessage> first = await store.GetNextBatchAsync(4, 100);
         await store.MarkPublishedAsync(4, first);
-        var second = await store.GetNextBatchAsync(4, 100);
+        IReadOnlyList<OutboxMessage> second = await store.GetNextBatchAsync(4, 100);
 
         await Assert.That(string.Join(',', first.Select(message => message.Id))).IsEqualTo("10,11");
         await Assert.That(queries[1].ExpressionAttributeValues[":first"].S).IsEqualTo("0000000000000000001");
@@ -455,7 +455,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_KeepsABatch_WhoseGapsStayEmpty_AndProbesTheGapBehindThePreviousBatch()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
@@ -474,7 +474,7 @@ public sealed class DynamoDbOutboxStoreTests
             .Returns(new BatchWriteItemResponse());
 
         await store.MarkPublishedAsync(4, await store.GetNextBatchAsync(4, 100));
-        var batch = await store.GetNextBatchAsync(4, 100);
+        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
 
         // One minimal probe for the abandoned number, and no second fetch.
         await Assert.That(string.Join(',', batch.Select(message => message.Id))).IsEqualTo("4,5");
@@ -485,7 +485,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task RefetchOfAnUnmarkedBatch_ProbesItsGapsAgain_BecauseATransactionCanCommitIntoThemLater()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
@@ -505,7 +505,7 @@ public sealed class DynamoDbOutboxStoreTests
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
         await store.GetNextBatchAsync(4, 100);
-        var refetched = await store.GetNextBatchAsync(4, 100);
+        IReadOnlyList<OutboxMessage> refetched = await store.GetNextBatchAsync(4, 100);
 
         // A baseline taken from the first read would sit past the gap and hide it: 4 would
         // be published ahead of 2, out of the order their transaction wrote them in.
@@ -517,8 +517,8 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_BoundsItsProbes_WhenManyWritersLeaveManyGaps()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
-        var probes = 0;
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        int probes = 0;
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             if (call.Arg<QueryRequest>().Select != Select.COUNT)
@@ -531,7 +531,7 @@ public sealed class DynamoDbOutboxStoreTests
         });
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
-        var batch = await store.GetNextBatchAsync(4, 100);
+        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
 
         // The rows behind the ninth gap wait for the next fetch, which probes from there.
         await Assert.That(batch.Count).IsEqualTo(9);
@@ -542,7 +542,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_StopsAtTheNinthGap_BecauseAnUnprobedGapCanHoldALateArrival()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
@@ -558,7 +558,7 @@ public sealed class DynamoDbOutboxStoreTests
         });
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
-        var batch = await store.GetNextBatchAsync(4, 100);
+        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
 
         // 18 is not published ahead of 17: it waits behind the gap no probe has checked.
         await Assert.That(string.Join(',', batch.Select(message => message.Id))).IsEqualTo("2,4,6,8,10,12,14,16");
@@ -568,7 +568,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_ChecksTheSecondRead_BecauseAnotherTransactionCanCommitIntoItsGaps()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
@@ -587,7 +587,7 @@ public sealed class DynamoDbOutboxStoreTests
         });
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
 
-        var batch = await store.GetNextBatchAsync(4, 100);
+        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
 
         await Assert.That(string.Join(',', batch.Select(message => message.Id))).IsEqualTo("1,2,3");
         await Assert.That(queries.Count).IsEqualTo(4);
@@ -598,11 +598,11 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task MarkPublished_RetriesOnlyWhatDynamoDbLeftUnprocessed()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var requests = new List<List<string>>();
         client.BatchWriteItemAsync(Arg.Any<BatchWriteItemRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            var deletes = call.Arg<BatchWriteItemRequest>().RequestItems["outbox"];
+            List<WriteRequest> deletes = call.Arg<BatchWriteItemRequest>().RequestItems["outbox"];
             requests.Add([.. deletes.Select(delete => delete.DeleteRequest.Key["SK"].S)]);
             // Throttled once: the last two deletes of the first request come back.
             return requests.Count == 1
@@ -625,7 +625,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task MarkPublished_Fails_WhenThrottlingOutlastsItsRetries()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         client.BatchWriteItemAsync(Arg.Any<BatchWriteItemRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
             new BatchWriteItemResponse
             {
@@ -645,7 +645,7 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task MarkPublished_OfNothing_MakesNoRequest()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var store = new DynamoDbOutboxStore(client, Options);
 
         await store.MarkPublishedAsync(0, []);

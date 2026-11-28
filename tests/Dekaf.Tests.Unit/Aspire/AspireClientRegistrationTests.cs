@@ -19,7 +19,7 @@ public class AspireClientRegistrationTests
     [Arguments(true)]
     public async Task Producer_AppliesConfigurationPrecedence(bool keyed)
     {
-        var builder = HostBuilder(
+        HostApplicationBuilder builder = HostBuilder(
             ("ConnectionStrings:messaging", "connection:9092"),
             ("Aspire:Dekaf:Producer:ConnectionString", "shared:9092"),
             ("Aspire:Dekaf:Producer:Config:ClientId", "shared"),
@@ -34,9 +34,9 @@ public class AspireClientRegistrationTests
             builder.AddDekafProducer<string, string>("messaging");
         }
 
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
-        var options = Options(keyed
+        ProducerOptions options = Options(keyed
             ? provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("messaging")
             : provider.GetRequiredService<IKafkaProducer<string, string>>());
 
@@ -50,7 +50,7 @@ public class AspireClientRegistrationTests
     [Arguments(true)]
     public async Task Producer_SettingsAndBuilderCallbacksRunLast(bool keyed)
     {
-        var builder = HostBuilder(
+        HostApplicationBuilder builder = HostBuilder(
             ("ConnectionStrings:messaging", "connection:9092"),
             ("Aspire:Dekaf:Producer:Config:ClientId", "configured"));
         builder.Services.AddSingleton(new ClientName("from-services"));
@@ -74,9 +74,9 @@ public class AspireClientRegistrationTests
             builder.AddDekafProducer<string, string>("messaging", Settings, Configure);
         }
 
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
-        var options = Options(keyed
+        ProducerOptions options = Options(keyed
             ? provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("messaging")
             : provider.GetRequiredService<IKafkaProducer<string, string>>());
 
@@ -90,16 +90,16 @@ public class AspireClientRegistrationTests
     [Arguments("Config:BootstrapServers:0", "named:9092")]
     public async Task Consumer_NamedConnectionReplacesSharedBrokers(string namedKey, string value)
     {
-        var builder = HostBuilder(
+        HostApplicationBuilder builder = HostBuilder(
             ("Aspire:Dekaf:Consumer:ConnectionString", "shared:9092"),
             ("Aspire:Dekaf:Consumer:Config:BootstrapServers:0", "shared-a:9092"),
             ("Aspire:Dekaf:Consumer:Config:BootstrapServers:1", "shared-b:9092"),
             ("Aspire:Dekaf:Consumer:Config:GroupId", "orders"),
             ($"Aspire:Dekaf:Consumer:messaging:{namedKey}", value));
         builder.AddDekafConsumer<string, string>("messaging");
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
-        var options = Options(provider.GetRequiredService<IKafkaConsumer<string, string>>());
+        ConsumerOptions options = Options(provider.GetRequiredService<IKafkaConsumer<string, string>>());
 
         await Assert.That(options.BootstrapServers).IsEquivalentTo(["named:9092"]);
         await Assert.That(options.GroupId).IsEqualTo("orders");
@@ -108,16 +108,16 @@ public class AspireClientRegistrationTests
     [Test]
     public async Task Consumer_BindsHealthCheckOptions()
     {
-        var builder = HostBuilder(
+        HostApplicationBuilder builder = HostBuilder(
             ("ConnectionStrings:messaging", "broker:9092"),
             ("Aspire:Dekaf:Consumer:Config:GroupId", "orders"),
             ("Aspire:Dekaf:Consumer:HealthCheck:Timeout", "00:00:02"),
             ("Aspire:Dekaf:Consumer:messaging:HealthCheck:DegradedThreshold", "5"));
         DekafConsumerSettings? bound = null;
         builder.AddKeyedDekafConsumer<string, string>("messaging", settings => bound = settings);
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
-        var check = HealthCheck(provider, "Dekaf_consumer<System.String,System.String>_messaging").Factory(provider);
+        Microsoft.Extensions.Diagnostics.HealthChecks.IHealthCheck check = HealthCheck(provider, "Dekaf_consumer<System.String,System.String>_messaging").Factory(provider);
 
         await Assert.That(check).IsTypeOf<DekafConsumerHealthCheck<string, string>>();
         await Assert.That(bound!.HealthCheck.Timeout).IsEqualTo(TimeSpan.FromSeconds(2));
@@ -127,13 +127,13 @@ public class AspireClientRegistrationTests
     [Test]
     public async Task HealthChecks_AreNamedPerRoleTypeAndKey_AndNotDuplicated()
     {
-        var builder = HostBuilder(("ConnectionStrings:messaging", "broker:9092"), ("ConnectionStrings:orders", "broker:9092"));
+        HostApplicationBuilder builder = HostBuilder(("ConnectionStrings:messaging", "broker:9092"), ("ConnectionStrings:orders", "broker:9092"));
         builder.AddDekafProducer<string, string>("messaging");
         builder.AddDekafProducer<string, byte[]>("messaging");
         builder.AddKeyedDekafProducer<string, string>("orders");
         builder.AddKeyedDekafProducer<string, string>("orders");
         builder.AddDekafAdminClient("messaging");
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
         await Assert.That(HealthCheckNames(provider)).IsEquivalentTo([
             "Dekaf_producer<System.String,System.String>",
@@ -146,13 +146,13 @@ public class AspireClientRegistrationTests
     [Test]
     public async Task DisabledHealthChecksAndTelemetry_RegisterNeither()
     {
-        var builder = HostBuilder(
+        HostApplicationBuilder builder = HostBuilder(
             ("ConnectionStrings:messaging", "broker:9092"),
             ("Aspire:Dekaf:Producer:DisableHealthChecks", "true"),
             ("Aspire:Dekaf:Producer:DisableMetrics", "true"),
             ("Aspire:Dekaf:Producer:DisableTracing", "true"));
         builder.AddDekafProducer<string, string>("messaging");
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
         await Assert.That(HealthCheckNames(provider)).IsEmpty();
         await Assert.That(builder.Services.Any(IsOpenTelemetry)).IsFalse();
@@ -161,7 +161,7 @@ public class AspireClientRegistrationTests
     [Test]
     public async Task EnabledTelemetry_RegistersOpenTelemetry()
     {
-        var builder = HostBuilder(("ConnectionStrings:messaging", "broker:9092"));
+        HostApplicationBuilder builder = HostBuilder(("ConnectionStrings:messaging", "broker:9092"));
         builder.AddDekafProducer<string, string>("messaging");
 
         await Assert.That(builder.Services.Any(IsOpenTelemetry)).IsTrue();
@@ -172,7 +172,7 @@ public class AspireClientRegistrationTests
     [Arguments(true)]
     public async Task ShareConsumer_BindsConfigurationAndConnectionString(bool keyed)
     {
-        var builder = HostBuilder(
+        HostApplicationBuilder builder = HostBuilder(
             ("ConnectionStrings:messaging", "connection:9092"),
             ("Aspire:Dekaf:ShareConsumer:Config:BootstrapServers", "configured:9092"),
             ("Aspire:Dekaf:ShareConsumer:Config:GroupId", "workers"),
@@ -189,9 +189,9 @@ public class AspireClientRegistrationTests
             builder.AddDekafShareConsumer<string, string>("messaging");
         }
 
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
-        var options = Options(keyed
+        ShareConsumerOptions options = Options(keyed
             ? provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("messaging")
             : provider.GetRequiredService<IKafkaShareConsumer<string, string>>());
 
@@ -204,16 +204,16 @@ public class AspireClientRegistrationTests
     [Test]
     public async Task ShareConsumerServices_WithSameTypes_HaveIndependentConsumersAndHealthChecks_AliasResolvesLast()
     {
-        var builder = HostBuilder(("ConnectionStrings:messaging", "broker:9092"));
+        HostApplicationBuilder builder = HostBuilder(("ConnectionStrings:messaging", "broker:9092"));
         builder.AddDekafShareConsumerService<Worker, string, string>("messaging",
             configureBuilder: (_, consumer) => consumer.WithGroupId("workers"));
         builder.AddDekafShareConsumerService<OtherWorker, string, string>("messaging",
             configureBuilder: (_, consumer) => consumer.WithGroupId("audit"));
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
-        var hosted = provider.GetServices<IHostedService>().ToArray();
-        var worker = hosted.OfType<Worker>().Single();
-        var other = hosted.OfType<OtherWorker>().Single();
+        IHostedService[] hosted = provider.GetServices<IHostedService>().ToArray();
+        Worker worker = hosted.OfType<Worker>().Single();
+        OtherWorker other = hosted.OfType<OtherWorker>().Single();
 
         await Assert.That(HealthCheckNames(provider)).IsEquivalentTo([
             $"Dekaf_shareconsumer_service<{typeof(Worker)},System.String,System.String>",
@@ -236,7 +236,7 @@ public class AspireClientRegistrationTests
     [Arguments(true)]
     public async Task AdminClient_ConnectionStringReplacesConfiguredControllers(bool keyed)
     {
-        var builder = HostBuilder(
+        HostApplicationBuilder builder = HostBuilder(
             ("ConnectionStrings:messaging", "broker:9092"),
             ("Aspire:Dekaf:AdminClient:Config:BootstrapControllers:0", "controller:9093"),
             ("Aspire:Dekaf:AdminClient:Config:ClientId", "admin"));
@@ -249,9 +249,9 @@ public class AspireClientRegistrationTests
             builder.AddDekafAdminClient("messaging");
         }
 
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
-        var options = Options(keyed
+        AdminClientOptions options = Options(keyed
             ? provider.GetRequiredKeyedService<IAdminClient>("messaging")
             : provider.GetRequiredService<IAdminClient>());
 
@@ -263,13 +263,13 @@ public class AspireClientRegistrationTests
     [Test]
     public async Task AdminClient_NamedControllersReplaceSharedBrokers()
     {
-        var builder = HostBuilder(
+        HostApplicationBuilder builder = HostBuilder(
             ("Aspire:Dekaf:AdminClient:Config:BootstrapServers", "shared:9092"),
             ("Aspire:Dekaf:AdminClient:controllers:Config:BootstrapControllers", "controller:9093"));
         builder.AddKeyedDekafAdminClient("controllers");
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
-        var options = Options(provider.GetRequiredKeyedService<IAdminClient>("controllers"));
+        AdminClientOptions options = Options(provider.GetRequiredKeyedService<IAdminClient>("controllers"));
 
         await Assert.That(options.BootstrapControllers).IsEquivalentTo(["controller:9093"]);
         await Assert.That(options.BootstrapServers).IsEmpty();
@@ -280,7 +280,7 @@ public class AspireClientRegistrationTests
     [Arguments(true)]
     public async Task RootClient_IsSingletonWithOwnHealthClient(bool keyed)
     {
-        var builder = HostBuilder(("ConnectionStrings:messaging", "broker:9092"));
+        HostApplicationBuilder builder = HostBuilder(("ConnectionStrings:messaging", "broker:9092"));
         if (keyed)
         {
             builder.AddKeyedDekafClient("messaging", configureBuilder: (_, client) => client.WithClientId("root"));
@@ -290,12 +290,12 @@ public class AspireClientRegistrationTests
             builder.AddDekafClient("messaging", configureBuilder: (_, client) => client.WithClientId("root"));
         }
 
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
-        var root = keyed
+        KafkaClient root = keyed
             ? provider.GetRequiredKeyedService<KafkaClient>("messaging")
             : provider.GetRequiredService<KafkaClient>();
-        var name = keyed ? "Dekaf_client_messaging" : "Dekaf_client";
+        string name = keyed ? "Dekaf_client_messaging" : "Dekaf_client";
 
         await Assert.That(root).IsSameReferenceAs(keyed
             ? provider.GetRequiredKeyedService<KafkaClient>("messaging")
@@ -307,9 +307,9 @@ public class AspireClientRegistrationTests
     [Test]
     public async Task MissingConnection_FailsWhenTheClientIsResolved()
     {
-        var builder = HostBuilder();
+        HostApplicationBuilder builder = HostBuilder();
         builder.AddDekafProducer<string, string>("missing");
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
         await Assert.That(() => provider.GetRequiredService<IKafkaProducer<string, string>>()).Throws<Exception>();
     }
@@ -317,7 +317,7 @@ public class AspireClientRegistrationTests
     [Test]
     public async Task Registration_ValidatesArguments()
     {
-        var builder = HostBuilder();
+        HostApplicationBuilder builder = HostBuilder();
 
         await Assert.That(() => builder.AddDekafProducer<string, string>("")).Throws<ArgumentException>();
         await Assert.That(() => builder.AddKeyedDekafConsumer<string, string>(null!)).Throws<ArgumentNullException>();

@@ -7,7 +7,7 @@ public class ProducerCallbackContextTests
     [Test]
     public async Task FlushAsync_FromDeliveryCallback_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -31,7 +31,7 @@ public class ProducerCallbackContextTests
     [Test]
     public async Task DeliveryCallbackContext_ClearsFlag_WhenCallbackThrows()
     {
-        var act = () => ProducerCallbackContext.Invoke((_, _) => throw new InvalidOperationException("boom"), default, null);
+        Action act = () => ProducerCallbackContext.Invoke((_, _) => throw new InvalidOperationException("boom"), default, null);
 
         await Assert.That(act).Throws<InvalidOperationException>();
         await Assert.That(ProducerCallbackContext.IsInDeliveryCallback).IsFalse();

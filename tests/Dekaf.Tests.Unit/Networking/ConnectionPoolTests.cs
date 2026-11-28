@@ -25,7 +25,7 @@ public sealed class ConnectionPoolTests
         var lateFailure = new InvalidOperationException("late group setup failure");
         using var probe = new UnobservedTaskExceptionProbe(lateFailure);
 
-        var unobserved = await probe.RunAndCollectAsync(async () =>
+        bool unobserved = await probe.RunAndCollectAsync(async () =>
         {
             await using var pool = new ConnectionPool(
                 clientId: "test-client",
@@ -72,12 +72,12 @@ public sealed class ConnectionPoolTests
             connectionFactory: (_, _, _, _, _) => ValueTask.FromResult<IKafkaConnection>(connection));
         pool.RegisterBroker(7, "broker-a", 9092);
 
-        var disconnected = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
+        BrokerConnectionStatus disconnected = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
         await Assert.That(disconnected.State).IsEqualTo(BrokerConnectionState.Disconnected);
         await Assert.That(disconnected.ConnectionCount).IsEqualTo(0);
 
         _ = await pool.GetConnectionAsync(7);
-        var connected = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
+        BrokerConnectionStatus connected = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
 
         await Assert.That(connected.State).IsEqualTo(BrokerConnectionState.Connected);
         await Assert.That(connected.ConnectionCount).IsEqualTo(1);
@@ -99,12 +99,12 @@ public sealed class ConnectionPoolTests
         pool.RegisterBroker(7, "broker-a", 9092);
         _ = await pool.GetConnectionAsync(7);
 
-        var readers = Enumerable.Range(0, Environment.ProcessorCount)
+        Task[] readers = Enumerable.Range(0, Environment.ProcessorCount)
             .Select(_ => Task.Run(() =>
             {
-                for (var i = 0; i < 1_000; i++)
+                for (int i = 0; i < 1_000; i++)
                 {
-                    var status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus();
+                    IReadOnlyList<BrokerConnectionStatus> status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus();
                     if (status.Count != 1 || status[0].BrokerId != 7)
                     {
                         throw new InvalidOperationException("Broker status snapshot was inconsistent.");
@@ -114,7 +114,7 @@ public sealed class ConnectionPoolTests
             .ToArray();
         var writer = Task.Run(() =>
         {
-            for (var i = 0; i < 1_000; i++)
+            for (int i = 0; i < 1_000; i++)
             {
                 connection.PendingRequestCount = i & 7;
                 connection.LastSuccessfulRequestTimestampMs = MonotonicClock.GetMilliseconds();
@@ -141,12 +141,12 @@ public sealed class ConnectionPoolTests
                 ValueTask.FromException<IKafkaConnection>(new IOException("connection refused")),
             statusTimestampProvider: () => Volatile.Read(ref statusTimestamp));
         pool.RegisterBroker(7, "broker-a", 9092);
-        var stateChangeTimestamp = GetBrokerStateChangeTimestamp(pool, 7);
+        long stateChangeTimestamp = GetBrokerStateChangeTimestamp(pool, 7);
         Volatile.Write(ref statusTimestamp, 101);
 
         await Assert.ThrowsAsync<IOException>(async () => await pool.GetConnectionAsync(7));
 
-        var status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
+        BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
         await Assert.That(status.State).IsEqualTo(BrokerConnectionState.Disconnected);
         await Assert.That(status.LastErrorAtUtc).IsNotNull();
         await Assert.That(status.LastError).IsEqualTo("connection refused");
@@ -157,7 +157,7 @@ public sealed class ConnectionPoolTests
     public async Task StatusSnapshot_PreservesBrokerDisconnectTimeWhenReplacementFails()
     {
         long statusTimestamp = 100;
-        var creationAttempt = 0;
+        int creationAttempt = 0;
         var connection = new TestIdleConnection(7, "broker-a", 9092)
         {
             LastSuccessfulRequestTimestampMs = 99
@@ -181,7 +181,7 @@ public sealed class ConnectionPoolTests
 
         await Assert.ThrowsAsync<IOException>(async () => await pool.GetConnectionAsync(7));
 
-        var status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
+        BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
         await Assert.That(status.State).IsEqualTo(BrokerConnectionState.Disconnected);
         await Assert.That(status.LastSuccessfulRequestAtUtc).IsNotNull();
         await Assert.That(GetBrokerStateChangeTimestamp(pool, 7)).IsEqualTo(101);
@@ -205,7 +205,7 @@ public sealed class ConnectionPoolTests
 
         pool.RegisterBroker(7, "broker-b", 9093);
 
-        var status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
+        BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
         await Assert.That(status.State).IsEqualTo(BrokerConnectionState.Disconnected);
         await Assert.That(status.LastSuccessfulRequestAtUtc).IsNotNull();
         await Assert.That(GetBrokerSuccessfulRequestTimestamp(pool, 7)).IsEqualTo(99);
@@ -222,7 +222,7 @@ public sealed class ConnectionPoolTests
             connectionFactory: (_, _, _, _, _) => ValueTask.FromResult<IKafkaConnection>(connection));
         _ = await pool.GetConnectionAsync("controller-a", 19093);
 
-        var status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
+        BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
             [new ConnectionStatusEndpoint(2, "controller-a", 19093)]).Single();
 
         await Assert.That(status.BrokerId).IsEqualTo(2);
@@ -243,7 +243,7 @@ public sealed class ConnectionPoolTests
         _ = await pool.GetConnectionAsync("controller-alias-a", 29093);
         _ = await pool.GetConnectionAsync("controller-alias-b", 39093);
 
-        var status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
+        BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
             [new ConnectionStatusEndpoint(
                 2,
                 "controller-a",
@@ -262,7 +262,7 @@ public sealed class ConnectionPoolTests
     public async Task StatusSnapshot_PreservesControllerDisconnectTimeWhenReplacementFails()
     {
         long statusTimestamp = 100;
-        var creationAttempt = 0;
+        int creationAttempt = 0;
         var connection = new TestIdleConnection(-1, "controller-a", 19093)
         {
             LastSuccessfulRequestTimestampMs = 99
@@ -286,7 +286,7 @@ public sealed class ConnectionPoolTests
         await Assert.ThrowsAsync<IOException>(async () =>
             await pool.GetConnectionAsync("controller-a", 19093));
 
-        var status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
+        BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
             [new ConnectionStatusEndpoint(2, "controller-a", 19093)]).Single();
         await Assert.That(status.State).IsEqualTo(BrokerConnectionState.Disconnected);
         await Assert.That(status.LastSuccessfulRequestAtUtc).IsNotNull();
@@ -313,7 +313,7 @@ public sealed class ConnectionPoolTests
 
         await pool.CloseAllAsync();
 
-        var status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
+        BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
             [new ConnectionStatusEndpoint(2, "controller-a", 19093)]).Single();
         await Assert.That(status.State).IsEqualTo(BrokerConnectionState.Disconnected);
         await Assert.That(status.ConnectionCount).IsEqualTo(0);
@@ -365,7 +365,7 @@ public sealed class ConnectionPoolTests
         await Assert.ThrowsAsync<IOException>(async () =>
             await pool.GetConnectionAsync("controller-a", 19093));
 
-        var status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
+        BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
             [new ConnectionStatusEndpoint(2, "controller-a", 19093)]).Single();
 
         await Assert.That(status.BrokerId).IsEqualTo(2);
@@ -397,7 +397,7 @@ public sealed class ConnectionPoolTests
         await Assert.ThrowsAsync<IOException>(async () =>
             await pool.GetConnectionAsync("controller-alias", 29093));
 
-        var status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
+        BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
             [new ConnectionStatusEndpoint(
                 2,
                 "controller-a",
@@ -412,23 +412,23 @@ public sealed class ConnectionPoolTests
     [Test]
     public async Task RuntimeState_ConcurrentFailuresPublishCoherentLatestTuple()
     {
-        var stateType = typeof(ConnectionPool).GetNestedType(
+        Type stateType = typeof(ConnectionPool).GetNestedType(
             "BrokerConnectionRuntimeState",
             BindingFlags.NonPublic)!;
         using var timestamp = new ThreadLocal<long>();
         Func<long> timestampProvider = () => timestamp.Value;
-        var state = Activator.CreateInstance(
+        object state = Activator.CreateInstance(
             stateType,
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             binder: null,
             args: [timestampProvider, false],
             culture: null)!;
-        var recordFailure = stateType.GetMethod("RecordFailure")!;
-        var lastFailure = stateType.GetProperty("LastFailure")!;
-        var failureType = typeof(ConnectionPool).GetNestedType("FailureInfo", BindingFlags.NonPublic)!;
-        var sequenceProperty = failureType.GetProperty("Sequence")!;
-        var timestampProperty = failureType.GetProperty("TimestampMs")!;
-        var errorProperty = failureType.GetProperty("Error")!;
+        MethodInfo recordFailure = stateType.GetMethod("RecordFailure")!;
+        PropertyInfo lastFailure = stateType.GetProperty("LastFailure")!;
+        Type failureType = typeof(ConnectionPool).GetNestedType("FailureInfo", BindingFlags.NonPublic)!;
+        PropertyInfo sequenceProperty = failureType.GetProperty("Sequence")!;
+        PropertyInfo timestampProperty = failureType.GetProperty("TimestampMs")!;
+        PropertyInfo errorProperty = failureType.GetProperty("Error")!;
         var mismatches = new ConcurrentQueue<string>();
 
         Parallel.For(1, 1_001, sequence =>
@@ -436,10 +436,10 @@ public sealed class ConnectionPoolTests
             timestamp.Value = sequence;
             recordFailure.Invoke(state, [$"failure-{sequence}", (long)sequence]);
 
-            var failure = lastFailure.GetValue(state)!;
-            var publishedSequence = (long)sequenceProperty.GetValue(failure)!;
-            var publishedTimestamp = (long)timestampProperty.GetValue(failure)!;
-            var publishedError = (string)errorProperty.GetValue(failure)!;
+            object failure = lastFailure.GetValue(state)!;
+            long publishedSequence = (long)sequenceProperty.GetValue(failure)!;
+            long publishedTimestamp = (long)timestampProperty.GetValue(failure)!;
+            string publishedError = (string)errorProperty.GetValue(failure)!;
             if (publishedTimestamp != publishedSequence ||
                 publishedError != $"failure-{publishedSequence}")
             {
@@ -448,8 +448,8 @@ public sealed class ConnectionPoolTests
             }
         });
 
-        var finalFailure = lastFailure.GetValue(state)!;
-        var finalSequence = (long)sequenceProperty.GetValue(finalFailure)!;
+        object finalFailure = lastFailure.GetValue(state)!;
+        long finalSequence = (long)sequenceProperty.GetValue(finalFailure)!;
         await Assert.That(mismatches).IsEmpty();
         await Assert.That(finalSequence).IsEqualTo(1_000);
     }
@@ -471,7 +471,7 @@ public sealed class ConnectionPoolTests
         await Assert.ThrowsAsync<IOException>(async () =>
             await pool.GetConnectionAsync("CONTROLLER-A", 19093));
 
-        var status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
+        BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
             [new ConnectionStatusEndpoint(
                 2,
                 "controller-a",
@@ -492,7 +492,7 @@ public sealed class ConnectionPoolTests
         var statusSource = (IConnectionPoolStatusSource)pool;
 
         statusSource.UpdateBrokerStatusSnapshot([2]);
-        var status = statusSource.GetBrokerConnectionStatus();
+        IReadOnlyList<BrokerConnectionStatus> status = statusSource.GetBrokerConnectionStatus();
 
         await Assert.That(status.Select(static broker => broker.BrokerId)).IsEquivalentTo([2]);
     }
@@ -513,7 +513,7 @@ public sealed class ConnectionPoolTests
     {
         var pool = new ConnectionPool("test-client");
 
-        var disposal = pool.DisposeAsync().AsTask();
+        Task disposal = pool.DisposeAsync().AsTask();
 
         await disposal.WaitAsync(TimeSpan.FromSeconds(5));
         await Assert.That(disposal.IsCompletedSuccessfully).IsTrue();
@@ -586,20 +586,20 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: 1,
             connectionFactory: (brokerId, host, port, _, _) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 return new ValueTask<IKafkaConnection>(connection);
             });
         await using (pool)
         {
             pool.RegisterBroker(1, "host-a", 9092);
-            var original = await pool.GetConnectionAsync(1);
+            IKafkaConnection original = await pool.GetConnectionAsync(1);
 
             await Assert.That(pool.GetConnectionCreationTotal()).IsEqualTo(1L);
             await Assert.That(await pool.GetConnectionAsync(1)).IsSameReferenceAs(original);
             await Assert.That(pool.GetConnectionCreationTotal()).IsEqualTo(1L);
 
             pool.RegisterBroker(1, "host-b", 9093);
-            var replacement = await pool.GetConnectionAsync(1);
+            IKafkaConnection replacement = await pool.GetConnectionAsync(1);
 
             await Assert.That(pool.GetConnectionCreationTotal()).IsEqualTo(2L);
             await Assert.That(replacement).IsNotSameReferenceAs(original);
@@ -624,7 +624,7 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: 1,
             connectionFactory: (brokerId, host, port, _, _) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 connections.Add(connection);
                 return ValueTask.FromResult(connection);
             },
@@ -637,7 +637,7 @@ public sealed class ConnectionPoolTests
         await using (pool)
         {
             pool.RegisterBroker(1, "host-a", 9092);
-            var original = await pool.GetConnectionAsync(1, cancellationToken);
+            IKafkaConnection original = await pool.GetConnectionAsync(1, cancellationToken);
             original.IsConnected.Returns(false);
 
             var registration = Task.Run(
@@ -646,7 +646,7 @@ public sealed class ConnectionPoolTests
             try
             {
                 await endpointUpdated.Task.WaitAsync(cancellationToken);
-                var replacement = await pool.GetConnectionAsync(1, cancellationToken);
+                IKafkaConnection replacement = await pool.GetConnectionAsync(1, cancellationToken);
 
                 releaseRegistration.SetResult();
                 await registration.WaitAsync(cancellationToken);
@@ -679,7 +679,7 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: 1,
             connectionFactory: async (brokerId, host, port, _, factoryToken) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 connections.Add(connection);
                 if (host == "host-a")
                 {
@@ -693,7 +693,7 @@ public sealed class ConnectionPoolTests
         await using (pool)
         {
             pool.RegisterBroker(1, "host-a", 9092);
-            var staleAttempt = pool.GetConnectionAsync(1, cancellationToken).AsTask();
+            Task<IKafkaConnection> staleAttempt = pool.GetConnectionAsync(1, cancellationToken).AsTask();
             await setupEntered.Task.WaitAsync(cancellationToken);
 
             pool.RegisterBroker(1, "host-b", 9093);
@@ -702,7 +702,7 @@ public sealed class ConnectionPoolTests
             await Assert.That(async () => await staleAttempt).Throws<BrokerEndpointChangedException>();
             await connections[0].Received(1).DisposeAsync();
 
-            var current = await pool.GetConnectionAsync(1, cancellationToken);
+            IKafkaConnection current = await pool.GetConnectionAsync(1, cancellationToken);
             await Assert.That(current.Host).IsEqualTo("host-b");
             await Assert.That(current.Port).IsEqualTo(9093);
             await Assert.That(await pool.GetConnectionAsync(1, cancellationToken)).IsSameReferenceAs(current);
@@ -727,7 +727,7 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: 1,
             connectionFactory: async (brokerId, host, port, _, factoryToken) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 connections.Add(connection);
                 if (host == "host-a")
                 {
@@ -741,11 +741,11 @@ public sealed class ConnectionPoolTests
         await using (pool)
         {
             pool.RegisterBroker(1, "host-a", 9092);
-            var staleAttempt = pool.GetConnectionAsync(1, cancellationToken).AsTask();
+            Task<IKafkaConnection> staleAttempt = pool.GetConnectionAsync(1, cancellationToken).AsTask();
             await setupEntered.Task.WaitAsync(cancellationToken);
 
             pool.RegisterBroker(1, "host-b", 9093);
-            var sibling = await pool.GetConnectionAsync(1, cancellationToken);
+            IKafkaConnection sibling = await pool.GetConnectionAsync(1, cancellationToken);
             await Assert.That(sibling.Host).IsEqualTo("host-b");
 
             releaseSetup.SetResult();
@@ -769,7 +769,7 @@ public sealed class ConnectionPoolTests
         // against the current registration instead of publishing the old socket under the ID.
         var setupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSetup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var hostACalls = 0;
+        int hostACalls = 0;
         var pool = new ConnectionPool(
             clientId: "test-client",
             connectionOptions: new ConnectionOptions(),
@@ -788,21 +788,21 @@ public sealed class ConnectionPoolTests
         await using (pool)
         {
             pool.RegisterBroker(1, "host-a", 9092);
-            var bootstrap = await pool.GetConnectionAsync("host-a", 9092, cancellationToken);
+            IKafkaConnection bootstrap = await pool.GetConnectionAsync("host-a", 9092, cancellationToken);
             bootstrap.IsConnected.Returns(false);
 
             // The bootstrap re-creation holds the host-a creation lock while the by-ID call
             // resolves host-a and queues behind it.
-            var bootstrapRecreate = pool.GetConnectionAsync("host-a", 9092, cancellationToken).AsTask();
+            Task<IKafkaConnection> bootstrapRecreate = pool.GetConnectionAsync("host-a", 9092, cancellationToken).AsTask();
             await setupEntered.Task.WaitAsync(cancellationToken);
-            var staleAttempt = pool.GetConnectionAsync(1, cancellationToken).AsTask();
+            Task<IKafkaConnection> staleAttempt = pool.GetConnectionAsync(1, cancellationToken).AsTask();
 
             pool.RegisterBroker(1, "host-b", 9093);
             releaseSetup.SetResult();
-            var recreated = await bootstrapRecreate;
+            IKafkaConnection recreated = await bootstrapRecreate;
 
             await Assert.That(async () => await staleAttempt).Throws<BrokerEndpointChangedException>();
-            var current = await pool.GetConnectionAsync(1, cancellationToken);
+            IKafkaConnection current = await pool.GetConnectionAsync(1, cancellationToken);
             await Assert.That(current.Host).IsEqualTo("host-b");
             await Assert.That(await pool.GetConnectionAsync("host-a", 9092, cancellationToken)).IsSameReferenceAs(recreated);
             await recreated.DidNotReceive().DisposeAsync();
@@ -825,7 +825,7 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: 2,
             connectionFactory: async (brokerId, host, port, _, factoryToken) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 lock (connections)
                 {
                     connections.Add(connection);
@@ -843,15 +843,15 @@ public sealed class ConnectionPoolTests
         await using (pool)
         {
             pool.RegisterBroker(1, "host-a", 9092);
-            var staleAttempt = pool.GetConnectionByIndexAsync(1, 0, cancellationToken).AsTask();
+            Task<IKafkaConnection> staleAttempt = pool.GetConnectionByIndexAsync(1, 0, cancellationToken).AsTask();
             await setupEntered.Task.WaitAsync(cancellationToken);
 
             pool.RegisterBroker(1, "host-b", 9093);
-            var siblingAttempt = pool.GetConnectionByIndexAsync(1, 0, cancellationToken).AsTask();
+            Task<IKafkaConnection> siblingAttempt = pool.GetConnectionByIndexAsync(1, 0, cancellationToken).AsTask();
 
             releaseSetup.SetResult();
             await Assert.That(async () => await staleAttempt).Throws<BrokerEndpointChangedException>();
-            var sibling = await siblingAttempt;
+            IKafkaConnection sibling = await siblingAttempt;
             await Assert.That(sibling.Host).IsEqualTo("host-b");
 
             await sibling.DidNotReceive().DisposeAsync();
@@ -863,7 +863,7 @@ public sealed class ConnectionPoolTests
             }
 
             await Assert.That(stale).Count().IsGreaterThan(0);
-            foreach (var connection in stale)
+            foreach (IKafkaConnection connection in stale)
             {
                 await connection.Received(1).DisposeAsync();
             }
@@ -889,7 +889,7 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: 1,
             connectionFactory: async (brokerId, host, port, _, factoryToken) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 connections.Add(connection);
                 if (host == "host-a")
                 {
@@ -908,7 +908,7 @@ public sealed class ConnectionPoolTests
         await using (pool)
         {
             pool.RegisterBroker(1, "host-a", 9092);
-            var staleAttempt = pool.GetConnectionAsync(1, cancellationToken).AsTask();
+            Task<IKafkaConnection> staleAttempt = pool.GetConnectionAsync(1, cancellationToken).AsTask();
             await setupEntered.Task.WaitAsync(cancellationToken);
 
             var registration = Task.Run(
@@ -928,7 +928,7 @@ public sealed class ConnectionPoolTests
             }
 
             await registration.WaitAsync(cancellationToken);
-            var current = await pool.GetConnectionAsync(1, cancellationToken);
+            IKafkaConnection current = await pool.GetConnectionAsync(1, cancellationToken);
             await Assert.That(current.Host).IsEqualTo("host-b");
             await Assert.That(await pool.GetConnectionAsync(1, cancellationToken)).IsSameReferenceAs(current);
         }
@@ -943,14 +943,14 @@ public sealed class ConnectionPoolTests
     {
         var setupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSetup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var staleReplacements = 0;
+        int staleReplacements = 0;
         var pool = new ConnectionPool(
             clientId: "test-client",
             connectionOptions: new ConnectionOptions(),
             connectionsPerBroker: 2,
             connectionFactory: async (brokerId, host, port, index, factoryToken) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 // The second setup for slot 0 on the old endpoint is the replacement under test.
                 if (host == "host-a" && index == 0 && Interlocked.Increment(ref staleReplacements) == 2)
                 {
@@ -964,16 +964,16 @@ public sealed class ConnectionPoolTests
         await using (pool)
         {
             pool.RegisterBroker(1, "host-a", 9092);
-            var original = await pool.GetConnectionByIndexAsync(1, 0, cancellationToken);
+            IKafkaConnection original = await pool.GetConnectionByIndexAsync(1, 0, cancellationToken);
             original.IsConnected.Returns(false);
 
-            var staleAttempt = pool.GetConnectionByIndexAsync(1, 0, cancellationToken).AsTask();
+            Task<IKafkaConnection> staleAttempt = pool.GetConnectionByIndexAsync(1, 0, cancellationToken).AsTask();
             await setupEntered.Task.WaitAsync(cancellationToken);
 
             // The move removes the old group; a sibling then creates the new endpoint's group
             // under the same broker ID before the stale replacement can store into it.
             pool.RegisterBroker(1, "host-b", 9093);
-            var current = await pool.GetConnectionByIndexAsync(1, 0, cancellationToken);
+            IKafkaConnection current = await pool.GetConnectionByIndexAsync(1, 0, cancellationToken);
             releaseSetup.SetResult();
 
             await Assert.That(async () => await staleAttempt).Throws<BrokerEndpointChangedException>();
@@ -991,16 +991,16 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: 2,
             connectionFactory: (brokerId, host, port, _, _) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 return new ValueTask<IKafkaConnection>(connection);
             });
         await using (pool)
         {
             pool.RegisterBroker(1, "host-a", 9092);
-            var original = await pool.GetConnectionAsync(1);
+            IKafkaConnection original = await pool.GetConnectionAsync(1);
 
             pool.RegisterBroker(1, "host-b", 9093);
-            var replacement = await pool.GetConnectionByIndexAsync(1, 0);
+            IKafkaConnection replacement = await pool.GetConnectionByIndexAsync(1, 0);
 
             await Assert.That(replacement).IsNotSameReferenceAs(original);
             await Assert.That(replacement.Host).IsEqualTo("host-b");
@@ -1030,8 +1030,8 @@ public sealed class ConnectionPoolTests
             });
 
         pool.RegisterBroker(1, "host-a", 9092);
-        var oldFirst = await pool.GetConnectionByIndexAsync(1, 0, cancellationToken);
-        var oldSecond = await pool.GetConnectionByIndexAsync(1, 1, cancellationToken);
+        IKafkaConnection oldFirst = await pool.GetConnectionByIndexAsync(1, 0, cancellationToken);
+        IKafkaConnection oldSecond = await pool.GetConnectionByIndexAsync(1, 1, cancellationToken);
         oldFirst.IsConnected.Returns(false);
 
         var registration = Task.Run(
@@ -1049,7 +1049,7 @@ public sealed class ConnectionPoolTests
         }
 
         await registration.WaitAsync(cancellationToken);
-        var fresh = await pool.GetConnectionByIndexAsync(1, 0, cancellationToken);
+        IKafkaConnection fresh = await pool.GetConnectionByIndexAsync(1, 0, cancellationToken);
         await pool.DisposeAsync();
 
         await Assert.That(replacement.Host).IsEqualTo("host-b");
@@ -1073,7 +1073,7 @@ public sealed class ConnectionPoolTests
 
         pool.RegisterBroker(1, "host-a", 9092);
         _ = await pool.GetConnectionAsync(1);
-        await Assert.That(KafkaConnectionLease.TryAcquire(retired, out var lease)).IsTrue();
+        await Assert.That(KafkaConnectionLease.TryAcquire(retired, out KafkaConnectionLease lease)).IsTrue();
         pool.RegisterBroker(1, "host-b", 9093);
 
         await pool.DisposeAsync();
@@ -1090,7 +1090,7 @@ public sealed class ConnectionPoolTests
         CancellationToken cancellationToken)
     {
         var created = new System.Collections.Concurrent.ConcurrentBag<TestIdleConnection>();
-        var factoryCalls = 0;
+        int factoryCalls = 0;
         var bothFactoriesEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFactory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var pool = new ConnectionPool(
@@ -1111,13 +1111,13 @@ public sealed class ConnectionPoolTests
             });
         pool.RegisterBroker(1, "host-a", 9092);
 
-        var scaleUp = pool.ScaleConnectionGroupAsync(1, 2, cancellationToken).AsTask();
+        Task<int> scaleUp = pool.ScaleConnectionGroupAsync(1, 2, cancellationToken).AsTask();
         await bothFactoriesEntered.Task.WaitAsync(cancellationToken);
 
         await pool.DisposeAsync().AsTask().WaitAsync(cancellationToken);
         releaseFactory.TrySetResult();
 
-        var exception = await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
+        ObjectDisposedException? exception = await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
             await scaleUp.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken));
 
         // The pool's disposal, not the semaphore's.
@@ -1143,7 +1143,7 @@ public sealed class ConnectionPoolTests
     {
         using var reaperGate = new ManualResetEventSlim();
         var reaperHoldsDisposeLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var blockNextReaperRead = 0;
+        int blockNextReaperRead = 0;
         var existing = new TestIdleConnection(1, "host-a", 9092)
         {
             PendingRequestCountProvider = () =>
@@ -1165,7 +1165,7 @@ public sealed class ConnectionPoolTests
         // The second check holds the scale-up there until disposal has begun.
         using var scaleUpGate = new ManualResetEventSlim();
         var scaleUpChecksAdded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var addedChecks = 0;
+        int addedChecks = 0;
         var added = new TestIdleConnection(1, "host-a", 9092)
         {
             IsConnectedRead = () =>
@@ -1177,7 +1177,7 @@ public sealed class ConnectionPoolTests
                 }
             }
         };
-        var factoryCalls = 0;
+        int factoryCalls = 0;
         var pool = new ConnectionPool(
             clientId: "test-client",
             // Long enough that the background reaper never ticks during the test.
@@ -1191,16 +1191,16 @@ public sealed class ConnectionPoolTests
 
         // An idle-reap pass holds the dispose lock, so CloseAllAsync cannot walk the groups yet.
         Volatile.Write(ref blockNextReaperRead, 1);
-        var reap = Task.Run(async () => await pool.ReapIdleConnectionsAsync(), cancellationToken);
+        Task<int> reap = Task.Run(async () => await pool.ReapIdleConnectionsAsync(), cancellationToken);
         await reaperHoldsDisposeLock.Task.WaitAsync(cancellationToken);
 
-        var scaleUp = Task.Run(
+        Task<int> scaleUp = Task.Run(
             async () => await pool.ScaleConnectionGroupAsync(1, 2, cancellationToken),
             cancellationToken);
         await scaleUpChecksAdded.Task.WaitAsync(cancellationToken);
 
         // DisposeAsync marks the pool disposed before its first await, then waits for the lock.
-        var disposal = pool.DisposeAsync().AsTask();
+        Task disposal = pool.DisposeAsync().AsTask();
 
         // The scale-up publishes [existing, added] and then sees the pool disposed.
         scaleUpGate.Set();
@@ -1253,7 +1253,7 @@ public sealed class ConnectionPoolTests
 
         await disposal!.WaitAsync(cancellationToken);
         await Assert.That(connection.DisposeCount).IsGreaterThanOrEqualTo(1);
-        foreach (var sibling in siblings)
+        foreach (TestIdleConnection sibling in siblings)
         {
             await Assert.That(sibling.DisposeCount).IsGreaterThanOrEqualTo(1);
         }
@@ -1320,10 +1320,10 @@ public sealed class ConnectionPoolTests
         _ = await pool.GetConnectionAsync(7);
         Volatile.Write(ref statusTimestamp, 101);
 
-        var removal = pool.RemoveConnectionAsync(7).AsTask();
+        Task removal = pool.RemoveConnectionAsync(7).AsTask();
         await disposalStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        var status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
+        BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
         await Assert.That(removal.IsCompleted).IsFalse();
         await Assert.That(status.State).IsEqualTo(BrokerConnectionState.Disconnected);
         await Assert.That(GetBrokerStateChangeTimestamp(pool, 7)).IsEqualTo(101);
@@ -1347,11 +1347,11 @@ public sealed class ConnectionPoolTests
     public async Task CloseAllAsync_DoesNotDisposeSharedPipeMemoryPool()
     {
         var pool = new ConnectionPool("test-client");
-        var sharedPool = GetSharedPipeMemoryPool(pool);
+        MemoryPool<byte> sharedPool = GetSharedPipeMemoryPool(pool);
 
         await pool.CloseAllAsync();
 
-        using (var owner = sharedPool.Rent(1))
+        using (IMemoryOwner<byte> owner = sharedPool.Rent(1))
         {
             await Assert.That(owner.Memory.Length).IsGreaterThanOrEqualTo(1);
         }
@@ -1364,13 +1364,13 @@ public sealed class ConnectionPoolTests
     {
         var first = new ConnectionPool("first-client");
         var second = new ConnectionPool("second-client");
-        var firstSharedPool = GetSharedPipeMemoryPool(first);
-        var secondSharedPool = GetSharedPipeMemoryPool(second);
+        MemoryPool<byte> firstSharedPool = GetSharedPipeMemoryPool(first);
+        MemoryPool<byte> secondSharedPool = GetSharedPipeMemoryPool(second);
 
         await first.DisposeAsync();
 
         await Assert.That(firstSharedPool).IsSameReferenceAs(secondSharedPool);
-        using var owner = secondSharedPool.Rent(1);
+        using IMemoryOwner<byte> owner = secondSharedPool.Rent(1);
         await Assert.That(owner.Memory.Length).IsGreaterThanOrEqualTo(1);
 
         await second.DisposeAsync();
@@ -1459,7 +1459,7 @@ public sealed class ConnectionPoolTests
     [Test]
     public async Task Constructor_OAuthBearerConfig_CreatesSharedTokenProvider()
     {
-        var config = CreateOAuthBearerConfig();
+        OAuthBearerConfig config = CreateOAuthBearerConfig();
         var options = new ConnectionOptions
         {
             SaslMechanism = SaslMechanism.OAuthBearer,
@@ -1482,7 +1482,7 @@ public sealed class ConnectionPoolTests
     [Test]
     public async Task Constructor_OAuthBearerTokenProvider_PreservesCustomProvider()
     {
-        var config = CreateOAuthBearerConfig();
+        OAuthBearerConfig config = CreateOAuthBearerConfig();
         Func<CancellationToken, ValueTask<OAuthBearerToken>> tokenProvider =
             _ => new ValueTask<OAuthBearerToken>(CreateOAuthBearerToken());
         var options = new ConnectionOptions
@@ -1507,8 +1507,8 @@ public sealed class ConnectionPoolTests
     [Test]
     public async Task Constructor_OAuthBearerToken_PreservesStaticToken()
     {
-        var config = CreateOAuthBearerConfig();
-        var token = CreateOAuthBearerToken();
+        OAuthBearerConfig config = CreateOAuthBearerConfig();
+        OAuthBearerToken token = CreateOAuthBearerToken();
         var options = new ConnectionOptions
         {
             SaslMechanism = SaslMechanism.OAuthBearer,
@@ -1534,11 +1534,11 @@ public sealed class ConnectionPoolTests
         var pool = new ConnectionPool("test-client");
 
         // Launch many concurrent disposal calls to exercise the atomic guard
-        var threadCount = Math.Max(2, Environment.ProcessorCount);
+        int threadCount = Math.Max(2, Environment.ProcessorCount);
         var tasks = new Task[threadCount];
         using var barrier = new Barrier(tasks.Length);
 
-        for (var i = 0; i < tasks.Length; i++)
+        for (int i = 0; i < tasks.Length; i++)
         {
             tasks[i] = Task.Run(async () =>
             {
@@ -1579,7 +1579,7 @@ public sealed class ConnectionPoolTests
         pool.RegisterBroker(1, "localhost", 9092);
 
         // No connection group exists yet — shrink should be a no-op
-        var result = await pool.ShrinkConnectionGroupAsync(1, 1);
+        IKafkaConnection? result = await pool.ShrinkConnectionGroupAsync(1, 1);
 
         await Assert.That(result).IsNull();
     }
@@ -1591,7 +1591,7 @@ public sealed class ConnectionPoolTests
         pool.RegisterBroker(1, "localhost", 9092);
 
         // No group created — shrink to 3 (above any possible group size) is a no-op
-        var result = await pool.ShrinkConnectionGroupAsync(1, 3);
+        IKafkaConnection? result = await pool.ShrinkConnectionGroupAsync(1, 3);
 
         await Assert.That(result).IsNull();
     }
@@ -1615,10 +1615,10 @@ public sealed class ConnectionPoolTests
         pool.RegisterBroker(1, "localhost", 9092);
         _ = await pool.GetConnectionAsync(1);
         created[^1].LastSuccessfulRequestTimestampMs = 99;
-        var stateChangeBeforeShrink = GetBrokerStateChangeTimestamp(pool, 1);
+        long stateChangeBeforeShrink = GetBrokerStateChangeTimestamp(pool, 1);
         Volatile.Write(ref statusTimestamp, 101);
 
-        var removed = await pool.ShrinkConnectionGroupAsync(1, 2);
+        IKafkaConnection? removed = await pool.ShrinkConnectionGroupAsync(1, 2);
 
         await Assert.That(removed).IsNotNull();
         await Assert.That(GetBrokerStateChangeTimestamp(pool, 1)).IsEqualTo(101);
@@ -1645,7 +1645,7 @@ public sealed class ConnectionPoolTests
     [Test]
     public async Task ConnectionOptions_ToConnectionsMaxIdleMs_MapsInfiniteTimeSpanToDisabled()
     {
-        var value = ConnectionOptions.ToConnectionsMaxIdleMs(Timeout.InfiniteTimeSpan, "idle");
+        int value = ConnectionOptions.ToConnectionsMaxIdleMs(Timeout.InfiniteTimeSpan, "idle");
 
         await Assert.That(value).IsEqualTo(-1);
     }
@@ -1666,7 +1666,7 @@ public sealed class ConnectionPoolTests
 
             await pool.GetConnectionAsync(1);
             connection.LastUsedTimestampMs = StaleIdleTimestamp();
-            var reaped = await pool.ReapIdleConnectionsAsync();
+            int reaped = await pool.ReapIdleConnectionsAsync();
 
             await Assert.That(reaped).IsEqualTo(0);
             await Assert.That(connection.DisposeCount).IsEqualTo(0);
@@ -1695,14 +1695,14 @@ public sealed class ConnectionPoolTests
         {
             pool.RegisterBroker(1, "localhost", 9092);
 
-            var first = await pool.GetConnectionAsync(1);
+            IKafkaConnection first = await pool.GetConnectionAsync(1);
             created[0].LastSuccessfulRequestTimestampMs = 99;
-            var stateChangeBeforeReap = GetBrokerStateChangeTimestamp(pool, 1);
+            long stateChangeBeforeReap = GetBrokerStateChangeTimestamp(pool, 1);
             Volatile.Write(ref statusTimestamp, 101);
             created[0].LastUsedTimestampMs = StaleIdleTimestamp();
-            var reaped = await pool.ReapIdleConnectionsAsync();
-            var stateChangeAfterReap = GetBrokerStateChangeTimestamp(pool, 1);
-            var second = await pool.GetConnectionAsync(1);
+            int reaped = await pool.ReapIdleConnectionsAsync();
+            long stateChangeAfterReap = GetBrokerStateChangeTimestamp(pool, 1);
+            IKafkaConnection second = await pool.GetConnectionAsync(1);
 
             await Assert.That(reaped).IsEqualTo(1);
             await Assert.That(created.Count).IsEqualTo(2);
@@ -1711,7 +1711,7 @@ public sealed class ConnectionPoolTests
             await Assert.That(stateChangeAfterReap).IsGreaterThan(stateChangeBeforeReap);
             await Assert.That(GetBrokerSuccessfulRequestTimestamp(pool, 1)).IsEqualTo(99);
 
-            var diagnostic = pool.GetConnectionReapDiagnosticsSnapshot().Single();
+            ConnectionReapDiagnostic diagnostic = pool.GetConnectionReapDiagnosticsSnapshot().Single();
             await Assert.That(diagnostic.BrokerId).IsEqualTo(1);
             await Assert.That(diagnostic.ConnectionIndex).IsEqualTo(0);
             await Assert.That(diagnostic.IsBootstrapConnection).IsFalse();
@@ -1734,10 +1734,10 @@ public sealed class ConnectionPoolTests
             await pool.GetConnectionAsync("bootstrap", 9092);
             connection.LastUsedTimestampMs = StaleIdleTimestamp();
 
-            var reaped = await pool.ReapIdleConnectionsAsync();
+            int reaped = await pool.ReapIdleConnectionsAsync();
 
             await Assert.That(reaped).IsEqualTo(1);
-            var diagnostic = pool.GetConnectionReapDiagnosticsSnapshot().Single();
+            ConnectionReapDiagnostic diagnostic = pool.GetConnectionReapDiagnosticsSnapshot().Single();
             await Assert.That(diagnostic.BrokerId).IsEqualTo(-1);
             await Assert.That(diagnostic.IsBootstrapConnection).IsTrue();
         }
@@ -1764,8 +1764,8 @@ public sealed class ConnectionPoolTests
             connection.LastUsedTimestampMs = StaleIdleTimestamp();
             Volatile.Write(ref statusTimestamp, 101);
 
-            var reaped = await pool.ReapIdleConnectionsAsync();
-            var status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
+            int reaped = await pool.ReapIdleConnectionsAsync();
+            BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetEndpointConnectionStatus(
                 [new ConnectionStatusEndpoint(2, "controller-a", 19093)]).Single();
 
             await Assert.That(reaped).IsEqualTo(1);
@@ -1792,16 +1792,16 @@ public sealed class ConnectionPoolTests
             pool.RegisterBroker(1, "localhost", 9092);
             await pool.GetConnectionAsync(1);
             connection.LastUsedTimestampMs = StaleIdleTimestamp();
-            await Assert.That(KafkaConnectionLease.TryAcquire(connection, out var lease)).IsTrue();
+            await Assert.That(KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease)).IsTrue();
 
-            var reapTask = pool.ReapIdleConnectionsAsync().AsTask();
+            Task<int> reapTask = pool.ReapIdleConnectionsAsync().AsTask();
             await Assert.That(SpinWait.SpinUntil(
                 () => connection.RetirementState == 1,
                 TimeSpan.FromSeconds(5))).IsTrue();
             await Assert.That(connection.DisposeCount).IsEqualTo(0);
 
             lease.Dispose();
-            var reaped = await reapTask;
+            int reaped = await reapTask;
 
             await Assert.That(reaped).IsEqualTo(1);
             await Assert.That(connection.DisposeCount).IsEqualTo(1);
@@ -1822,14 +1822,14 @@ public sealed class ConnectionPoolTests
         await using (pool)
         {
             pool.RegisterBroker(1, "localhost", 9092);
-            var first = await pool.GetConnectionAsync(1);
+            IKafkaConnection first = await pool.GetConnectionAsync(1);
             connection.LastUsedTimestampMs = StaleIdleTimestamp();
-            var pendingReads = 0;
+            int pendingReads = 0;
             connection.PendingRequestCountProvider = () =>
                 Interlocked.Increment(ref pendingReads) == 1 ? 0 : 1;
 
-            var reaped = await pool.ReapIdleConnectionsAsync();
-            var second = await pool.GetConnectionAsync(1);
+            int reaped = await pool.ReapIdleConnectionsAsync();
+            IKafkaConnection second = await pool.GetConnectionAsync(1);
 
             await Assert.That(reaped).IsEqualTo(0);
             await Assert.That(second).IsSameReferenceAs(first);
@@ -1852,9 +1852,9 @@ public sealed class ConnectionPoolTests
         pool.RegisterBroker(1, "localhost", 9092);
         await pool.GetConnectionAsync(1);
         connection.LastUsedTimestampMs = StaleIdleTimestamp();
-        await Assert.That(KafkaConnectionLease.TryAcquire(connection, out var lease)).IsTrue();
+        await Assert.That(KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease)).IsTrue();
 
-        var reaped = await pool.ReapIdleConnectionsAsync();
+        int reaped = await pool.ReapIdleConnectionsAsync();
         await pool.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(reaped).IsEqualTo(1);
@@ -1876,15 +1876,15 @@ public sealed class ConnectionPoolTests
 
         await using (pool)
         {
-            var recordDiagnostic = typeof(ConnectionPool).GetMethod(
+            MethodInfo recordDiagnostic = typeof(ConnectionPool).GetMethod(
                 "RecordConnectionReapDiagnostic",
                 BindingFlags.Instance | BindingFlags.NonPublic)!;
-            for (var i = 0; i < 513; i++)
+            for (int i = 0; i < 513; i++)
             {
                 recordDiagnostic.Invoke(pool, [i, 0, 1_000L + i]);
             }
 
-            var diagnostics = pool.GetConnectionReapDiagnosticsSnapshot();
+            List<ConnectionReapDiagnostic> diagnostics = pool.GetConnectionReapDiagnosticsSnapshot();
 
             await Assert.That(diagnostics.Count).IsEqualTo(256);
             await Assert.That(diagnostics[0].BrokerId).IsEqualTo(257);
@@ -1911,9 +1911,9 @@ public sealed class ConnectionPoolTests
 
             await pool.GetConnectionAsync(1);
             connection.LastUsedTimestampMs = StaleIdleTimestamp();
-            var reapedWithPendingRequest = await pool.ReapIdleConnectionsAsync();
+            int reapedWithPendingRequest = await pool.ReapIdleConnectionsAsync();
             connection.PendingRequestCount = 0;
-            var reapedAfterRequestCompletes = await pool.ReapIdleConnectionsAsync();
+            int reapedAfterRequestCompletes = await pool.ReapIdleConnectionsAsync();
 
             await Assert.That(reapedWithPendingRequest).IsEqualTo(0);
             await Assert.That(reapedAfterRequestCompletes).IsEqualTo(1);
@@ -1947,14 +1947,14 @@ public sealed class ConnectionPoolTests
                 await pool.GetConnectionAsync(1);
                 created[0].LastUsedTimestampMs = StaleIdleTimestamp();
                 created[1].LastUsedTimestampMs = StaleIdleTimestamp();
-                var reaped = await pool.ReapIdleConnectionsAsync();
+                int reaped = await pool.ReapIdleConnectionsAsync();
 
                 await Assert.That(reaped).IsEqualTo(1);
                 await Assert.That(created[0].DisposeCount).IsEqualTo(0);
                 await Assert.That(created[1].DisposeCount).IsEqualTo(1);
 
                 pool.ReleaseConnectionGroupIndex(1, 0);
-                var reapedWithOneOwner = await pool.ReapIdleConnectionsAsync();
+                int reapedWithOneOwner = await pool.ReapIdleConnectionsAsync();
                 await Assert.That(reapedWithOneOwner).IsEqualTo(0);
             }
             finally
@@ -1962,7 +1962,7 @@ public sealed class ConnectionPoolTests
                 pool.ReleaseConnectionGroupIndex(1, 0);
             }
 
-            var reapedAfterRelease = await pool.ReapIdleConnectionsAsync();
+            int reapedAfterRelease = await pool.ReapIdleConnectionsAsync();
             await Assert.That(reapedAfterRelease).IsEqualTo(1);
             await Assert.That(created[0].DisposeCount).IsEqualTo(1);
         }
@@ -2002,12 +2002,12 @@ public sealed class ConnectionPoolTests
             await pool.GetConnectionAsync(1);
             created[0].LastUsedTimestampMs = StaleIdleTimestamp();
             created[1].LastUsedTimestampMs = StaleIdleTimestamp();
-            var reaped = await pool.ReapIdleConnectionsAsync();
+            int reaped = await pool.ReapIdleConnectionsAsync();
 
             await Assert.That(reaped).IsEqualTo(1);
             await Assert.That(created[0].DisposeCount).IsEqualTo(0);
             await Assert.That(created[1].DisposeCount).IsEqualTo(1);
-            var status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
+            BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
             await Assert.That(status.ConnectionCount).IsEqualTo(1);
             await Assert.That(status.ConnectedConnectionCount).IsEqualTo(1);
         }
@@ -2018,7 +2018,7 @@ public sealed class ConnectionPoolTests
     public async Task GetConnectionByIndexAsync_AfterAdaptiveScaleUp_UsesScaledGroup()
     {
         const int scaledCount = 3;
-        var captureScaledConnections = 0;
+        int captureScaledConnections = 0;
         var scaledConnections = new IKafkaConnection?[scaledCount];
         var pool = new ConnectionPool(
             clientId: "test-client",
@@ -2026,7 +2026,7 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: 1,
             connectionFactory: (brokerId, host, port, index, _) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 if (Volatile.Read(ref captureScaledConnections) != 0)
                 {
                     scaledConnections[index] = connection;
@@ -2039,14 +2039,14 @@ public sealed class ConnectionPoolTests
         {
             pool.RegisterBroker(1, "localhost", 9092);
 
-            var originalSingleConnection = await pool.GetConnectionAsync(1);
+            IKafkaConnection originalSingleConnection = await pool.GetConnectionAsync(1);
             Volatile.Write(ref captureScaledConnections, 1);
-            var actualScaledCount = await pool.ScaleConnectionGroupAsync(1, newCount: scaledCount);
+            int actualScaledCount = await pool.ScaleConnectionGroupAsync(1, newCount: scaledCount);
             Volatile.Write(ref captureScaledConnections, 0);
 
-            var connection0 = await pool.GetConnectionByIndexAsync(1, index: 0);
-            var connection1 = await pool.GetConnectionByIndexAsync(1, index: 1);
-            var connection2 = await pool.GetConnectionByIndexAsync(1, index: 2);
+            IKafkaConnection connection0 = await pool.GetConnectionByIndexAsync(1, index: 0);
+            IKafkaConnection connection1 = await pool.GetConnectionByIndexAsync(1, index: 1);
+            IKafkaConnection connection2 = await pool.GetConnectionByIndexAsync(1, index: 2);
 
             await Assert.That(actualScaledCount).IsEqualTo(scaledCount);
             await Assert.That(connection0).IsSameReferenceAs(scaledConnections[0]);
@@ -2054,7 +2054,7 @@ public sealed class ConnectionPoolTests
             await Assert.That(connection2).IsSameReferenceAs(scaledConnections[2]);
             await Assert.That(connection0).IsNotSameReferenceAs(originalSingleConnection);
 
-            var status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
+            BrokerConnectionStatus status = ((IConnectionPoolStatusSource)pool).GetBrokerConnectionStatus().Single();
             await Assert.That(status.ConnectionCount).IsEqualTo(scaledCount + 1);
             await Assert.That(status.ConnectedConnectionCount).IsEqualTo(scaledCount + 1);
         }
@@ -2065,7 +2065,7 @@ public sealed class ConnectionPoolTests
     public async Task CreateConnectionGroup_AfterConnectionFailure_WaitsForReconnectBackoff()
     {
         const int connectionsPerBroker = 2;
-        var attempts = 0;
+        int attempts = 0;
         var observedBackoff = new TaskCompletionSource<TimeSpan>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         long timestamp = 0;
@@ -2106,8 +2106,8 @@ public sealed class ConnectionPoolTests
             Func<Task> firstAttempt = () => pool.GetConnectionAsync(1).AsTask();
             await Assert.That(firstAttempt).Throws<InvalidOperationException>();
 
-            var connection = await pool.GetConnectionAsync(1);
-            var backoff = await observedBackoff.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            IKafkaConnection connection = await pool.GetConnectionAsync(1);
+            TimeSpan backoff = await observedBackoff.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             await Assert.That(connection.IsConnected).IsTrue();
             await Assert.That(backoff).IsEqualTo(options.ReconnectBackoff);
@@ -2123,12 +2123,12 @@ public sealed class ConnectionPoolTests
         double randomValue,
         double expectedMilliseconds)
     {
-        await using var pool = CreateReconnectBackoffPool(
+        await using ConnectionPool pool = CreateReconnectBackoffPool(
             reconnectBackoffMs: 100,
             reconnectBackoffMaxMs: 1000,
             randomValue);
 
-        var delay = pool.CalculateReconnectBackoffDelay(failureCount: 1);
+        TimeSpan delay = pool.CalculateReconnectBackoffDelay(failureCount: 1);
 
         await Assert.That(delay.TotalMilliseconds).IsEqualTo(expectedMilliseconds).Within(0.001);
     }
@@ -2141,12 +2141,12 @@ public sealed class ConnectionPoolTests
         double randomValue,
         double expectedMilliseconds)
     {
-        await using var pool = CreateReconnectBackoffPool(
+        await using ConnectionPool pool = CreateReconnectBackoffPool(
             reconnectBackoffMs: 123,
             reconnectBackoffMaxMs: 123,
             randomValue);
 
-        var delay = pool.CalculateReconnectBackoffDelay(failureCount: 10);
+        TimeSpan delay = pool.CalculateReconnectBackoffDelay(failureCount: 10);
 
         await Assert.That(delay.TotalMilliseconds).IsEqualTo(expectedMilliseconds).Within(0.001);
     }
@@ -2154,12 +2154,12 @@ public sealed class ConnectionPoolTests
     [Test]
     public async Task CalculateReconnectBackoffDelay_DefaultsGrowExponentiallyToMaximum()
     {
-        await using var pool = CreateReconnectBackoffPool(
+        await using ConnectionPool pool = CreateReconnectBackoffPool(
             reconnectBackoffMs: 50,
             reconnectBackoffMaxMs: 1000,
             randomValue: 0.5);
 
-        var delays = Enumerable.Range(1, 7)
+        TimeSpan[] delays = Enumerable.Range(1, 7)
             .Select(pool.CalculateReconnectBackoffDelay)
             .ToArray();
 
@@ -2178,12 +2178,12 @@ public sealed class ConnectionPoolTests
     [Test]
     public async Task CalculateReconnectBackoffDelay_CapsBaseBeforeJitter()
     {
-        await using var pool = CreateReconnectBackoffPool(
+        await using ConnectionPool pool = CreateReconnectBackoffPool(
             reconnectBackoffMs: 100,
             reconnectBackoffMaxMs: 150,
             randomValue: 0.999999);
 
-        var delay = pool.CalculateReconnectBackoffDelay(failureCount: 2);
+        TimeSpan delay = pool.CalculateReconnectBackoffDelay(failureCount: 2);
 
         await Assert.That(delay.TotalMilliseconds).IsEqualTo(179.99994).Within(0.001);
     }
@@ -2202,9 +2202,9 @@ public sealed class ConnectionPoolTests
         double randomValue,
         double expectedMilliseconds)
     {
-        await using var pool = CreateConnectionSetupTimeoutPool(randomValue: randomValue);
+        await using ConnectionPool pool = CreateConnectionSetupTimeoutPool(randomValue: randomValue);
 
-        var timeout = pool.CalculateConnectionSetupTimeout(failureCount);
+        TimeSpan timeout = pool.CalculateConnectionSetupTimeout(failureCount);
 
         await Assert.That(timeout.TotalMilliseconds).IsEqualTo(expectedMilliseconds).Within(0.001);
     }
@@ -2213,7 +2213,7 @@ public sealed class ConnectionPoolTests
     public async Task ConnectionSetupTimeout_FirstAttemptAppliesJitter()
     {
         var observedTimeouts = new List<TimeSpan>();
-        await using var pool = CreateConnectionSetupTimeoutPool(
+        await using ConnectionPool pool = CreateConnectionSetupTimeoutPool(
             randomValue: 0,
             connectionFactory: static (_, _, _, _, _) => throw new InvalidOperationException("broker down"),
             timeoutObserver: observedTimeouts.Add);
@@ -2229,14 +2229,14 @@ public sealed class ConnectionPoolTests
     public async Task ConnectionSetupTimeout_GroupFailureAdvancesOncePerRound()
     {
         var observedTimeouts = new ConcurrentQueue<TimeSpan>();
-        await using var pool = CreateConnectionSetupTimeoutPool(
+        await using ConnectionPool pool = CreateConnectionSetupTimeoutPool(
             randomValue: 0.5,
             connectionFactory: static (_, _, _, _, _) => throw new InvalidOperationException("broker down"),
             timeoutObserver: observedTimeouts.Enqueue,
             connectionsPerBroker: 3);
         pool.RegisterBroker(1, "broker-a", 9092);
 
-        for (var round = 0; round < 2; round++)
+        for (int round = 0; round < 2; round++)
         {
             Func<Task> connect = () => pool.GetConnectionAsync(1).AsTask();
             await Assert.That(connect).Throws<InvalidOperationException>();
@@ -2259,7 +2259,7 @@ public sealed class ConnectionPoolTests
     public async Task ConnectionSetupTimeout_GroupRoundBoundsReconnectGateWait(
         CancellationToken cancellationToken)
     {
-        var attempts = 0;
+        int attempts = 0;
         var options = new ConnectionOptions
         {
             ConnectionTimeout = TimeSpan.FromMilliseconds(20),
@@ -2284,12 +2284,12 @@ public sealed class ConnectionPoolTests
         pool.RegisterBroker(1, "broker-a", 9092);
         Func<Task> establishReconnectState = () => pool.GetConnectionAsync(1).AsTask();
         await Assert.That(establishReconnectState).Throws<InvalidOperationException>();
-        var attemptGate = await AssertSingleReconnectBackoffGate(pool);
+        SemaphoreSlim attemptGate = await AssertSingleReconnectBackoffGate(pool);
         await attemptGate.WaitAsync(cancellationToken);
         try
         {
             Func<Task> createGroup = () => pool.GetConnectionAsync(1, cancellationToken).AsTask();
-            var exception = await Assert.That(createGroup).Throws<KafkaException>();
+            KafkaException? exception = await Assert.That(createGroup).Throws<KafkaException>();
 
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
             await Assert.That(attempts).IsEqualTo(3);
@@ -2303,9 +2303,9 @@ public sealed class ConnectionPoolTests
     [Test]
     public async Task CalculateConnectionSetupTimeout_GrowsExponentiallyAndCapsAtMaximum()
     {
-        await using var pool = CreateConnectionSetupTimeoutPool(randomValue: 0.5);
+        await using ConnectionPool pool = CreateConnectionSetupTimeoutPool(randomValue: 0.5);
 
-        var timeouts = Enumerable.Range(0, 7)
+        TimeSpan[] timeouts = Enumerable.Range(0, 7)
             .Select(pool.CalculateConnectionSetupTimeout)
             .ToArray();
 
@@ -2362,11 +2362,11 @@ public sealed class ConnectionPoolTests
                 ConnectionTimeout = TimeSpan.FromMilliseconds(20)
             });
         using var connectionLock = new SemaphoreSlim(0, 1);
-        var waitForLock = typeof(ConnectionPool).GetMethod(
+        MethodInfo waitForLock = typeof(ConnectionPool).GetMethod(
             "WaitForConnectionLockAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-        var exception = await Assert.That(() =>
+        KafkaException? exception = await Assert.That(() =>
                 ((ValueTask)waitForLock.Invoke(pool, [connectionLock, CancellationToken.None])!).AsTask())
             .Throws<KafkaException>();
 
@@ -2385,7 +2385,7 @@ public sealed class ConnectionPoolTests
                 ConnectionTimeoutMax = TimeSpan.FromMilliseconds(40)
             });
         using var connectionLock = new SemaphoreSlim(0, 1);
-        var waitForLock = typeof(ConnectionPool).GetMethod(
+        MethodInfo waitForLock = typeof(ConnectionPool).GetMethod(
             "WaitForConnectionLockAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
 
@@ -2407,7 +2407,7 @@ public sealed class ConnectionPoolTests
         using var connectionLock = new SemaphoreSlim(0, 1);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        var waitForLock = typeof(ConnectionPool).GetMethod(
+        MethodInfo waitForLock = typeof(ConnectionPool).GetMethod(
             "WaitForConnectionLockAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
 
@@ -2460,7 +2460,7 @@ public sealed class ConnectionPoolTests
         var observedBackoff = new TaskCompletionSource<TimeSpan>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseBackoff = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var attempts = 0;
+        int attempts = 0;
         long timestamp = 0;
         await using var pool = new ConnectionPool(
             clientId: "test-client",
@@ -2499,7 +2499,7 @@ public sealed class ConnectionPoolTests
             while (Volatile.Read(ref attempts) == 0)
             {
                 Func<Task> firstAttempt = () => pool.GetConnectionAsync("broker-a", 9092).AsTask();
-                var firstFailure = await Assert.That(firstAttempt).Throws<KafkaException>();
+                KafkaException? firstFailure = await Assert.That(firstAttempt).Throws<KafkaException>();
                 await Assert.That(firstFailure!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
             }
 
@@ -2537,14 +2537,14 @@ public sealed class ConnectionPoolTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         var lateConnectionDisposed = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var lateConnection = CreateConnectedConnection(-1, "broker-a", 9092);
+        IKafkaConnection lateConnection = CreateConnectedConnection(-1, "broker-a", 9092);
         lateConnection.DisposeAsync().Returns(_ =>
         {
             lateConnectionDisposed.TrySetResult();
             return ValueTask.CompletedTask;
         });
-        var freshConnection = CreateConnectedConnection(-1, "broker-a", 9092);
-        var attempts = 0;
+        IKafkaConnection freshConnection = CreateConnectedConnection(-1, "broker-a", 9092);
+        int attempts = 0;
 
         await using var pool = new ConnectionPool(
             clientId: "test-client",
@@ -2577,7 +2577,7 @@ public sealed class ConnectionPoolTests
         releaseFirstFactory.TrySetResult();
         await lateConnectionDisposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        var acquired = await pool.GetConnectionAsync("broker-a", 9092);
+        IKafkaConnection acquired = await pool.GetConnectionAsync("broker-a", 9092);
 
         await Assert.That(acquired).IsSameReferenceAs(freshConnection);
         await Assert.That(attempts).IsEqualTo(2);
@@ -2589,7 +2589,7 @@ public sealed class ConnectionPoolTests
         var releaseFactory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var disposalStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseDisposal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var lateConnection = CreateConnectedConnection(-1, "broker-a", 9092);
+        IKafkaConnection lateConnection = CreateConnectedConnection(-1, "broker-a", 9092);
         lateConnection.DisposeAsync().Returns(_ =>
         {
             disposalStarted.TrySetResult();
@@ -2616,7 +2616,7 @@ public sealed class ConnectionPoolTests
         await Assert.That(connect).Throws<KafkaException>()
             .WithMessageContaining("Connection setup timeout after 20ms");
 
-        var disposeTask = pool.DisposeAsync().AsTask();
+        Task disposeTask = pool.DisposeAsync().AsTask();
         await Assert.That(disposeTask.IsCompleted).IsFalse();
 
         releaseFactory.TrySetResult();
@@ -2651,7 +2651,7 @@ public sealed class ConnectionPoolTests
             },
             randomDouble: static () => 0.5);
 
-        var connect = pool.GetConnectionAsync("broker-a", 9092, CancellationToken.None).AsTask();
+        Task<IKafkaConnection> connect = pool.GetConnectionAsync("broker-a", 9092, CancellationToken.None).AsTask();
         await factoryEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         await pool.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -2687,7 +2687,7 @@ public sealed class ConnectionPoolTests
             },
             randomDouble: static () => 0.5);
 
-        for (var attempt = 0; attempt < 100; attempt++)
+        for (int attempt = 0; attempt < 100; attempt++)
         {
             try
             {
@@ -2711,7 +2711,7 @@ public sealed class ConnectionPoolTests
     public async Task DisposeAsync_CancelsAnUncancellableCallersConnectionGroupSetup(GroupSetupPath path)
     {
         var factoryEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var blockSetups = path != GroupSetupPath.ReplaceSlot;
+        bool blockSetups = path != GroupSetupPath.ReplaceSlot;
         var pool = new ConnectionPool(
             clientId: "test-client",
             connectionOptions: new ConnectionOptions
@@ -2747,7 +2747,7 @@ public sealed class ConnectionPoolTests
                 connect = pool.ScaleConnectionGroupAsync(0, 2, CancellationToken.None).AsTask();
                 break;
             default:
-                var stale = await pool.GetConnectionByIndexAsync(0, 1, CancellationToken.None);
+                IKafkaConnection stale = await pool.GetConnectionByIndexAsync(0, 1, CancellationToken.None);
                 stale.IsConnected.Returns(false);
                 Volatile.Write(ref blockSetups, true);
                 connect = pool.GetConnectionByIndexAsync(0, 1, CancellationToken.None).AsTask();
@@ -2775,7 +2775,7 @@ public sealed class ConnectionPoolTests
         var factoryEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFactory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var lateConnectionDisposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var lateConnection = CreateConnectedConnection(-1, "broker-a", 9092);
+        IKafkaConnection lateConnection = CreateConnectedConnection(-1, "broker-a", 9092);
         lateConnection.DisposeAsync().Returns(_ =>
         {
             lateConnectionDisposed.TrySetResult();
@@ -2800,7 +2800,7 @@ public sealed class ConnectionPoolTests
             },
             randomDouble: static () => 0.5);
 
-        var connect = pool.GetConnectionAsync("broker-a", 9092, CancellationToken.None).AsTask();
+        Task<IKafkaConnection> connect = pool.GetConnectionAsync("broker-a", 9092, CancellationToken.None).AsTask();
         await factoryEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         await pool.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -2814,9 +2814,9 @@ public sealed class ConnectionPoolTests
     [Test]
     public async Task ConnectionSetupTimeout_SuccessResetsFailureProgression()
     {
-        var attempts = 0;
+        int attempts = 0;
         var observedTimeouts = new List<TimeSpan>();
-        await using var pool = CreateConnectionSetupTimeoutPool(
+        await using ConnectionPool pool = CreateConnectionSetupTimeoutPool(
             randomValue: 0.5,
             connectionFactory: (brokerId, host, port, _, _) =>
             {
@@ -2848,12 +2848,12 @@ public sealed class ConnectionPoolTests
     public async Task ConnectionSetupTimeout_FailureStateIsIsolatedByEndpoint()
     {
         var observedTimeouts = new List<TimeSpan>();
-        await using var pool = CreateConnectionSetupTimeoutPool(
+        await using ConnectionPool pool = CreateConnectionSetupTimeoutPool(
             randomValue: 0.5,
             connectionFactory: (_, _, _, _, _) => throw new InvalidOperationException("broker down"),
             timeoutObserver: observedTimeouts.Add);
 
-        for (var i = 0; i < 2; i++)
+        for (int i = 0; i < 2; i++)
         {
             Func<Task> failA = () => pool.GetConnectionAsync("broker-a", 9092).AsTask();
             await Assert.That(failA).Throws<InvalidOperationException>();
@@ -2877,14 +2877,14 @@ public sealed class ConnectionPoolTests
     public async Task ConnectionSetupTimeout_FailureStateIsIsolatedByBrokerAtSharedEndpoint()
     {
         var observedTimeouts = new List<TimeSpan>();
-        await using var pool = CreateConnectionSetupTimeoutPool(
+        await using ConnectionPool pool = CreateConnectionSetupTimeoutPool(
             randomValue: 0.5,
             connectionFactory: (_, _, _, _, _) => throw new InvalidOperationException("broker down"),
             timeoutObserver: observedTimeouts.Add);
         pool.RegisterBroker(1, "shared-endpoint", 9092);
         pool.RegisterBroker(2, "shared-endpoint", 9092);
 
-        for (var i = 0; i < 2; i++)
+        for (int i = 0; i < 2; i++)
         {
             Func<Task> failBrokerOne = () => pool.GetConnectionAsync(1).AsTask();
             await Assert.That(failBrokerOne).Throws<InvalidOperationException>();
@@ -2909,7 +2909,7 @@ public sealed class ConnectionPoolTests
     public async Task ConnectionSetupTimeout_GroupBackoffLongerThanRoundStillAttempts()
     {
         const int connectionsPerBroker = 2;
-        var attempts = 0;
+        int attempts = 0;
         await using var pool = new ConnectionPool(
             clientId: "test-client",
             connectionOptions: new ConnectionOptions
@@ -2935,7 +2935,7 @@ public sealed class ConnectionPoolTests
         Func<Task> firstRound = () => pool.GetConnectionAsync(1).AsTask();
         await Assert.That(firstRound).Throws<InvalidOperationException>();
 
-        var connection = await pool.GetConnectionAsync(1);
+        IKafkaConnection connection = await pool.GetConnectionAsync(1);
 
         await Assert.That(connection.IsConnected).IsTrue();
         await Assert.That(attempts).IsEqualTo(4);
@@ -2946,8 +2946,8 @@ public sealed class ConnectionPoolTests
     public async Task ConnectionSetupTimeout_ScaleBackoffLongerThanRoundStillAttempts()
     {
         const int initialConnections = 2;
-        var scaling = 0;
-        var scaleAttempts = 0;
+        int scaling = 0;
+        int scaleAttempts = 0;
         await using var pool = new ConnectionPool(
             clientId: "test-client",
             connectionOptions: new ConnectionOptions
@@ -2976,7 +2976,7 @@ public sealed class ConnectionPoolTests
         Func<Task> firstRound = () => pool.ScaleConnectionGroupAsync(1, newCount: 4).AsTask();
         await Assert.That(firstRound).Throws<InvalidOperationException>();
 
-        var count = await pool.ScaleConnectionGroupAsync(1, newCount: 4);
+        int count = await pool.ScaleConnectionGroupAsync(1, newCount: 4);
 
         await Assert.That(count).IsEqualTo(4);
         await Assert.That(scaleAttempts).IsEqualTo(4);
@@ -3023,19 +3023,19 @@ public sealed class ConnectionPoolTests
     public async Task ConnectionSetupTimeout_BrokerEndpointChangeDropsOldState()
     {
         var observedTimeouts = new List<TimeSpan>();
-        await using var pool = CreateConnectionSetupTimeoutPool(
+        await using ConnectionPool pool = CreateConnectionSetupTimeoutPool(
             randomValue: 0.5,
             connectionFactory: (_, _, _, _, _) => throw new InvalidOperationException("broker down"),
             timeoutObserver: observedTimeouts.Add);
         pool.RegisterBroker(1, "broker-a", 9092);
 
-        for (var i = 0; i < 2; i++)
+        for (int i = 0; i < 2; i++)
         {
             Func<Task> fail = () => pool.GetConnectionAsync(1).AsTask();
             await Assert.That(fail).Throws<InvalidOperationException>();
         }
 
-        var oldReconnectGate = await AssertSingleReconnectBackoffGate(pool);
+        SemaphoreSlim oldReconnectGate = await AssertSingleReconnectBackoffGate(pool);
         pool.RegisterBroker(1, "broker-b", 9092);
         await Assert.That(() => oldReconnectGate.Wait(0)).Throws<ObjectDisposedException>();
         Func<Task> failAfterMove = () => pool.GetConnectionAsync(1).AsTask();
@@ -3053,14 +3053,14 @@ public sealed class ConnectionPoolTests
     [Test]
     public async Task ConnectionSetupTimeout_CallerCancellationDoesNotAdvanceFailures()
     {
-        var attempts = 0;
+        int attempts = 0;
         using var cancellation = new CancellationTokenSource();
         var observedTimeouts = new List<TimeSpan>();
-        await using var pool = CreateConnectionSetupTimeoutPool(
+        await using ConnectionPool pool = CreateConnectionSetupTimeoutPool(
             randomValue: 0.5,
             connectionFactory: async (brokerId, host, port, _, cancellationToken) =>
             {
-                var attempt = Interlocked.Increment(ref attempts);
+                int attempt = Interlocked.Increment(ref attempts);
                 if (attempt == 1)
                 {
                     // Cancel while the factory owns execution so the setup timeout cannot win on a stalled runner.
@@ -3078,7 +3078,7 @@ public sealed class ConnectionPoolTests
             timeoutObserver: observedTimeouts.Add);
         pool.RegisterBroker(1, "broker-a", 9092);
 
-        var canceledAttempt = pool.GetConnectionAsync(1, cancellation.Token).AsTask();
+        Task<IKafkaConnection> canceledAttempt = pool.GetConnectionAsync(1, cancellation.Token).AsTask();
         await Assert.That(async () => await canceledAttempt).Throws<OperationCanceledException>();
         Func<Task> failedAttempt = () => pool.GetConnectionAsync(1).AsTask();
         await Assert.That(failedAttempt).Throws<InvalidOperationException>();
@@ -3096,8 +3096,8 @@ public sealed class ConnectionPoolTests
     public async Task ConnectionSetupTimeout_ConcurrentFailuresAdvanceAtomically()
     {
         var observedTimeouts = new List<TimeSpan>();
-        var observerLock = new object();
-        await using var pool = CreateConnectionSetupTimeoutPool(
+        object observerLock = new object();
+        await using ConnectionPool pool = CreateConnectionSetupTimeoutPool(
             randomValue: 0.5,
             connectionFactory: (_, _, _, _, _) => throw new InvalidOperationException("broker down"),
             timeoutObserver: timeout =>
@@ -3108,7 +3108,7 @@ public sealed class ConnectionPoolTests
                 }
             });
 
-        var attempts = Enumerable.Range(0, 4)
+        Task<IKafkaConnection>[] attempts = Enumerable.Range(0, 4)
             .Select(_ => pool.GetConnectionAsync("broker-a", 9092).AsTask())
             .ToArray();
         await Assert.That(async () => await Task.WhenAll(attempts)).Throws<InvalidOperationException>();
@@ -3126,11 +3126,11 @@ public sealed class ConnectionPoolTests
     public async Task ConnectionSetupTimeout_DisconnectedGroupAdvancesOncePerRound()
     {
         var observedTimeouts = new ConcurrentQueue<TimeSpan>();
-        await using var pool = CreateConnectionSetupTimeoutPool(
+        await using ConnectionPool pool = CreateConnectionSetupTimeoutPool(
             randomValue: 0.5,
             connectionFactory: static (brokerId, host, port, _, _) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 connection.IsConnected.Returns(false);
                 return new ValueTask<IKafkaConnection>(connection);
             },
@@ -3138,10 +3138,10 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: 2);
         pool.RegisterBroker(1, "broker-a", 9092);
 
-        for (var round = 0; round < 2; round++)
+        for (int round = 0; round < 2; round++)
         {
             Func<Task> connect = () => pool.GetConnectionAsync(1).AsTask();
-            var exception = await Assert.That(connect).Throws<KafkaException>();
+            KafkaException? exception = await Assert.That(connect).Throws<KafkaException>();
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.NetworkException);
         }
 
@@ -3160,8 +3160,8 @@ public sealed class ConnectionPoolTests
     {
         const int connectionsPerBroker = 2;
         var observedTimeouts = new ConcurrentQueue<TimeSpan>();
-        var initialConnectionsRemaining = connectionsPerBroker;
-        var replacementAttempts = 0;
+        int initialConnectionsRemaining = connectionsPerBroker;
+        int replacementAttempts = 0;
         var options = new ConnectionOptions
         {
             ConnectionTimeout = TimeSpan.FromMilliseconds(100),
@@ -3176,7 +3176,7 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: connectionsPerBroker,
             connectionFactory: (brokerId, host, port, _, _) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 if (Interlocked.Decrement(ref initialConnectionsRemaining) < 0
                     && Interlocked.Increment(ref replacementAttempts) == 1)
                 {
@@ -3193,14 +3193,14 @@ public sealed class ConnectionPoolTests
             pool.RegisterBroker(1, "localhost", 9092);
 
             await pool.GetConnectionAsync(1);
-            var oldConnection = await pool.GetConnectionByIndexAsync(1, 0);
+            IKafkaConnection oldConnection = await pool.GetConnectionByIndexAsync(1, 0);
             oldConnection.IsConnected.Returns(false);
 
             Func<Task> failedReplacement = () => pool.GetConnectionByIndexAsync(1, 0).AsTask();
-            var exception = await Assert.That(failedReplacement).Throws<KafkaException>();
+            KafkaException? exception = await Assert.That(failedReplacement).Throws<KafkaException>();
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.NetworkException);
 
-            var replacement = await pool.GetConnectionByIndexAsync(1, 0);
+            IKafkaConnection replacement = await pool.GetConnectionByIndexAsync(1, 0);
             await Assert.That(replacement.IsConnected).IsTrue();
         }
 
@@ -3218,8 +3218,8 @@ public sealed class ConnectionPoolTests
     public async Task ReplaceConnectionInGroup_ReconnectBackoffRespectsOverallDeadline()
     {
         const int connectionsPerBroker = 2;
-        var initialCreationDone = 0;
-        var replacementAttempts = 0;
+        int initialCreationDone = 0;
+        int replacementAttempts = 0;
         var options = new ConnectionOptions
         {
             ConnectionTimeout = TimeSpan.FromMilliseconds(100),
@@ -3253,7 +3253,7 @@ public sealed class ConnectionPoolTests
             await pool.GetConnectionAsync(1);
             Volatile.Write(ref initialCreationDone, 1);
 
-            var oldConnection = await pool.GetConnectionByIndexAsync(1, 0);
+            IKafkaConnection oldConnection = await pool.GetConnectionByIndexAsync(1, 0);
             oldConnection.IsConnected.Returns(false);
 
             Func<Task> failedReplacement = () => pool.GetConnectionByIndexAsync(1, 0).AsTask();
@@ -3284,7 +3284,7 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: 2,
             connectionFactory: (brokerId, host, port, _, _) =>
             {
-                var connection = CreateConnectedConnection(brokerId, host, port);
+                IKafkaConnection connection = CreateConnectedConnection(brokerId, host, port);
                 created.Add(connection);
                 return new ValueTask<IKafkaConnection>(connection);
             });
@@ -3305,7 +3305,7 @@ public sealed class ConnectionPoolTests
             try
             {
                 Func<Task> replaceConnection = () => pool.GetConnectionByIndexAsync(1, 0).AsTask();
-                var exception = await Assert.That(replaceConnection).Throws<KafkaException>();
+                KafkaException? exception = await Assert.That(replaceConnection).Throws<KafkaException>();
 
                 await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
             }
@@ -3323,7 +3323,7 @@ public sealed class ConnectionPoolTests
     [NotInParallel]
     public async Task GetConnectionAsync_AfterReconnectBackoffReset_DisposesAttemptGate()
     {
-        var attempts = 0;
+        int attempts = 0;
         var options = new ConnectionOptions
         {
             ReconnectBackoff = TimeSpan.FromMilliseconds(1),
@@ -3350,9 +3350,9 @@ public sealed class ConnectionPoolTests
 
             Func<Task> firstAttempt = () => pool.GetConnectionAsync(1).AsTask();
             await Assert.That(firstAttempt).Throws<InvalidOperationException>();
-            var gate = await AssertSingleReconnectBackoffGate(pool);
+            SemaphoreSlim gate = await AssertSingleReconnectBackoffGate(pool);
 
-            var connection = await pool.GetConnectionAsync(1);
+            IKafkaConnection connection = await pool.GetConnectionAsync(1);
 
             await Assert.That(connection.IsConnected).IsTrue();
             await Assert.That(() => gate.Wait(0)).Throws<ObjectDisposedException>();
@@ -3376,7 +3376,7 @@ public sealed class ConnectionPoolTests
 
             Func<Task> failedConnection = () => pool.GetConnectionAsync(1).AsTask();
             await Assert.That(failedConnection).Throws<InvalidOperationException>();
-            var gate = await AssertSingleReconnectBackoffGate(pool);
+            SemaphoreSlim gate = await AssertSingleReconnectBackoffGate(pool);
 
             await pool.CloseAllAsync();
 
@@ -3387,7 +3387,7 @@ public sealed class ConnectionPoolTests
     [Test]
     public async Task CloseAllAsync_ClearsConnectionSetupFailureState()
     {
-        var pool = CreateConnectionSetupTimeoutPool(
+        ConnectionPool pool = CreateConnectionSetupTimeoutPool(
             randomValue: 0.5,
             connectionFactory: (_, _, _, _, _) => throw new InvalidOperationException("broker down"));
         await using (pool)
@@ -3418,7 +3418,7 @@ public sealed class ConnectionPoolTests
             });
         pool.RegisterBroker(7, "broker-a", 9092);
 
-        var rejected = await pool.GetConnectionAsync(7);
+        IKafkaConnection rejected = await pool.GetConnectionAsync(7);
         await Assert.That(await pool.GetConnectionAsync("broker-a", 9092)).IsSameReferenceAs(rejected);
         ((TestIdleConnection)rejected).PendingRequestCount = 1;
 
@@ -3427,7 +3427,7 @@ public sealed class ConnectionPoolTests
         // The in-flight request keeps the retiring connection connected while it drains;
         // broker-ID callers must not keep receiving it.
         await Assert.That(rejected.IsConnected).IsTrue();
-        var replacement = await pool.GetConnectionAsync(7);
+        IKafkaConnection replacement = await pool.GetConnectionAsync(7);
         await Assert.That(replacement).IsNotSameReferenceAs(rejected);
         await Assert.That(created.Count).IsEqualTo(2);
 
@@ -3453,8 +3453,8 @@ public sealed class ConnectionPoolTests
             });
         pool.RegisterBroker(7, "broker-a", 9092);
 
-        var timedOut = await pool.GetConnectionByIndexAsync(7, 0);
-        var createdBeforeRetirement = created.Count;
+        IKafkaConnection timedOut = await pool.GetConnectionByIndexAsync(7, 0);
+        int createdBeforeRetirement = created.Count;
         ((TestIdleConnection)timedOut).PendingRequestCount = 1;
 
         ((IConnectionRetirementPool)pool).RetireConnection(7, timedOut);
@@ -3462,7 +3462,7 @@ public sealed class ConnectionPoolTests
         // A silently dead socket still reports connected, and another client's in-flight
         // request keeps the retiring connection open; routing must stop returning it anyway.
         await Assert.That(timedOut.IsConnected).IsTrue();
-        var replacement = await pool.GetConnectionByIndexAsync(7, 0);
+        IKafkaConnection replacement = await pool.GetConnectionByIndexAsync(7, 0);
         await Assert.That(replacement).IsNotSameReferenceAs(timedOut);
         await Assert.That(created.Count).IsEqualTo(createdBeforeRetirement + 1);
 
@@ -3547,17 +3547,17 @@ public sealed class ConnectionPoolTests
         int brokerId,
         string propertyName)
     {
-        var statesField = typeof(ConnectionPool).GetField(
+        FieldInfo statesField = typeof(ConnectionPool).GetField(
             "_brokerConnectionRuntimeStates",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Connection runtime-state field was not found.");
-        var states = statesField.GetValue(pool)
+        object states = statesField.GetValue(pool)
             ?? throw new InvalidOperationException("Connection runtime-state dictionary was null.");
-        var indexer = states.GetType().GetProperty("Item")
+        PropertyInfo indexer = states.GetType().GetProperty("Item")
             ?? throw new InvalidOperationException("Connection runtime-state indexer was not found.");
-        var state = indexer.GetValue(states, [brokerId])
+        object state = indexer.GetValue(states, [brokerId])
             ?? throw new InvalidOperationException($"Connection runtime state for broker {brokerId} was not found.");
-        var timestampProperty = state.GetType().GetProperty(propertyName)
+        PropertyInfo timestampProperty = state.GetType().GetProperty(propertyName)
             ?? throw new InvalidOperationException($"Connection runtime-state property {propertyName} was not found.");
         return (long)(timestampProperty.GetValue(state)
             ?? throw new InvalidOperationException("Connection state-change timestamp was null."));
@@ -3579,20 +3579,20 @@ public sealed class ConnectionPoolTests
         int port,
         string propertyName)
     {
-        var statesField = typeof(ConnectionPool).GetField(
+        FieldInfo statesField = typeof(ConnectionPool).GetField(
             "_endpointConnectionRuntimeStates",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Endpoint runtime-state field was not found.");
-        var states = statesField.GetValue(pool)
+        object states = statesField.GetValue(pool)
             ?? throw new InvalidOperationException("Endpoint runtime-state dictionary was null.");
-        var keyType = states.GetType().GetGenericArguments()[0];
-        var key = Activator.CreateInstance(keyType, host, port)
+        Type keyType = states.GetType().GetGenericArguments()[0];
+        object key = Activator.CreateInstance(keyType, host, port)
             ?? throw new InvalidOperationException("Endpoint runtime-state key was not created.");
-        var indexer = states.GetType().GetProperty("Item")
+        PropertyInfo indexer = states.GetType().GetProperty("Item")
             ?? throw new InvalidOperationException("Endpoint runtime-state indexer was not found.");
-        var state = indexer.GetValue(states, [key])
+        object state = indexer.GetValue(states, [key])
             ?? throw new InvalidOperationException($"Connection runtime state for endpoint {host}:{port} was not found.");
-        var timestampProperty = state.GetType().GetProperty(propertyName)
+        PropertyInfo timestampProperty = state.GetType().GetProperty(propertyName)
             ?? throw new InvalidOperationException($"Connection runtime-state property {propertyName} was not found.");
         return (long)(timestampProperty.GetValue(state)
             ?? throw new InvalidOperationException("Connection state-change timestamp was null."));
@@ -3600,7 +3600,7 @@ public sealed class ConnectionPoolTests
 
     private static MemoryPool<byte> GetSharedPipeMemoryPool(ConnectionPool pool)
     {
-        var field = typeof(ConnectionPool).GetField(
+        FieldInfo? field = typeof(ConnectionPool).GetField(
             "_sharedPipeMemoryPool",
             BindingFlags.NonPublic | BindingFlags.Instance);
 
@@ -3614,16 +3614,16 @@ public sealed class ConnectionPoolTests
 
     private static async Task<SemaphoreSlim> AssertSingleReconnectBackoffGate(ConnectionPool pool)
     {
-        var field = typeof(ConnectionPool).GetField(
+        FieldInfo? field = typeof(ConnectionPool).GetField(
             "_reconnectBackoffs",
             BindingFlags.NonPublic | BindingFlags.Instance);
-        var backoffs = field!.GetValue(pool)!;
+        object backoffs = field!.GetValue(pool)!;
         var values = (System.Collections.IEnumerable)backoffs.GetType().GetProperty("Values")!.GetValue(backoffs)!;
         var gates = new List<SemaphoreSlim>();
 
-        foreach (var state in values)
+        foreach (object state in values)
         {
-            var gateField = state.GetType().GetField("AttemptGate")!;
+            FieldInfo gateField = state.GetType().GetField("AttemptGate")!;
             gates.Add((SemaphoreSlim)gateField.GetValue(state)!);
         }
 
@@ -3633,16 +3633,16 @@ public sealed class ConnectionPoolTests
 
     private static int GetConnectionSetupTimeoutStateCount(ConnectionPool pool)
     {
-        var field = typeof(ConnectionPool).GetField(
+        FieldInfo? field = typeof(ConnectionPool).GetField(
             "_connectionSetupTimeouts",
             BindingFlags.NonPublic | BindingFlags.Instance);
-        var states = field!.GetValue(pool)!;
+        object states = field!.GetValue(pool)!;
         return (int)states.GetType().GetProperty("Count")!.GetValue(states)!;
     }
 
     private static IKafkaConnection CreateConnectedConnection(int brokerId, string host, int port)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.IsConnected.Returns(true);
         connection.BrokerId.Returns(brokerId);
         connection.Host.Returns(host);

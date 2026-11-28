@@ -48,12 +48,12 @@ public sealed class ProducerMemoryLeakGateTests
         var completionPool = new ValueTaskSourcePool<RecordMetadata>();
         ProducerDebugCounters.Reset();
 
-        var totalBatches = 0;
+        int totalBatches = 0;
         try
         {
-            for (var cycle = 0; cycle < CycleCount; cycle++)
+            for (int cycle = 0; cycle < CycleCount; cycle++)
             {
-                var result = await RunProduceDrainCycleAsync(accumulator, completionPool, cancellationToken);
+                LeakGateCounters result = await RunProduceDrainCycleAsync(accumulator, completionPool, cancellationToken);
                 totalBatches += result.DrainedBatches;
 
                 // Every wave must retire completely: any residue here is a leak that
@@ -109,19 +109,19 @@ public sealed class ProducerMemoryLeakGateTests
 
         try
         {
-            for (var cycle = 0; cycle < WarmupCycles; cycle++)
+            for (int cycle = 0; cycle < WarmupCycles; cycle++)
             {
                 await RunProduceDrainCycleAsync(accumulator, completionPool, cancellationToken);
             }
 
-            var baseline = LeakGateHarness.GetStableHeapBytes();
+            long baseline = LeakGateHarness.GetStableHeapBytes();
 
-            for (var cycle = 0; cycle < MeasuredCycles; cycle++)
+            for (int cycle = 0; cycle < MeasuredCycles; cycle++)
             {
                 await RunProduceDrainCycleAsync(accumulator, completionPool, cancellationToken);
             }
 
-            var retainedGrowth = LeakGateHarness.GetStableHeapBytes() - baseline;
+            long retainedGrowth = LeakGateHarness.GetStableHeapBytes() - baseline;
 
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0L);
             await Assert.That(retainedGrowth).IsLessThan(MaxRetainedGrowthBytes);
@@ -160,14 +160,14 @@ public sealed class ProducerMemoryLeakGateTests
         Action<RecordMetadata, Exception?> callback =
             (_, _) => Interlocked.Increment(ref counters.CallbackInvocations);
 
-        for (var i = 0; i < MessagesPerCycle; i++)
+        for (int i = 0; i < MessagesPerCycle; i++)
         {
-            var value = LeakGateHarness.RentPooled(ValueSize, i);
-            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            PooledMemory value = LeakGateHarness.RentPooled(ValueSize, i);
+            long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             bool accepted;
             if ((i & 1) == 0)
             {
-                var completion = completionPool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = completionPool.Rent();
                 completionTasks.Add(completion.Task.AsTask());
                 accepted = await accumulator.AppendAsync(
                     Topic, i % PartitionCount, timestamp, PooledMemory.Null, value,
@@ -187,7 +187,7 @@ public sealed class ProducerMemoryLeakGateTests
         }
 
         // Flush seals every current batch; drain inline as the simulated sender.
-        var flushTask = accumulator.FlushAsync(cancellationToken).AsTask();
+        Task flushTask = accumulator.FlushAsync(cancellationToken).AsTask();
 
         while (counters.DrainedRecords < MessagesPerCycle)
         {
@@ -200,7 +200,7 @@ public sealed class ProducerMemoryLeakGateTests
 
         await flushTask.WaitAsync(cancellationToken);
 
-        foreach (var task in completionTasks)
+        foreach (Task<RecordMetadata> task in completionTasks)
         {
             _ = await task.WaitAsync(cancellationToken);
         }

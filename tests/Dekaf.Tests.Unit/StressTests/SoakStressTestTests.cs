@@ -13,7 +13,7 @@ public sealed class SoakStressTestTests
     [Test]
     public async Task TrackMeasurementProgress_StallCapturesSoakProducerDiagnostics()
     {
-        var outputDirectory = CreateOutputDirectory();
+        string outputDirectory = CreateOutputDirectory();
 
         try
         {
@@ -28,7 +28,7 @@ public sealed class SoakStressTestTests
                 pollInterval: TimeSpan.FromMilliseconds(10),
                 exitProcess: exited.Complete,
                 captureManagedStackReport: () => "fake managed stack");
-            using var registration = new SoakStressTest().TrackMeasurementProgress(
+            using IDisposable registration = new SoakStressTest().TrackMeasurementProgress(
                 watchdog,
                 throughput,
                 () => new ProducerDeliveryDiagnosticsSnapshot
@@ -39,10 +39,10 @@ public sealed class SoakStressTestTests
 
             await exited.WaitAsync();
 
-            var producerArtifact = Directory.GetFiles(
+            string producerArtifact = Directory.GetFiles(
                 Path.Combine(outputDirectory, ProgressWatchdog.ArtifactsDirectoryName),
                 "*-fatal-producer.json").Single();
-            var contents = await File.ReadAllTextAsync(producerArtifact);
+            string contents = await File.ReadAllTextAsync(producerArtifact);
             await Assert.That(contents).Contains("\"scenario\": \"soak\"");
             await Assert.That(contents).Contains("\"diagnosticsEnabled\": true");
         }
@@ -55,7 +55,7 @@ public sealed class SoakStressTestTests
     [Test]
     public async Task TrackConsumerMeasurementProgress_StallCapturesConsumerDiagnostics()
     {
-        var outputDirectory = CreateOutputDirectory();
+        string outputDirectory = CreateOutputDirectory();
 
         try
         {
@@ -70,7 +70,7 @@ public sealed class SoakStressTestTests
                 pollInterval: TimeSpan.FromMilliseconds(10),
                 exitProcess: exited.Complete,
                 captureManagedStackReport: () => "fake managed stack");
-            using var registration = new SoakStressTest().TrackConsumerMeasurementProgress(
+            using IDisposable registration = new SoakStressTest().TrackConsumerMeasurementProgress(
                 watchdog,
                 consumerThroughput,
                 () => new ConsumerDiagnosticSnapshot
@@ -95,10 +95,10 @@ public sealed class SoakStressTestTests
 
             await exited.WaitAsync();
 
-            var consumerArtifact = Directory.GetFiles(
+            string consumerArtifact = Directory.GetFiles(
                 Path.Combine(outputDirectory, ProgressWatchdog.ArtifactsDirectoryName),
                 "*-fatal-consumer.json").Single();
-            var contents = await File.ReadAllTextAsync(consumerArtifact);
+            string contents = await File.ReadAllTextAsync(consumerArtifact);
             await Assert.That(contents).Contains("\"scenario\": \"soak-consumer\"");
         }
         finally
@@ -110,7 +110,7 @@ public sealed class SoakStressTestTests
     [Test]
     public async Task DisposeWithTimeoutAsync_WhenProducerHangs_RecordsError()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         var disposeCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         producer.DisposeAsync().Returns(new ValueTask(disposeCompletion.Task));
         var throughput = new ThroughputTracker();
@@ -121,7 +121,7 @@ public sealed class SoakStressTestTests
             TimeSpan.FromMilliseconds(20));
         disposeCompletion.TrySetResult();
 
-        var snapshot = throughput.GetSnapshot();
+        ThroughputSnapshot snapshot = throughput.GetSnapshot();
         await Assert.That(snapshot.TotalErrors).IsEqualTo(1);
         await Assert.That(snapshot.ErrorSamples.Single().ExceptionType).IsEqualTo("DisposeTimeout");
     }
@@ -135,7 +135,7 @@ public sealed class SoakStressTestTests
         long deliveredMessages,
         bool expected)
     {
-        var result = SoakStressTest.IsBrokerDeliveryExact(acceptedMessages, deliveredMessages);
+        bool result = SoakStressTest.IsBrokerDeliveryExact(acceptedMessages, deliveredMessages);
 
         await Assert.That(result).IsEqualTo(expected);
     }
@@ -150,7 +150,7 @@ public sealed class SoakStressTestTests
         int targetMessagesPerSecond,
         bool expected)
     {
-        var result = SoakStressTest.MeetsMinimumPacingRate(
+        bool result = SoakStressTest.MeetsMinimumPacingRate(
             acceptedRate,
             targetMessagesPerSecond);
 
@@ -163,12 +163,12 @@ public sealed class SoakStressTestTests
     [Arguments(5_000, false)]
     public async Task SoakUnbounded_IsTrueOnlyForZeroTargetRate(int messagesPerSecond, bool expected)
     {
-        var outputDirectory = CreateOutputDirectory();
+        string outputDirectory = CreateOutputDirectory();
 
         try
         {
             using var watchdog = new ProgressWatchdog(outputDirectory);
-            var options = CreateOptions(watchdog, messagesPerSecond);
+            StressTestOptions options = CreateOptions(watchdog, messagesPerSecond);
 
             await Assert.That(options.SoakUnbounded).IsEqualTo(expected);
         }
@@ -181,18 +181,18 @@ public sealed class SoakStressTestTests
     [Test]
     public async Task RunUnboundedProducerAsync_ProducesUntilCancelled()
     {
-        var outputDirectory = CreateOutputDirectory();
+        string outputDirectory = CreateOutputDirectory();
 
         try
         {
             using var watchdog = new ProgressWatchdog(outputDirectory);
-            var options = CreateOptions(watchdog, messagesPerSecond: 0);
+            StressTestOptions options = CreateOptions(watchdog, messagesPerSecond: 0);
             var throughput = new ThroughputTracker();
             throughput.Start();
 
             using var cts = new CancellationTokenSource();
-            var calls = 0;
-            var producer = Substitute.For<IKafkaProducer<string, string>>();
+            int calls = 0;
+            IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
             producer.FireAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
                 .Returns(_ =>
                 {
@@ -206,7 +206,7 @@ public sealed class SoakStressTestTests
 
             await SoakStressTest.RunUnboundedProducerAsync(producer, options, "value", throughput, cts.Token);
 
-            var snapshot = throughput.GetSnapshot();
+            ThroughputSnapshot snapshot = throughput.GetSnapshot();
             await Assert.That(throughput.MessageCount).IsEqualTo(5);
             await Assert.That(snapshot.TotalErrors).IsEqualTo(0);
         }
@@ -219,22 +219,22 @@ public sealed class SoakStressTestTests
     [Test]
     public async Task RunUnboundedProducerAsync_RecordsProduceFailuresAndContinues()
     {
-        var outputDirectory = CreateOutputDirectory();
+        string outputDirectory = CreateOutputDirectory();
 
         try
         {
             using var watchdog = new ProgressWatchdog(outputDirectory);
-            var options = CreateOptions(watchdog, messagesPerSecond: 0);
+            StressTestOptions options = CreateOptions(watchdog, messagesPerSecond: 0);
             var throughput = new ThroughputTracker();
             throughput.Start();
 
             using var cts = new CancellationTokenSource();
-            var calls = 0;
-            var producer = Substitute.For<IKafkaProducer<string, string>>();
+            int calls = 0;
+            IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
             producer.FireAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
                 .Returns(_ =>
                 {
-                    var call = Interlocked.Increment(ref calls);
+                    int call = Interlocked.Increment(ref calls);
                     if (call == 1)
                     {
                         throw new InvalidOperationException("transient produce failure");
@@ -250,7 +250,7 @@ public sealed class SoakStressTestTests
 
             await SoakStressTest.RunUnboundedProducerAsync(producer, options, "value", throughput, cts.Token);
 
-            var snapshot = throughput.GetSnapshot();
+            ThroughputSnapshot snapshot = throughput.GetSnapshot();
             await Assert.That(throughput.MessageCount).IsEqualTo(2);
             await Assert.That(snapshot.TotalErrors).IsEqualTo(1);
         }
@@ -262,7 +262,7 @@ public sealed class SoakStressTestTests
 
     private static string CreateOutputDirectory()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"dekaf-soak-tests-{Guid.NewGuid():N}");
+        string path = Path.Combine(Path.GetTempPath(), $"dekaf-soak-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
     }

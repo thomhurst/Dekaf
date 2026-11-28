@@ -68,16 +68,16 @@ public sealed partial class ShareConsumerRenewalTests
         IDeserializer<string> deserializer = prepared
             ? new PreparedWindowCountingDeserializer(int.MaxValue)
             : Serializers.String;
-        await using var fixture = CreateFixture(connection, mode, maxPollRecords: maxPollRecords,
+        await using Fixture fixture = CreateFixture(connection, mode, maxPollRecords: maxPollRecords,
             valueDeserializer: deserializer);
         PrepareForPoll(fixture.Consumer);
         EstablishSessions(fixture.Consumer, 1);
         fixture.Consumer.Subscribe("topic");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var poll = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
-        var expectedDelivered = DeliveredOffsets(tail);
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+        long[] expectedDelivered = DeliveredOffsets(tail);
         var delivered = new List<long>();
-        for (var index = 0; index < expectedDelivered.Length; index++)
+        for (int index = 0; index < expectedDelivered.Length; index++)
         {
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
             await Assert.That(poll.Current.Value).IsEqualTo("new-value");
@@ -91,9 +91,9 @@ public sealed partial class ShareConsumerRenewalTests
         await Assert.That(delivered).IsEquivalentTo(expectedDelivered);
         await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(2);
         var sent = new List<AcknowledgementBatchData>();
-        foreach (var request in connection.ShareAcknowledgeRequests)
+        foreach (ShareAcknowledgeRequest request in connection.ShareAcknowledgeRequests)
         {
-            foreach (var batch in request.Topics[0].Partitions[0].AcknowledgementBatches)
+            foreach (ShareAcknowledgeBatch batch in request.Topics[0].Partitions[0].AcknowledgementBatches)
             {
                 sent.Add(new(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes.ToArray()));
             }
@@ -101,13 +101,13 @@ public sealed partial class ShareConsumerRenewalTests
 
         if (connection.ShareFetchRequests[1].Topics[0].Partitions[0].AcknowledgementBatches is { } inline)
         {
-            foreach (var batch in inline)
+            foreach (ShareFetchAcknowledgementBatch batch in inline)
             {
                 sent.Add(new(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes.ToArray()));
             }
         }
 
-        var types = ExpandFlushedTypes(sent);
+        Dictionary<long, byte> types = ExpandFlushedTypes(sent);
         await AssertGapTypes(types, mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : null,
             tail == GapResponseTail.None ? GapResponseGaps : TruncatedResponseGaps, expectedDelivered);
     }
@@ -125,18 +125,18 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchResponses = new([CreateGapFetchResponse(tail), CreateFetchResponse(0, 100)])
         };
-        await using var fixture = CreateFixture(connection, mode, valueDeserializer: Serializers.String);
+        await using Fixture fixture = CreateFixture(connection, mode, valueDeserializer: Serializers.String);
         PrepareForPoll(fixture.Consumer);
         EstablishSessions(fixture.Consumer, 1);
         fixture.Consumer.Subscribe("topic");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var poll = fixture.Consumer.PollBatchesAsync(stop.Token).GetAsyncEnumerator();
-        var expectedDelivered = DeliveredOffsets(tail);
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> poll = fixture.Consumer.PollBatchesAsync(stop.Token).GetAsyncEnumerator();
+        long[] expectedDelivered = DeliveredOffsets(tail);
         var delivered = new List<long>();
         while (delivered.Count < expectedDelivered.Length)
         {
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
-            foreach (var record in poll.Current)
+            foreach (ShareBatchRecord<string, string> record in poll.Current)
             {
                 await Assert.That(record.Value).IsEqualTo("new-value");
                 delivered.Add(record.Offset);
@@ -146,14 +146,14 @@ public sealed partial class ShareConsumerRenewalTests
         // The next fetch carries the dispositions inline, including the trailing gaps found
         // once the partition's last batch has been consumed.
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
-        var next = poll.Current.GetEnumerator();
+        ShareConsumeBatch<string, string>.Enumerator next = poll.Current.GetEnumerator();
         await Assert.That(next.MoveNext()).IsTrue();
         await Assert.That(next.Current.Offset).IsEqualTo(100L);
 
         await Assert.That(delivered).IsEquivalentTo(expectedDelivered);
         await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(2);
-        var sent = connection.ShareFetchRequests[1].Topics[0].Partitions[0].AcknowledgementBatches!;
-        var types = ExpandFlushedTypes(sent.Select(static batch =>
+        IReadOnlyList<ShareFetchAcknowledgementBatch> sent = connection.ShareFetchRequests[1].Topics[0].Partitions[0].AcknowledgementBatches!;
+        Dictionary<long, byte> types = ExpandFlushedTypes(sent.Select(static batch =>
             new AcknowledgementBatchData(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes.ToArray())).ToList());
         await AssertGapTypes(types, mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : null,
             tail == GapResponseTail.None ? GapResponseGaps : TruncatedResponseGaps, expectedDelivered);
@@ -167,12 +167,12 @@ public sealed partial class ShareConsumerRenewalTests
             ShareFetchResponses = new([CreateGapFetchResponse()]),
             ShareAcknowledgeResponse = CreateAcknowledgeResponse((0, ErrorCode.None))
         };
-        await using var fixture = CreateFixture(connection, valueDeserializer: Serializers.String);
+        await using Fixture fixture = CreateFixture(connection, valueDeserializer: Serializers.String);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
-        await using (var poll = fixture.Consumer.PollAsync().GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync().GetAsyncEnumerator())
         {
-            for (var index = 0; index < GapResponseDataOffsets.Length; index++)
+            for (int index = 0; index < GapResponseDataOffsets.Length; index++)
             {
                 await Assert.That(await poll.MoveNextAsync()).IsTrue();
             }
@@ -182,22 +182,22 @@ public sealed partial class ShareConsumerRenewalTests
 
         await fixture.Consumer.DisposeAsync();
 
-        var sent = connection.ShareAcknowledgeRequest!.Topics[0].Partitions[0].AcknowledgementBatches!;
-        var types = ExpandFlushedTypes(sent.Select(static batch =>
+        IReadOnlyList<ShareAcknowledgeBatch> sent = connection.ShareAcknowledgeRequest!.Topics[0].Partitions[0].AcknowledgementBatches!;
+        Dictionary<long, byte> types = ExpandFlushedTypes(sent.Select(static batch =>
             new AcknowledgementBatchData(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes.ToArray())).ToList());
         // Releasing a gap would only make the broker acquire it again. The final epoch
         // releases the delivered records without listing them.
-        foreach (var (first, last) in GapResponseGaps)
+        foreach ((long first, long last) in GapResponseGaps)
         {
-            for (var offset = first; offset <= last; offset++)
+            for (long offset = first; offset <= last; offset++)
             {
                 await Assert.That(types[offset]).IsEqualTo((byte)AcknowledgeType.Gap);
             }
         }
 
-        foreach (var offset in GapResponseDataOffsets)
+        foreach (long offset in GapResponseDataOffsets)
         {
-            if (types.TryGetValue(offset, out var type))
+            if (types.TryGetValue(offset, out byte type))
             {
                 await Assert.That(type).IsEqualTo((byte)AcknowledgeType.Release);
             }
@@ -207,7 +207,7 @@ public sealed partial class ShareConsumerRenewalTests
     [Test]
     public async Task RenewalCompletion_GapRange_DoesNotWalkMissingOffsets()
     {
-        await using var fixture = CreateFixture(new CapturingConnection(ApiKey.ShareFetch, 2));
+        await using Fixture fixture = CreateFixture(new CapturingConnection(ApiKey.ShareFetch, 2));
         fixture.Consumer.Acknowledge(CreateRecord(), AcknowledgeType.Renew);
         await Assert.That(RenewedRecordStateCount(fixture.Consumer)).IsEqualTo(1);
 
@@ -232,13 +232,13 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchResponses = new([CreateFetchResponse(0, 100, 3)])
         };
-        await using var fixture = CreateFixture(connection, valueDeserializer: Serializers.String);
+        await using Fixture fixture = CreateFixture(connection, valueDeserializer: Serializers.String);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
-        await using var poll = fixture.Consumer.PollBatchesAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> poll = fixture.Consumer.PollBatchesAsync().GetAsyncEnumerator();
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
         var records = new List<ShareBatchRecord<string, string>>();
-        foreach (var record in poll.Current)
+        foreach (ShareBatchRecord<string, string> record in poll.Current)
         {
             records.Add(record);
         }
@@ -246,7 +246,7 @@ public sealed partial class ShareConsumerRenewalTests
         poll.Current.Acknowledge(records[0]);
         poll.Current.Acknowledge(records[2], AcknowledgeType.Reject);
 
-        var types = ExpandFlushedTypes(FlushBatchAcknowledgements(fixture.Consumer)[new("topic", 0)]);
+        Dictionary<long, byte> types = ExpandFlushedTypes(FlushBatchAcknowledgements(fixture.Consumer)[new("topic", 0)]);
 
         // Offset 101 has no disposition yet; a zero type would archive it as a gap.
         await Assert.That(types.Keys.Order()).IsEquivalentTo(new long[] { 100, 102 });
@@ -258,9 +258,9 @@ public sealed partial class ShareConsumerRenewalTests
         (long First, long Last)[] gaps, long[]? deliveredOffsets = null)
     {
         var expected = new Dictionary<long, byte>();
-        foreach (var (first, last) in gaps)
+        foreach ((long first, long last) in gaps)
         {
-            for (var offset = first; offset <= last; offset++)
+            for (long offset = first; offset <= last; offset++)
             {
                 expected[offset] = (byte)AcknowledgeType.Gap;
             }
@@ -268,7 +268,7 @@ public sealed partial class ShareConsumerRenewalTests
 
         if (deliveredType is { } type)
         {
-            foreach (var offset in deliveredOffsets ?? GapResponseDataOffsets)
+            foreach (long offset in deliveredOffsets ?? GapResponseDataOffsets)
             {
                 expected[offset] = (byte)type;
             }
@@ -280,8 +280,8 @@ public sealed partial class ShareConsumerRenewalTests
     private static Dictionary<long, byte> ExpandFlushedTypes(List<AcknowledgementBatchData> batches)
     {
         var types = new Dictionary<long, byte>();
-        var previousLast = long.MinValue;
-        foreach (var batch in batches)
+        long previousLast = long.MinValue;
+        foreach (AcknowledgementBatchData batch in batches)
         {
             // The broker rejects unordered or overlapping acknowledgement batches.
             if (batch.FirstOffset <= previousLast)
@@ -290,8 +290,8 @@ public sealed partial class ShareConsumerRenewalTests
             }
 
             previousLast = batch.LastOffset;
-            var expanded = ExpandAcknowledgementTypes(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes).ToArray();
-            for (var index = 0; index < expanded.Length; index++)
+            byte[] expanded = ExpandAcknowledgementTypes(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes).ToArray();
+            for (int index = 0; index < expanded.Length; index++)
             {
                 types.Add(batch.FirstOffset + index, expanded[index]);
             }
@@ -342,7 +342,7 @@ public sealed partial class ShareConsumerRenewalTests
             marker.Write(buffer);
         }
 
-        var dataStart = buffer.WrittenCount;
+        int dataStart = buffer.WrittenCount;
         using (var data = new RecordBatch
         {
             BaseOffset = 4,
@@ -359,21 +359,21 @@ public sealed partial class ShareConsumerRenewalTests
             data.Write(buffer);
         }
 
-        var recordBytes = buffer.WrittenMemory;
+        ReadOnlyMemory<byte> recordBytes = buffer.WrittenMemory;
         if (tail is GapResponseTail.TruncatedRecord or GapResponseTail.TruncatedFirstRecord)
         {
             // Cut the last record's value short and shrink the batch length to match, so the
             // envelope is complete but the declared last record is not.
             const int cut = 3;
-            var bytes = buffer.WrittenSpan[..^cut].ToArray();
-            var lengthField = bytes.AsSpan(dataStart + sizeof(long), sizeof(int));
+            byte[] bytes = buffer.WrittenSpan[..^cut].ToArray();
+            Span<byte> lengthField = bytes.AsSpan(dataStart + sizeof(long), sizeof(int));
             BinaryPrimitives.WriteInt32BigEndian(lengthField,
                 BinaryPrimitives.ReadInt32BigEndian(lengthField) - cut);
             recordBytes = bytes;
         }
         else if (tail == GapResponseTail.TruncatedBatch)
         {
-            var tailStart = buffer.WrittenCount;
+            int tailStart = buffer.WrittenCount;
             using (var cutBatch = new RecordBatch
             {
                 BaseOffset = 5,

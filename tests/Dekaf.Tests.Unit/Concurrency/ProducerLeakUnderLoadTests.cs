@@ -54,14 +54,14 @@ public sealed class ProducerLeakUnderLoadTests
         var completionPool = new ValueTaskSourcePool<RecordMetadata>();
         ProducerDebugCounters.Reset();
 
-        var totalDrainedBatches = 0;
-        var totalFailedBatches = 0;
-        var totalAwaited = 0;
+        int totalDrainedBatches = 0;
+        int totalFailedBatches = 0;
+        int totalAwaited = 0;
         try
         {
             async Task RunAssertedWaveAsync()
             {
-                var (counters, appenders) = await RunLoadWaveAsync(accumulator, completionPool, cancellationToken);
+                (LeakGateCounters counters, AppenderResult[] appenders) = await RunLoadWaveAsync(accumulator, completionPool, cancellationToken);
                 await AssertWaveFullyRetiredAsync(accumulator, counters, appenders);
                 totalDrainedBatches += counters.DrainedBatches;
                 totalFailedBatches += counters.FailedBatches;
@@ -69,9 +69,9 @@ public sealed class ProducerLeakUnderLoadTests
             }
 
             await RunAssertedWaveAsync();
-            var baseline = LeakGateHarness.GetStableHeapBytes();
+            long baseline = LeakGateHarness.GetStableHeapBytes();
             await RunAssertedWaveAsync();
-            var retainedGrowth = LeakGateHarness.GetStableHeapBytes() - baseline;
+            long retainedGrowth = LeakGateHarness.GetStableHeapBytes() - baseline;
 
             await Assert.That(retainedGrowth).IsLessThan(MaxRetainedGrowthBytes);
 
@@ -131,7 +131,7 @@ public sealed class ProducerLeakUnderLoadTests
             var counters = new LeakGateCounters();
             var drainerGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            var appenderTasks = StartAppenders(
+            Task<AppenderResult>[] appenderTasks = StartAppenders(
                 accumulator, completionPool, counters, SaturationMessagesPerAppender, cancellationToken);
 
             // Hold the drainer shut until an appender is provably blocked so the slow-path
@@ -147,7 +147,7 @@ public sealed class ProducerLeakUnderLoadTests
             await LeakGateHarness.WaitForSaturationAsync(accumulator, appenderTasks, cancellationToken);
             drainerGate.SetResult();
 
-            var appenderResults = await Task.WhenAll(appenderTasks).WaitAsync(cancellationToken);
+            AppenderResult[] appenderResults = await Task.WhenAll(appenderTasks).WaitAsync(cancellationToken);
             await accumulator.FlushAsync(cancellationToken);
             counters.RequestStop();
             await drainerTask.WaitAsync(cancellationToken);
@@ -157,7 +157,7 @@ public sealed class ProducerLeakUnderLoadTests
             // Saturation must actually have happened for this test to mean anything.
             await Assert.That(accumulator.BufferPressureEvents).IsGreaterThan(0L);
 
-            var totalMessages = Appenders * SaturationMessagesPerAppender;
+            int totalMessages = Appenders * SaturationMessagesPerAppender;
             await Assert.That(counters.DrainedRecords).IsEqualTo(totalMessages);
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0L);
             await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0L);
@@ -196,15 +196,15 @@ public sealed class ProducerLeakUnderLoadTests
         var counters = new LeakGateCounters();
         using var stormCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-        var appenderTasks = StartAppenders(
+        Task<AppenderResult>[] appenderTasks = StartAppenders(
             accumulator, completionPool, counters, MessagesPerAppender, cancellationToken);
 
         // Only the first drainer may await the wakeup signal (single-waiter contract —
         // see DrainWaitMode); the rest poll.
         var drainerTasks = new Task[Drainers];
-        for (var i = 0; i < Drainers; i++)
+        for (int i = 0; i < Drainers; i++)
         {
-            var waitMode = i == 0 ? DrainWaitMode.WakeupSignal : DrainWaitMode.Poll;
+            DrainWaitMode waitMode = i == 0 ? DrainWaitMode.WakeupSignal : DrainWaitMode.Poll;
             drainerTasks[i] = Task.Run(
                 () => LeakGateHarness.DrainUntilStoppedAsync(
                     accumulator, counters, FailEveryNthBatch, waitMode, cancellationToken),
@@ -245,7 +245,7 @@ public sealed class ProducerLeakUnderLoadTests
             }
         }, CancellationToken.None);
 
-        var appenderResults = await Task.WhenAll(appenderTasks).WaitAsync(cancellationToken);
+        AppenderResult[] appenderResults = await Task.WhenAll(appenderTasks).WaitAsync(cancellationToken);
 
         await stormCts.CancelAsync();
         await flushStormTask.WaitAsync(cancellationToken);
@@ -270,9 +270,9 @@ public sealed class ProducerLeakUnderLoadTests
         CancellationToken cancellationToken)
     {
         var tasks = new Task<AppenderResult>[Appenders];
-        for (var i = 0; i < Appenders; i++)
+        for (int i = 0; i < Appenders; i++)
         {
-            var appenderId = i;
+            int appenderId = i;
             tasks[i] = Task.Run(
                 () => LeakGateHarness.RunAppenderAsync(
                     accumulator, completionPool, counters, appenderId, messagesPerAppender,
@@ -287,9 +287,9 @@ public sealed class ProducerLeakUnderLoadTests
         AppenderResult[] appenderResults,
         CancellationToken cancellationToken)
     {
-        foreach (var result in appenderResults)
+        foreach (AppenderResult result in appenderResults)
         {
-            foreach (var task in result.CompletionTasks)
+            foreach (Task<RecordMetadata> task in result.CompletionTasks)
             {
                 try
                 {
@@ -308,13 +308,13 @@ public sealed class ProducerLeakUnderLoadTests
         LeakGateCounters counters,
         AppenderResult[] appenderResults)
     {
-        foreach (var result in appenderResults)
+        foreach (AppenderResult result in appenderResults)
         {
             await Assert.That(result.WasCancelled).IsFalse();
             await Assert.That(result.AcceptedTotal).IsEqualTo(MessagesPerAppender);
         }
 
-        var fireAndForget = appenderResults.Sum(static r => r.AcceptedFireAndForget);
+        int fireAndForget = appenderResults.Sum(static r => r.AcceptedFireAndForget);
         await Assert.That(counters.DrainedRecords).IsEqualTo(Appenders * MessagesPerAppender);
         await Assert.That(Volatile.Read(ref counters.CallbackInvocations)).IsEqualTo(fireAndForget);
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(0L);

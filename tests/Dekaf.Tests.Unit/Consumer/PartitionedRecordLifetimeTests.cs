@@ -16,9 +16,9 @@ public sealed class PartitionedRecordLifetimeTests
     public async Task InterceptorBatch_RetainsStorageUntilRevocationGuard(bool disposeDuringDeserialization)
     {
         var memory = new ReusedMemory();
-        var pending = CreatePending(memory);
-        var disposedInsideCallback = -1;
-        var calls = 0;
+        PendingFetchData pending = CreatePending(memory);
+        int disposedInsideCallback = -1;
+        int calls = 0;
         KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> consumer = null!;
 
         void Revoke()
@@ -42,8 +42,8 @@ public sealed class PartitionedRecordLifetimeTests
                 ]
             }, Serializers.RawBytes,
             disposeDuringDeserialization ? new CallbackRawDeserializer(Revoke) : Serializers.RawBytes);
-        await using var ownedConsumer = consumer;
-        var consumerType = consumer.GetType();
+        await using KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> ownedConsumer = consumer;
+        Type consumerType = consumer.GetType();
 
         System.Reflection.FieldInfo Field(string name)
         {
@@ -60,10 +60,10 @@ public sealed class PartitionedRecordLifetimeTests
         ((Queue<PendingFetchData>)Field("_pendingFetches").GetValue(consumer)!).Enqueue(pending);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using (var batches = consumer.ConsumeBatchAsync(timeout.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ConsumeBatch<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>> batches = consumer.ConsumeBatchAsync(timeout.Token).GetAsyncEnumerator())
         {
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
-            using var records = batches.Current.GetEnumerator();
+            using ConsumeBatch<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>.Enumerator records = batches.Current.GetEnumerator();
             await Assert.That(records.MoveNext()).IsFalse();
             await Assert.That(calls).IsEqualTo(disposeDuringDeserialization ? 0 : 1);
             await Assert.That(disposedInsideCallback).IsEqualTo(0);
@@ -111,22 +111,22 @@ public sealed class PartitionedRecordLifetimeTests
         try
         {
             ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> accepted;
-            using (var acceptedPending = CreatePending(acceptedMemory))
+            using (PendingFetchData acceptedPending = CreatePending(acceptedMemory))
             {
-                using (var rejectedPending = CreatePending(rejectedMemory))
+                using (PendingFetchData rejectedPending = CreatePending(rejectedMemory))
                 {
                     var acceptedBatch = new ConsumeBatch<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>(
                         acceptedPending, Serializers.RawBytes, Serializers.RawBytes);
                     var rejectedBatch = new ConsumeBatch<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>(
                         rejectedPending, Serializers.RawBytes, Serializers.RawBytes);
-                    var acceptedRecords = acceptedBatch.GetEnumerator();
-                    var rejectedRecords = rejectedBatch.GetEnumerator();
+                    ConsumeBatch<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>.Enumerator acceptedRecords = acceptedBatch.GetEnumerator();
+                    ConsumeBatch<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>.Enumerator rejectedRecords = rejectedBatch.GetEnumerator();
                     acceptedRecords.MoveNext();
                     rejectedRecords.MoveNext();
                     accepted = acceptedRecords.Current;
 
                     await Assert.That(lane.TryEnqueueForTest(accepted)).IsTrue();
-                    for (var attempt = 0; attempt < 256; attempt++)
+                    for (int attempt = 0; attempt < 256; attempt++)
                     {
                         await Assert.That(lane.TryEnqueueForTest(rejectedRecords.Current)).IsFalse();
                     }
@@ -138,7 +138,7 @@ public sealed class PartitionedRecordLifetimeTests
             await Assert.That(acceptedMemory.DisposeCount).IsEqualTo(0);
             await lane.StopAsync(PartitionStopPolicy.Cancel, TimeSpan.FromSeconds(1));
             await Assert.That(lane.TryEnqueueForTest(accepted)).IsFalse();
-            var dequeued = lane.TryReadMessage(out var message);
+            bool dequeued = lane.TryReadMessage(out ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> message);
             if (dequeued)
             {
                 message.ReleaseStorage();
@@ -149,7 +149,7 @@ public sealed class PartitionedRecordLifetimeTests
         }
         finally
         {
-            while (lane.TryReadMessage(out var remaining))
+            while (lane.TryReadMessage(out ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> remaining))
             {
                 remaining.ReleaseStorage();
             }
@@ -169,11 +169,11 @@ public sealed class PartitionedRecordLifetimeTests
         PartitionedProcessingOrder ordering, PartitionBackpressureMode backpressure, bool replaceResult)
     {
         using var timeout = new CancellationTokenSource();
-        var handlerStarted = NewSignal();
-        var fetchAdvanced = NewSignal();
-        var releaseHandler = NewSignal();
+        TaskCompletionSource handlerStarted = NewSignal();
+        TaskCompletionSource fetchAdvanced = NewSignal();
+        TaskCompletionSource releaseHandler = NewSignal();
         var memory = new ReusedMemory();
-        var pending = CreatePending(memory);
+        PendingFetchData pending = CreatePending(memory);
         await using var interceptorConsumer = new KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>(
             new ConsumerOptions
             {
@@ -185,14 +185,14 @@ public sealed class PartitionedRecordLifetimeTests
             ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>?)typeof(KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>)
             .GetField("_onBatchConsume", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(interceptorConsumer);
-        var consumer = Substitute.For<IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>();
+        IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> consumer = Substitute.For<IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>();
         consumer.Partitions.Assignment.Returns(new HashSet<TopicPartition> { new("lifetime", 0) });
         consumer.ConsumeBatchAsync(Arg.Any<CancellationToken>()).Returns(call =>
             Fetch(pending, handlerStarted, fetchAdvanced, call.Arg<CancellationToken>(), onConsume: onConsume));
 
         // Start the operation budget after pooled storage and proxy setup.
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        var run = consumer.RunPartitionedAsync(async (_, message, token) =>
+        Task run = consumer.RunPartitionedAsync(async (_, message, token) =>
         {
             handlerStarted.TrySetResult();
             await releaseHandler.Task.WaitAsync(token);
@@ -230,12 +230,12 @@ public sealed class PartitionedRecordLifetimeTests
         PartitionedProcessingOrder ordering, bool failHandler)
     {
         using var timeout = new CancellationTokenSource();
-        var handlerStarted = NewSignal();
-        var fetchAdvanced = NewSignal();
-        var releaseHandler = NewSignal();
+        TaskCompletionSource handlerStarted = NewSignal();
+        TaskCompletionSource fetchAdvanced = NewSignal();
+        TaskCompletionSource releaseHandler = NewSignal();
         var memory = new ReusedMemory();
-        var pending = CreatePending(memory);
-        var consumer = Substitute.For<IKafkaConsumer<string, string>>();
+        PendingFetchData pending = CreatePending(memory);
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>>();
         consumer.Partitions.Assignment.Returns(new HashSet<TopicPartition> { new("lifetime", 0) });
         consumer.ConsumeBatchAsync(Arg.Any<CancellationToken>()).Returns(call =>
             FetchStrings(pending, handlerStarted, fetchAdvanced, call.Arg<CancellationToken>()));
@@ -244,7 +244,7 @@ public sealed class PartitionedRecordLifetimeTests
 
         // Start the operation budget after pooled storage and proxy setup.
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        var run = consumer.RunPartitionedBatchesAsync(async (_, messages, token) =>
+        Task run = consumer.RunPartitionedBatchesAsync(async (_, messages, token) =>
         {
             reservation = messages[0].ProcessingBatch;
             handlerStarted.TrySetResult();
@@ -318,23 +318,23 @@ public sealed class PartitionedRecordLifetimeTests
         PartitionedProcessingOrder ordering, bool ignoreCancellation, bool blockCallback)
     {
         using var timeout = new CancellationTokenSource();
-        var handlerStarted = NewSignal();
-        var fetchAdvanced = NewSignal();
-        var cancellationObserved = NewSignal();
+        TaskCompletionSource handlerStarted = NewSignal();
+        TaskCompletionSource fetchAdvanced = NewSignal();
+        TaskCompletionSource cancellationObserved = NewSignal();
         using var releaseCallback = new ManualResetEventSlim();
-        var releaseHandler = NewSignal();
+        TaskCompletionSource releaseHandler = NewSignal();
         var memory = new ReusedMemory();
-        var pending = CreatePending(memory, recordCount: 4);
-        var consumer = Substitute.For<IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>();
+        PendingFetchData pending = CreatePending(memory, recordCount: 4);
+        IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> consumer = Substitute.For<IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>();
         consumer.Partitions.Assignment.Returns(new HashSet<TopicPartition> { new("lifetime", 0) });
         consumer.ConsumeBatchAsync(Arg.Any<CancellationToken>()).Returns(call =>
             Fetch(pending, handlerStarted, fetchAdvanced, call.Arg<CancellationToken>()));
 
         // Start the operation budget after pooled storage and proxy setup.
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        var run = consumer.RunPartitionedAsync(async (_, message, token) =>
+        Task run = consumer.RunPartitionedAsync(async (_, message, token) =>
         {
-            using var registration = token.Register(() =>
+            using CancellationTokenRegistration registration = token.Register(() =>
             {
                 cancellationObserved.TrySetResult();
                 if (blockCallback)
@@ -391,21 +391,21 @@ public sealed class PartitionedRecordLifetimeTests
     public async Task PartitionStream_RetainsCurrentRecordUntilEnumeratorAdvances()
     {
         using var timeout = new CancellationTokenSource();
-        var handlerStarted = NewSignal();
-        var fetchAdvanced = NewSignal();
-        var releaseHandler = NewSignal();
+        TaskCompletionSource handlerStarted = NewSignal();
+        TaskCompletionSource fetchAdvanced = NewSignal();
+        TaskCompletionSource releaseHandler = NewSignal();
         var memory = new ReusedMemory();
-        var pending = CreatePending(memory, recordCount: 3);
-        var consumer = Substitute.For<IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>();
+        PendingFetchData pending = CreatePending(memory, recordCount: 3);
+        IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> consumer = Substitute.For<IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>();
         consumer.Partitions.Assignment.Returns(new HashSet<TopicPartition> { new("lifetime", 0) });
         consumer.ConsumeBatchAsync(Arg.Any<CancellationToken>()).Returns(call =>
             Fetch(pending, handlerStarted, fetchAdvanced, call.Arg<CancellationToken>()));
 
         // Start the operation budget after pooled storage and proxy setup.
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        var run = consumer.RunPartitionedAsync(async (context, token) =>
+        Task run = consumer.RunPartitionedAsync(async (context, token) =>
         {
-            await foreach (var message in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> message in context.Messages.WithCancellation(token))
             {
                 handlerStarted.TrySetResult();
                 await releaseHandler.Task.WaitAsync(token);
@@ -440,16 +440,16 @@ public sealed class PartitionedRecordLifetimeTests
     {
         using var timeout = new CancellationTokenSource();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-        var started = NewSignal();
-        var advanced = NewSignal();
+        TaskCompletionSource started = NewSignal();
+        TaskCompletionSource advanced = NewSignal();
         var memory = new ReusedMemory();
-        var pending = CreatePending(memory, recordCount: 3);
+        PendingFetchData pending = CreatePending(memory, recordCount: 3);
         var partition = new TopicPartition("lifetime", 0);
         var consumer = new RebalanceConsumer(token => FetchStrings(pending, started, advanced, token, keepOpen: true));
         consumer.SetAssignment(partition);
         // Start the operation budget after pooled storage and proxy setup.
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        var run = consumer.RunPartitionedAsync(async (_, _, token) =>
+        Task run = consumer.RunPartitionedAsync(async (_, _, token) =>
         {
             started.TrySetResult();
             await Task.Delay(Timeout.Infinite, token);
@@ -513,17 +513,17 @@ public sealed class PartitionedRecordLifetimeTests
     public async Task BorrowedDictionaryKey_OutlivesFirstRecordWhileSameKeyIsActive()
     {
         using var timeout = new CancellationTokenSource();
-        var firstStarted = NewSignal();
-        var firstRelease = NewSignal();
-        var secondStarted = NewSignal();
-        var secondRelease = NewSignal();
-        var sameKeyFound = NewSignal();
-        var advanced = NewSignal();
+        TaskCompletionSource firstStarted = NewSignal();
+        TaskCompletionSource firstRelease = NewSignal();
+        TaskCompletionSource secondStarted = NewSignal();
+        TaskCompletionSource secondRelease = NewSignal();
+        TaskCompletionSource sameKeyFound = NewSignal();
+        TaskCompletionSource advanced = NewSignal();
         var firstMemory = new ReusedMemory();
         var secondMemory = new ReusedMemory();
-        var first = CreatePending(firstMemory);
-        var second = CreatePending(secondMemory, baseOffset: 1);
-        var consumer = Substitute.For<IKafkaConsumer<BorrowedKey, ReadOnlyMemory<byte>>>();
+        PendingFetchData first = CreatePending(firstMemory);
+        PendingFetchData second = CreatePending(secondMemory, baseOffset: 1);
+        IKafkaConsumer<BorrowedKey, ReadOnlyMemory<byte>> consumer = Substitute.For<IKafkaConsumer<BorrowedKey, ReadOnlyMemory<byte>>>();
         consumer.Partitions.Assignment.Returns(new HashSet<TopicPartition> { new("lifetime", 0) });
         consumer.ConsumeBatchAsync(Arg.Any<CancellationToken>()).Returns(FetchBoth());
 
@@ -545,10 +545,10 @@ public sealed class PartitionedRecordLifetimeTests
 
         // Start the operation budget after pooled storage and proxy setup.
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        var run = consumer.RunPartitionedAsync(async (_, message, token) =>
+        Task run = consumer.RunPartitionedAsync(async (_, message, token) =>
         {
-            var started = message.Offset == 0 ? firstStarted : secondStarted;
-            var release = message.Offset == 0 ? firstRelease : secondRelease;
+            TaskCompletionSource started = message.Offset == 0 ? firstStarted : secondStarted;
+            TaskCompletionSource release = message.Offset == 0 ? firstRelease : secondRelease;
             started.TrySetResult();
             await release.Task.WaitAsync(token);
             await Assert.That(Encoding.UTF8.GetString(message.Key.Bytes.Span)).IsEqualTo("key");
@@ -587,7 +587,7 @@ public sealed class PartitionedRecordLifetimeTests
     private static PendingFetchData CreatePending(ReusedMemory memory, int recordCount = 1, long baseOffset = 0)
     {
         var records = new Record[recordCount];
-        for (var index = 0; index < recordCount; index++)
+        for (int index = 0; index < recordCount; index++)
         {
             records[index] = new Record
             {
@@ -636,7 +636,7 @@ public sealed class PartitionedRecordLifetimeTests
         public ReadOnlyMemory<byte> Bytes => bytes;
         public bool Equals(BorrowedKey other)
         {
-            var equal = Bytes.Span.SequenceEqual(other.Bytes.Span);
+            bool equal = Bytes.Span.SequenceEqual(other.Bytes.Span);
             if (equal)
             {
                 sameKeyFound.TrySetResult();

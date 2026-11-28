@@ -41,7 +41,7 @@ public sealed class InMemoryClassicGroupDescriptionTests
             })
         };
 
-        var operation = admin.DescribeClassicGroupsAsync(["group"], cancellationToken: cancellation.Token);
+        ValueTask<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["group"], cancellationToken: cancellation.Token);
         if (timeout)
         {
             await Assert.That(async () => await operation).Throws<KafkaTimeoutException>();
@@ -98,7 +98,7 @@ public sealed class InMemoryClassicGroupDescriptionTests
             Members = []
         });
 
-        var inventory = await admin.ListGroupsAsync();
+        IReadOnlyList<GroupListing> inventory = await admin.ListGroupsAsync();
         await Assert.That(inventory.Select(static group => group.GroupId).SequenceEqual(["aaa", "overlap", "zzz"]))
             .IsTrue();
         await Assert.That(inventory[1].GroupType).IsEqualTo("classic");
@@ -113,8 +113,8 @@ public sealed class InMemoryClassicGroupDescriptionTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
-        var bytes = AdminClientClassicGroupDescriptionTests.AssignmentBytes();
-        var original = bytes.ToArray();
+        byte[] bytes = AdminClientClassicGroupDescriptionTests.AssignmentBytes();
+        byte[] original = bytes.ToArray();
         var members = new ClassicGroupMemberDescription[]
         {
             new() { MemberId = "member", AssignmentData = bytes, Metadata = bytes }
@@ -133,9 +133,9 @@ public sealed class InMemoryClassicGroupDescriptionTests
         members[0] = new() { MemberId = "changed" };
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: "denied"),
             new GroupException(ErrorCode.GroupAuthorizationFailed, "denied"));
-        var results = await admin.DescribeClassicGroupsAsync(["fixture", "denied", "missing"],
+        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(["fixture", "denied", "missing"],
             new() { IncludeAuthorizedOperations = true });
-        var description = results["fixture"].Description!;
+        ClassicGroupDescription description = results["fixture"].Description!;
         await Assert.That(description.CoordinatorId).IsEqualTo(12);
         await Assert.That(description.AuthorizedOperations).IsEqualTo(123);
         await Assert.That(description.Members[0].MemberId).IsEqualTo("member");
@@ -143,7 +143,7 @@ public sealed class InMemoryClassicGroupDescriptionTests
         await Assert.That(description.Members[0].Assignment is not null).IsEqualTo(protocol == "consumer");
         await Assert.That(results["denied"].ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
         await Assert.That(results["missing"].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
-        var inventory = await admin.ListGroupsAsync();
+        IReadOnlyList<GroupListing> inventory = await admin.ListGroupsAsync();
         await Assert.That(inventory.Single().GroupType).IsEqualTo("classic");
         await Assert.That(inventory.Single().ProtocolType).IsEqualTo(protocol);
         await Assert.That((await admin.DescribeClassicGroupsAsync(["fixture"]))["fixture"].Description!.AuthorizedOperations).IsNull();
@@ -172,7 +172,7 @@ public sealed class InMemoryClassicGroupDescriptionTests
             ProtocolType = "consumer",
             Members = [new() { MemberId = "member" }]
         });
-        var exception = await Assert.ThrowsAsync<GroupException>(() => admin.DeleteConsumerGroupsAsync(["seeded"]).AsTask());
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(() => admin.DeleteConsumerGroupsAsync(["seeded"]).AsTask());
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.NonEmptyGroup);
         await Assert.That((await admin.DescribeClassicGroupsAsync(["seeded"]))["seeded"].Description!.Members.Count).IsEqualTo(1);
     }
@@ -184,7 +184,7 @@ public sealed class InMemoryClassicGroupDescriptionTests
         cluster.CreateTopic("topic");
         await using var admin = new InMemoryAdminClient(cluster);
         await admin.AlterConsumerGroupOffsetsAsync("simple", [new TopicPartitionOffset("topic", 0, 0)]);
-        var description = (await admin.DescribeClassicGroupsAsync(["simple"]))["simple"].Description!;
+        ClassicGroupDescription description = (await admin.DescribeClassicGroupsAsync(["simple"]))["simple"].Description!;
         await Assert.That(description.State).IsEqualTo("Empty");
         await Assert.That(description.ProtocolType).IsEqualTo("");
         await Assert.That(description.Members).IsEmpty();
@@ -197,9 +197,9 @@ public sealed class InMemoryClassicGroupDescriptionTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
-        var barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: "group"));
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: "group"));
         using var cancellation = new CancellationTokenSource();
-        var operation = admin.DescribeClassicGroupsAsync(["group"], new() { TimeoutMs = timeout ? 100 : 30000 }, cancellation.Token).AsTask();
+        Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["group"], new() { TimeoutMs = timeout ? 100 : 30000 }, cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         if (timeout)
         {
@@ -239,7 +239,7 @@ public sealed class InMemoryClassicGroupDescriptionTests
         using var cancellation = new CancellationTokenSource();
         CancellationTokenSource? timeoutSource = null;
         admin.ConfigureTimeoutSourceTestHook = source => timeoutSource = source;
-        var observed = 0;
+        int observed = 0;
         cluster.FaultPlan.FaultConsumed += _ =>
         {
             observed++;
@@ -257,7 +257,7 @@ public sealed class InMemoryClassicGroupDescriptionTests
 
         // Cancellation occurs after the fault plan's token check, immediately before
         // its KafkaException is returned. The last group must not suppress cancellation.
-        var operation = admin.DescribeClassicGroupsAsync(["first", "fault"], cancellationToken: cancellation.Token);
+        ValueTask<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["first", "fault"], cancellationToken: cancellation.Token);
         if (timeout)
         {
             await Assert.That(async () => await operation).Throws<KafkaTimeoutException>();
@@ -290,14 +290,14 @@ public sealed class InMemoryClassicGroupDescriptionTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("input");
-        cluster.RegisterConsumerGroupMember("consumer", "member", [new TopicPartition("input", 0)], out var registration);
+        cluster.RegisterConsumerGroupMember("consumer", "member", [new TopicPartition("input", 0)], out long registration);
         await using var admin = new InMemoryAdminClient(cluster);
         try
         {
-            var listing = (await admin.ListGroupsAsync()).Single();
+            GroupListing listing = (await admin.ListGroupsAsync()).Single();
             await Assert.That(listing.GroupId).IsEqualTo("consumer");
             await Assert.That(listing.GroupType).IsEqualTo("consumer");
-            var result = (await admin.DescribeClassicGroupsAsync(["consumer"]))["consumer"];
+            ClassicGroupDescriptionResult result = (await admin.DescribeClassicGroupsAsync(["consumer"]))["consumer"];
             await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
             await Assert.That(result.Description).IsNull();
         }

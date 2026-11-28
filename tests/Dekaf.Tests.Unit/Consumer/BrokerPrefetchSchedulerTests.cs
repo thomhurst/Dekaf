@@ -10,8 +10,8 @@ public sealed class BrokerPrefetchSchedulerTests
         var scheduler = new BrokerPrefetchScheduler();
         var slowBrokerCanComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var slowStarted = scheduler.TryStart((BrokerId: 1, ConnectionIndex: 0), async () => await slowBrokerCanComplete.Task.ConfigureAwait(false));
-        var fastStarted = scheduler.TryStart(
+        bool slowStarted = scheduler.TryStart((BrokerId: 1, ConnectionIndex: 0), async () => await slowBrokerCanComplete.Task.ConfigureAwait(false));
+        bool fastStarted = scheduler.TryStart(
             (BrokerId: 2, ConnectionIndex: 0),
             static () => Task.CompletedTask);
 
@@ -19,12 +19,12 @@ public sealed class BrokerPrefetchSchedulerTests
         await Assert.That(fastStarted).IsTrue();
         await Assert.That(scheduler.InFlightCount).IsEqualTo(2);
 
-        var drained = await scheduler.DrainCompletedAsync().ConfigureAwait(false);
+        int drained = await scheduler.DrainCompletedAsync().ConfigureAwait(false);
         await Assert.That(drained).IsEqualTo(1);
 
         await Assert.That(scheduler.InFlightCount).IsEqualTo(1);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var waitTask = scheduler.WaitForAnyAsync(cts.Token).AsTask();
+        Task waitTask = scheduler.WaitForAnyAsync(cts.Token).AsTask();
         await Assert.That(waitTask.IsCompleted).IsFalse();
 
         slowBrokerCanComplete.SetResult();
@@ -87,13 +87,13 @@ public sealed class BrokerPrefetchSchedulerTests
         scheduler.TryStart((BrokerId: 1, ConnectionIndex: 0), () => completion.Task);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var waitTask = scheduler.WaitForAnyAsync(cts.Token).AsTask();
+        Task waitTask = scheduler.WaitForAnyAsync(cts.Token).AsTask();
         await Assert.That(waitTask.IsCompleted).IsFalse();
 
         completion.SetException(failure);
         await waitTask.ConfigureAwait(false);
 
-        var exception = await Assert.That(async () => await scheduler.DrainCompletedAsync().ConfigureAwait(false))
+        InvalidOperationException? exception = await Assert.That(async () => await scheduler.DrainCompletedAsync().ConfigureAwait(false))
             .Throws<InvalidOperationException>();
         await Assert.That(exception).IsSameReferenceAs(failure);
     }
@@ -113,7 +113,7 @@ public sealed class BrokerPrefetchSchedulerTests
             (BrokerId: 2, ConnectionIndex: 0),
             () => Task.FromException(secondFailure));
 
-        var drainedFailure = await scheduler.DrainAllSafelyAsync(
+        Exception? drainedFailure = await scheduler.DrainAllSafelyAsync(
             loggedFailures.Add,
             exception => ReferenceEquals(exception, secondFailure)).ConfigureAwait(false);
 

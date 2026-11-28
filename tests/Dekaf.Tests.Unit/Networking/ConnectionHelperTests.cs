@@ -13,7 +13,7 @@ public class ConnectionHelperTests
     [Test]
     public async Task ReadUnsignedVarInt_EmptySpan_ReturnsFailure()
     {
-        var (_, _, success) = ConnectionHelper.ReadUnsignedVarInt(ReadOnlySpan<byte>.Empty);
+        (int _, int _, bool success) = ConnectionHelper.ReadUnsignedVarInt(ReadOnlySpan<byte>.Empty);
 
         await Assert.That(success).IsFalse();
     }
@@ -23,7 +23,7 @@ public class ConnectionHelperTests
     {
         // 0x80 has continuation bit set, indicating more bytes follow, but span ends
         ReadOnlySpan<byte> truncated = [0x80];
-        var (_, _, success) = ConnectionHelper.ReadUnsignedVarInt(truncated);
+        (int _, int _, bool success) = ConnectionHelper.ReadUnsignedVarInt(truncated);
 
         await Assert.That(success).IsFalse();
     }
@@ -34,7 +34,7 @@ public class ConnectionHelperTests
         // First two bytes have continuation bits set, but third byte is missing
         // This would encode a value >= 16384 which needs 3 bytes
         ReadOnlySpan<byte> truncated = [0x80, 0x80];
-        var (_, _, success) = ConnectionHelper.ReadUnsignedVarInt(truncated);
+        (int _, int _, bool success) = ConnectionHelper.ReadUnsignedVarInt(truncated);
 
         await Assert.That(success).IsFalse();
     }
@@ -49,7 +49,7 @@ public class ConnectionHelperTests
         // 6 bytes all with continuation bit set - exceeds 5-byte limit for 32-bit int
         // (5 bytes * 7 bits = 35 bits which is the max for a 32-bit varint)
         ReadOnlySpan<byte> overLength = [0x80, 0x80, 0x80, 0x80, 0x80, 0x00];
-        var (_, _, success) = ConnectionHelper.ReadUnsignedVarInt(overLength);
+        (int _, int _, bool success) = ConnectionHelper.ReadUnsignedVarInt(overLength);
 
         await Assert.That(success).IsFalse();
     }
@@ -60,7 +60,7 @@ public class ConnectionHelperTests
         // 5 bytes with continuation bits, then a terminating byte = 6 bytes total
         // shift would reach 35, exceeding the limit
         ReadOnlySpan<byte> malformed = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01];
-        var (_, _, success) = ConnectionHelper.ReadUnsignedVarInt(malformed);
+        (int _, int _, bool success) = ConnectionHelper.ReadUnsignedVarInt(malformed);
 
         await Assert.That(success).IsFalse();
     }
@@ -75,7 +75,7 @@ public class ConnectionHelperTests
     [Arguments(127, new byte[] { 0x7F })]
     public async Task ReadUnsignedVarInt_SingleByteValues_DecodesCorrectly(int expectedValue, byte[] input)
     {
-        var (value, bytesRead, success) = ConnectionHelper.ReadUnsignedVarInt(input);
+        (int value, int bytesRead, bool success) = ConnectionHelper.ReadUnsignedVarInt(input);
 
         await Assert.That(success).IsTrue();
         await Assert.That(value).IsEqualTo(expectedValue);
@@ -92,7 +92,7 @@ public class ConnectionHelperTests
     [Arguments(16384, new byte[] { 0x80, 0x80, 0x01 })]
     public async Task ReadUnsignedVarInt_MultiByteValues_DecodesCorrectly(int expectedValue, byte[] input)
     {
-        var (value, bytesRead, success) = ConnectionHelper.ReadUnsignedVarInt(input);
+        (int value, int bytesRead, bool success) = ConnectionHelper.ReadUnsignedVarInt(input);
 
         await Assert.That(success).IsTrue();
         await Assert.That(value).IsEqualTo(expectedValue);
@@ -107,7 +107,7 @@ public class ConnectionHelperTests
     public async Task ReadUnsignedVarInt_SingleByte_ReportsOneBytesRead()
     {
         ReadOnlySpan<byte> input = [0x00];
-        var (_, bytesRead, success) = ConnectionHelper.ReadUnsignedVarInt(input);
+        (int _, int bytesRead, bool success) = ConnectionHelper.ReadUnsignedVarInt(input);
 
         await Assert.That(success).IsTrue();
         await Assert.That(bytesRead).IsEqualTo(1);
@@ -118,7 +118,7 @@ public class ConnectionHelperTests
     {
         // 128 = 0x80 0x01
         ReadOnlySpan<byte> input = [0x80, 0x01];
-        var (_, bytesRead, success) = ConnectionHelper.ReadUnsignedVarInt(input);
+        (int _, int bytesRead, bool success) = ConnectionHelper.ReadUnsignedVarInt(input);
 
         await Assert.That(success).IsTrue();
         await Assert.That(bytesRead).IsEqualTo(2);
@@ -129,7 +129,7 @@ public class ConnectionHelperTests
     {
         // Value 1 (0x01) followed by trailing data that should not be consumed
         ReadOnlySpan<byte> input = [0x01, 0xFF, 0xFF];
-        var (value, bytesRead, success) = ConnectionHelper.ReadUnsignedVarInt(input);
+        (int value, int bytesRead, bool success) = ConnectionHelper.ReadUnsignedVarInt(input);
 
         await Assert.That(success).IsTrue();
         await Assert.That(value).IsEqualTo(1);
@@ -147,7 +147,7 @@ public class ConnectionHelperTests
         // 2147483647 = 0x7FFFFFFF
         // Varint encoding: FF FF FF FF 07
         ReadOnlySpan<byte> input = [0xFF, 0xFF, 0xFF, 0xFF, 0x07];
-        var (value, bytesRead, success) = ConnectionHelper.ReadUnsignedVarInt(input);
+        (int value, int bytesRead, bool success) = ConnectionHelper.ReadUnsignedVarInt(input);
 
         await Assert.That(success).IsTrue();
         await Assert.That(value).IsEqualTo(int.MaxValue);

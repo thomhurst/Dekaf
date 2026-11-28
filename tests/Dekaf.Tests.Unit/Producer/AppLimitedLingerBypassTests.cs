@@ -48,7 +48,7 @@ public class AppLimitedLingerBypassTests
 
         try
         {
-            var appended = AppendAwaited(accumulator, pool);
+            bool appended = AppendAwaited(accumulator, pool);
 
             await Assert.That(appended).IsTrue();
             await Assert.That(accumulator.UnsealedBatchCount).IsEqualTo(0);
@@ -68,7 +68,7 @@ public class AppLimitedLingerBypassTests
 
         try
         {
-            var appended = await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic);
+            bool appended = await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic);
 
             await Assert.That(appended).IsTrue();
             await Assert.That(accumulator.UnsealedBatchCount).IsEqualTo(1);
@@ -177,26 +177,26 @@ public class AppLimitedLingerBypassTests
         SeedProducerMetadata(producer);
         InitializeTransactionalState(producer);
 
-        var transaction = producer.BeginTransaction();
-        var accumulator = producer.RecordAccumulator;
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        RecordAccumulator accumulator = producer.RecordAccumulator;
         var topicPartition = new TopicPartition(TxnTopic, 0);
 
-        for (var cycle = 0; cycle < 3; cycle++)
+        for (int cycle = 0; cycle < 3; cycle++)
         {
-            var produce = transaction.ProduceAsync(TxnTopic, "key", "value", CancellationToken.None);
+            ValueTask<RecordMetadata> produce = transaction.ProduceAsync(TxnTopic, "key", "value", CancellationToken.None);
 
             if (accumulator.UnsealedBatchCount != 0)
             {
-                var pendingAwaited = AccumulatorTestHelpers.GetPrivateField<int>(accumulator, "_pendingAwaitedProduceCount");
-                var bulkScope = AccumulatorTestHelpers.GetPrivateField<int>(accumulator, "_bulkProduceScopeCount");
+                int pendingAwaited = AccumulatorTestHelpers.GetPrivateField<int>(accumulator, "_pendingAwaitedProduceCount");
+                int bulkScope = AccumulatorTestHelpers.GetPrivateField<int>(accumulator, "_bulkProduceScopeCount");
                 Assert.Fail(
                     $"cycle {cycle}: batch not sealed at append — unsealed={accumulator.UnsealedBatchCount}, " +
                     $"inFlight={accumulator.InFlightBatchCount}, pendingAwaited={pendingAwaited}, bulkScope={bulkScope}");
             }
 
-            await Assert.That(accumulator.TryDrainBatch(topicPartition, out var batch)).IsTrue();
+            await Assert.That(accumulator.TryDrainBatch(topicPartition, out ReadyBatch? batch)).IsTrue();
             LeakGateHarness.RetireBatch(accumulator, batch!, offset: cycle * 10);
-            var metadata = await produce;
+            RecordMetadata metadata = await produce;
             await Assert.That(metadata.Partition).IsEqualTo(0);
         }
 
@@ -230,7 +230,7 @@ public class AppLimitedLingerBypassTests
     private static void InitializeTransactionalState(KafkaProducer<string, string> producer)
     {
         AccumulatorTestHelpers.SetPrivateField(producer, "_initialized", true);
-        var metadataManager = AccumulatorTestHelpers.GetPrivateField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = AccumulatorTestHelpers.GetPrivateField<MetadataManager>(producer, "_metadataManager");
         metadataManager.ObserveClusterCapabilities(
             "bypass-txn-cluster",
             KafkaConnectionCapabilities.Create(new ApiVersionsResponse
@@ -248,7 +248,7 @@ public class AppLimitedLingerBypassTests
 
     private static void SeedProducerMetadata(KafkaProducer<string, string> producer)
     {
-        var metadataManager = AccumulatorTestHelpers.GetPrivateField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = AccumulatorTestHelpers.GetPrivateField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers =

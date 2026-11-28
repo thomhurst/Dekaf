@@ -8,7 +8,7 @@ public sealed class TopicProducerInitializationTests
     [Test]
     public async Task ProduceAsync_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using Dekaf.Producer.ITopicProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .BuildForTopic("test-topic");
 
@@ -21,7 +21,7 @@ public sealed class TopicProducerInitializationTests
     [Test]
     public async Task ProduceAsync_FireAndForget_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using Dekaf.Producer.ITopicProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .BuildForTopic("test-topic");
 
@@ -34,7 +34,7 @@ public sealed class TopicProducerInitializationTests
     [Test]
     public async Task FlushAsync_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using Dekaf.Producer.ITopicProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .BuildForTopic("test-topic");
 

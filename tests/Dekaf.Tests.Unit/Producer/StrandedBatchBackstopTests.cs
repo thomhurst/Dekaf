@@ -33,7 +33,7 @@ public class StrandedBatchBackstopTests
 
     private static async Task AppendOneRecordAsync(RecordAccumulator accumulator)
     {
-        var appended = await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic);
+        bool appended = await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic);
         await Assert.That(appended).IsTrue();
     }
 
@@ -45,7 +45,7 @@ public class StrandedBatchBackstopTests
     {
         await AccumulatorTestHelpers.SealAllAsync(accumulator);
 
-        var readyPartitions = AccumulatorTestHelpers.GetPrivateField<ConcurrentQueue<TopicPartition>>(
+        ConcurrentQueue<TopicPartition> readyPartitions = AccumulatorTestHelpers.GetPrivateField<ConcurrentQueue<TopicPartition>>(
             accumulator, "_readyPartitions");
         while (readyPartitions.TryDequeue(out _))
         {
@@ -69,7 +69,7 @@ public class StrandedBatchBackstopTests
     {
         var capturingLogger = new CapturingLogger();
         await using var accumulator = new RecordAccumulator(CreateTestOptions(), logger: capturingLogger);
-        await using var metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
+        await using MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
 
         await AppendOneRecordAsync(accumulator);
         await SealAndDropNotificationsAsync(accumulator);
@@ -98,7 +98,7 @@ public class StrandedBatchBackstopTests
     {
         var capturingLogger = new CapturingLogger();
         await using var accumulator = new RecordAccumulator(CreateTestOptions(), logger: capturingLogger);
-        await using var metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
+        await using MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
 
         await AppendOneRecordAsync(accumulator);
         await AccumulatorTestHelpers.SealAllAsync(accumulator);
@@ -112,7 +112,7 @@ public class StrandedBatchBackstopTests
     {
         var capturingLogger = new CapturingLogger();
         await using var accumulator = new RecordAccumulator(CreateTestOptions(), logger: capturingLogger);
-        await using var metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
+        await using MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
 
         await AppendOneRecordAsync(accumulator);
         await SealAndDropNotificationsAsync(accumulator);
@@ -120,7 +120,7 @@ public class StrandedBatchBackstopTests
 
         // Muted heads cannot be dispatched; the backstop must neither re-publish nor log,
         // no matter how long the idle window lasts.
-        for (var pass = 0; pass < 4; pass++)
+        for (int pass = 0; pass < 4; pass++)
         {
             await Assert.That(RunReadyPass(accumulator, metadataManager)).IsEmpty();
             AccumulatorTestHelpers.SetPrivateField(
@@ -139,9 +139,9 @@ public class StrandedBatchBackstopTests
     {
         var capturingLogger = new CapturingLogger();
         await using var accumulator = new RecordAccumulator(CreateTestOptions(), logger: capturingLogger);
-        await using var metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
+        await using MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
 
-        for (var pass = 0; pass < 5; pass++)
+        for (int pass = 0; pass < 5; pass++)
         {
             await Assert.That(RunReadyPass(accumulator, metadataManager)).IsEmpty();
         }

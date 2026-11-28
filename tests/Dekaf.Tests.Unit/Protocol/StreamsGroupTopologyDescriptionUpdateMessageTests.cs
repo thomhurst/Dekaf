@@ -68,9 +68,9 @@ public sealed class StreamsGroupTopologyDescriptionUpdateMessageTests
     [Test]
     public async Task Response_Read_DecodesErrorAndThrottle()
     {
-        var bytes = Convert.FromHexString("00000005" + "0087" + "0278" + "00");
+        byte[] bytes = Convert.FromHexString("00000005" + "0087" + "0278" + "00");
 
-        var response = Read(bytes, out var consumed);
+        StreamsGroupTopologyDescriptionUpdateResponse response = Read(bytes, out long consumed);
 
         await Assert.That(consumed).IsEqualTo((long)bytes.Length);
         await Assert.That(response.ThrottleTimeMs).IsEqualTo(5);
@@ -81,9 +81,9 @@ public sealed class StreamsGroupTopologyDescriptionUpdateMessageTests
     [Test]
     public async Task Response_Read_NullErrorMessage()
     {
-        var bytes = Convert.FromHexString("00000000" + "0000" + "00" + "00");
+        byte[] bytes = Convert.FromHexString("00000000" + "0000" + "00" + "00");
 
-        var response = Read(bytes, out _);
+        StreamsGroupTopologyDescriptionUpdateResponse response = Read(bytes, out _);
 
         await Assert.That(response.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(response.ErrorMessage).IsNull();

@@ -22,9 +22,9 @@ public sealed class AdminClientListOffsetsTests
         long expectedTimestamp,
         short brokerVersion)
     {
-        await using var fixture = CreateFixture(broker1Version: brokerVersion);
+        await using Fixture fixture = CreateFixture(broker1Version: brokerVersion);
 
-        var result = await fixture.Admin.ListOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> result = await fixture.Admin.ListOffsetsAsync(
         [
             new TopicPartitionOffsetSpec
             {
@@ -33,8 +33,8 @@ public sealed class AdminClientListOffsetsTests
             }
         ]);
 
-        var sent = fixture.Connections[1].ListOffsetsRequests.Single();
-        var partition = sent.Request.Topics.Single().Partitions.Single();
+        RecordedListOffsetsRequest sent = fixture.Connections[1].ListOffsetsRequests.Single();
+        ListOffsetsRequestPartition partition = sent.Request.Topics.Single().Partitions.Single();
         await Assert.That(sent.Version).IsEqualTo(brokerVersion);
         await Assert.That(partition.Timestamp).IsEqualTo(expectedTimestamp);
         await Assert.That(partition.CurrentLeaderEpoch).IsEqualTo(7);
@@ -47,9 +47,9 @@ public sealed class AdminClientListOffsetsTests
         // TimeoutMs is also the broker-side timeout carried in the request, where zero has its own
         // meaning. The call keeps the default budget and sends it, as it did before retries were
         // bounded by the API timeout.
-        await using var fixture = CreateFixture(broker1Version: 6);
+        await using Fixture fixture = CreateFixture(broker1Version: 6);
 
-        var result = await fixture.Admin.ListOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> result = await fixture.Admin.ListOffsetsAsync(
             [
                 new TopicPartitionOffsetSpec
                 {
@@ -59,7 +59,7 @@ public sealed class AdminClientListOffsetsTests
             ],
             new ListOffsetsOptions { TimeoutMs = 0 });
 
-        var sent = fixture.Connections[1].ListOffsetsRequests.Single();
+        RecordedListOffsetsRequest sent = fixture.Connections[1].ListOffsetsRequests.Single();
         await Assert.That(sent.Request.TimeoutMs).IsEqualTo(0);
         await Assert.That(result[new TopicPartition("orders", 0)].Offset).IsEqualTo(100);
     }
@@ -67,7 +67,7 @@ public sealed class AdminClientListOffsetsTests
     [Test]
     public async Task ListOffsetsAsync_TimestampSpec_PreservesTimestamp()
     {
-        await using var fixture = CreateFixture(broker1Version: 6);
+        await using Fixture fixture = CreateFixture(broker1Version: 6);
 
         await fixture.Admin.ListOffsetsAsync(
         [
@@ -79,7 +79,7 @@ public sealed class AdminClientListOffsetsTests
             }
         ]);
 
-        var partition = fixture.Connections[1].ListOffsetsRequests.Single()
+        ListOffsetsRequestPartition partition = fixture.Connections[1].ListOffsetsRequests.Single()
             .Request.Topics.Single().Partitions.Single();
         await Assert.That(partition.Timestamp).IsEqualTo(1_700_000_000_000L);
     }
@@ -92,9 +92,9 @@ public sealed class AdminClientListOffsetsTests
         short brokerVersion,
         short requiredVersion)
     {
-        await using var fixture = CreateFixture(broker1Version: brokerVersion);
+        await using Fixture fixture = CreateFixture(broker1Version: brokerVersion);
 
-        var exception = await Assert.That(async () => await fixture.Admin.ListOffsetsAsync(
+        BrokerVersionException? exception = await Assert.That(async () => await fixture.Admin.ListOffsetsAsync(
         [
             new TopicPartitionOffsetSpec
             {
@@ -110,9 +110,9 @@ public sealed class AdminClientListOffsetsTests
     [Test]
     public async Task ListOffsetsAsync_MultipleBrokers_UsesPerConnectionVersion()
     {
-        await using var fixture = CreateFixture(broker1Version: 9, broker2Version: 11);
+        await using Fixture fixture = CreateFixture(broker1Version: 9, broker2Version: 11);
 
-        var result = await fixture.Admin.ListOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> result = await fixture.Admin.ListOffsetsAsync(
         [
             new TopicPartitionOffsetSpec
             {
@@ -126,8 +126,8 @@ public sealed class AdminClientListOffsetsTests
             }
         ], new ListOffsetsOptions { TimeoutMs = 12_345 });
 
-        var first = fixture.Connections[1].ListOffsetsRequests.Single();
-        var second = fixture.Connections[2].ListOffsetsRequests.Single();
+        RecordedListOffsetsRequest first = fixture.Connections[1].ListOffsetsRequests.Single();
+        RecordedListOffsetsRequest second = fixture.Connections[2].ListOffsetsRequests.Single();
         await Assert.That(first.Version).IsEqualTo((short)9);
         await Assert.That(second.Version).IsEqualTo((short)11);
         await Assert.That(first.Request.TimeoutMs).IsEqualTo(12_345);
@@ -143,9 +143,9 @@ public sealed class AdminClientListOffsetsTests
     public async Task ListOffsetsAsync_OffsetNotAvailable_RetriesWithinExistingPolicy()
     {
         Queue<ErrorCode> outcomes = new([ErrorCode.OffsetNotAvailable, ErrorCode.None]);
-        await using var fixture = CreateFixture(broker1Version: 11, broker1Outcomes: outcomes);
+        await using Fixture fixture = CreateFixture(broker1Version: 11, broker1Outcomes: outcomes);
 
-        var result = await fixture.Admin.ListOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> result = await fixture.Admin.ListOffsetsAsync(
         [
             new TopicPartitionOffsetSpec
             {
@@ -163,13 +163,13 @@ public sealed class AdminClientListOffsetsTests
         short broker2Version = 11,
         Queue<ErrorCode>? broker1Outcomes = null)
     {
-        var metadata = CreateMetadataResponse();
+        MetadataResponse metadata = CreateMetadataResponse();
         var connections = new Dictionary<int, RecordingConnection>
         {
             [1] = new RecordingConnection(1, broker1Version, metadata, broker1Outcomes),
             [2] = new RecordingConnection(2, broker2Version, metadata)
         };
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult<IKafkaConnection>(connections[call.ArgAt<int>(0)]));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -280,7 +280,7 @@ public sealed class AdminClientListOffsetsTests
         private ListOffsetsResponse CreateListOffsetsResponse(ListOffsetsRequest request, short apiVersion)
         {
             ListOffsetsRequests.Add(new RecordedListOffsetsRequest(request, apiVersion));
-            var errorCode = outcomes is { Count: > 0 } ? outcomes.Dequeue() : ErrorCode.None;
+            ErrorCode errorCode = outcomes is { Count: > 0 } ? outcomes.Dequeue() : ErrorCode.None;
             return new ListOffsetsResponse
             {
                 Topics = request.Topics.Select(topic => new ListOffsetsResponseTopic

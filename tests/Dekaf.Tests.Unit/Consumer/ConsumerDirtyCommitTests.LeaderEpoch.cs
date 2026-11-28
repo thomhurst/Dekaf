@@ -25,8 +25,8 @@ public sealed partial class ConsumerDirtyCommitTests
         var requests = new List<OffsetCommitRequest>();
         var commitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var completeCommit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var commitAttempt = 0;
-        await using var consumer = CreateConsumer(
+        int commitAttempt = 0;
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests,
             ErrorCode.None,
             commitKind == "AutoCommit" ? OffsetCommitMode.Auto : OffsetCommitMode.Manual,
@@ -48,7 +48,7 @@ public sealed partial class ConsumerDirtyCommitTests
         consumer.StoreOffset(captured);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        var commit = commitKind == "Explicit"
+        Task commit = commitKind == "Explicit"
             ? consumer.CommitAsync([captured], timeout.Token).AsTask()
             : CommitByAsync(consumer, commitKind);
         try
@@ -63,7 +63,7 @@ public sealed partial class ConsumerDirtyCommitTests
             await commit.WaitAsync(timeout.Token);
         }
 
-        var changed = capturedEpoch != storedEpoch;
+        bool changed = capturedEpoch != storedEpoch;
         await Assert.That(GetDirtyStoredOffsets(consumer).ContainsKey(OwnedP0)).IsEqualTo(changed);
         await Assert.That(GetCommittedOffsets(requests[0])).IsEquivalentTo([captured]);
 

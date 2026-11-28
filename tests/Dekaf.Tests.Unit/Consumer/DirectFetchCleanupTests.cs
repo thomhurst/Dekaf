@@ -15,8 +15,8 @@ public sealed class DirectFetchCleanupTests
             0,
             Array.Empty<RecordBatch>(),
             memoryOwner: memory);
-        var completed = Task.FromResult<List<PendingFetchData>?>([pending]);
-        var faulted = Task.FromException<List<PendingFetchData>?>(new InvalidOperationException("fatal"));
+        Task<List<PendingFetchData>?> completed = Task.FromResult<List<PendingFetchData>?>([pending]);
+        Task<List<PendingFetchData>?> faulted = Task.FromException<List<PendingFetchData>?>(new InvalidOperationException("fatal"));
 
         KafkaConsumer<string, string>.DisposeCompletedFetchResults([completed, faulted], 2);
 

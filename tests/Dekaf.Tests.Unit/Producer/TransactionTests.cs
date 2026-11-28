@@ -25,11 +25,11 @@ public sealed class TransactionTests
     public async Task BeginTransaction_WithoutTransactionalId_Throws()
     {
         // Producer without TransactionalId cannot begin transactions
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
-        var act = () => producer.BeginTransaction();
+        Func<ITransaction<string, string>> act = () => producer.BeginTransaction();
         await Assert.That(act).Throws<InvalidOperationException>();
     }
 
@@ -37,12 +37,12 @@ public sealed class TransactionTests
     public async Task BeginTransaction_BeforeInit_Throws()
     {
         // Producer with TransactionalId but without InitTransactionsAsync
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithTransactionalId("test-txn-id")
             .Build();
 
-        var act = () => producer.BeginTransaction();
+        Func<ITransaction<string, string>> act = () => producer.BeginTransaction();
         await Assert.That(act).Throws<InvalidOperationException>();
     }
 
@@ -50,14 +50,14 @@ public sealed class TransactionTests
     public async Task BeginTransaction_InAbortableErrorState_Throws()
     {
         // A transaction that hit an abortable error must be aborted before a new one can start.
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithTransactionalId("test-txn-id")
             .Build();
 
         ((KafkaProducer<string, string>)producer)._transactionState = TransactionState.AbortableError;
 
-        var act = () => producer.BeginTransaction();
+        Func<ITransaction<string, string>> act = () => producer.BeginTransaction();
         await Assert.That(act).Throws<InvalidOperationException>();
     }
 
@@ -65,7 +65,7 @@ public sealed class TransactionTests
     public async Task BeginTransaction_InFatalErrorState_Throws()
     {
         // A producer in a fatal error state cannot start any further transactions.
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithTransactionalId("test-txn-id")
             .Build();
@@ -74,8 +74,8 @@ public sealed class TransactionTests
         kafkaProducer._transactionState = TransactionState.FatalError;
         kafkaProducer._lastTransactionError = ErrorCode.ProducerFenced;
 
-        var act = () => producer.BeginTransaction();
-        var exception = await Assert.That(act).Throws<FatalTransactionException>();
+        Func<ITransaction<string, string>> act = () => producer.BeginTransaction();
+        FatalTransactionException? exception = await Assert.That(act).Throws<FatalTransactionException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ProducerFenced);
         await Assert.That(exception.TransactionalId).IsEqualTo("test-txn-id");
@@ -84,7 +84,7 @@ public sealed class TransactionTests
     [Test]
     public async Task FatalErrorState_AllTransactionOperationsFailFast()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithTransactionalId("test-txn-id")
             .Build();
@@ -125,7 +125,7 @@ public sealed class TransactionTests
     public async Task DisposeAsync_WhenAbortIsFenced_PreservesFatalError()
     {
         var preparedState = new PreparedTransactionState(42, 5);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: preparedState.ProducerId,
             currentProducerEpoch: preparedState.ProducerEpoch,
@@ -139,7 +139,7 @@ public sealed class TransactionTests
         await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.FatalError);
         await Assert.That(harness.Producer._lastTransactionError).IsEqualTo(ErrorCode.ProducerFenced);
 
-        var exception = await Assert.That(() => harness.Producer.BeginTransaction())
+        FatalTransactionException? exception = await Assert.That(() => harness.Producer.BeginTransaction())
             .Throws<FatalTransactionException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ProducerFenced);
     }
@@ -148,7 +148,7 @@ public sealed class TransactionTests
     public async Task DisposeAsync_WhenAbortIsRejected_ReturnsProducerToReady()
     {
         var preparedState = new PreparedTransactionState(42, 5);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: preparedState.ProducerId,
             currentProducerEpoch: preparedState.ProducerEpoch,
@@ -167,7 +167,7 @@ public sealed class TransactionTests
     public async Task DisposeAsync_WhenAbortTimesOutBeforeWrite_PreservesAbortableError(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 42,
             currentProducerEpoch: 5,
@@ -210,14 +210,14 @@ public sealed class TransactionTests
         int initialStateValue)
     {
         var initialState = (TransactionState)initialStateValue;
-        await using var producer = BuildTransactionalProducer(initialState);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(initialState);
         var transaction = new Transaction<string, string>(producer);
 
         producer.OnTransactionalBatchFailed(42, 5, errorCode);
 
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.FatalError);
         await Assert.That(producer._lastTransactionError).IsEqualTo(errorCode);
-        var produceException = await Assert.That(
+        FatalTransactionException? produceException = await Assert.That(
                 () => transaction.ProduceAsync("test-topic", "key", "value").AsTask())
             .Throws<FatalTransactionException>();
         await Assert.That(produceException!.ErrorCode).IsEqualTo(errorCode);
@@ -237,7 +237,7 @@ public sealed class TransactionTests
         int initialStateValue)
     {
         var initialState = (TransactionState)initialStateValue;
-        await using var producer = BuildTransactionalProducer(initialState);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(initialState);
 
         producer.OnTransactionalBatchFailed(42, 5, errorCode);
 
@@ -246,11 +246,11 @@ public sealed class TransactionTests
 
         // Produce and a later CommitAsync must refuse until the caller aborts.
         var transaction = new Transaction<string, string>(producer);
-        var produceException = await Assert.That(
+        AbortableTransactionException? produceException = await Assert.That(
                 () => transaction.ProduceAsync("test-topic", "key", "value").AsTask())
             .Throws<AbortableTransactionException>();
         await Assert.That(produceException!.ErrorCode).IsEqualTo(errorCode);
-        var commitException = await Assert.That(() => transaction.CommitAsync().AsTask())
+        AbortableTransactionException? commitException = await Assert.That(() => transaction.CommitAsync().AsTask())
             .Throws<AbortableTransactionException>();
         await Assert.That(commitException!.ErrorCode).IsEqualTo(errorCode);
     }
@@ -268,10 +268,10 @@ public sealed class TransactionTests
     [Test]
     public async Task ProduceAsync_WhileAborting_ThrowsInvalidTxnState()
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.AbortingTransaction);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.AbortingTransaction);
         var transaction = new Transaction<string, string>(producer);
 
-        var exception = await Assert.That(
+        TransactionException? exception = await Assert.That(
                 () => transaction.ProduceAsync("test-topic", "key", "value").AsTask())
             .Throws<TransactionException>();
 
@@ -290,16 +290,16 @@ public sealed class TransactionTests
     [Arguments((int)TransactionState.CommittingTransaction)]
     public async Task ProduceAsync_OutsideOpenTransaction_ThrowsInvalidTxnState(int state)
     {
-        await using var producer = BuildTransactionalProducer((TransactionState)state);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer((TransactionState)state);
 
-        var componentwise = await Assert.That(
+        TransactionException? componentwise = await Assert.That(
                 () => producer.ProduceAsync("test-topic", "key", "value").AsTask())
             .Throws<TransactionException>();
-        var message = await Assert.That(
+        TransactionException? message = await Assert.That(
                 () => producer.ProduceAsync(
                     new ProducerMessage<string, string> { Topic = "test-topic", Key = "key", Value = "value" }).AsTask())
             .Throws<TransactionException>();
-        var all = await Assert.That(
+        TransactionException? all = await Assert.That(
                 async () => await producer.ProduceAllAsync("test-topic", [("key", "value")]))
             .Throws<TransactionException>();
 
@@ -312,9 +312,9 @@ public sealed class TransactionTests
     [Test]
     public async Task ProduceAsync_BeforeInitTransactions_PointsAtInitTransactions()
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.Uninitialized);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.Uninitialized);
 
-        var exception = await Assert.That(
+        TransactionException? exception = await Assert.That(
                 () => producer.ProduceAsync("test-topic", "key", "value").AsTask())
             .Throws<TransactionException>();
 
@@ -324,9 +324,9 @@ public sealed class TransactionTests
     [Test]
     public async Task ProduceAsync_AfterCommit_PointsAtBeginTransaction()
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.Ready);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.Ready);
 
-        var exception = await Assert.That(
+        TransactionException? exception = await Assert.That(
                 () => producer.ProduceAsync("test-topic", "key", "value").AsTask())
             .Throws<TransactionException>();
 
@@ -341,17 +341,17 @@ public sealed class TransactionTests
     [Arguments((int)TransactionState.AbortingTransaction)]
     public async Task FireAsync_OutsideOpenTransaction_ThrowsInvalidTxnState(int state)
     {
-        await using var producer = BuildTransactionalProducer((TransactionState)state);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer((TransactionState)state);
 
-        var componentwise = await Assert.That(
+        TransactionException? componentwise = await Assert.That(
                 () => producer.FireAsync("test-topic", "key", "value").AsTask())
             .Throws<TransactionException>();
-        var message = await Assert.That(
+        TransactionException? message = await Assert.That(
                 () => producer.FireAsync(
                     new ProducerMessage<string, string> { Topic = "test-topic", Key = "key", Value = "value" }).AsTask())
             .Throws<TransactionException>();
 
-        var fields = await Assert.That(
+        TransactionException? fields = await Assert.That(
                 () => producer.FireAsync("test-topic", "key", "value", null, 0, DateTimeOffset.UnixEpoch, null).AsTask())
             .Throws<TransactionException>();
 
@@ -363,7 +363,7 @@ public sealed class TransactionTests
     [Test]
     public async Task FireAsync_InAbortableErrorState_ThrowsAbortable()
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.AbortableError);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.AbortableError);
 
         await Assert.That(() => producer.FireAsync("test-topic", "key", "value").AsTask())
             .Throws<AbortableTransactionException>();
@@ -376,9 +376,9 @@ public sealed class TransactionTests
     [Test]
     public async Task FireAsync_WithDeliveryHandler_OutsideOpenTransaction_ReportsThroughHandler()
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.Ready);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.Ready);
         Exception? reported = null;
-        var calls = 0;
+        int calls = 0;
 
         await producer.FireAsync(
             new ProducerMessage<string, string> { Topic = "test-topic", Key = "key", Value = "value" },
@@ -396,9 +396,9 @@ public sealed class TransactionTests
     [Test]
     public async Task FireAsync_WithFieldsAndDeliveryHandler_OutsideOpenTransaction_ReportsThroughHandler()
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.Ready);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.Ready);
         Exception? reported = null;
-        var calls = 0;
+        int calls = 0;
 
         await producer.FireAsync(
             "test-topic",
@@ -441,14 +441,14 @@ public sealed class TransactionTests
 
             return ValueTask.FromResult(Task.FromResult(CreateProduceSuccessResponse(request)));
         };
-        await using var harness = BuildAbortDrainHarness(leader);
-        var producer = harness.Producer;
+        await using PreparedCompletionHarness harness = BuildAbortDrainHarness(leader);
+        KafkaProducer<string, string> producer = harness.Producer;
 
-        var transaction = producer.BeginTransaction();
-        var admittedGeneration = producer.RecordAccumulator.TransactionalAppendGeneration;
-        var committedProduce = transaction.ProduceAsync(AbortDrainTopic, "key", "committed", cancellationToken);
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        int admittedGeneration = producer.RecordAccumulator.TransactionalAppendGeneration;
+        ValueTask<RecordMetadata> committedProduce = transaction.ProduceAsync(AbortDrainTopic, "key", "committed", cancellationToken);
 
-        var generationAtEndTxn = admittedGeneration;
+        int generationAtEndTxn = admittedGeneration;
         await ((Transaction<string, string>)transaction).CommitAfterRequestWrittenAsync(
             () =>
             {
@@ -472,10 +472,10 @@ public sealed class TransactionTests
     [Test]
     public async Task MarkTransactionAbortable_AfterConcurrentFatalBatch_KeepsFatalError()
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.InTransaction);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.InTransaction);
         producer.OnTransactionalBatchFailed(42, 5, ErrorCode.ProducerFenced);
 
-        var marked = producer.MarkTransactionAbortable(ErrorCode.NetworkException);
+        bool marked = producer.MarkTransactionAbortable(ErrorCode.NetworkException);
 
         await Assert.That(marked).IsFalse();
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.FatalError);
@@ -494,7 +494,7 @@ public sealed class TransactionTests
     public async Task AbortAsync_AbortableEndTxnErrorAfterConcurrentFatalFailure_ThrowsFatalWithItsCode()
     {
         var preparedState = new PreparedTransactionState(42, 5);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: preparedState.ProducerId,
             currentProducerEpoch: preparedState.ProducerEpoch,
@@ -504,7 +504,7 @@ public sealed class TransactionTests
         harness.BeforeEndTxnResponse = () =>
             harness.Producer.OnTransactionalBatchFailed(42, 5, ErrorCode.ClusterAuthorizationFailed);
 
-        var exception = await Assert.That(() => transaction.AbortAsync().AsTask())
+        FatalTransactionException? exception = await Assert.That(() => transaction.AbortAsync().AsTask())
             .Throws<FatalTransactionException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
@@ -525,7 +525,7 @@ public sealed class TransactionTests
         short transactionFeatureVersion)
     {
         var preparedState = new PreparedTransactionState(42, 5);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: preparedState.ProducerId,
             currentProducerEpoch: preparedState.ProducerEpoch,
@@ -533,7 +533,7 @@ public sealed class TransactionTests
             enableTwoPhaseCommit: transactionFeatureVersion >= 3);
         harness.Producer._transactionState = TransactionState.InTransaction;
         var transaction = new Transaction<string, string>(harness.Producer);
-        var reportTaken = true;
+        bool reportTaken = true;
 
         void ReportFence()
         {
@@ -563,18 +563,18 @@ public sealed class TransactionTests
     [Test]
     public async Task AbortWindow_FenceOfTheNewlyInstalledIdentity_IsFatal()
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.AbortingTransaction);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.AbortingTransaction);
         const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
         typeof(KafkaProducer<string, string>).GetMethod("SetAbortReplacingProducerIdentity", Flags)!
             .Invoke(producer, [true]);
         typeof(KafkaProducer<string, string>).GetMethod("ApplyTransactionalProducerIdentity", Flags)!
             .Invoke(producer, [42L, (short)6]);
 
-        var replacedIdentityReportTaken = producer.OnTransactionalBatchFailed(42, 5, ErrorCode.ProducerFenced);
+        bool replacedIdentityReportTaken = producer.OnTransactionalBatchFailed(42, 5, ErrorCode.ProducerFenced);
         await Assert.That(replacedIdentityReportTaken).IsFalse();
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.AbortingTransaction);
 
-        var newIdentityReportTaken = producer.OnTransactionalBatchFailed(42, 6, ErrorCode.ProducerFenced);
+        bool newIdentityReportTaken = producer.OnTransactionalBatchFailed(42, 6, ErrorCode.ProducerFenced);
         await Assert.That(newIdentityReportTaken).IsTrue();
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.FatalError);
         await Assert.That(producer._lastTransactionError).IsEqualTo(ErrorCode.ProducerFenced);
@@ -588,7 +588,7 @@ public sealed class TransactionTests
     [Test]
     public async Task InitTransactionsAsync_ProducerWideBatchFailureDuringInitProducerId_KeepsFatalError()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 42,
             currentProducerEpoch: 5);
@@ -596,7 +596,7 @@ public sealed class TransactionTests
         harness.BeforeInitProducerIdResponse = () =>
             harness.Producer.OnTransactionalBatchFailed(42, 5, ErrorCode.ClusterAuthorizationFailed);
 
-        var exception = await Assert.That(() => harness.Producer.InitTransactionsAsync().AsTask())
+        FatalTransactionException? exception = await Assert.That(() => harness.Producer.InitTransactionsAsync().AsTask())
             .Throws<FatalTransactionException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
@@ -611,13 +611,13 @@ public sealed class TransactionTests
     [Test]
     public async Task FatalTransition_RacingAbortableTransition_AlwaysEndsFatal(CancellationToken cancellationToken)
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.InTransaction);
-        var preserveTimeoutState = typeof(KafkaProducer<string, string>).GetMethod(
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.InTransaction);
+        MethodInfo preserveTimeoutState = typeof(KafkaProducer<string, string>).GetMethod(
             "PreserveEndTransactionTimeoutState",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var markFatal = preserveTimeoutState.CreateDelegate<Action<bool>>(producer);
+        Action<bool> markFatal = preserveTimeoutState.CreateDelegate<Action<bool>>(producer);
 
-        var lost = RaceTransactionTransitions(
+        int lost = RaceTransactionTransitions(
             reset: () =>
             {
                 producer._lastTransactionError = ErrorCode.None;
@@ -640,9 +640,9 @@ public sealed class TransactionTests
     [Test]
     public async Task FinalizeAfterAbort_RacingFencedBatchReport_AlwaysEndsFatal(CancellationToken cancellationToken)
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.AbortingTransaction);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.AbortingTransaction);
 
-        var lost = RaceTransactionTransitions(
+        int lost = RaceTransactionTransitions(
             reset: () =>
             {
                 producer._lastTransactionError = ErrorCode.None;
@@ -669,13 +669,13 @@ public sealed class TransactionTests
         CancellationToken cancellationToken)
     {
         const int rounds = 20_000;
-        var lost = 0;
-        var round = 0;
-        var secondDone = 0;
+        int lost = 0;
+        int round = 0;
+        int secondDone = 0;
 
         var secondThread = new Thread(() =>
         {
-            for (var i = 1; i <= rounds; i++)
+            for (int i = 1; i <= rounds; i++)
             {
                 GcSafeSpin.UntilAtLeast(ref round, i);
                 Thread.SpinWait((i / 16) % 16);
@@ -686,7 +686,7 @@ public sealed class TransactionTests
         { IsBackground = true };
         secondThread.Start();
 
-        for (var i = 1; i <= rounds && !cancellationToken.IsCancellationRequested; i++)
+        for (int i = 1; i <= rounds && !cancellationToken.IsCancellationRequested; i++)
         {
             reset();
             Volatile.Write(ref round, i);
@@ -711,11 +711,11 @@ public sealed class TransactionTests
     [Test]
     public async Task TransactionalBatchFailure_DuringCommitFlush_CommitThrowsAbortable()
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.CommittingTransaction);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.CommittingTransaction);
 
         producer.OnTransactionalBatchFailed(42, 5, ErrorCode.OutOfOrderSequenceNumber);
 
-        var exception = await Assert.That(
+        AbortableTransactionException? exception = await Assert.That(
                 () => producer.ThrowIfTransactionFailedDuringFlush("Cannot commit transaction"))
             .Throws<AbortableTransactionException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.OutOfOrderSequenceNumber);
@@ -735,9 +735,9 @@ public sealed class TransactionTests
         long batchProducerId,
         short batchEpoch)
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.InTransaction);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.InTransaction);
 
-        var reportTaken = producer.OnTransactionalBatchFailed(batchProducerId, batchEpoch, errorCode);
+        bool reportTaken = producer.OnTransactionalBatchFailed(batchProducerId, batchEpoch, errorCode);
 
         await Assert.That(reportTaken).IsFalse();
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.InTransaction);
@@ -755,9 +755,9 @@ public sealed class TransactionTests
     public async Task TransactionalBatchFailure_ProducerWideFatalErrorFromEarlierIdentity_MovesToFatalError(
         ErrorCode errorCode)
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.InTransaction);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.InTransaction);
 
-        var reportTaken = producer.OnTransactionalBatchFailed(42, 4, errorCode);
+        bool reportTaken = producer.OnTransactionalBatchFailed(42, 4, errorCode);
 
         await Assert.That(reportTaken).IsTrue();
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.FatalError);
@@ -772,14 +772,14 @@ public sealed class TransactionTests
     [Test]
     public async Task AbortableTransactionError_AfterALaterAbortableTransition_KeepsTheRetainedFailuresCode()
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.InTransaction);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.InTransaction);
         var transaction = new Transaction<string, string>(producer);
         var tooLarge = new ProduceException(ErrorCode.MessageTooLarge, "Produce failed: MessageTooLarge");
 
         producer.OnTransactionalBatchFailed(42, 5, ErrorCode.MessageTooLarge, tooLarge);
         producer.MarkTransactionAbortable(ErrorCode.RequestTimedOut);
 
-        var exception = await Assert.That(() => transaction.CommitAsync().AsTask())
+        AbortableTransactionException? exception = await Assert.That(() => transaction.CommitAsync().AsTask())
             .Throws<AbortableTransactionException>();
         await Assert.That(exception!.InnerException).IsSameReferenceAs(tooLarge);
         await Assert.That(exception.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
@@ -794,11 +794,11 @@ public sealed class TransactionTests
     [Test]
     public async Task TransactionalBatchFailure_FatalPickedBeforeAnAbortReplacedTheIdentity_FailsRecordsAsAbortable()
     {
-        await using var producer = BuildTransactionalProducer(TransactionState.InTransaction);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(TransactionState.InTransaction);
         await using var sourcePool = new ValueTaskSourcePool<RecordMetadata>();
-        var sources = System.Buffers.ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
+        PooledValueTaskSource<RecordMetadata>[] sources = System.Buffers.ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
         sources[0] = sourcePool.Rent();
-        var completion = sources[0].Task;
+        ValueTask<RecordMetadata> completion = sources[0].Task;
         var batch = new ReadyBatch(producer.RecordAccumulator);
         batch.Initialize(
             new TopicPartition("test-topic", 0),
@@ -823,7 +823,7 @@ public sealed class TransactionTests
         producer._transactionState = TransactionState.Ready;
         batch.Fail(fenced);
 
-        var exception = await Assert.That(async () => await completion)
+        AbortableTransactionException? exception = await Assert.That(async () => await completion)
             .Throws<AbortableTransactionException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ProducerFenced);
         await Assert.That(exception.TransactionalId).IsEqualTo("test-txn-id");
@@ -842,7 +842,7 @@ public sealed class TransactionTests
         int initialStateValue)
     {
         var initialState = (TransactionState)initialStateValue;
-        await using var producer = BuildTransactionalProducer(initialState);
+        await using KafkaProducer<string, string> producer = BuildTransactionalProducer(initialState);
 
         producer.OnTransactionalBatchFailed(42, 5, ErrorCode.OutOfOrderSequenceNumber);
 
@@ -858,7 +858,7 @@ public sealed class TransactionTests
     public async Task AbortAsync_BatchFailureReportedWhileAborting_IsResolvedByTheAbort()
     {
         var preparedState = new PreparedTransactionState(42, 5);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: preparedState.ProducerId,
             currentProducerEpoch: preparedState.ProducerEpoch);
@@ -873,7 +873,7 @@ public sealed class TransactionTests
         await transaction.AbortAsync();
 
         await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.Ready);
-        await using var next = harness.Producer.BeginTransaction();
+        await using ITransaction<string, string> next = harness.Producer.BeginTransaction();
         await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.InTransaction);
         harness.Producer._transactionState = TransactionState.Ready;
     }
@@ -902,11 +902,11 @@ public sealed class TransactionTests
 
             return ValueTask.FromResult(Task.FromResult(CreateProduceSuccessResponse(request)));
         };
-        await using var harness = BuildAbortDrainHarness(leader);
-        var producer = harness.Producer;
-        var accumulator = producer.RecordAccumulator;
+        await using PreparedCompletionHarness harness = BuildAbortDrainHarness(leader);
+        KafkaProducer<string, string> producer = harness.Producer;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
 
-        var transaction = producer.BeginTransaction();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
         // A fire-and-forget record keeps its batch open for the whole linger (an awaited produce
         // lingers at most 2 ms), so the batch is still open when the transaction aborts.
         var abortedDelivery = new TaskCompletionSource<Exception?>(
@@ -923,8 +923,8 @@ public sealed class TransactionTests
 
         await transaction.AbortAsync(cancellationToken);
 
-        await using var next = producer.BeginTransaction();
-        var nextProduce = next.ProduceAsync(AbortDrainTopic, "key", "next", cancellationToken);
+        await using ITransaction<string, string> next = producer.BeginTransaction();
+        ValueTask<RecordMetadata> nextProduce = next.ProduceAsync(AbortDrainTopic, "key", "next", cancellationToken);
         await producer.FlushAsync(cancellationToken);
         await nextProduce.AsTask().WaitAsync(cancellationToken);
 
@@ -935,13 +935,13 @@ public sealed class TransactionTests
         }
         // Producer ID / epoch / base sequence / record count of every batch on the wire: only the
         // next transaction's record, under the bumped epoch, starting the partition at sequence 0.
-        var wire = string.Join(
+        string wire = string.Join(
             "; ",
             sentBatches.Select(batch =>
                 $"{batch.ProducerId}/{batch.ProducerEpoch}/{batch.BaseSequence}/{batch.RecordCount}"));
         await Assert.That(wire).IsEqualTo("42/6/0/1");
 
-        var error = await abortedDelivery.Task.WaitAsync(cancellationToken);
+        Exception? error = await abortedDelivery.Task.WaitAsync(cancellationToken);
         await Assert.That(error).IsTypeOf<ProduceException>();
         await Assert.That(((ProduceException)error!).Kind).IsEqualTo(ProduceErrorKind.TransactionAborted);
     }
@@ -965,21 +965,21 @@ public sealed class TransactionTests
             produceSent.TrySetResult(request);
             return ValueTask.FromResult(heldResponse.Task);
         };
-        await using var harness = BuildAbortDrainHarness(leader);
-        var producer = harness.Producer;
-        var inFlightBatchesAtEndTxn = -1L;
+        await using PreparedCompletionHarness harness = BuildAbortDrainHarness(leader);
+        KafkaProducer<string, string> producer = harness.Producer;
+        long inFlightBatchesAtEndTxn = -1L;
         harness.BeforeEndTxnResponse = () =>
             inFlightBatchesAtEndTxn = producer.RecordAccumulator.InFlightBatchCount;
 
-        var transaction = producer.BeginTransaction();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
         // A sole awaited produce is sealed and sent at once.
-        var inFlightProduce = transaction.ProduceAsync(AbortDrainTopic, "key", "in-flight", cancellationToken);
-        var request = await produceSent.Task.WaitAsync(cancellationToken);
+        ValueTask<RecordMetadata> inFlightProduce = transaction.ProduceAsync(AbortDrainTopic, "key", "in-flight", cancellationToken);
+        CapturedProduceRequest request = await produceSent.Task.WaitAsync(cancellationToken);
 
-        var abort = transaction.AbortAsync(cancellationToken).AsTask();
+        Task abort = transaction.AbortAsync(cancellationToken).AsTask();
         // Gives an abort that does not wait for the batch the time to send EndTxn.
         await Task.Delay(300, cancellationToken);
-        var endTxnRequestsBeforeAnswer = harness.EndTxnRequests;
+        int endTxnRequestsBeforeAnswer = harness.EndTxnRequests;
         heldResponse.SetResult(CreateProduceSuccessResponse(request));
         await abort.WaitAsync(cancellationToken);
 
@@ -1008,12 +1008,12 @@ public sealed class TransactionTests
             produceSent.TrySetResult(request);
             return ValueTask.FromResult(heldResponse.Task);
         };
-        await using var harness = BuildAbortDrainHarness(leader, maxBlockMs: 300);
-        var producer = harness.Producer;
+        await using PreparedCompletionHarness harness = BuildAbortDrainHarness(leader, maxBlockMs: 300);
+        KafkaProducer<string, string> producer = harness.Producer;
 
-        var transaction = producer.BeginTransaction();
-        var inFlightProduce = transaction.ProduceAsync(AbortDrainTopic, "key", "in-flight", cancellationToken);
-        var request = await produceSent.Task.WaitAsync(cancellationToken);
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        ValueTask<RecordMetadata> inFlightProduce = transaction.ProduceAsync(AbortDrainTopic, "key", "in-flight", cancellationToken);
+        CapturedProduceRequest request = await produceSent.Task.WaitAsync(cancellationToken);
 
         try
         {
@@ -1048,7 +1048,7 @@ public sealed class TransactionTests
         TestKafkaConnection leader,
         int maxBlockMs = 5_000)
     {
-        var harness = BuildPreparedCompletionHarness(
+        PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             new PreparedTransactionState(42, 5),
             currentProducerId: 42,
             currentProducerEpoch: 5,
@@ -1083,7 +1083,7 @@ public sealed class TransactionTests
 
     private static ProduceResponse CreateProduceSuccessResponse(CapturedProduceRequest request)
     {
-        var offset = 0L;
+        long offset = 0L;
         return new ProduceResponse
         {
             TopicCount = 1,
@@ -1109,18 +1109,18 @@ public sealed class TransactionTests
     [Test]
     public async Task InitTransactionsAsync_WithoutTransactionalId_Throws()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
-        var act = () => producer.InitTransactionsAsync().AsTask();
+        Func<Task> act = () => producer.InitTransactionsAsync().AsTask();
         await Assert.That(act).Throws<InvalidOperationException>();
     }
 
     [Test]
     public async Task PurgeAsync_InTransaction_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithTransactionalId("test-txn-id")
             .Build();
@@ -1136,7 +1136,7 @@ public sealed class TransactionTests
     public async Task TransactionState_Enum_HasExpectedValues()
     {
         // Verify enum values exist and are distinct
-        var values = Enum.GetValues<TransactionState>();
+        TransactionState[] values = Enum.GetValues<TransactionState>();
         await Assert.That(values).Count().IsEqualTo(8);
         await Assert.That(values).Contains(TransactionState.Uninitialized);
         await Assert.That(values).Contains(TransactionState.Ready);
@@ -1151,8 +1151,8 @@ public sealed class TransactionTests
     [Test]
     public async Task TransactionState_ValuesAreDistinct()
     {
-        var values = Enum.GetValues<TransactionState>();
-        var distinctValues = values.Distinct().ToArray();
+        TransactionState[] values = Enum.GetValues<TransactionState>();
+        TransactionState[] distinctValues = values.Distinct().ToArray();
         await Assert.That(distinctValues).Count().IsEqualTo(values.Length);
     }
 
@@ -1213,10 +1213,10 @@ public sealed class TransactionTests
     [Test]
     public async Task WithTransactionalId_ReturnsBuilderForChaining()
     {
-        var originalBuilder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> originalBuilder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092");
 
-        var returnedBuilder = originalBuilder.WithTransactionalId("test-txn-id");
+        ProducerBuilder<string, string> returnedBuilder = originalBuilder.WithTransactionalId("test-txn-id");
 
         await Assert.That(returnedBuilder).IsSameReferenceAs(originalBuilder);
     }
@@ -1224,7 +1224,7 @@ public sealed class TransactionTests
     [Test]
     public async Task WithTransactionalId_BuildsProducer()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithTransactionalId("test-txn-id")
             .Build();
@@ -1235,11 +1235,11 @@ public sealed class TransactionTests
     [Test]
     public async Task WithTwoPhaseCommit_ReturnsBuilderForChaining()
     {
-        var originalBuilder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> originalBuilder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithTransactionalId("test-txn-id");
 
-        var returnedBuilder = originalBuilder.WithTwoPhaseCommit();
+        ProducerBuilder<string, string> returnedBuilder = originalBuilder.WithTwoPhaseCommit();
 
         await Assert.That(returnedBuilder).IsSameReferenceAs(originalBuilder);
     }
@@ -1247,7 +1247,7 @@ public sealed class TransactionTests
     [Test]
     public async Task Build_WithTwoPhaseCommitWithoutTransactionalId_ThrowsInvalidOperationException()
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithTwoPhaseCommit();
 
@@ -1257,7 +1257,7 @@ public sealed class TransactionTests
     [Test]
     public async Task WithTransactionalId_CanChainWithAcks()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithTransactionalId("test-txn-id")
             .WithAcks(Acks.All)
@@ -1270,8 +1270,8 @@ public sealed class TransactionTests
     public async Task ITransaction_Interface_HasExpectedMethods()
     {
         // Verify the interface shape at compile time by checking method existence
-        var methods = typeof(ITransaction<string, string>).GetMethods();
-        var methodNames = methods.Select(m => m.Name).ToArray();
+        MethodInfo[] methods = typeof(ITransaction<string, string>).GetMethods();
+        string[] methodNames = methods.Select(m => m.Name).ToArray();
 
         await Assert.That(methodNames).Contains("ProduceAsync");
         await Assert.That(methodNames).Contains("CommitAsync");
@@ -1283,14 +1283,14 @@ public sealed class TransactionTests
     [Test]
     public async Task IKafkaProducer_Interface_HasExpectedTransactionMethods()
     {
-        var methods = typeof(IKafkaProducer<string, string>).GetMethods();
-        var methodNames = methods.Select(m => m.Name).ToArray();
+        MethodInfo[] methods = typeof(IKafkaProducer<string, string>).GetMethods();
+        string[] methodNames = methods.Select(m => m.Name).ToArray();
 
         await Assert.That(methodNames).Contains("BeginTransaction");
         await Assert.That(methodNames).Contains("InitTransactionsAsync");
         await Assert.That(methodNames).Contains("CompletePreparedTransactionAsync");
 
-        var completePreparedMethod = methods.Single(m => m.Name == "CompletePreparedTransactionAsync");
+        MethodInfo completePreparedMethod = methods.Single(m => m.Name == "CompletePreparedTransactionAsync");
         await Assert.That(completePreparedMethod.GetParameters().Any(p =>
             p.Name == "committed" && p.ParameterType == typeof(bool))).IsTrue();
     }
@@ -1299,7 +1299,7 @@ public sealed class TransactionTests
     public async Task PreparedTransactionState_ToStringAndParse_RoundTrips()
     {
         var state = new PreparedTransactionState(42, 7);
-        var text = state.ToString();
+        string text = state.ToString();
         var parsed = PreparedTransactionState.Parse(text);
 
         await Assert.That(text).IsEqualTo("42:7");
@@ -1310,7 +1310,7 @@ public sealed class TransactionTests
     [Test]
     public async Task PreparedTransactionState_Empty_HasNoTransaction()
     {
-        var state = PreparedTransactionState.Empty;
+        PreparedTransactionState state = PreparedTransactionState.Empty;
 
         await Assert.That(state.HasTransaction).IsFalse();
         await Assert.That(state.ToString()).IsEqualTo(string.Empty);
@@ -1320,10 +1320,10 @@ public sealed class TransactionTests
     [Test]
     public async Task PrepareAsync_WithTwoPhaseCommit_SetsPreparedState()
     {
-        await using var producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: true);
-        await using var transaction = producer.BeginTransaction();
+        await using KafkaProducer<string, string> producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: true);
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
 
-        var state = await transaction.PrepareAsync();
+        PreparedTransactionState state = await transaction.PrepareAsync();
 
         await Assert.That(state).IsEqualTo(new PreparedTransactionState(42, 5));
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.PreparedTransaction);
@@ -1333,8 +1333,8 @@ public sealed class TransactionTests
     [Test]
     public async Task PrepareAsync_WithoutTwoPhaseCommit_ThrowsTransactionException()
     {
-        await using var producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: false);
-        var transaction = producer.BeginTransaction();
+        await using KafkaProducer<string, string> producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: false);
+        ITransaction<string, string> transaction = producer.BeginTransaction();
 
         try
         {
@@ -1353,8 +1353,8 @@ public sealed class TransactionTests
     [Test]
     public async Task BeginTransaction_WithPreparedTransaction_ThrowsInvalidOperationException()
     {
-        await using var producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: true);
-        await using var transaction = producer.BeginTransaction();
+        await using KafkaProducer<string, string> producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: true);
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.PrepareAsync();
 
         await Assert.That(() => producer.BeginTransaction()).Throws<InvalidOperationException>();
@@ -1363,8 +1363,8 @@ public sealed class TransactionTests
     [Test]
     public async Task ProduceAsync_AfterPrepare_ThrowsInvalidOperationException()
     {
-        await using var producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: true);
-        await using var transaction = producer.BeginTransaction();
+        await using KafkaProducer<string, string> producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: true);
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.PrepareAsync();
 
         await Assert.That(async () =>
@@ -1384,8 +1384,8 @@ public sealed class TransactionTests
     [Test]
     public async Task SendOffsetsToTransactionAsync_AfterPrepare_ThrowsInvalidOperationException()
     {
-        await using var producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: true);
-        await using var transaction = producer.BeginTransaction();
+        await using KafkaProducer<string, string> producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: true);
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.PrepareAsync();
 
         await Assert.That(async () =>
@@ -1399,7 +1399,7 @@ public sealed class TransactionTests
     [Test]
     public async Task CompletePreparedTransactionAsync_WithEmptyState_ThrowsArgumentException()
     {
-        await using var producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: true);
+        await using KafkaProducer<string, string> producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: true);
 
         await Assert.That(async () => await producer.CompletePreparedTransactionAsync(PreparedTransactionState.Empty, committed: true)).Throws<ArgumentException>();
     }
@@ -1408,14 +1408,14 @@ public sealed class TransactionTests
     public async Task CompletePreparedTransactionAsync_Commit_UsesPreparedTransactionProducerIdentity()
     {
         var preparedState = new PreparedTransactionState(1001, 4);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: 2002,
             currentProducerEpoch: 9);
 
         await harness.Producer.CompletePreparedTransactionAsync(preparedState, committed: true);
 
-        var request = harness.CapturedRequest;
+        EndTxnRequest request = harness.CapturedRequest;
         await Assert.That(request.ProducerId).IsEqualTo(preparedState.ProducerId);
         await Assert.That(request.ProducerEpoch).IsEqualTo(preparedState.ProducerEpoch);
         await Assert.That(request.Committed).IsTrue();
@@ -1429,7 +1429,7 @@ public sealed class TransactionTests
     public async Task CompletePreparedTransactionAsync_HoldsConnectionLeaseDuringRequest()
     {
         var preparedState = new PreparedTransactionState(1001, 4);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: 2002,
             currentProducerEpoch: 9);
@@ -1444,7 +1444,7 @@ public sealed class TransactionTests
     public async Task CommitAsync_FeatureDriftPreservesFatalState()
     {
         var preparedState = new PreparedTransactionState(42, 5);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: preparedState.ProducerId,
             currentProducerEpoch: preparedState.ProducerEpoch);
@@ -1453,7 +1453,7 @@ public sealed class TransactionTests
         await using var transaction = new Transaction<string, string>(harness.Producer);
         SetFinalizedTransactionVersion(harness.Producer, 2);
 
-        var exception = await Assert.That(() => transaction.CommitAsync().AsTask())
+        FatalTransactionException? exception = await Assert.That(() => transaction.CommitAsync().AsTask())
             .Throws<FatalTransactionException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnsupportedVersion);
@@ -1465,7 +1465,7 @@ public sealed class TransactionTests
     public async Task CommitAfterRequestWrittenAsync_CallbackFailure_AbandonsResponse()
     {
         var preparedState = new PreparedTransactionState(1001, 4);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: 2002,
             currentProducerEpoch: 9);
@@ -1473,7 +1473,7 @@ public sealed class TransactionTests
         await using var transaction = new Transaction<string, string>(harness.Producer);
         var callbackFailure = new InvalidOperationException("callback failed");
 
-        var exception = await Assert.That(() => transaction.CommitAfterRequestWrittenAsync(
+        InvalidOperationException? exception = await Assert.That(() => transaction.CommitAfterRequestWrittenAsync(
                 () => ValueTask.FromException(callbackFailure)).AsTask())
             .Throws<InvalidOperationException>();
 
@@ -1485,7 +1485,7 @@ public sealed class TransactionTests
     public async Task ReinitializeProducerIdAsync_HoldsConnectionLeaseDuringRequest()
     {
         var preparedState = new PreparedTransactionState(1001, 4);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: 2002,
             currentProducerEpoch: 9);
@@ -1499,7 +1499,7 @@ public sealed class TransactionTests
     [Test]
     public async Task InitTransactionsAsync_RetriesBeyondPreviousAttemptLimits()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1518,7 +1518,7 @@ public sealed class TransactionTests
     [Test]
     public async Task InitTransactionsAsync_EmptyCoordinatorResponse_RetriesWithinDeadline()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1538,7 +1538,7 @@ public sealed class TransactionTests
         CancellationToken cancellationToken)
     {
         var transactionClock = new FakeTransactionClock();
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1549,7 +1549,7 @@ public sealed class TransactionTests
             maxBlockMs: 60_000);
         harness.Producer._transactionState = TransactionState.Uninitialized;
 
-        var exception = await Assert.That(() => harness.Producer.InitTransactionsAsync(
+        KafkaTimeoutException? exception = await Assert.That(() => harness.Producer.InitTransactionsAsync(
                 cancellationToken).AsTask())
             .Throws<KafkaTimeoutException>();
 
@@ -1563,18 +1563,18 @@ public sealed class TransactionTests
     public async Task InitTransactionsAsync_MaxBlockDeadline_IncludesLockAcquisition(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
             maxBlockMs: 1000);
         harness.Producer._transactionState = TransactionState.Uninitialized;
-        var transactionLock = GetInstanceField<SemaphoreSlim>(harness.Producer, "_transactionLock");
+        SemaphoreSlim transactionLock = GetInstanceField<SemaphoreSlim>(harness.Producer, "_transactionLock");
         await transactionLock.WaitAsync(cancellationToken);
 
         try
         {
-            var exception = await Assert.That(() => harness.Producer.InitTransactionsAsync(
+            KafkaTimeoutException? exception = await Assert.That(() => harness.Producer.InitTransactionsAsync(
                     cancellationToken).AsTask())
                 .Throws<KafkaTimeoutException>();
 
@@ -1591,13 +1591,13 @@ public sealed class TransactionTests
     public async Task CommitAsync_MaxBlockDeadline_IncludesFlush(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
             maxBlockMs: 1000);
         harness.Producer._transactionState = TransactionState.InTransaction;
-        var accumulator = GetInstanceField<RecordAccumulator>(harness.Producer, "_accumulator");
+        RecordAccumulator accumulator = GetInstanceField<RecordAccumulator>(harness.Producer, "_accumulator");
         // A flush waits for the batches at its checkpoint (#3386), so fake one tracked in-flight batch.
         SetInstanceField(accumulator, "_inFlightBatchCount", 1L);
         SetInstanceField(accumulator, "_inFlightEntrySequence", 1L);
@@ -1606,7 +1606,7 @@ public sealed class TransactionTests
 
         try
         {
-            var exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
+            KafkaTimeoutException? exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
                 .Throws<KafkaTimeoutException>();
 
             await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Transaction);
@@ -1625,7 +1625,7 @@ public sealed class TransactionTests
     [Test]
     public async Task ReinitializeProducerIdAsync_MaxBlockDeadline_ThrowsTransactionTimeout()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1633,7 +1633,7 @@ public sealed class TransactionTests
             retryBackoffMs: 10,
             maxBlockMs: 1000);
 
-        var exception = await Assert.That(() => harness.Producer.ReinitializeProducerIdAsync(
+        KafkaTimeoutException? exception = await Assert.That(() => harness.Producer.ReinitializeProducerIdAsync(
                 CancellationToken.None).AsTask())
             .Throws<KafkaTimeoutException>();
 
@@ -1646,14 +1646,14 @@ public sealed class TransactionTests
     public async Task ReinitializeProducerIdAsync_MaxBlockDeadline_CancelsInFlightRequest(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
             initProducerIdWaitsForCancellation: true,
             maxBlockMs: 1000);
 
-        var exception = await Assert.That(() => harness.Producer.ReinitializeProducerIdAsync(
+        KafkaTimeoutException? exception = await Assert.That(() => harness.Producer.ReinitializeProducerIdAsync(
                 cancellationToken).AsTask())
             .Throws<KafkaTimeoutException>();
 
@@ -1665,7 +1665,7 @@ public sealed class TransactionTests
     public async Task InitTransactionsAsync_ReadyProducerInFlightInitTimeout_PreservesFatalState(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1673,7 +1673,7 @@ public sealed class TransactionTests
             maxBlockMs: 1000);
         harness.Producer._transactionState = TransactionState.Ready;
 
-        var exception = await Assert.That(() => harness.Producer.InitTransactionsAsync(
+        KafkaTimeoutException? exception = await Assert.That(() => harness.Producer.InitTransactionsAsync(
                 cancellationToken).AsTask())
             .Throws<KafkaTimeoutException>();
 
@@ -1687,7 +1687,7 @@ public sealed class TransactionTests
     public async Task InitTransactionsAsync_CallerCancellationInFlight_PreservesFatalState(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1695,7 +1695,7 @@ public sealed class TransactionTests
             maxBlockMs: 60_000);
         harness.Producer._transactionState = TransactionState.Ready;
         using var callerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var initializationTask = harness.Producer.InitTransactionsAsync(callerCancellation.Token).AsTask();
+        Task initializationTask = harness.Producer.InitTransactionsAsync(callerCancellation.Token).AsTask();
 
         await harness.InitProducerIdStarted.WaitAsync(cancellationToken);
         callerCancellation.Cancel();
@@ -1710,7 +1710,7 @@ public sealed class TransactionTests
     public async Task InitTransactionsAsync_CancellationBeforeWrite_DoesNotPoisonProducer(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1718,7 +1718,7 @@ public sealed class TransactionTests
             maxBlockMs: 60_000);
         harness.Producer._transactionState = TransactionState.Ready;
         using var callerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var initializationTask = harness.Producer.InitTransactionsAsync(callerCancellation.Token).AsTask();
+        Task initializationTask = harness.Producer.InitTransactionsAsync(callerCancellation.Token).AsTask();
 
         await harness.InitProducerIdStarted.WaitAsync(cancellationToken);
         callerCancellation.Cancel();
@@ -1731,7 +1731,7 @@ public sealed class TransactionTests
     [Test]
     public async Task EndTransactionAsync_RetriesBeyondPreviousAttemptLimit()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1746,7 +1746,7 @@ public sealed class TransactionTests
     [Test]
     public async Task AddPartitionsToTransactionAsync_RetriesBeyondPreviousAttemptLimit()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1763,7 +1763,7 @@ public sealed class TransactionTests
     [Test]
     public async Task AddPartitionsToTransactionAsync_MultipleNotCoordinatorErrors_RediscoversOnce()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1787,7 +1787,7 @@ public sealed class TransactionTests
     {
         // The coordinator's metadata has not caught up with a new topic or partition yet. The
         // partitions are not in the transaction, so the call must retry rather than report success.
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1809,16 +1809,16 @@ public sealed class TransactionTests
         // Drives the delivery path's enrollment rather than the request method: the held batches
         // are released only when the enrollment waiter fires, so it must not fire until the
         // coordinator has actually added the partition.
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
             transactionFeatureVersion: 1,
             enableTwoPhaseCommit: false);
-        var batch = CreateEnrollmentBatch("new-topic", 0);
+        ReadyBatch batch = CreateEnrollmentBatch("new-topic", 0);
         var enrollmentCompleted = new TaskCompletionSource<Exception?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var releasedBeforeRetry = false;
+        bool releasedBeforeRetry = false;
         harness.AddPartitionsError = (requestNumber, _) =>
         {
             if (requestNumber == 1)
@@ -1830,7 +1830,7 @@ public sealed class TransactionTests
             return ErrorCode.None;
         };
 
-        var pending = harness.Producer.TryEnsurePartitionsInTransaction(
+        TransactionPartitionEnrollmentResult pending = harness.Producer.TryEnsurePartitionsInTransaction(
             [batch],
             1,
             enrollmentCompleted.SetResult,
@@ -1857,7 +1857,7 @@ public sealed class TransactionTests
     {
         // v4+ is the broker-to-broker verification version: brokers authorize it with
         // CLUSTER_ACTION, so a client principal holding only transactional-ID ACLs is rejected.
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1873,18 +1873,18 @@ public sealed class TransactionTests
     [Test]
     public async Task AddPartitionsToTransactionAsync_TopLevelErrorWithoutResults_FailsEnrollment()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
             maxBlockMs: 60_000);
         harness.AddPartitionsTopLevelError = _ => ErrorCode.ClusterAuthorizationFailed;
 
-        var act = async () => await harness.Producer.AddPartitionsToTransactionAsync(
+        Func<Task> act = async () => await harness.Producer.AddPartitionsToTransactionAsync(
             [new TopicPartition("orders", 0)],
             CancellationToken.None);
 
-        var exception = await Assert.That(act).Throws<TransactionException>();
+        TransactionException? exception = await Assert.That(act).Throws<TransactionException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
         await Assert.That(exception.Message).Contains("test-txn-id");
         await Assert.That(harness.AddPartitionsRequests).IsEqualTo(1);
@@ -1893,7 +1893,7 @@ public sealed class TransactionTests
     [Test]
     public async Task AddPartitionsToTransactionAsync_RetriableTopLevelErrorWithoutResults_Retries()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1912,7 +1912,7 @@ public sealed class TransactionTests
     [Test]
     public async Task AddPartitionsToTransactionAsync_RetriableErrorBesideOperationNotAttempted_Retries()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1933,7 +1933,7 @@ public sealed class TransactionTests
     [Test]
     public async Task AddPartitionsToTransactionAsync_ReportsRealCauseOverOperationNotAttempted()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -1942,11 +1942,11 @@ public sealed class TransactionTests
             ? ErrorCode.TopicAuthorizationFailed
             : ErrorCode.OperationNotAttempted;
 
-        var act = async () => await harness.Producer.AddPartitionsToTransactionAsync(
+        Func<Task> act = async () => await harness.Producer.AddPartitionsToTransactionAsync(
             [new TopicPartition("orders", 0), new TopicPartition("orders", 1)],
             CancellationToken.None);
 
-        var exception = await Assert.That(act).Throws<AbortableTransactionException>();
+        AbortableTransactionException? exception = await Assert.That(act).Throws<AbortableTransactionException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
         await Assert.That(exception.Message).Contains("orders-0");
         await Assert.That(harness.AddPartitionsRequests).IsEqualTo(1);
@@ -1955,18 +1955,18 @@ public sealed class TransactionTests
     [Test]
     public async Task AddPartitionsToTransactionAsync_OnlyOperationNotAttempted_IsAbortable()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
             maxBlockMs: 60_000);
         harness.AddPartitionsError = (_, _) => ErrorCode.OperationNotAttempted;
 
-        var act = async () => await harness.Producer.AddPartitionsToTransactionAsync(
+        Func<Task> act = async () => await harness.Producer.AddPartitionsToTransactionAsync(
             [new TopicPartition("orders", 0)],
             CancellationToken.None);
 
-        var exception = await Assert.That(act).Throws<AbortableTransactionException>();
+        AbortableTransactionException? exception = await Assert.That(act).Throws<AbortableTransactionException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.OperationNotAttempted);
     }
 
@@ -1984,7 +1984,7 @@ public sealed class TransactionTests
     public async Task InitTransactionsAsync_CoordinatorLookupConnectionFailure_RetriesAndSucceeds(
         TransportFailureKind failureKind)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2003,7 +2003,7 @@ public sealed class TransactionTests
     [Test]
     public async Task InitTransactionsAsync_CoordinatorLookupSendFailure_RetriesAndSucceeds()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2021,7 +2021,7 @@ public sealed class TransactionTests
     [Test]
     public async Task InitTransactionsAsync_InitProducerIdTransportFailure_RediscoversCoordinatorAndRetries()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2041,7 +2041,7 @@ public sealed class TransactionTests
         CancellationToken cancellationToken)
     {
         var transactionClock = new FakeTransactionClock();
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2052,7 +2052,7 @@ public sealed class TransactionTests
             maxBlockMs: 60_000);
         harness.Producer._transactionState = TransactionState.Uninitialized;
 
-        var exception = await Assert.That(() => harness.Producer.InitTransactionsAsync(
+        KafkaTimeoutException? exception = await Assert.That(() => harness.Producer.InitTransactionsAsync(
                 cancellationToken).AsTask())
             .Throws<KafkaTimeoutException>();
 
@@ -2065,7 +2065,7 @@ public sealed class TransactionTests
     [Test]
     public async Task InitTransactionsAsync_TlsHandshakeFailure_PropagatesWithoutRetry()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2083,7 +2083,7 @@ public sealed class TransactionTests
     [Test]
     public async Task AddPartitionsToTransactionAsync_TransportFailure_RediscoversCoordinatorAndRetries()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2103,7 +2103,7 @@ public sealed class TransactionTests
     [Arguments(true)]
     public async Task EndTransactionAsync_TransportFailure_RediscoversCoordinatorAndRetries(bool failsAfterWrite)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2125,7 +2125,7 @@ public sealed class TransactionTests
         // committed is unknown. Once the budget is exhausted the producer must not return to
         // Ready and let a new transaction start under a possibly bumped epoch.
         var transactionClock = new FakeTransactionClock();
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2137,7 +2137,7 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.InTransaction;
         await using var transaction = new Transaction<string, string>(harness.Producer);
 
-        var exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
+        KafkaTimeoutException? exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
             .Throws<KafkaTimeoutException>();
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Transaction);
@@ -2153,7 +2153,7 @@ public sealed class TransactionTests
         CancellationToken cancellationToken)
     {
         var transactionClock = new FakeTransactionClock();
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2165,7 +2165,7 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.InTransaction;
         await using var transaction = new Transaction<string, string>(harness.Producer);
 
-        var exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
+        KafkaTimeoutException? exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
             .Throws<KafkaTimeoutException>();
 
         await Assert.That(exception!.InnerException).IsTypeOf<SocketException>();
@@ -2180,7 +2180,7 @@ public sealed class TransactionTests
     {
         // Records that failed (enrollment, produce error) are not part of the transaction. A
         // caller that ignored those failures must not be able to commit the rest.
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9);
@@ -2188,7 +2188,7 @@ public sealed class TransactionTests
         harness.Producer._lastTransactionError = ErrorCode.NetworkException;
         await using var transaction = new Transaction<string, string>(harness.Producer);
 
-        var exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
+        AbortableTransactionException? exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
             .Throws<AbortableTransactionException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.NetworkException);
@@ -2206,7 +2206,7 @@ public sealed class TransactionTests
     public async Task PrepareAsync_InAbortableErrorState_ThrowsAbortableTransactionException(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9);
@@ -2233,7 +2233,7 @@ public sealed class TransactionTests
             return ValueTask.FromException(new AuthenticationException("Invalid credentials."));
         }
 
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2241,11 +2241,11 @@ public sealed class TransactionTests
             enableTwoPhaseCommit: false,
             addPartitionsToTransaction: AddPartitions);
         harness.Producer._transactionState = TransactionState.CommittingTransaction;
-        var batch = CreateEnrollmentBatch("topic-a", 0);
+        ReadyBatch batch = CreateEnrollmentBatch("topic-a", 0);
         var enrollmentCompleted = new TaskCompletionSource<Exception?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var pending = harness.Producer.TryEnsurePartitionsInTransaction(
+        TransactionPartitionEnrollmentResult pending = harness.Producer.TryEnsurePartitionsInTransaction(
             [batch],
             1,
             enrollmentCompleted.SetResult,
@@ -2254,7 +2254,7 @@ public sealed class TransactionTests
         await Assert.That(pending.IsEnrolled).IsFalse();
         await enrollmentCompleted.Task.WaitAsync(cancellationToken);
 
-        var exception = await Assert.That(
+        AbortableTransactionException? exception = await Assert.That(
                 () => harness.Producer.CommitTransactionAsync(null, cancellationToken).AsTask())
             .Throws<AbortableTransactionException>();
 
@@ -2272,7 +2272,7 @@ public sealed class TransactionTests
         // Attempt 2 is answered with a retriable code, which says nothing about attempt 1, so
         // an exhausted budget must still report the ambiguous outcome as fatal.
         var transactionClock = new FakeTransactionClock();
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2286,7 +2286,7 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.InTransaction;
         await using var transaction = new Transaction<string, string>(harness.Producer);
 
-        var exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
+        KafkaTimeoutException? exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
             .Throws<KafkaTimeoutException>();
 
         await Assert.That(exception!.InnerException).IsTypeOf<IOException>();
@@ -2301,7 +2301,7 @@ public sealed class TransactionTests
     {
         // Control for the test above: every attempt was answered, so nothing is ambiguous.
         var transactionClock = new FakeTransactionClock();
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2323,7 +2323,7 @@ public sealed class TransactionTests
         CancellationToken cancellationToken)
     {
         var transactionClock = new FakeTransactionClock();
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2350,7 +2350,7 @@ public sealed class TransactionTests
         // The exit is neither a timeout nor a cancellation: re-discovery after the dropped
         // EndTxn answers with a non-retriable error. The written request is still unanswered,
         // so the producer must not return to Ready.
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2361,7 +2361,7 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.InTransaction;
         await using var transaction = new Transaction<string, string>(harness.Producer);
 
-        var exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
+        TransactionException? exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
             .Throws<TransactionException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TransactionalIdAuthorizationFailed);
@@ -2377,7 +2377,7 @@ public sealed class TransactionTests
         // The budget runs out on its cancellation token (real time), not on the fake clock: the
         // socket reports its failure after the token fired. The caller must still see the
         // timeout with the transport cause, not a raw SocketException.
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2386,7 +2386,7 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.InTransaction;
         await using var transaction = new Transaction<string, string>(harness.Producer);
 
-        var exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
+        KafkaTimeoutException? exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
             .Throws<KafkaTimeoutException>();
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Transaction);
@@ -2398,7 +2398,7 @@ public sealed class TransactionTests
     public async Task InitTransactionsAsync_TransportFailureAfterBudgetTokenFired_TimesOutWithTransportCause(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2406,7 +2406,7 @@ public sealed class TransactionTests
             maxBlockMs: 300);
         harness.Producer._transactionState = TransactionState.Uninitialized;
 
-        var exception = await Assert.That(() => harness.Producer.InitTransactionsAsync(cancellationToken).AsTask())
+        KafkaTimeoutException? exception = await Assert.That(() => harness.Producer.InitTransactionsAsync(cancellationToken).AsTask())
             .Throws<KafkaTimeoutException>();
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Transaction);
@@ -2417,7 +2417,7 @@ public sealed class TransactionTests
     public async Task CommitAsync_TransportFailureAfterCallerCancellation_ThrowsOperationCanceled(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2428,7 +2428,7 @@ public sealed class TransactionTests
         var transaction = new Transaction<string, string>(harness.Producer);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-        var commit = transaction.CommitAsync(caller.Token).AsTask();
+        Task commit = transaction.CommitAsync(caller.Token).AsTask();
         await harness.EndTxnStarted.WaitAsync(cancellationToken);
         caller.Cancel();
 
@@ -2443,14 +2443,14 @@ public sealed class TransactionTests
     {
         // Every re-discovery used to restart the rotation at the first known broker, so a
         // black-holed first broker cost each retry of every operation a connection setup.
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
             brokerCount: 3,
             maxBlockMs: 60_000);
-        var brokers = harness.Brokers;
-        var deadBrokerId = brokers[0].NodeId;
+        IReadOnlyList<BrokerNode> brokers = harness.Brokers;
+        int deadBrokerId = brokers[0].NodeId;
         harness.KillBroker(deadBrokerId);
         harness.CoordinatorNodeId = brokers[1].NodeId;
         harness.Producer._transactionState = TransactionState.Uninitialized;
@@ -2470,7 +2470,7 @@ public sealed class TransactionTests
     {
         // The retry budget is a minute; disposal must not leave CommitAsync retrying against
         // a producer that is gone for the rest of it.
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2481,19 +2481,19 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.InTransaction;
         var transaction = new Transaction<string, string>(harness.Producer);
 
-        var commit = transaction.CommitAsync(cancellationToken).AsTask();
+        Task commit = transaction.CommitAsync(cancellationToken).AsTask();
         await harness.EndTxnStarted.WaitAsync(cancellationToken);
         await harness.Producer.DisposeAsync();
 
         // Still retrying, the commit would only end when the budget expires, as a timeout.
-        var exception = await Assert.That(() => commit).Throws<Exception>();
+        Exception? exception = await Assert.That(() => commit).Throws<Exception>();
         await Assert.That(exception).IsNotTypeOf<KafkaTimeoutException>();
     }
 
     [Test]
     public async Task DisposeAsync_WhenAbortFailsUnexpectedly_KeepsTransactionAbortableWithoutThrowing()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 42,
             currentProducerEpoch: 5,
@@ -2512,7 +2512,7 @@ public sealed class TransactionTests
     public async Task AbortAsync_TV1ProducerIdReinitializationTimeout_PreservesFatalState(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2537,7 +2537,7 @@ public sealed class TransactionTests
         bool committed,
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2546,7 +2546,7 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.InTransaction;
         await using var transaction = new Transaction<string, string>(harness.Producer);
 
-        var exception = committed
+        KafkaTimeoutException? exception = committed
             ? await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
                 .Throws<KafkaTimeoutException>()
             : await Assert.That(() => transaction.AbortAsync(cancellationToken).AsTask())
@@ -2566,7 +2566,7 @@ public sealed class TransactionTests
         bool committed,
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2575,7 +2575,7 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.InTransaction;
         await using var transaction = new Transaction<string, string>(harness.Producer);
         using var callerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var completionTask = committed
+        Task completionTask = committed
             ? transaction.CommitAsync(callerCancellation.Token).AsTask()
             : transaction.AbortAsync(callerCancellation.Token).AsTask();
 
@@ -2595,7 +2595,7 @@ public sealed class TransactionTests
         bool committed,
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2604,7 +2604,7 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.InTransaction;
         var transaction = new Transaction<string, string>(harness.Producer);
         using var callerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var completionTask = committed
+        Task completionTask = committed
             ? transaction.CommitAsync(callerCancellation.Token).AsTask()
             : transaction.AbortAsync(callerCancellation.Token).AsTask();
 
@@ -2624,7 +2624,7 @@ public sealed class TransactionTests
     public async Task AbortAsync_TV1CallerCancellationAfterEndTxn_PreservesFatalState(
         CancellationToken cancellationToken)
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2635,7 +2635,7 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.InTransaction;
         await using var transaction = new Transaction<string, string>(harness.Producer);
         using var callerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var abortTask = transaction.AbortAsync(callerCancellation.Token).AsTask();
+        Task abortTask = transaction.AbortAsync(callerCancellation.Token).AsTask();
 
         await harness.InitProducerIdStarted.WaitAsync(cancellationToken);
         callerCancellation.Cancel();
@@ -2650,14 +2650,14 @@ public sealed class TransactionTests
     public async Task CompletePreparedTransactionAsync_Abort_UsesPreparedTransactionProducerIdentity()
     {
         var preparedState = new PreparedTransactionState(1001, 4);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: 2002,
             currentProducerEpoch: 9);
 
         await harness.Producer.CompletePreparedTransactionAsync(preparedState, committed: false);
 
-        var request = harness.CapturedRequest;
+        EndTxnRequest request = harness.CapturedRequest;
         await Assert.That(request.ProducerId).IsEqualTo(preparedState.ProducerId);
         await Assert.That(request.ProducerEpoch).IsEqualTo(preparedState.ProducerEpoch);
         await Assert.That(request.Committed).IsFalse();
@@ -2671,7 +2671,7 @@ public sealed class TransactionTests
     public async Task CompletePreparedTransactionAsync_MismatchedState_ThrowsTransactionException()
     {
         var preparedState = new PreparedTransactionState(1001, 4);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: 2002,
             currentProducerEpoch: 9);
@@ -2696,15 +2696,15 @@ public sealed class TransactionTests
         CompleteThroughProducerAsync()
     {
         var preparedState = new PreparedTransactionState(42, 5);
-        var harness = BuildPreparedCompletionHarness(
+        PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: preparedState.ProducerId,
             currentProducerEpoch: preparedState.ProducerEpoch);
         harness.Producer._preparedTransactionState = PreparedTransactionState.Empty;
         harness.Producer._transactionState = TransactionState.Ready;
 
-        var completed = harness.Producer.BeginTransaction();
-        var prepared = await completed.PrepareAsync();
+        ITransaction<string, string> completed = harness.Producer.BeginTransaction();
+        PreparedTransactionState prepared = await completed.PrepareAsync();
         await harness.Producer.CompletePreparedTransactionAsync(prepared, committed: true);
         await Assert.That(harness.EndTxnRequests).IsEqualTo(1);
         return (harness, completed);
@@ -2713,10 +2713,10 @@ public sealed class TransactionTests
     [Test]
     public async Task CompletedThroughProducer_StaleHandle_CannotTouchTheNextTransaction()
     {
-        var (harness, completed) = await CompleteThroughProducerAsync();
-        await using var _ = harness;
-        await using var next = harness.Producer.BeginTransaction();
-        var findCoordinatorRequests = harness.FindCoordinatorRequests;
+        (PreparedCompletionHarness harness, ITransaction<string, string> completed) = await CompleteThroughProducerAsync();
+        await using PreparedCompletionHarness _ = harness;
+        await using ITransaction<string, string> next = harness.Producer.BeginTransaction();
+        int findCoordinatorRequests = harness.FindCoordinatorRequests;
 
         await Assert.That(() => completed.CommitAsync().AsTask()).Throws<InvalidOperationException>();
         await Assert.That(() => completed.AbortAsync().AsTask()).Throws<InvalidOperationException>();
@@ -2745,7 +2745,7 @@ public sealed class TransactionTests
     public async Task CompletedThroughProducer_DeferredDisposal_LeavesTheNextTransactionOpen()
     {
         var preparedState = new PreparedTransactionState(42, 5);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: preparedState.ProducerId,
             currentProducerEpoch: preparedState.ProducerEpoch);
@@ -2753,9 +2753,9 @@ public sealed class TransactionTests
         harness.Producer._transactionState = TransactionState.Ready;
         ITransaction<string, string> next;
 
-        await using (var first = harness.Producer.BeginTransaction())
+        await using (ITransaction<string, string> first = harness.Producer.BeginTransaction())
         {
-            var prepared = await first.PrepareAsync();
+            PreparedTransactionState prepared = await first.PrepareAsync();
             await harness.Producer.CompletePreparedTransactionAsync(prepared, committed: true);
             next = harness.Producer.BeginTransaction();
         }
@@ -2772,8 +2772,8 @@ public sealed class TransactionTests
     [Test]
     public async Task CompletedThroughProducer_StaleHandleBeforeNextTransaction_CannotEndOrPrepare()
     {
-        var (harness, completed) = await CompleteThroughProducerAsync();
-        await using var _ = harness;
+        (PreparedCompletionHarness harness, ITransaction<string, string> completed) = await CompleteThroughProducerAsync();
+        await using PreparedCompletionHarness _ = harness;
 
         await Assert.That(() => completed.CommitAsync().AsTask()).Throws<InvalidOperationException>();
         await Assert.That(() => completed.AbortAsync().AsTask()).Throws<InvalidOperationException>();
@@ -2788,15 +2788,15 @@ public sealed class TransactionTests
     public async Task CompletedThroughProducer_FailedBeforeCoordinator_HandleCanStillAbort()
     {
         var preparedState = new PreparedTransactionState(42, 5);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: preparedState.ProducerId,
             currentProducerEpoch: preparedState.ProducerEpoch);
         harness.Producer._preparedTransactionState = PreparedTransactionState.Empty;
         harness.Producer._transactionState = TransactionState.Ready;
 
-        await using var transaction = harness.Producer.BeginTransaction();
-        var prepared = await transaction.PrepareAsync();
+        await using ITransaction<string, string> transaction = harness.Producer.BeginTransaction();
+        PreparedTransactionState prepared = await transaction.PrepareAsync();
         await Assert.That(() => harness.Producer.CompletePreparedTransactionAsync(
                 prepared,
                 committed: true,
@@ -2815,16 +2815,16 @@ public sealed class TransactionTests
     public async Task CompletedThroughProducer_FailedBeforeCoordinator_HandleDisposalAborts()
     {
         var preparedState = new PreparedTransactionState(42, 5);
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             preparedState,
             currentProducerId: preparedState.ProducerId,
             currentProducerEpoch: preparedState.ProducerEpoch);
         harness.Producer._preparedTransactionState = PreparedTransactionState.Empty;
         harness.Producer._transactionState = TransactionState.Ready;
 
-        await using (var transaction = harness.Producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = harness.Producer.BeginTransaction())
         {
-            var prepared = await transaction.PrepareAsync();
+            PreparedTransactionState prepared = await transaction.PrepareAsync();
             await Assert.That(() => harness.Producer.CompletePreparedTransactionAsync(
                     prepared,
                     committed: true,
@@ -2840,7 +2840,7 @@ public sealed class TransactionTests
     [Test]
     public async Task InitTransactionsAsync_WithKeepPreparedAndUnsupportedFeature_ThrowsBrokerVersionException()
     {
-        await using var harness = BuildPreparedCompletionHarness(
+        await using PreparedCompletionHarness harness = BuildPreparedCompletionHarness(
             new PreparedTransactionState(1001, 4),
             currentProducerId: 2002,
             currentProducerEpoch: 9,
@@ -2886,8 +2886,8 @@ public sealed class TransactionTests
         var retryRequestStarted = new TaskCompletionSource<IReadOnlyList<TopicPartition>>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var completeRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var requestCount = 0;
-        var failNextEnrollment = 0;
+        int requestCount = 0;
+        int failNextEnrollment = 0;
 
         async ValueTask AddPartitions(
             IReadOnlyList<TopicPartition> partitions,
@@ -2933,8 +2933,8 @@ public sealed class TransactionTests
             DekafMemoryBudget.Global,
             addPartitionsToTransaction: AddPartitions);
         producer._currentTransactionUsesTV2 = true;
-        var implicitBatch = CreateEnrollmentBatch("implicit-topic", 0);
-        var implicitResult = producer.TryEnsurePartitionsInTransaction(
+        ReadyBatch implicitBatch = CreateEnrollmentBatch("implicit-topic", 0);
+        TransactionPartitionEnrollmentResult implicitResult = producer.TryEnsurePartitionsInTransaction(
             [implicitBatch],
             1,
             static _ =>
@@ -2948,7 +2948,7 @@ public sealed class TransactionTests
             .Contains(implicitBatch.TopicPartition);
 
         producer._currentTransactionUsesTV2 = false;
-        var batches = new[]
+        ReadyBatch[] batches = new[]
         {
             CreateEnrollmentBatch("topic-a", 0),
             CreateEnrollmentBatch("topic-a", 1),
@@ -2958,7 +2958,7 @@ public sealed class TransactionTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         var pendingPartitions = new HashSet<TopicPartition>();
 
-        var enrolled = producer.TryEnsurePartitionsInTransaction(
+        TransactionPartitionEnrollmentResult enrolled = producer.TryEnsurePartitionsInTransaction(
             batches,
             batches.Length,
             enrollmentCompleted.SetResult,
@@ -2970,7 +2970,7 @@ public sealed class TransactionTests
         await Assert.That(pendingPartitions).IsEquivalentTo(batches.Select(batch => batch.TopicPartition));
         await firstRequestStarted.Task.WaitAsync(cancellationToken);
         failFirstRequest.SetResult();
-        var requestedPartitions = await retryRequestStarted.Task.WaitAsync(cancellationToken);
+        IReadOnlyList<TopicPartition> requestedPartitions = await retryRequestStarted.Task.WaitAsync(cancellationToken);
         await Assert.That(requestCount).IsEqualTo(2);
         await Assert.That(requestedPartitions).IsEquivalentTo(new[]
         {
@@ -2990,11 +2990,11 @@ public sealed class TransactionTests
             [],
             []).IsEnrolled).IsTrue();
 
-        var mixedBatches = new[] { batches[0], CreateEnrollmentBatch("topic-c", 2) };
+        ReadyBatch[] mixedBatches = new[] { batches[0], CreateEnrollmentBatch("topic-c", 2) };
         var mixedPendingPartitions = new HashSet<TopicPartition>();
         var mixedEnrollmentCompleted = new TaskCompletionSource<Exception?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var mixedResult = producer.TryEnsurePartitionsInTransaction(
+        TransactionPartitionEnrollmentResult mixedResult = producer.TryEnsurePartitionsInTransaction(
             mixedBatches,
             mixedBatches.Length,
             mixedEnrollmentCompleted.SetResult,
@@ -3007,11 +3007,11 @@ public sealed class TransactionTests
         await Assert.That(await mixedEnrollmentCompleted.Task.WaitAsync(cancellationToken)).IsNull();
 
         Interlocked.Exchange(ref failNextEnrollment, 1);
-        var failedBatch = CreateEnrollmentBatch("failed-topic", 0);
+        ReadyBatch failedBatch = CreateEnrollmentBatch("failed-topic", 0);
         var failedEnrollmentCompleted = new TaskCompletionSource<Exception?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var failedPendingPartitions = new HashSet<TopicPartition>();
-        var pendingFailure = producer.TryEnsurePartitionsInTransaction(
+        TransactionPartitionEnrollmentResult pendingFailure = producer.TryEnsurePartitionsInTransaction(
             [failedBatch],
             1,
             failedEnrollmentCompleted.SetResult,
@@ -3021,7 +3021,7 @@ public sealed class TransactionTests
         await Assert.That(await failedEnrollmentCompleted.Task.WaitAsync(cancellationToken)).IsNull();
 
         failedPendingPartitions.Clear();
-        var failedResult = producer.TryEnsurePartitionsInTransaction(
+        TransactionPartitionEnrollmentResult failedResult = producer.TryEnsurePartitionsInTransaction(
             [failedBatch],
             1,
             static _ =>
@@ -3032,10 +3032,10 @@ public sealed class TransactionTests
         await Assert.That(failedResult.Error).IsTypeOf<TransactionException>();
         await Assert.That(failedPendingPartitions).IsEquivalentTo([failedBatch.TopicPartition]);
 
-        var unrelatedBatch = CreateEnrollmentBatch("unrelated-topic", 0);
+        ReadyBatch unrelatedBatch = CreateEnrollmentBatch("unrelated-topic", 0);
         var unrelatedEnrollmentCompleted = new TaskCompletionSource<Exception?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var unrelatedResult = producer.TryEnsurePartitionsInTransaction(
+        TransactionPartitionEnrollmentResult unrelatedResult = producer.TryEnsurePartitionsInTransaction(
             [unrelatedBatch],
             1,
             unrelatedEnrollmentCompleted.SetResult,
@@ -3090,7 +3090,7 @@ public sealed class TransactionTests
             metadataManager,
             DekafMemoryBudget.Global,
             addPartitionsToTransaction: AddPartitions);
-        var batch = CreateEnrollmentBatch("topic-a", 0);
+        ReadyBatch batch = CreateEnrollmentBatch("topic-a", 0);
         var enrollmentReset = new TaskCompletionSource<Exception?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -3114,7 +3114,7 @@ public sealed class TransactionTests
     [Test]
     public async Task TransactionPartitionEnrollment_AuthenticationFailure_DoesNotRetry()
     {
-        var requestCount = 0;
+        int requestCount = 0;
 
         ValueTask AddPartitions(
             IReadOnlyList<TopicPartition> partitions,
@@ -3145,11 +3145,11 @@ public sealed class TransactionTests
             metadataManager,
             DekafMemoryBudget.Global,
             addPartitionsToTransaction: AddPartitions);
-        var batch = CreateEnrollmentBatch("auth-failure-topic", 0);
+        ReadyBatch batch = CreateEnrollmentBatch("auth-failure-topic", 0);
         var enrollmentCompleted = new TaskCompletionSource<Exception?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var result = producer.TryEnsurePartitionsInTransaction(
+        TransactionPartitionEnrollmentResult result = producer.TryEnsurePartitionsInTransaction(
             [batch],
             1,
             enrollmentCompleted.SetResult,
@@ -3176,7 +3176,7 @@ public sealed class TransactionTests
         bool initializedWithTV2,
         short finalizedVersion)
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithTransactionalId("test-txn-id")
             .Build();
@@ -3189,7 +3189,7 @@ public sealed class TransactionTests
             initializedWithTV2 ? (short)2 : (short)1);
         SetFinalizedTransactionVersion(kafkaProducer, finalizedVersion);
 
-        var transaction = producer.BeginTransaction();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
 
         await Assert.That(kafkaProducer._transactionState).IsEqualTo(TransactionState.InTransaction);
         await Assert.That(kafkaProducer._currentTransactionUsesTV2)
@@ -3207,7 +3207,7 @@ public sealed class TransactionTests
     {
         // Records of a partition that never enrolled are failed back to the caller, so the
         // transaction must refuse to commit as though they had been written.
-        var requestCount = 0;
+        int requestCount = 0;
 
         ValueTask AddPartitions(IReadOnlyList<TopicPartition> partitions, CancellationToken token)
         {
@@ -3240,11 +3240,11 @@ public sealed class TransactionTests
             addPartitionsToTransaction: AddPartitions);
         producer._currentTransactionUsesTV2 = false;
         producer._transactionState = TransactionState.InTransaction;
-        var batch = CreateEnrollmentBatch("topic-a", 0);
+        ReadyBatch batch = CreateEnrollmentBatch("topic-a", 0);
         var enrollmentCompleted = new TaskCompletionSource<Exception?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var pending = producer.TryEnsurePartitionsInTransaction(
+        TransactionPartitionEnrollmentResult pending = producer.TryEnsurePartitionsInTransaction(
             [batch],
             1,
             enrollmentCompleted.SetResult,
@@ -3254,7 +3254,7 @@ public sealed class TransactionTests
         await enrollmentCompleted.Task.WaitAsync(cancellationToken);
 
         var failedPartitions = new HashSet<TopicPartition>();
-        var failed = producer.TryEnsurePartitionsInTransaction(
+        TransactionPartitionEnrollmentResult failed = producer.TryEnsurePartitionsInTransaction(
             [batch],
             1,
             static _ =>
@@ -3286,7 +3286,7 @@ public sealed class TransactionTests
 
     private static KafkaProducer<string, string> BuildInitializedTransactionalProducer(bool enableTwoPhaseCommit)
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithTransactionalId("test-txn-id");
 
@@ -3417,7 +3417,7 @@ public sealed class TransactionTests
                 return new ValueTask<IKafkaConnection>(connection);
             });
         var brokers = new BrokerMetadata[brokerCount];
-        for (var i = 0; i < brokerCount; i++)
+        for (int i = 0; i < brokerCount; i++)
         {
             brokers[i] = new BrokerMetadata { NodeId = i + 1, Host = "localhost", Port = 9092 + i };
             connectionPool.RegisterBroker(brokers[i].NodeId, brokers[i].Host, brokers[i].Port);
@@ -3504,7 +3504,7 @@ public sealed class TransactionTests
     {
         const int count = 64;
         var failures = new Queue<Exception>(count);
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             failures.Enqueue(failure());
         }
@@ -3538,7 +3538,7 @@ public sealed class TransactionTests
 
     private static void SetFinalizedTransactionVersion(KafkaProducer<string, string> producer, short version)
     {
-        var metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
         PublishFinalizedTransactionVersion(metadataManager, version);
     }
 
@@ -3566,7 +3566,7 @@ public sealed class TransactionTests
     {
         const BindingFlags instanceFieldFlags =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        var field = target.GetType().GetField(name, instanceFieldFlags);
+        FieldInfo? field = target.GetType().GetField(name, instanceFieldFlags);
         field!.SetValue(target, value);
     }
 
@@ -3574,7 +3574,7 @@ public sealed class TransactionTests
     {
         const BindingFlags instanceFieldFlags =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        var field = target.GetType().GetField(name, instanceFieldFlags);
+        FieldInfo? field = target.GetType().GetField(name, instanceFieldFlags);
         return (T)field!.GetValue(target)!;
     }
 
@@ -3726,7 +3726,7 @@ public sealed class TransactionTests
         /// </summary>
         private bool TryTakeTransportFailure<TRequest>(TRequest request, out Exception failure)
         {
-            var failures = request switch
+            Queue<Exception>? failures = request switch
             {
                 FindCoordinatorRequest => findCoordinatorFailures,
                 InitProducerIdRequest => initProducerIdFailures,
@@ -3876,7 +3876,7 @@ public sealed class TransactionTests
             }
 
             if (request is not (InitProducerIdRequest or EndTxnRequest)
-                && TryTakeTransportFailure(request, out var transportFailure))
+                && TryTakeTransportFailure(request, out Exception transportFailure))
             {
                 return ValueTask.FromException<TResponse>(transportFailure);
             }
@@ -3933,15 +3933,15 @@ public sealed class TransactionTests
             // Write-observed requests fail either before the write started (connection setup or
             // a reset on the first byte) or after it (response never arrives), which decides how
             // the producer must treat an exhausted retry budget.
-            var failsAfterWrite = request is EndTxnRequest && endTxnFailsAfterWrite
+            bool failsAfterWrite = request is EndTxnRequest && endTxnFailsAfterWrite
                 || request is InitProducerIdRequest && initProducerIdFailsAfterWrite;
-            if (!failsAfterWrite && TryTakeTransportFailure(request, out var failureBeforeWrite))
+            if (!failsAfterWrite && TryTakeTransportFailure(request, out Exception failureBeforeWrite))
             {
                 return ValueTask.FromException<TResponse>(failureBeforeWrite);
             }
 
             requestWriteStarted();
-            if (failsAfterWrite && TryTakeTransportFailure(request, out var failureAfterWrite))
+            if (failsAfterWrite && TryTakeTransportFailure(request, out Exception failureAfterWrite))
             {
                 return ValueTask.FromException<TResponse>(failureAfterWrite);
             }
@@ -4047,17 +4047,17 @@ public sealed class TransactionTests
         private AddPartitionsToTxnResponse CreateAddPartitionsResponse(AddPartitionsToTxnRequest request)
         {
             AddPartitionsRequests++;
-            var requestNumber = AddPartitionsRequests;
+            int requestNumber = AddPartitionsRequests;
             if (AddPartitionsTopLevelError?.Invoke(requestNumber) is { } topLevelError
                 && topLevelError != ErrorCode.None)
             {
                 return new AddPartitionsToTxnResponse { ErrorCode = topLevelError, Results = [] };
             }
 
-            var errorCode = requestNumber <= addPartitionsRetriableFailuresBeforeSuccess
+            ErrorCode errorCode = requestNumber <= addPartitionsRetriableFailuresBeforeSuccess
                 ? addPartitionsRetriableError
                 : ErrorCode.None;
-            var partitionError = AddPartitionsError;
+            Func<int, int, ErrorCode>? partitionError = AddPartitionsError;
             return new AddPartitionsToTxnResponse
             {
                 Results = request.Topics.Select(topic => new AddPartitionsToTxnTopicResult

@@ -11,10 +11,10 @@ public sealed class DetachableBufferWriterTests
     {
         var pool = ArrayPool<byte>.Create();
         var first = DetachableBufferWriter.Rent(pool, initialCapacity: 16);
-        var span = first.GetSpan(1);
+        Span<byte> span = first.GetSpan(1);
         span[0] = 42;
         first.Advance(1);
-        var detached = first.DetachBuffer(out var detachedLength);
+        byte[] detached = first.DetachBuffer(out int detachedLength);
         first.Dispose();
 
         var second = DetachableBufferWriter.Rent(pool, initialCapacity: 16);

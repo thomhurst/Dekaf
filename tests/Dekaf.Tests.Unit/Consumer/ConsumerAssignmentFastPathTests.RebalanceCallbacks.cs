@@ -17,7 +17,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_ConsumerAwarePauseInAssignedAfterRevokeAndReassign_SurvivesSync()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             consumerAwareListener: listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -42,7 +42,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_PauseInAssignedAfterRevokeAndReassign_SurvivesSync()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -67,13 +67,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_PauseInAssignedAfterFenceAndRejoin_SurvivesSync()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             FencedResponse(),
             AssignedResponse(1, 0, 1));
 
-        var lost = 0;
+        int lost = 0;
         listener.OnLost = _ => lost++;
         listener.OnAssigned = partitions =>
         {
@@ -95,7 +95,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_PauseFromPreviousOwnership_IsClearedOnReassign()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -113,7 +113,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_PauseThenResumeInAssigned_IsNotPausedAfterSync()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -142,7 +142,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_PauseInAssigned_ThenRevokedAndReassignedBeforeSync_IsCleared()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -150,7 +150,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             AssignedResponse(4, 0),
             AssignedResponse(5, 0, 1));
 
-        var assignedCalls = 0;
+        int assignedCalls = 0;
         listener.OnAssigned = partitions =>
         {
             // Only the first reassignment pauses; the ownership it paused ends before the sync.
@@ -160,7 +160,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             }
         };
 
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             await harness.HeartbeatAsync();
         }
@@ -178,7 +178,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_SeekInAssignedForNewPartition_WinsOverCommittedOffset(SeekKind kind)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0),
             AssignedResponse(2, 0, 1));
@@ -194,7 +194,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.HeartbeatAsync();
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        var expected = ExpectedSeekOffset(kind);
+        long expected = ExpectedSeekOffset(kind);
         await Assert.That(harness.Consumer.GetRawPosition(Partition1)).IsEqualTo(expected);
         await Assert.That(GetFetchPositions(harness.Consumer)[Partition1]).IsEqualTo(expected);
     }
@@ -203,7 +203,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_SeekInAssignedAfterRevokeAndReassign_WinsOverCommittedOffset()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -229,7 +229,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_SeekInAssigned_ThenRevokedAndReassignedBeforeSync_IsDiscarded()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -237,7 +237,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             AssignedResponse(4, 0),
             AssignedResponse(5, 0, 1));
 
-        var assignedCalls = 0;
+        int assignedCalls = 0;
         listener.OnAssigned = partitions =>
         {
             if (partitions.Contains(Partition1) && ++assignedCalls == 1)
@@ -246,7 +246,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             }
         };
 
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             await harness.HeartbeatAsync();
         }
@@ -261,7 +261,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_SeekInAssignedForRetainedPartition_AppliesImmediately()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0),
             AssignedResponse(2, 0, 1));
@@ -285,7 +285,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task GetPosition_InAssignedAfterRevokeAndReassign_DoesNotReportPreviousOwnership()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -318,7 +318,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task Seek_OutsideCallback_ForReassignedPartitionBeforeSync_IsReplacedByCommittedOffset()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -339,7 +339,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task Seek_InAssignedCallbackForUnassignedPartition_WritesPositionDirectly()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0),
             AssignedResponse(2, 0, 1));
@@ -365,7 +365,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         AbandonKind abandon)
     {
         var listener = new CallbackListener();
-        await using var harness = consumerAware
+        await using CallbackHarness harness = consumerAware
             ? await CreateCallbackHarnessAsync(
                 consumerAwareListener: listener,
                 AssignedResponse(1, 0),
@@ -417,7 +417,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         AbandonKind abandon)
     {
         var listener = new CallbackListener();
-        await using var harness = consumerAware
+        await using CallbackHarness harness = consumerAware
             ? await CreateCallbackHarnessAsync(
                 consumerAwareListener: listener,
                 AssignedResponse(1, 0),
@@ -452,7 +452,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task AbandonAssignmentBeforeSync_KeepsPauseOfSynchronizedPartition()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0),
             AssignedResponse(2, 0, 1));
@@ -480,7 +480,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         CancellationToken testTimeout)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -535,7 +535,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task Resume_ConcurrentWithAssignedCallbackPause_IsNotUndoneBySync(CancellationToken testTimeout)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -587,7 +587,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_SyncRetriedAfterCancellation_KeepsReassignedCallbackPause()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -607,7 +607,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // The first sync cleans up the reassigned partition, then its offset fetch is cancelled
         // before the sync is acknowledged; the next sync repeats the cleanup.
         var fetchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = 0;
+        int calls = 0;
         harness.Connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -618,7 +618,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         using (var cts = new CancellationTokenSource())
         {
-            var sync = harness.Consumer.EnsureAssignmentAsync(cts.Token).AsTask();
+            Task sync = harness.Consumer.EnsureAssignmentAsync(cts.Token).AsTask();
             await fetchStarted.Task;
             await cts.CancelAsync();
             await Assert.That(async () => await sync).Throws<OperationCanceledException>();
@@ -633,7 +633,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_SyncRestartedAfterPositionInitialization_KeepsReassignedCallbackSeekAndPause()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -655,8 +655,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         // A newer assignment version is published while the first sync initializes positions, so
         // that pass is not acknowledged and the next one repeats the cleanup and initialization.
-        var coordinator = GetCoordinator(harness.Consumer);
-        var calls = 0;
+        ConsumerCoordinator coordinator = GetCoordinator(harness.Consumer);
+        int calls = 0;
         harness.Connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -685,11 +685,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task Seek_FromWorkOutlivingAssignedCallback_IsNotStagedForLaterCallback(CancellationToken testTimeout)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0));
 
-        var coordinator = GetCoordinator(harness.Consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(harness.Consumer);
         var secondCallbackRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<bool>? lateWork = null;
         listener.OnAssignedAsync = async partitions =>
@@ -702,7 +702,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                     async () =>
                     {
                         await secondCallbackRunning.Task;
-                        var inContext = coordinator.TryGetAssignedCallbackRevocationSequence(Partition1, out _);
+                        bool inContext = coordinator.TryGetAssignedCallbackRevocationSequence(Partition1, out _);
                         harness.Consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42));
                         return inContext;
                     },
@@ -834,25 +834,25 @@ public sealed partial class ConsumerAssignmentFastPathTests
         bool initialSync = true,
         IRebalanceListener? additionalListener = null)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        var metadataManager = CreateMetadataManager(connectionPool);
+        Dekaf.Metadata.MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
-        var callCount = 0;
+        int callCount = 0;
         connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var index = Math.Min(Interlocked.Increment(ref callCount), script.Length) - 1;
+                int index = Math.Min(Interlocked.Increment(ref callCount), script.Length) - 1;
                 return ValueTask.FromResult(script[index]);
             });
         SetupOffsetFetch(connection);
 
-        var consumer = CreateGroupConsumer(
+        KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetResetNewPartitions: newPartitionsReset,
@@ -891,7 +891,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         /// <summary>Runs one heartbeat round trip and delivers its rebalance callbacks.</summary>
         public async Task HeartbeatAsync()
         {
-            var coordinator = GetCoordinator(Consumer);
+            ConsumerCoordinator coordinator = GetCoordinator(Consumer);
             coordinator.RequestRejoin();
             await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         }

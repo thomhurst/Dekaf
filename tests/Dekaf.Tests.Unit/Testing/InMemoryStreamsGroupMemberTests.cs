@@ -10,7 +10,7 @@ public sealed class InMemoryStreamsGroupMemberTests
     [Arguments(21_474_836_480_000L)]
     public async Task Constructor_RejectsUnrepresentableRebalanceTimeout(long ticks)
     {
-        var exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ArgumentOutOfRangeException exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
             _ = new InMemoryStreamsGroupMember(new StreamsGroupMemberOptions
             {
                 GroupId = "streams-group",
@@ -23,10 +23,10 @@ public sealed class InMemoryStreamsGroupMemberTests
     [Test]
     public async Task JoinAsync_WithoutTopologyThrowsArgumentException()
     {
-        await using var member = CreateMember();
+        await using InMemoryStreamsGroupMember member = CreateMember();
         await member.InitializeAsync();
 
-        var exception = Assert.Throws<ArgumentException>(() =>
+        ArgumentException exception = Assert.Throws<ArgumentException>(() =>
             member.JoinAsync(new StreamsGroupMemberUpdate()));
 
         await Assert.That(exception.ParamName).IsEqualTo("initialState");
@@ -43,7 +43,7 @@ public sealed class InMemoryStreamsGroupMemberTests
             RackId = "rack-a"
         });
         await member.InitializeAsync();
-        var activeTasks = new[]
+        StreamsGroupTaskSet[] activeTasks = new[]
         {
             new StreamsGroupTaskSet { SubtopologyId = "sub-0", Partitions = [0, 1] }
         };
@@ -61,7 +61,7 @@ public sealed class InMemoryStreamsGroupMemberTests
             TaskEndOffsets = [new StreamsGroupTaskOffset { SubtopologyId = "sub-0", Partition = 0, Offset = 20 }]
         };
 
-        var result = await member.JoinAsync(update);
+        StreamsGroupHeartbeatResult result = await member.JoinAsync(update);
 
         await Assert.That(member.GroupId).IsEqualTo("streams-group");
         await Assert.That(member.InstanceId).IsEqualTo("instance-a");
@@ -81,7 +81,7 @@ public sealed class InMemoryStreamsGroupMemberTests
     [Test]
     public async Task UpdateAndReportOffsets_PreserveUnchangedAssignment()
     {
-        await using var member = CreateMember();
+        await using InMemoryStreamsGroupMember member = CreateMember();
         await member.InitializeAsync();
         await member.JoinAsync(new StreamsGroupMemberUpdate
         {
@@ -94,7 +94,7 @@ public sealed class InMemoryStreamsGroupMemberTests
             WarmupTasks = []
         });
 
-        var updateResult = await member.UpdateAsync(new StreamsGroupMemberUpdate
+        StreamsGroupHeartbeatResult updateResult = await member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             EndpointInformationEpoch = 3,
             ClientTags = [new StreamsGroupKeyValue { Key = "build", Value = "42" }]
@@ -104,7 +104,7 @@ public sealed class InMemoryStreamsGroupMemberTests
             TaskOffsets = [new StreamsGroupTaskOffset { SubtopologyId = "sub-0", Partition = 2, Offset = 5 }],
             TaskEndOffsets = [new StreamsGroupTaskOffset { SubtopologyId = "sub-0", Partition = 2, Offset = 8 }]
         };
-        var reportResult = await member.ReportTaskOffsetsAsync(report);
+        StreamsGroupHeartbeatResult reportResult = await member.ReportTaskOffsetsAsync(report);
 
         await Assert.That(updateResult.ActiveTasks).IsNull();
         await Assert.That(member.Snapshot.Assignment.ActiveTasks[0].Partitions).IsEquivalentTo([2]);
@@ -116,7 +116,7 @@ public sealed class InMemoryStreamsGroupMemberTests
     [Test]
     public async Task UpdateAsync_TopologyRejoinClearsOmittedAssignment()
     {
-        await using var member = CreateMember();
+        await using InMemoryStreamsGroupMember member = CreateMember();
         await member.InitializeAsync();
         await member.JoinAsync(new StreamsGroupMemberUpdate
         {
@@ -130,7 +130,7 @@ public sealed class InMemoryStreamsGroupMemberTests
         });
         await Assert.That(member.Snapshot.Assignment.ActiveTasks).IsNotEmpty();
 
-        var result = await member.UpdateAsync(new StreamsGroupMemberUpdate
+        StreamsGroupHeartbeatResult result = await member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             Topology = CreateTopology()
         });
@@ -146,7 +146,7 @@ public sealed class InMemoryStreamsGroupMemberTests
     [Test]
     public async Task UpdateAsync_TopologyRejoinIgnoresSuppliedAssignment()
     {
-        await using var member = CreateMember();
+        await using InMemoryStreamsGroupMember member = CreateMember();
         await member.InitializeAsync();
         await member.JoinAsync(new StreamsGroupMemberUpdate
         {
@@ -154,7 +154,7 @@ public sealed class InMemoryStreamsGroupMemberTests
             ActiveTasks = [new StreamsGroupTaskSet { SubtopologyId = "initial", Partitions = [0] }]
         });
 
-        var result = await member.UpdateAsync(new StreamsGroupMemberUpdate
+        StreamsGroupHeartbeatResult result = await member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             Topology = CreateTopology(),
             ActiveTasks = [new StreamsGroupTaskSet { SubtopologyId = "active", Partitions = [1] }],
@@ -173,7 +173,7 @@ public sealed class InMemoryStreamsGroupMemberTests
     [Test]
     public async Task UpdateAsync_DeepCopiesPublishedTaskSets()
     {
-        await using var member = CreateMember();
+        await using InMemoryStreamsGroupMember member = CreateMember();
         await member.InitializeAsync();
         await member.JoinAsync(new StreamsGroupMemberUpdate { Topology = CreateTopology() });
         var activePartitions = new List<int> { 0, 1 };
@@ -187,7 +187,7 @@ public sealed class InMemoryStreamsGroupMemberTests
             new() { SubtopologyId = "standby", Partitions = standbyPartitions }
         };
 
-        var updateResult = await member.UpdateAsync(new StreamsGroupMemberUpdate
+        StreamsGroupHeartbeatResult updateResult = await member.UpdateAsync(new StreamsGroupMemberUpdate
         {
             ActiveTasks = activeTasks,
             StandbyTasks = standbyTasks
@@ -237,10 +237,10 @@ public sealed class InMemoryStreamsGroupMemberTests
     [Test]
     public async Task UpdateAsync_BeforeJoin_Throws()
     {
-        await using var member = CreateMember();
+        await using InMemoryStreamsGroupMember member = CreateMember();
         await member.InitializeAsync();
 
-        var action = async () => await member.UpdateAsync(new StreamsGroupMemberUpdate());
+        Func<Task<StreamsGroupHeartbeatResult?>> action = async () => await member.UpdateAsync(new StreamsGroupMemberUpdate());
 
         await Assert.That(action).Throws<InvalidOperationException>();
     }
@@ -248,13 +248,13 @@ public sealed class InMemoryStreamsGroupMemberTests
     [Test]
     public async Task Operations_BeforeInitialize_Throw()
     {
-        await using var member = CreateMember();
+        await using InMemoryStreamsGroupMember member = CreateMember();
         var update = new StreamsGroupMemberUpdate { Topology = CreateTopology() };
 
-        var joinException = Assert.Throws<InvalidOperationException>(() => member.JoinAsync(update));
-        var updateException = Assert.Throws<InvalidOperationException>(() =>
+        InvalidOperationException joinException = Assert.Throws<InvalidOperationException>(() => member.JoinAsync(update));
+        InvalidOperationException updateException = Assert.Throws<InvalidOperationException>(() =>
             member.UpdateAsync(new StreamsGroupMemberUpdate()));
-        var reportException = Assert.Throws<InvalidOperationException>(() =>
+        InvalidOperationException reportException = Assert.Throws<InvalidOperationException>(() =>
             member.ReportTaskOffsetsAsync(new StreamsGroupTaskOffsetReport
             {
                 TaskOffsets = [],

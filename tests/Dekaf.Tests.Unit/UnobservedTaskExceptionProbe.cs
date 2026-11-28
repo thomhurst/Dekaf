@@ -24,7 +24,7 @@ internal sealed class UnobservedTaskExceptionProbe : IDisposable
     public async Task<bool> RunAndCollectAsync(Func<Task> scenario)
     {
         await RunScenarioAsync(scenario).ConfigureAwait(false);
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -66,7 +66,7 @@ internal sealed class UnobservedTaskExceptionProbe : IDisposable
 
         if (exception is AggregateException aggregate)
         {
-            foreach (var inner in aggregate.InnerExceptions)
+            foreach (Exception inner in aggregate.InnerExceptions)
             {
                 if (Contains(inner, target))
                 {

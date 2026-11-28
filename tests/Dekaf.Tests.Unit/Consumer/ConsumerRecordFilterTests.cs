@@ -13,15 +13,15 @@ public sealed class ConsumerRecordFilterTests
     [Timeout(30_000)]
     public async Task ConsumeOneAsync_FilterSkipsRejectedRecordBeforeDeserialization(CancellationToken testTimeout)
     {
-        var fetch = CreatePendingFetchData(
+        PendingFetchData fetch = CreatePendingFetchData(
             CreateRecord(0, "reject", "one", new Header("route", "drop"u8.ToArray())),
             CreateRecord(1, "accept", "two", new Header("route", "keep"u8.ToArray())));
         var filter = new HeaderValueFilter("route", "keep"u8.ToArray());
         var keyDeserializer = new CountingStringDeserializer();
         var valueDeserializer = new CountingStringDeserializer();
-        await using var consumer = CreateConsumer(fetch, filter, keyDeserializer, valueDeserializer);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(fetch, filter, keyDeserializer, valueDeserializer);
 
-        var result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(1L);
@@ -36,13 +36,13 @@ public sealed class ConsumerRecordFilterTests
     public async Task ConsumeOneAsync_FilterYieldsToPollAfterRejectedRecordInterval(CancellationToken testTimeout)
     {
         var filter = new HeaderValueFilter("route", "keep"u8.ToArray());
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePollRefreshRecords(),
             filter,
             Serializers.String,
             Serializers.String);
 
-        var result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(65L);
@@ -56,14 +56,14 @@ public sealed class ConsumerRecordFilterTests
     {
         var filter = new HeaderValueFilter("route", "keep"u8.ToArray());
         var valueDeserializer = new CountingAsyncStringDeserializer();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePollRefreshRecords(),
             filter,
             Serializers.String,
             Serializers.String,
             valueDeserializer);
 
-        var result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(65L);
@@ -78,7 +78,7 @@ public sealed class ConsumerRecordFilterTests
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(testTimeout);
         var filter = new CancellingFilter(cancellation);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePollRefreshRecords(),
             filter,
             Serializers.String,
@@ -95,13 +95,13 @@ public sealed class ConsumerRecordFilterTests
     public async Task ConsumeOneAsync_ZeroTimeoutStopsAfterFirstRejectedRecord()
     {
         var filter = new HeaderValueFilter("route", "keep"u8.ToArray());
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePollRefreshRecords(),
             filter,
             Serializers.String,
             Serializers.String);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNull();
         await Assert.That(filter.CallCount).IsLessThanOrEqualTo(1);
@@ -113,7 +113,7 @@ public sealed class ConsumerRecordFilterTests
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(testTimeout);
         var filter = new CancellingFilter(cancellation);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePollRefreshRecords(),
             filter,
             Serializers.String,
@@ -130,15 +130,15 @@ public sealed class ConsumerRecordFilterTests
     [Test]
     public async Task ConsumeAsync_FilterSkipsRejectedRecordBeforeDeserialization()
     {
-        var fetch = CreatePendingFetchData(
+        PendingFetchData fetch = CreatePendingFetchData(
             CreateRecord(0, "reject", "one", new Header("route", "drop"u8.ToArray())),
             CreateRecord(1, "accept", "two", new Header("route", "keep"u8.ToArray())));
         var filter = new HeaderValueFilter("route", "keep"u8.ToArray());
         var keyDeserializer = new CountingStringDeserializer();
         var valueDeserializer = new CountingStringDeserializer();
-        await using var consumer = CreateConsumer(fetch, filter, keyDeserializer, valueDeserializer);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(fetch, filter, keyDeserializer, valueDeserializer);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await using var records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
 
         await Assert.That(await records.MoveNextAsync()).IsTrue();
 
@@ -154,12 +154,12 @@ public sealed class ConsumerRecordFilterTests
     {
         using var cancellation = new CancellationTokenSource();
         var filter = new CancellingFilter(cancellation);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePollRefreshRecords(),
             filter,
             Serializers.String,
             Serializers.String);
-        await using var records = consumer.ConsumeAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(cancellation.Token).GetAsyncEnumerator();
 
         await Assert.That(async () => await records.MoveNextAsync())
             .Throws<OperationCanceledException>();
@@ -174,12 +174,12 @@ public sealed class ConsumerRecordFilterTests
         var filter = new CancellingFilter(cancellation, shouldDeserialize: true);
         var keyDeserializer = new CountingStringDeserializer();
         var valueDeserializer = new CountingStringDeserializer();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetchData(CreateRecord(0, "key", "value")),
             filter,
             keyDeserializer,
             valueDeserializer);
-        await using var records = consumer.ConsumeAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(cancellation.Token).GetAsyncEnumerator();
 
         await Assert.That(async () => await records.MoveNextAsync())
             .Throws<OperationCanceledException>();
@@ -195,7 +195,7 @@ public sealed class ConsumerRecordFilterTests
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(testTimeout);
         var filter = new CancellingFilter(cancellation, shouldDeserialize: true);
         var valueDeserializer = new CountingAsyncStringDeserializer();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetchData(CreateRecord(0, "key", "value")),
             filter,
             Serializers.String,
@@ -217,7 +217,7 @@ public sealed class ConsumerRecordFilterTests
         var filter = new CancellingFilter(cancellation, shouldDeserialize: true);
         var keyDeserializer = new CountingStringDeserializer();
         var valueDeserializer = new CountingStringDeserializer();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetchData(CreateRecord(0, "key", "value")),
             filter,
             keyDeserializer,
@@ -236,19 +236,19 @@ public sealed class ConsumerRecordFilterTests
     public async Task ConsumeAsync_FilterExceptionPropagatesWithoutAdvancingPosition(
         CancellationToken testTimeout)
     {
-        var fetch = CreatePendingFetchData(CreateRecord(0, "key", "value"));
-        var topicPartition = fetch.TopicPartition;
+        PendingFetchData fetch = CreatePendingFetchData(CreateRecord(0, "key", "value"));
+        TopicPartition topicPartition = fetch.TopicPartition;
         var expected = new InvalidOperationException("filter failed");
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             fetch,
             new ThrowingFilter(expected),
             Serializers.String,
             Serializers.String);
-        await using var records = consumer
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer
             .ConsumeAsync(CancellationToken.None)
             .GetAsyncEnumerator(CancellationToken.None);
 
-        var actual = (await Assert.That(async () => await records.MoveNextAsync())
+        InvalidOperationException actual = (await Assert.That(async () => await records.MoveNextAsync())
             .Throws<InvalidOperationException>())!;
 
         await Assert.That(actual).IsSameReferenceAs(expected);
@@ -260,19 +260,19 @@ public sealed class ConsumerRecordFilterTests
     [Timeout(30_000)]
     public async Task ConsumeOneAsync_FilterRunsBeforeAsyncDeserializer(CancellationToken testTimeout)
     {
-        var fetch = CreatePendingFetchData(
+        PendingFetchData fetch = CreatePendingFetchData(
             CreateRecord(0, "reject", "one", new Header("route", "drop"u8.ToArray())),
             CreateRecord(1, "accept", "two", new Header("route", "keep"u8.ToArray())));
         var filter = new HeaderValueFilter("route", "keep"u8.ToArray());
         var valueDeserializer = new CountingAsyncStringDeserializer();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             fetch,
             filter,
             Serializers.String,
             Serializers.String,
             valueDeserializer);
 
-        var result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("two");
@@ -283,15 +283,15 @@ public sealed class ConsumerRecordFilterTests
     [Timeout(30_000)]
     public async Task ConsumeOneAsync_HeaderRouterReceivesPooledRecordHeaders(CancellationToken testTimeout)
     {
-        var fetch = CreatePendingFetchData(
+        PendingFetchData fetch = CreatePendingFetchData(
             CreateRecord(0, "key", "payload", new Header("event-type", "created"u8.ToArray())));
         var router = new HeaderRoutingDeserializer<string>(
             "event-type",
             new PrefixDeserializer("fallback"),
             new HeaderDeserializerRoute<string>("created"u8.ToArray(), new PrefixDeserializer("created")));
-        await using var consumer = CreateConsumer(fetch, null, Serializers.String, router);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(fetch, null, Serializers.String, router);
 
-        var result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("created:payload");
@@ -301,7 +301,7 @@ public sealed class ConsumerRecordFilterTests
     [Timeout(30_000)]
     public async Task ConsumeOneAsync_NestedHeaderRoutersReuseParsedLookup(CancellationToken testTimeout)
     {
-        var fetch = CreatePendingFetchData(
+        PendingFetchData fetch = CreatePendingFetchData(
             CreateRecord(
                 0,
                 "key",
@@ -318,9 +318,9 @@ public sealed class ConsumerRecordFilterTests
             "event-family",
             new PrefixDeserializer("outer-fallback"),
             new HeaderDeserializerRoute<string>("domain"u8.ToArray(), inner));
-        await using var consumer = CreateConsumer(fetch, null, Serializers.String, outer);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(fetch, null, Serializers.String, outer);
 
-        var result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("created:payload");
@@ -341,13 +341,13 @@ public sealed class ConsumerRecordFilterTests
     [Test]
     public async Task ConsumeBatch_FilterRejectsBeforeDeserializationAndAdvancesPosition()
     {
-        using var pending = CreatePendingFetchData(
+        using PendingFetchData pending = CreatePendingFetchData(
             CreateRecord(0, "reject", "one", new Header("route", "drop"u8.ToArray())),
             CreateRecord(1, "accept", "two", new Header("route", "keep"u8.ToArray())));
         var filter = new HeaderValueFilter("route", "keep"u8.ToArray());
         var keyDeserializer = new CountingStringDeserializer();
         var valueDeserializer = new CountingStringDeserializer();
-        var storedOffset = -1L;
+        long storedOffset = -1L;
         var batch = new ConsumeBatch<string, string>(
             pending,
             keyDeserializer,
@@ -356,7 +356,7 @@ public sealed class ConsumerRecordFilterTests
             storeOffsetOnDelivery: (_, offset, _) => storedOffset = offset);
 
         var results = new List<ConsumeResult<string, string>>();
-        foreach (var result in batch)
+        foreach (ConsumeResult<string, string> result in batch)
         {
             results.Add(result);
         }
@@ -375,7 +375,7 @@ public sealed class ConsumerRecordFilterTests
     [Test]
     public async Task ConsumeBatch_RejectedAfterAcceptedDoesNotProveAcceptedRecord()
     {
-        using var pending = CreatePendingFetchData(
+        using PendingFetchData pending = CreatePendingFetchData(
             CreateRecord(0, "accept", "one", new Header("route", "keep"u8.ToArray())),
             CreateRecord(1, "reject", "two", new Header("route", "drop"u8.ToArray())));
         var batch = new ConsumeBatch<string, string>(
@@ -384,7 +384,7 @@ public sealed class ConsumerRecordFilterTests
             Serializers.String,
             recordFilter: new HeaderValueFilter("route", "keep"u8.ToArray()));
 
-        var results = batch.ToArray();
+        ConsumeResult<string, string>[] results = batch.ToArray();
 
         await Assert.That(results).Count().IsEqualTo(1);
         await Assert.That(pending.LastYieldedOffset).IsEqualTo(1L);
@@ -394,12 +394,12 @@ public sealed class ConsumerRecordFilterTests
     [Test]
     public async Task ConsumeBatch_MaxPollRecordsCountsRejectedRecords()
     {
-        using var pending = CreatePendingFetchData(
+        using PendingFetchData pending = CreatePendingFetchData(
             CreateRecord(0, "reject", "one", new Header("route", "drop"u8.ToArray())),
             CreateRecord(1, "reject", "two", new Header("route", "drop"u8.ToArray())),
             CreateRecord(2, "accept", "three", new Header("route", "keep"u8.ToArray())));
         var filter = new HeaderValueFilter("route", "keep"u8.ToArray());
-        var storedOffset = -1L;
+        long storedOffset = -1L;
         var batch = new ConsumeBatch<string, string>(
             pending,
             Serializers.String,
@@ -408,7 +408,7 @@ public sealed class ConsumerRecordFilterTests
             maxRecords: 2,
             recordFilter: filter);
 
-        var results = batch.ToArray();
+        ConsumeResult<string, string>[] results = batch.ToArray();
 
         await Assert.That(results).IsEmpty();
         await Assert.That(filter.CallCount).IsEqualTo(2);
@@ -418,7 +418,7 @@ public sealed class ConsumerRecordFilterTests
     [Test]
     public async Task ConsumeBatch_RejectedDrainReturnsControlAfterBoundedWork()
     {
-        using var pending = CreatePollRefreshRecords();
+        using PendingFetchData pending = CreatePollRefreshRecords();
         var filter = new HeaderValueFilter("route", "keep"u8.ToArray());
         var firstBatch = new ConsumeBatch<string, string>(
             pending,
@@ -426,7 +426,7 @@ public sealed class ConsumerRecordFilterTests
             Serializers.String,
             recordFilter: filter);
 
-        var firstResults = firstBatch.ToArray();
+        ConsumeResult<string, string>[] firstResults = firstBatch.ToArray();
 
         await Assert.That(firstResults).IsEmpty();
         await Assert.That(filter.CallCount).IsEqualTo(64);
@@ -437,7 +437,7 @@ public sealed class ConsumerRecordFilterTests
             Serializers.String,
             recordFilter: filter);
 
-        var result = secondBatch.Single();
+        ConsumeResult<string, string> result = secondBatch.Single();
 
         await Assert.That(result.Offset).IsEqualTo(65L);
         await Assert.That(filter.CallCount).IsEqualTo(66);
@@ -446,9 +446,9 @@ public sealed class ConsumerRecordFilterTests
     [Test]
     public async Task ConsumeBatch_RejectedDrainContinuesAfterFastPollRefresh()
     {
-        using var pending = CreatePollRefreshRecords();
+        using PendingFetchData pending = CreatePollRefreshRecords();
         var filter = new HeaderValueFilter("route", "keep"u8.ToArray());
-        var refreshCount = 0;
+        int refreshCount = 0;
         var batch = new ConsumeBatch<string, string>(
             pending,
             Serializers.String,
@@ -460,7 +460,7 @@ public sealed class ConsumerRecordFilterTests
                 return true;
             });
 
-        var result = batch.Single();
+        ConsumeResult<string, string> result = batch.Single();
 
         await Assert.That(result.Offset).IsEqualTo(65L);
         await Assert.That(filter.CallCount).IsEqualTo(66);
@@ -470,7 +470,7 @@ public sealed class ConsumerRecordFilterTests
     [Test]
     public async Task ConsumeBatch_HeaderRouterReceivesPooledRecordHeaders()
     {
-        using var pending = CreatePendingFetchData(
+        using PendingFetchData pending = CreatePendingFetchData(
             CreateRecord(0, "key", "payload", new Header("event-type", "created"u8.ToArray())));
         var router = new HeaderRoutingDeserializer<string>(
             "event-type",
@@ -481,7 +481,7 @@ public sealed class ConsumerRecordFilterTests
             Serializers.String,
             router);
 
-        var result = batch.Single();
+        ConsumeResult<string, string> result = batch.Single();
 
         await Assert.That(result.Value).IsEqualTo("created:payload");
     }
@@ -489,7 +489,7 @@ public sealed class ConsumerRecordFilterTests
     [Test]
     public async Task ConsumeBatch_FilterContextExposesRawFieldsAndNullHeaderValue()
     {
-        using var pending = CreatePendingFetchData(
+        using PendingFetchData pending = CreatePendingFetchData(
             CreateRecord(3, key: null, value: "payload", new Header("nullable", (byte[]?)null)));
         var filter = new InspectingFilter();
         var batch = new ConsumeBatch<string, string>(
@@ -498,7 +498,7 @@ public sealed class ConsumerRecordFilterTests
             Serializers.String,
             recordFilter: filter);
 
-        foreach (var _ in batch)
+        foreach (ConsumeResult<string, string> _ in batch)
         {
         }
 
@@ -514,8 +514,8 @@ public sealed class ConsumerRecordFilterTests
     [Test]
     public async Task ConsumeBatch_FilterExceptionPropagatesWithoutAdvancingPosition()
     {
-        using var pending = CreatePendingFetchData(CreateRecord(0, "key", "value"));
-        var storedOffset = -1L;
+        using PendingFetchData pending = CreatePendingFetchData(CreateRecord(0, "key", "value"));
+        long storedOffset = -1L;
         var expected = new InvalidOperationException("filter failed");
         var batch = new ConsumeBatch<string, string>(
             pending,
@@ -523,9 +523,9 @@ public sealed class ConsumerRecordFilterTests
             Serializers.String,
             recordFilter: new ThrowingFilter(expected),
             storeOffsetOnDelivery: (_, offset, _) => storedOffset = offset);
-        using var enumerator = batch.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator enumerator = batch.GetEnumerator();
 
-        var actual = (await Assert.That(() => enumerator.MoveNext()).Throws<InvalidOperationException>())!;
+        InvalidOperationException actual = (await Assert.That(() => enumerator.MoveNext()).Throws<InvalidOperationException>())!;
 
         await Assert.That(actual).IsSameReferenceAs(expected);
         await Assert.That(storedOffset).IsEqualTo(-1L);
@@ -535,16 +535,16 @@ public sealed class ConsumerRecordFilterTests
     [Timeout(30_000)]
     public async Task ConsumeOneAsync_FilterExceptionPropagatesWithoutAdvancingPosition(CancellationToken testTimeout)
     {
-        var fetch = CreatePendingFetchData(CreateRecord(0, "key", "value"));
-        var topicPartition = fetch.TopicPartition;
+        PendingFetchData fetch = CreatePendingFetchData(CreateRecord(0, "key", "value"));
+        TopicPartition topicPartition = fetch.TopicPartition;
         var expected = new InvalidOperationException("filter failed");
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             fetch,
             new ThrowingFilter(expected),
             Serializers.String,
             Serializers.String);
 
-        var actual = (await Assert.That(async () =>
+        InvalidOperationException actual = (await Assert.That(async () =>
                 await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout))
             .Throws<InvalidOperationException>())!;
 
@@ -570,7 +570,7 @@ public sealed class ConsumerRecordFilterTests
     private static PendingFetchData CreatePollRefreshRecords()
     {
         var records = new Record[66];
-        for (var offset = 0; offset < records.Length - 1; offset++)
+        for (int offset = 0; offset < records.Length - 1; offset++)
         {
             records[offset] = CreateRecord(
                 offset,
@@ -606,7 +606,7 @@ public sealed class ConsumerRecordFilterTests
             keyDeserializer,
             valueDeserializer,
             asyncValueDeserializer: asyncValueDeserializer);
-        var initialized = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo initialized = typeof(KafkaConsumer<string, string>).GetField(
             "_initialized",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_initialized field not found.");
@@ -659,10 +659,10 @@ public sealed class ConsumerRecordFilterTests
         public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context)
         {
             CallCount++;
-            var headers = context.Headers;
-            for (var i = 0; i < headers.Length; i++)
+            ReadOnlySpan<Header> headers = context.Headers;
+            for (int i = 0; i < headers.Length; i++)
             {
-                ref readonly var header = ref headers[i];
+                ref readonly Header header = ref headers[i];
                 if (header.Key == headerName)
                 {
                     return !header.IsValueNull && header.Value.Span.SequenceEqual(acceptedValue);

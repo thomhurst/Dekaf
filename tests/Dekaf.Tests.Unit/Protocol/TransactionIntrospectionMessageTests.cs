@@ -27,11 +27,11 @@ public sealed class TransactionIntrospectionMessageTests
         request.Write(ref writer, version: 0);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var topicsLengthPlus1 = reader.ReadUnsignedVarInt();
-        var topicName = reader.ReadCompactNonNullableString();
-        var partitionsLengthPlus1 = reader.ReadUnsignedVarInt();
-        var partition0 = reader.ReadInt32();
-        var partition1 = reader.ReadInt32();
+        int topicsLengthPlus1 = reader.ReadUnsignedVarInt();
+        string topicName = reader.ReadCompactNonNullableString();
+        int partitionsLengthPlus1 = reader.ReadUnsignedVarInt();
+        int partition0 = reader.ReadInt32();
+        int partition1 = reader.ReadInt32();
         reader.SkipTaggedFields();
         reader.SkipTaggedFields();
 
@@ -72,10 +72,10 @@ public sealed class TransactionIntrospectionMessageTests
 
         await Assert.That(response.ThrottleTimeMs).IsEqualTo(15);
         await Assert.That(response.Topics[0].Name).IsEqualTo("orders");
-        var partition = response.Topics[0].Partitions[0];
+        DescribeProducersResponsePartition partition = response.Topics[0].Partitions[0];
         await Assert.That(partition.PartitionIndex).IsEqualTo(2);
         await Assert.That(partition.ErrorCode).IsEqualTo(ErrorCode.None);
-        var producer = partition.ActiveProducers[0];
+        DescribeProducersResponseProducer producer = partition.ActiveProducers[0];
         await Assert.That(producer.ProducerId).IsEqualTo(1234);
         await Assert.That(producer.ProducerEpoch).IsEqualTo(5);
         await Assert.That(producer.LastSequence).IsEqualTo(42);
@@ -109,7 +109,7 @@ public sealed class TransactionIntrospectionMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (DescribeTransactionsResponse)DescribeTransactionsResponse.Read(ref reader, version: 0);
 
-        var state = response.TransactionStates[0];
+        DescribeTransactionsResponseState state = response.TransactionStates[0];
         await Assert.That(state.TransactionalId).IsEqualTo("tx-orders");
         await Assert.That(state.TransactionState).IsEqualTo("Ongoing");
         await Assert.That(state.ProducerId).IsEqualTo(77);
@@ -141,9 +141,9 @@ public sealed class TransactionIntrospectionMessageTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (DescribeTransactionsResponse)DescribeTransactionsResponse.Read(ref reader, version: 1);
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
-        var state = response.TransactionStates[0];
+        DescribeTransactionsResponseState state = response.TransactionStates[0];
         await Assert.That(state.TransactionState).IsEqualTo("CompleteCommit");
         await Assert.That(state.TransactionStartTimeMs).IsEqualTo(1700000000000);
         await Assert.That(state.TransactionLastUpdateTimeMs).IsEqualTo(1700000004321);
@@ -168,12 +168,12 @@ public sealed class TransactionIntrospectionMessageTests
         request.Write(ref writer, version: 2);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var statesLengthPlus1 = reader.ReadUnsignedVarInt();
-        var state = reader.ReadCompactNonNullableString();
-        var producerIdsLengthPlus1 = reader.ReadUnsignedVarInt();
-        var producerId = reader.ReadInt64();
-        var durationFilterMs = reader.ReadInt64();
-        var pattern = reader.ReadCompactString();
+        int statesLengthPlus1 = reader.ReadUnsignedVarInt();
+        string state = reader.ReadCompactNonNullableString();
+        int producerIdsLengthPlus1 = reader.ReadUnsignedVarInt();
+        long producerId = reader.ReadInt64();
+        long durationFilterMs = reader.ReadInt64();
+        string? pattern = reader.ReadCompactString();
         reader.SkipTaggedFields();
 
         await Assert.That(statesLengthPlus1).IsEqualTo(2);
@@ -201,12 +201,12 @@ public sealed class TransactionIntrospectionMessageTests
         request.Write(ref writer, version: 0);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var statesLengthPlus1 = reader.ReadUnsignedVarInt();
-        var state = reader.ReadCompactNonNullableString();
-        var producerIdsLengthPlus1 = reader.ReadUnsignedVarInt();
-        var producerId = reader.ReadInt64();
+        int statesLengthPlus1 = reader.ReadUnsignedVarInt();
+        string state = reader.ReadCompactNonNullableString();
+        int producerIdsLengthPlus1 = reader.ReadUnsignedVarInt();
+        long producerId = reader.ReadInt64();
         reader.SkipTaggedFields();
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(statesLengthPlus1).IsEqualTo(2);
         await Assert.That(state).IsEqualTo("Ongoing");
@@ -232,13 +232,13 @@ public sealed class TransactionIntrospectionMessageTests
         request.Write(ref writer, version: 1);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var statesLengthPlus1 = reader.ReadUnsignedVarInt();
-        var state = reader.ReadCompactNonNullableString();
-        var producerIdsLengthPlus1 = reader.ReadUnsignedVarInt();
-        var producerId = reader.ReadInt64();
-        var durationFilterMs = reader.ReadInt64();
+        int statesLengthPlus1 = reader.ReadUnsignedVarInt();
+        string state = reader.ReadCompactNonNullableString();
+        int producerIdsLengthPlus1 = reader.ReadUnsignedVarInt();
+        long producerId = reader.ReadInt64();
+        long durationFilterMs = reader.ReadInt64();
         reader.SkipTaggedFields();
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(statesLengthPlus1).IsEqualTo(2);
         await Assert.That(state).IsEqualTo("Ongoing");

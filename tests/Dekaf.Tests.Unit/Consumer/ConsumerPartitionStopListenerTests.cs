@@ -34,7 +34,7 @@ public sealed class ConsumerPartitionStopListenerTests
     public async Task CloseAsync_InvokesPartitionStopListenerWithCurrentAssignment()
     {
         var listener = new TrackingPartitionStopListener();
-        await using var consumer = CreateConsumer(listener);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(listener);
         var partition = new TopicPartition("topic-a", 0);
         consumer.Assign(partition);
 
@@ -49,7 +49,7 @@ public sealed class ConsumerPartitionStopListenerTests
     public async Task DisposeAsync_InvokesPartitionStopListenerWithCurrentAssignment()
     {
         var listener = new TrackingPartitionStopListener();
-        var consumer = CreateConsumer(listener);
+        KafkaConsumer<string, string> consumer = CreateConsumer(listener);
         var partition = new TopicPartition("topic-a", 1);
         consumer.Assign(partition);
 
@@ -71,7 +71,7 @@ public sealed class ConsumerPartitionStopListenerTests
                 return ValueTask.CompletedTask;
             }
         };
-        await using var consumer = CreateConsumer(listener);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(listener);
         consumer.Assign(new TopicPartition("topic-a", 0));
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
@@ -91,10 +91,10 @@ public sealed class ConsumerPartitionStopListenerTests
             OnStopped = static async (_, cancellationToken) =>
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false)
         };
-        await using var consumer = CreateConsumer(listener, defaultApiTimeoutMs: 100);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(listener, defaultApiTimeoutMs: 100);
         consumer.Assign(new TopicPartition("topic-a", 0));
 
-        var exception = await Assert.That(async () => await consumer.CloseAsync())
+        KafkaTimeoutException? exception = await Assert.That(async () => await consumer.CloseAsync())
             .Throws<KafkaTimeoutException>();
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
@@ -123,7 +123,7 @@ public sealed class ConsumerPartitionStopListenerTests
                 }
             }
         };
-        var consumer = CreateConsumer(
+        KafkaConsumer<string, string> consumer = CreateConsumer(
             listener,
             // Keep the API backstop above telemetry's independent five-second stop bound.
             // The TUnit timeout remains the outer hang guard for the whole test.
@@ -166,13 +166,13 @@ public sealed class ConsumerPartitionStopListenerTests
     [Test]
     public async Task CloseAsync_BlockingHeartbeatShutdown_ObservesAggregateCancellation()
     {
-        await using var consumer = CreateGroupConsumer(defaultApiTimeoutMs: 60_000);
-        var coordinator = GetCoordinator(consumer);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(defaultApiTimeoutMs: 60_000);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         SetField(coordinator, "_heartbeatTask", new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously).Task);
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        var close = consumer.CloseAsync(cts.Token);
+        ValueTask close = consumer.CloseAsync(cts.Token);
 
         await Assert.That(close.IsCompleted).IsTrue();
         await Assert.That(async () => await close).Throws<OperationCanceledException>();
@@ -182,8 +182,8 @@ public sealed class ConsumerPartitionStopListenerTests
     public async Task CloseAsync_RemainInGroup_ReportsAnUndeliveredLoss()
     {
         var listener = new TrackingPartitionStopListener();
-        await using var consumer = CreateGroupConsumer(defaultApiTimeoutMs: 60_000, listener);
-        var coordinator = GetCoordinator(consumer);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(defaultApiTimeoutMs: 60_000, listener);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var partition = new TopicPartition("topic-a", 0);
 
         // A fenced member whose OnPartitionsLost has not completed (the heartbeat stop
@@ -214,8 +214,8 @@ public sealed class ConsumerPartitionStopListenerTests
                 return new ValueTask(neverCompletes.Task);
             }
         };
-        var consumer = CreateGroupConsumer(defaultApiTimeoutMs: 200, listener);
-        var coordinator = GetCoordinator(consumer);
+        KafkaConsumer<string, string> consumer = CreateGroupConsumer(defaultApiTimeoutMs: 200, listener);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         SetField(coordinator, "_assignedPartitions", new HashSet<TopicPartition> { new("topic-a", 0) });
         typeof(ConsumerCoordinator)
             .GetMethod("FenceMembership", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -223,14 +223,14 @@ public sealed class ConsumerPartitionStopListenerTests
 
         try
         {
-            var close = consumer.CloseAsync(
+            Task close = consumer.CloseAsync(
                 new ConsumerCloseOptions { GroupMembershipOperation = ConsumerGroupMembershipOperation.RemainInGroup },
                 CancellationToken.None).AsTask();
 
             // The blocking listener is reached, and close still ends near its 200 ms API
             // timeout; 3 s leaves room for a loaded runner without hiding a hang.
             await lostStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
-            var completed = await Task.WhenAny(close, Task.Delay(TimeSpan.FromSeconds(3)));
+            Task completed = await Task.WhenAny(close, Task.Delay(TimeSpan.FromSeconds(3)));
             await Assert.That(completed).IsSameReferenceAs(close);
             await Assert.That(async () => await close).Throws<KafkaTimeoutException>();
         }
@@ -245,8 +245,8 @@ public sealed class ConsumerPartitionStopListenerTests
     public async Task CloseAsync_PartitionReportedLost_IsNotReportedStopped()
     {
         var listener = new TrackingPartitionStopListener();
-        await using var consumer = CreateGroupConsumer(defaultApiTimeoutMs: 60_000, listener);
-        var coordinator = GetCoordinator(consumer);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(defaultApiTimeoutMs: 60_000, listener);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var lost = new TopicPartition("topic-a", 0);
         var kept = new TopicPartition("topic-a", 1);
         consumer.Assign(lost, kept);
@@ -272,8 +272,8 @@ public sealed class ConsumerPartitionStopListenerTests
     public async Task CloseAsync_PartitionLostThenAssignedAgain_IsReportedStopped()
     {
         var listener = new TrackingPartitionStopListener();
-        await using var consumer = CreateGroupConsumer(defaultApiTimeoutMs: 60_000, listener);
-        var coordinator = GetCoordinator(consumer);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(defaultApiTimeoutMs: 60_000, listener);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var reassigned = new TopicPartition("topic-a", 0);
         var lost = new TopicPartition("topic-a", 1);
         consumer.Assign(reassigned, lost);
@@ -310,7 +310,7 @@ public sealed class ConsumerPartitionStopListenerTests
             OnStopped = static async (_, cancellationToken) =>
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false)
         };
-        var consumer = CreateConsumer(listener, defaultApiTimeoutMs: 100);
+        KafkaConsumer<string, string> consumer = CreateConsumer(listener, defaultApiTimeoutMs: 100);
         consumer.Assign(new TopicPartition("topic-a", 0));
 
         await consumer.DisposeAsync();
@@ -325,7 +325,7 @@ public sealed class ConsumerPartitionStopListenerTests
         {
             OnStopped = (_, _) => throw new InvalidOperationException("stop failed")
         };
-        await using var consumer = CreateConsumer(listener);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(listener);
         consumer.Assign(new TopicPartition("topic-a", 0));
 
         await Assert.That(async () => await consumer.CloseAsync(CancellationToken.None))
@@ -384,7 +384,7 @@ public sealed class ConsumerPartitionStopListenerTests
 
     private static void SetField(object instance, string fieldName, object value)
     {
-        var field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
+        FieldInfo field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{fieldName} field not found.");
         field.SetValue(instance, value);
     }

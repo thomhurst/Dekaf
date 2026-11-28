@@ -11,7 +11,7 @@ public sealed class ProducerExtensionsTests
     [Test]
     public async Task ProduceAsync_WithHeaders_DelegatesToProducer()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         var expectedMetadata = new RecordMetadata
         {
             Topic = "my-topic",
@@ -23,7 +23,7 @@ public sealed class ProducerExtensionsTests
             .Returns(ValueTask.FromResult(expectedMetadata));
 
         var headers = Headers.Create("h1", "v1");
-        var result = await producer.ProduceAsync("my-topic", "key", "value", headers, CancellationToken.None);
+        RecordMetadata result = await producer.ProduceAsync("my-topic", "key", "value", headers, CancellationToken.None);
 
         await Assert.That(result.Offset).IsEqualTo(42);
         await producer.Received(1).ProduceAsync(
@@ -42,7 +42,7 @@ public sealed class ProducerExtensionsTests
         var headers = Headers.Create("h1", "v1");
         using var cts = new CancellationTokenSource();
 
-        var result = await producer.ProduceAsync("my-topic", "key", "value", headers, cts.Token);
+        RecordMetadata result = await producer.ProduceAsync("my-topic", "key", "value", headers, cts.Token);
 
         await Assert.That(result.Offset).IsEqualTo(42);
         await Assert.That(producer.FastPathCalls).IsEqualTo(1);
@@ -68,7 +68,7 @@ public sealed class ProducerExtensionsTests
     [Test]
     public async Task ProduceAsync_WithHeaders_NullTopic_ThrowsArgumentNullException()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         var headers = Headers.Create("h1", "v1");
 
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
@@ -82,7 +82,7 @@ public sealed class ProducerExtensionsTests
     [Test]
     public async Task ProduceAsync_WithPartition_DelegatesToProducer()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         var expectedMetadata = new RecordMetadata
         {
             Topic = "my-topic",
@@ -93,7 +93,7 @@ public sealed class ProducerExtensionsTests
         producer.ProduceAsync(Arg.Any<ProducerMessage<string, string>>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(expectedMetadata));
 
-        var result = await producer.ProduceAsync("my-topic", partition: 3, "key", "value");
+        RecordMetadata result = await producer.ProduceAsync("my-topic", partition: 3, "key", "value");
 
         await Assert.That(result.Partition).IsEqualTo(3);
         await producer.Received(1).ProduceAsync(
@@ -110,7 +110,7 @@ public sealed class ProducerExtensionsTests
     {
         var producer = new FastPathProducerSpy<string, string>();
 
-        var result = await producer.ProduceAsync("my-topic", partition: 3, "key", "value");
+        RecordMetadata result = await producer.ProduceAsync("my-topic", partition: 3, "key", "value");
 
         await Assert.That(result.Offset).IsEqualTo(42);
         await Assert.That(producer.FastPathCalls).IsEqualTo(1);
@@ -134,7 +134,7 @@ public sealed class ProducerExtensionsTests
     [Test]
     public async Task ProduceAsync_WithPartition_NullTopic_ThrowsArgumentNullException()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
 
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
             await producer.ProduceAsync(null!, partition: 0, "key", "value"));
@@ -147,7 +147,7 @@ public sealed class ProducerExtensionsTests
     [Test]
     public async Task ProduceAsync_FireAndForget_WithHeaders_DelegatesToProducer()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         var headers = Headers.Create("h1", "v1");
         producer.FireAsync(Arg.Any<ProducerMessage<string, string>>())
             .Returns(default(ValueTask));
@@ -175,7 +175,7 @@ public sealed class ProducerExtensionsTests
     [Test]
     public async Task FireAsync_WithHeaders_NullTopic_ThrowsArgumentNullException()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         var headers = Headers.Create("h1", "v1");
 
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
@@ -211,7 +211,7 @@ public sealed class ProducerExtensionsTests
     [Test]
     public async Task FireAsync_WithFields_AndHandler_FallsBackToMessageOverloadWithHandler()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         var timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000);
         Action<RecordMetadata, Exception?> handler = static (_, _) =>
         {
@@ -234,7 +234,7 @@ public sealed class ProducerExtensionsTests
     [Test]
     public async Task FireAsync_WithFields_NoHandler_FallsBackToMessageOverload()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
         var headers = Headers.Create("h1", "v1");
 
         await producer.FireAsync("my-topic", "key", "value", headers, partition: null, timestamp: null, deliveryHandler: null);
@@ -250,7 +250,7 @@ public sealed class ProducerExtensionsTests
     [Test]
     public async Task FireAsync_WithFields_NullTopic_ThrowsArgumentNullException()
     {
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
 
         await Assert.ThrowsAsync<ArgumentNullException>(async () =>
             await producer.FireAsync(null!, "key", "value", null, null, null, null));

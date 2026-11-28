@@ -32,8 +32,8 @@ public sealed class TraceparentValidationTests
     [Arguments("")]
     public async Task MalformedTraceparent_IsIgnored(string value)
     {
-        var headers = new Headers().Add("traceparent", value).Add("tracestate", "vendor=value");
-        var result = TraceContextPropagator.ExtractTraceContext(headers);
+        Headers headers = new Headers().Add("traceparent", value).Add("tracestate", "vendor=value");
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(headers);
         await Assert.That(result).IsNull();
     }
 
@@ -46,8 +46,8 @@ public sealed class TraceparentValidationTests
     [Arguments("01" + Suffix + "-future-fields")]
     public async Task ValidVersion_PreservesContextAndTracestate(string value)
     {
-        var headers = new Headers().Add("traceparent", value).Add("tracestate", "vendor=value");
-        var result = TraceContextPropagator.ExtractTraceContext(headers);
+        Headers headers = new Headers().Add("traceparent", value).Add("tracestate", "vendor=value");
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(headers);
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.TraceId.ToHexString()).IsEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
         await Assert.That(result.Value.SpanId.ToHexString()).IsEqualTo("00f067aa0ba902b7");
@@ -59,7 +59,7 @@ public sealed class TraceparentValidationTests
     [Test]
     public async Task MinimalNonzeroIds_AreValid()
     {
-        var result = TraceContextPropagator.ExtractTraceContext(new Headers().Add("traceparent",
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(new Headers().Add("traceparent",
             "00-00000000000000000000000000000001-0000000000000001-00"));
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.TraceFlags).IsEqualTo(ActivityTraceFlags.None);
@@ -69,7 +69,7 @@ public sealed class TraceparentValidationTests
     public async Task NullAndInvalidUtf8Values_AreIgnored()
     {
         await Assert.That(TraceContextPropagator.ExtractTraceContext(new Headers().Add("traceparent", (byte[]?)null))).IsNull();
-        var bytes = Encoding.UTF8.GetBytes("00" + Suffix);
+        byte[] bytes = Encoding.UTF8.GetBytes("00" + Suffix);
         bytes[3] = 0xff;
         await Assert.That(TraceContextPropagator.ExtractTraceContext(new Headers().Add("traceparent", bytes))).IsNull();
     }

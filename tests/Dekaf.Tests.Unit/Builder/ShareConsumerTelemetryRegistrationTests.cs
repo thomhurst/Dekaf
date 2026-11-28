@@ -10,19 +10,19 @@ public sealed class ShareConsumerTelemetryRegistrationTests
     [Test]
     public async Task Builder_ReplacesRemovesAndSnapshotsRegistrations()
     {
-        var original = Metric("com.example.share.depth", 1);
-        var replacement = Metric(original.Name, 2);
-        var removed = Metric("com.example.share.removed", 3);
-        var builder = Kafka.CreateShareConsumer<string, string>()
+        ApplicationTelemetryMetric original = Metric("com.example.share.depth", 1);
+        ApplicationTelemetryMetric replacement = Metric(original.Name, 2);
+        ApplicationTelemetryMetric removed = Metric("com.example.share.removed", 3);
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("telemetry");
         await Assert.That(builder.RegisterMetricForSubscription(original)).IsSameReferenceAs(builder);
-        await using var first = builder.Build();
+        await using IKafkaShareConsumer<string, string> first = builder.Build();
         await Assert.That(builder.RegisterMetricForSubscription(replacement)
             .RegisterMetricForSubscription(removed).UnregisterMetricFromSubscription(removed.Name)
             .UnregisterMetricFromSubscription("missing")).IsSameReferenceAs(builder);
-        await using var second = builder.Build();
-        var firstOptions = Options(first);
-        var secondOptions = Options(second);
+        await using IKafkaShareConsumer<string, string> second = builder.Build();
+        ShareConsumerOptions firstOptions = Options(first);
+        ShareConsumerOptions secondOptions = Options(second);
         await Assert.That(firstOptions.ApplicationMetrics).HasSingleItem();
         await Assert.That(firstOptions.ApplicationMetrics[0]).IsSameReferenceAs(original);
         await Assert.That(secondOptions.ApplicationMetrics).HasSingleItem();
@@ -33,10 +33,10 @@ public sealed class ShareConsumerTelemetryRegistrationTests
     [Test]
     public async Task Registration_ValidatesNullMetricAndDisposedConsumer()
     {
-        var builder = Kafka.CreateShareConsumer<string, string>()
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("telemetry");
         await Assert.That(() => builder.RegisterMetricForSubscription(null!)).Throws<ArgumentNullException>();
-        var consumer = builder.Build();
+        IKafkaShareConsumer<string, string> consumer = builder.Build();
         try
         {
             await Assert.That(consumer is IApplicationTelemetryShareConsumer).IsTrue();
@@ -60,17 +60,17 @@ public sealed class ShareConsumerTelemetryRegistrationTests
     [Arguments(" ")]
     public async Task Removal_ValidatesMetricName(string? name)
     {
-        var builder = Kafka.CreateShareConsumer<string, string>()
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers("localhost:9092").WithGroupId("telemetry");
         await Assert.That(() => builder.UnregisterMetricFromSubscription(name!)).Throws<ArgumentException>();
-        await using var consumer = builder.Build();
+        await using IKafkaShareConsumer<string, string> consumer = builder.Build();
         await Assert.That(() => consumer.UnregisterMetricFromSubscription(name!)).Throws<ArgumentException>();
     }
 
     [Test]
     public async Task OptionalCapability_PreservesExistingInterfaceImplementers()
     {
-        var legacyConsumer = Substitute.For<IKafkaShareConsumer<string, string>>();
+        IKafkaShareConsumer<string, string> legacyConsumer = Substitute.For<IKafkaShareConsumer<string, string>>();
         await Assert.That(() => legacyConsumer.RegisterMetricForSubscription(Metric("com.example.share.depth", 1)))
             .Throws<NotSupportedException>();
         await Assert.That(() => legacyConsumer.UnregisterMetricFromSubscription("com.example.share.depth"))

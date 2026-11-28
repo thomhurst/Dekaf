@@ -15,10 +15,10 @@ public sealed class AdminClientDetailedMutationTests
     [Arguments("expand")]
     public async Task MixedOutcomes_KeepSuccessAndOriginalError(string operation)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         Setup(connection, operation, _ => [("good", ErrorCode.None, null), ("bad", ErrorCode.TopicAuthorizationFailed, "denied")]);
-        var results = await Invoke(admin, operation);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation);
         await Assert.That(results["good"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].Outcome).IsEqualTo(AdminMutationOutcome.Failed);
         await Assert.That(results["bad"].ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
@@ -34,9 +34,9 @@ public sealed class AdminClientDetailedMutationTests
     [Arguments("expand", ErrorCode.ThrottlingQuotaExceeded)]
     public async Task ConfirmedControllerRejection_RetriesOnlyRejectedEntity(string operation, ErrorCode rejection)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
+        int calls = 0;
         Setup(connection, operation, names =>
         {
             if (++calls == 1)
@@ -51,7 +51,7 @@ public sealed class AdminClientDetailedMutationTests
 
             return [("bad", ErrorCode.None, null)];
         });
-        var results = await Invoke(admin, operation);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation);
         await Assert.That(calls).IsEqualTo(2);
         await Assert.That(results.Values.All(static result => result.IsSuccess)).IsTrue();
     }
@@ -65,9 +65,9 @@ public sealed class AdminClientDetailedMutationTests
     [Arguments("expand", true)]
     public async Task AmbiguousFailure_NeverReplaysOrInfersSuccess(string operation, bool brokerTimeout)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
+        int calls = 0;
         Setup(connection, operation, _ =>
         {
             calls++;
@@ -78,9 +78,9 @@ public sealed class AdminClientDetailedMutationTests
 
             return [("good", ErrorCode.RequestTimedOut, "unknown"), ("bad", ErrorCode.RequestTimedOut, "unknown")];
         });
-        var results = await Invoke(admin, operation);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation);
         await Assert.That(calls).IsEqualTo(1);
-        foreach (var result in results.Values)
+        foreach (AdminMutationResult result in results.Values)
         {
             await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
             await Assert.That(result.IsSuccess).IsFalse();
@@ -94,10 +94,10 @@ public sealed class AdminClientDetailedMutationTests
     [Arguments("expand")]
     public async Task MissingOrDuplicateResponse_IsUnknown(string operation)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         Setup(connection, operation, _ => [("good", ErrorCode.None, null), ("good", ErrorCode.None, null), ("unrequested", ErrorCode.None, null)]);
-        var results = await Invoke(admin, operation);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation);
         await Assert.That(results.Count).IsEqualTo(2);
         await Assert.That(results["good"].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         await Assert.That(results["bad"].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
@@ -112,10 +112,10 @@ public sealed class AdminClientDetailedMutationTests
     [Arguments("expand", true)]
     public async Task MalformedResponse_IsUnknownAndPreservesConfirmedSiblings(string operation, bool duringRetry)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         var failure = new MalformedProtocolDataException("Invalid response encoding");
-        var calls = 0;
+        int calls = 0;
         Setup(connection, operation, names =>
         {
             calls++;
@@ -132,7 +132,7 @@ public sealed class AdminClientDetailedMutationTests
             throw failure;
         });
 
-        var results = await Invoke(admin, operation);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, operation);
 
         await Assert.That(calls).IsEqualTo(duringRetry ? 2 : 1);
         await Assert.That(results["good"].Outcome).IsEqualTo(duringRetry ? AdminMutationOutcome.Succeeded : AdminMutationOutcome.Unknown);
@@ -144,13 +144,13 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task LaterTransportFailure_PreservesEarlierSuccess()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
+        int calls = 0;
         Setup(connection, "create", _ => ++calls == 1
             ? [("good", ErrorCode.None, null), ("bad", ErrorCode.NotController, "moved")]
             : throw new IOException("response lost"));
-        var results = await Invoke(admin, "create");
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "create");
         await Assert.That(results["good"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         await Assert.That(results["bad"].Exception).IsTypeOf<IOException>();
@@ -159,15 +159,15 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task ExhaustedRetry_PreservesBrokerRejectionAndSiblingSuccess()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
+        int calls = 0;
         Setup(connection, "delete", names =>
         {
             calls++;
             return names.Select(name => (name, name == "good" ? ErrorCode.None : ErrorCode.NotController, (string?)"original")).ToArray();
         });
-        var results = await Invoke(admin, "delete");
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "delete");
         await Assert.That(calls).IsEqualTo(4);
         await Assert.That(results["good"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].ErrorCode).IsEqualTo(ErrorCode.NotController);
@@ -177,9 +177,9 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task RetryDiscoveryOutage_PreservesConfirmedResults()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
+        int calls = 0;
         Setup(connection, "create", _ =>
         {
             calls++;
@@ -187,7 +187,7 @@ public sealed class AdminClientDetailedMutationTests
                 .Returns<ValueTask<MetadataResponse>>(_ => throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.HostNotFound));
             return [("good", ErrorCode.None, null), ("bad", ErrorCode.NotController, "moved")];
         });
-        var results = await Invoke(admin, "create");
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "create");
         await Assert.That(calls).IsEqualTo(4);
         await Assert.That(results["good"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].Outcome).IsEqualTo(AdminMutationOutcome.Failed);
@@ -198,14 +198,14 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task WrappedSendFailure_PreservesSuccessWithoutReplayingUnknownMutation()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         var failure = new InvalidOperationException("Transport unavailable", new IOException("response lost"));
-        var calls = 0;
+        int calls = 0;
         Setup(connection, "create", _ => ++calls == 1
             ? [("good", ErrorCode.None, null), ("bad", ErrorCode.NotController, "moved")]
             : throw failure);
-        var results = await Invoke(admin, "create");
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "create");
         await Assert.That(calls).IsEqualTo(2);
         await Assert.That(results["good"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
@@ -215,8 +215,8 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task UnrelatedInvariantFailure_StillPropagates()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         var failure = new InvalidOperationException("Invalid fixture invariant");
 
         IEnumerable<NewTopic> InvalidInputSource()
@@ -225,7 +225,7 @@ public sealed class AdminClientDetailedMutationTests
             throw failure;
         }
 
-        var caught = await Assert.ThrowsAsync<InvalidOperationException>(() => admin.CreateTopicsDetailedAsync(InvalidInputSource()).AsTask());
+        InvalidOperationException? caught = await Assert.ThrowsAsync<InvalidOperationException>(() => admin.CreateTopicsDetailedAsync(InvalidInputSource()).AsTask());
         await Assert.That(caught).IsSameReferenceAs(failure);
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
     }
@@ -235,15 +235,15 @@ public sealed class AdminClientDetailedMutationTests
     [Arguments(true)]
     public async Task RealConnectionLifecycleFailure_PreservesEarlierSuccess(bool disposed)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         await using var unavailable = new KafkaConnection("localhost", 9092);
         if (disposed)
         {
             await unavailable.DisposeAsync();
         }
 
-        var calls = 0;
+        int calls = 0;
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(Arg.Any<CreateTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ++calls == 1
                 ? ValueTask.FromResult(new CreateTopicsResponse
@@ -252,7 +252,7 @@ public sealed class AdminClientDetailedMutationTests
                     [new() { Name = "good" }, new() { Name = "bad", ErrorCode = ErrorCode.NotController }]
                 })
                 : unavailable.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(call.Arg<CreateTopicsRequest>(), call.Arg<short>(), call.Arg<CancellationToken>()));
-        var results = await Invoke(admin, "create");
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "create");
         await Assert.That(calls).IsEqualTo(2);
         await Assert.That(results["good"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
@@ -272,20 +272,20 @@ public sealed class AdminClientDetailedMutationTests
     [Arguments(true)]
     public async Task ControllerRegistrationGap_PreservesUnsentOrConfirmedOutcomes(bool afterResponse)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         await using var unregisteredPool = new ConnectionPool();
         Setup(connection, "create", names => names.Select(name => (name, ErrorCode.None, (string?)null)).ToArray());
         await Invoke(admin, "create");
         var pool = (IConnectionPool)typeof(AdminClient)
             .GetField("_connectionPool", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(admin)!;
-        var unavailable = !afterResponse;
+        bool unavailable = !afterResponse;
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => unavailable
                 ? unregisteredPool.GetConnectionAsync(call.Arg<int>(), call.Arg<CancellationToken>())
                 : ValueTask.FromResult(connection));
-        var sends = 0;
+        int sends = 0;
         Setup(connection, "create", _ =>
         {
             sends++;
@@ -293,7 +293,7 @@ public sealed class AdminClientDetailedMutationTests
             return [("good", ErrorCode.None, null), ("bad", ErrorCode.NotController, "moved")];
         });
 
-        var results = await Invoke(admin, "create");
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "create");
         await Assert.That(sends).IsEqualTo(afterResponse ? 1 : 0);
         if (afterResponse)
         {
@@ -303,7 +303,7 @@ public sealed class AdminClientDetailedMutationTests
         }
         else
         {
-            foreach (var result in results.Values)
+            foreach (AdminMutationResult result in results.Values)
             {
                 await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
                 await Assert.That(result.Exception).IsTypeOf<InvalidOperationException>();
@@ -317,8 +317,8 @@ public sealed class AdminClientDetailedMutationTests
     [Arguments(true)]
     public async Task LeaseLifecycleFailure_ReturnsNotAttemptedAndRetainsOriginalException(bool disposed)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         Setup(connection, "create", names => names.Select(name => (name, ErrorCode.None, (string?)null)).ToArray());
         await Invoke(admin, "create");
         connection.ClearReceivedCalls();
@@ -329,9 +329,9 @@ public sealed class AdminClientDetailedMutationTests
             : new InvalidOperationException("Unavailable lease fixture");
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns<ValueTask<IKafkaConnection>>(_ => throw failure);
-        var results = await Invoke(admin, "create");
+        IReadOnlyDictionary<string, AdminMutationResult> results = await Invoke(admin, "create");
         await Assert.That(results.Count).IsEqualTo(2);
-        foreach (var result in results.Values)
+        foreach (AdminMutationResult result in results.Values)
         {
             await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
             await Assert.That(result.Exception).IsSameReferenceAs(failure);
@@ -343,12 +343,12 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task ResponseMappingInvariant_StillPropagates()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         var failure = new InvalidOperationException("Invalid response fixture invariant");
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(Arg.Any<CreateTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new CreateTopicsResponse { Topics = new InvalidTopicResults(failure) }));
-        var caught = await Assert.ThrowsAsync<InvalidOperationException>(() => Invoke(admin, "create").AsTask());
+        InvalidOperationException? caught = await Assert.ThrowsAsync<InvalidOperationException>(() => Invoke(admin, "create").AsTask());
         await Assert.That(caught).IsSameReferenceAs(failure);
     }
 
@@ -381,10 +381,10 @@ public sealed class AdminClientDetailedMutationTests
             ? new Dekaf.Testing.InMemoryAdminClient(new Dekaf.Testing.InMemoryKafkaCluster())
             : CreateAdmin().Item1;
         var id = Guid.NewGuid();
-        var names = await Assert.ThrowsAsync<ArgumentException>(() => admin.DeleteTopicsDetailedAsync(["same", "same"]).AsTask());
-        var ids = await Assert.ThrowsAsync<ArgumentException>(() => admin.DeleteTopicsDetailedAsync([id, id]).AsTask());
-        var nullNames = await Assert.ThrowsAsync<ArgumentNullException>(() => admin.DeleteTopicsDetailedAsync((IEnumerable<string>)null!).AsTask());
-        var nullIds = await Assert.ThrowsAsync<ArgumentNullException>(() => admin.DeleteTopicsDetailedAsync((IEnumerable<Guid>)null!).AsTask());
+        ArgumentException? names = await Assert.ThrowsAsync<ArgumentException>(() => admin.DeleteTopicsDetailedAsync(["same", "same"]).AsTask());
+        ArgumentException? ids = await Assert.ThrowsAsync<ArgumentException>(() => admin.DeleteTopicsDetailedAsync([id, id]).AsTask());
+        ArgumentNullException? nullNames = await Assert.ThrowsAsync<ArgumentNullException>(() => admin.DeleteTopicsDetailedAsync((IEnumerable<string>)null!).AsTask());
+        ArgumentNullException? nullIds = await Assert.ThrowsAsync<ArgumentNullException>(() => admin.DeleteTopicsDetailedAsync((IEnumerable<Guid>)null!).AsTask());
         await Assert.That(names!.ParamName).IsEqualTo("topicNames");
         await Assert.That(ids!.ParamName).IsEqualTo("topicIds");
         await Assert.That(nullNames!.ParamName).IsEqualTo("topicNames");
@@ -396,13 +396,13 @@ public sealed class AdminClientDetailedMutationTests
     [Arguments(true)]
     public async Task CancellationDuringSend_ReturnsUnknownWithCorrectCause(bool timeout)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         using var cancellation = new CancellationTokenSource();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(Arg.Any<CreateTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => WaitForCancellation(entered, call.Arg<CancellationToken>()));
-        var pending = admin.CreateTopicsDetailedAsync([new() { Name = "good" }],
+        Task<IReadOnlyDictionary<string, AdminMutationResult>> pending = admin.CreateTopicsDetailedAsync([new() { Name = "good" }],
             new() { TimeoutMs = timeout ? 500 : 30000 }, cancellation.Token).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         if (!timeout)
@@ -410,7 +410,7 @@ public sealed class AdminClientDetailedMutationTests
             cancellation.Cancel();
         }
 
-        var results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        IReadOnlyDictionary<string, AdminMutationResult> results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(results["good"].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         if (timeout)
         {
@@ -432,15 +432,15 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task CancellationAfterResponse_KeepsConfirmedSuccessAndRejection()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         using var cancellation = new CancellationTokenSource();
         Setup(connection, "create", _ =>
         {
             cancellation.Cancel();
             return [("good", ErrorCode.None, null), ("bad", ErrorCode.NotController, "moved")];
         });
-        var results = await admin.CreateTopicsDetailedAsync([new() { Name = "good" }, new() { Name = "bad" }],
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync([new() { Name = "good" }, new() { Name = "bad" }],
             cancellationToken: cancellation.Token);
         await Assert.That(results["good"].IsSuccess).IsTrue();
         await Assert.That(results["bad"].Outcome).IsEqualTo(AdminMutationOutcome.Failed);
@@ -450,9 +450,9 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task TypedExpansion_CopiesReplicasAndSendsValidationOptions()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
-        var replicas = new[] { 1 };
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
+        int[] replicas = new[] { 1 };
         CreatePartitionsRequest? request = null;
         connection.SendAsync<CreatePartitionsRequest, CreatePartitionsResponse>(Arg.Any<CreatePartitionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -461,7 +461,7 @@ public sealed class AdminClientDetailedMutationTests
                 request = call.Arg<CreatePartitionsRequest>();
                 return ValueTask.FromResult(new CreatePartitionsResponse { Results = [new() { Name = "orders" }] });
             });
-        var result = await admin.CreatePartitionsDetailedAsync(new Dictionary<string, NewPartitions>
+        IReadOnlyDictionary<string, AdminMutationResult> result = await admin.CreatePartitionsDetailedAsync(new Dictionary<string, NewPartitions>
         {
             ["orders"] = new() { TotalCount = 2, ReplicaAssignments = [replicas] }
         }, new() { ValidateOnly = true, TimeoutMs = 12345 });
@@ -476,11 +476,11 @@ public sealed class AdminClientDetailedMutationTests
     [Arguments(true)]
     public async Task ReassignmentRetry_PreservesTopLevelOrPartialErrors(bool topLevel)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         var good = new TopicPartition("orders", 0);
         var retry = new TopicPartition("orders", 1);
-        var calls = 0;
+        int calls = 0;
         connection.SendAsync<AlterPartitionReassignmentsRequest, AlterPartitionReassignmentsResponse>(Arg.Any<AlterPartitionReassignmentsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -499,7 +499,7 @@ public sealed class AdminClientDetailedMutationTests
                         });
                 }
 
-                var partitions = call.Arg<AlterPartitionReassignmentsRequest>().Topics[0].Partitions;
+                IReadOnlyList<AlterPartitionReassignmentsRequestPartition> partitions = call.Arg<AlterPartitionReassignmentsRequest>().Topics[0].Partitions;
                 if (partitions.Count != (topLevel ? 2 : 1) || (!topLevel && partitions[0].PartitionIndex != 1))
                 {
                     throw new InvalidOperationException("Incorrect unresolved reassignment batch.");
@@ -514,7 +514,7 @@ public sealed class AdminClientDetailedMutationTests
                     }]
                 });
             });
-        var results = await admin.AlterPartitionReassignmentsDetailedAsync(new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = await admin.AlterPartitionReassignmentsDetailedAsync(new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
         {
             [good] = NewPartitionReassignment.ToReplicas(1),
             [retry] = NewPartitionReassignment.ToReplicas(1)
@@ -526,9 +526,9 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task ZeroDeadline_IsNotAttemptedAndDoesNotSend()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
-        var results = await admin.CreateTopicsDetailedAsync([new() { Name = "good" }], new() { TimeoutMs = 0 });
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync([new() { Name = "good" }], new() { TimeoutMs = 0 });
         await Assert.That(results["good"].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(results["good"].Exception).IsTypeOf<KafkaTimeoutException>();
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
@@ -537,8 +537,8 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task TopicIdDeletion_UsesResponseIdentityWithoutPositionalGuessing()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
         connection.SendAsync<DeleteTopicsRequest, DeleteTopicsResponse>(Arg.Any<DeleteTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -554,7 +554,7 @@ public sealed class AdminClientDetailedMutationTests
                     Responses = [new() { Name = string.Empty, TopicId = second }, new() { Name = string.Empty, TopicId = Guid.Empty, ErrorCode = ErrorCode.None }]
                 });
             });
-        var results = await admin.DeleteTopicsDetailedAsync([first, second]);
+        IReadOnlyDictionary<Guid, AdminMutationResult> results = await admin.DeleteTopicsDetailedAsync([first, second]);
         await Assert.That(results[second].IsSuccess).IsTrue();
         await Assert.That(results[first].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
     }
@@ -562,8 +562,8 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task Reassignment_PreservesPartitionErrorsAndCancellationRequest()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         var good = new TopicPartition("orders", 0);
         var bad = new TopicPartition("orders", 1);
         AlterPartitionReassignmentsRequest? captured = null;
@@ -581,7 +581,7 @@ public sealed class AdminClientDetailedMutationTests
                     }]
                 });
             });
-        var results = await admin.AlterPartitionReassignmentsDetailedAsync(new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = await admin.AlterPartitionReassignmentsDetailedAsync(new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
         {
             [good] = NewPartitionReassignment.ToReplicas(1),
             [bad] = Optional.None<NewPartitionReassignment>()
@@ -595,8 +595,8 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task EmptyInputs_DoNotInitializeOrSend()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         await Assert.That((await admin.CreateTopicsDetailedAsync([])).Count).IsEqualTo(0);
         await Assert.That((await admin.DeleteTopicsDetailedAsync(Array.Empty<string>())).Count).IsEqualTo(0);
         await Assert.That((await admin.DeleteTopicsDetailedAsync(Array.Empty<Guid>())).Count).IsEqualTo(0);
@@ -609,8 +609,8 @@ public sealed class AdminClientDetailedMutationTests
     [Test]
     public async Task InvalidInputsAndPreCancellation_DoNotSend()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         await Assert.ThrowsAsync<ArgumentNullException>(() => admin.CreateTopicsDetailedAsync(null!).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => admin.CreateTopicsDetailedAsync([new() { Name = "same" }, new() { Name = "same" }]).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => admin.DeleteTopicsDetailedAsync(["same", "same"]).AsTask());

@@ -57,14 +57,14 @@ public sealed class SchemaRegistryCacheTests
         public Task<int> GetOrRegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default)
         {
             _callCounts.AddOrUpdate(subject, 1, static (_, count) => count + 1);
-            var id = _idsBySubject.GetOrAdd(subject, static (_, state) => Interlocked.Increment(ref state._nextId), this);
+            int id = _idsBySubject.GetOrAdd(subject, static (_, state) => Interlocked.Increment(ref state._nextId), this);
             _schemasById[id] = schema;
             return Task.FromResult(id);
         }
 
         public Task<int> RegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default)
         {
-            var id = Interlocked.Increment(ref _nextId);
+            int id = Interlocked.Increment(ref _nextId);
             _schemasById[id] = schema;
             return Task.FromResult(id);
         }
@@ -80,7 +80,7 @@ public sealed class SchemaRegistryCacheTests
             CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _subjectGetSchemaCallCount);
-            if (_idsBySubject.TryGetValue(subject, out var subjectId) && subjectId == id)
+            if (_idsBySubject.TryGetValue(subject, out int subjectId) && subjectId == id)
             {
                 return Task.FromResult(_schemasById[id]);
             }
@@ -229,10 +229,10 @@ public sealed class SchemaRegistryCacheTests
         var cache = new SubjectSchemaIdCache();
 
         const int extraEntries = 2;
-        var overflowEntryCount = SubjectSchemaIdCache.FixedOverflowCapacity
+        int overflowEntryCount = SubjectSchemaIdCache.FixedOverflowCapacity
             + SubjectSchemaIdCache.TurnoverRetentionCapacity
             + extraEntries;
-        for (var i = 0; i < SubjectSchemaIdCache.MaxCachedEntries + overflowEntryCount; i++)
+        for (int i = 0; i < SubjectSchemaIdCache.MaxCachedEntries + overflowEntryCount; i++)
         {
             _ = cache.GetOrAdd(
                 $"topic-{i}",
@@ -244,7 +244,7 @@ public sealed class SchemaRegistryCacheTests
 
         await Assert.That(cache.CachedEntryCount).IsEqualTo(SubjectSchemaIdCache.MaxCachedEntries);
         await Assert.That(cache.TryGet("topic-0", isKey: false, out _)).IsTrue();
-        for (var index = 0; index < SubjectSchemaIdCache.FixedOverflowCapacity; index++)
+        for (int index = 0; index < SubjectSchemaIdCache.FixedOverflowCapacity; index++)
         {
             await Assert.That(cache.TryGet(
                 $"topic-{SubjectSchemaIdCache.MaxCachedEntries + index}",
@@ -252,7 +252,7 @@ public sealed class SchemaRegistryCacheTests
                 out _)).IsTrue();
         }
 
-        for (var index = SubjectSchemaIdCache.FixedOverflowCapacity;
+        for (int index = SubjectSchemaIdCache.FixedOverflowCapacity;
              index < SubjectSchemaIdCache.FixedOverflowCapacity + extraEntries;
              index++)
         {
@@ -262,7 +262,7 @@ public sealed class SchemaRegistryCacheTests
                 out _)).IsFalse();
         }
 
-        for (var index = SubjectSchemaIdCache.FixedOverflowCapacity + extraEntries;
+        for (int index = SubjectSchemaIdCache.FixedOverflowCapacity + extraEntries;
              index < overflowEntryCount;
              index++)
         {
@@ -295,7 +295,7 @@ public sealed class SchemaRegistryCacheTests
     public async Task SubjectSchemaIdCache_ConcurrentTurnoverPublishesCoherentEntries()
     {
         var cache = new SubjectSchemaIdCache();
-        for (var index = 0; index < SubjectSchemaIdCache.MaxCachedEntries; index++)
+        for (int index = 0; index < SubjectSchemaIdCache.MaxCachedEntries; index++)
         {
             _ = cache.GetOrAdd(
                 $"seed-{index}",
@@ -305,17 +305,17 @@ public sealed class SchemaRegistryCacheTests
                 static (schemaId, _) => new SubjectSchemaIdCache.SubjectSchemaIdCacheValue(schemaId, null));
         }
 
-        var topics = new string[SubjectSchemaIdCache.TurnoverCapacity * 8];
-        for (var index = 0; index < topics.Length; index++)
+        string[] topics = new string[SubjectSchemaIdCache.TurnoverCapacity * 8];
+        for (int index = 0; index < topics.Length; index++)
         {
             topics[index] = $"turnover-{index}";
         }
 
-        var mismatches = 0;
+        int mismatches = 0;
         Parallel.For(0, 100_000, iteration =>
         {
-            var schemaId = iteration & (topics.Length - 1);
-            var entry = cache.GetOrAdd(
+            int schemaId = iteration & (topics.Length - 1);
+            SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry = cache.GetOrAdd(
                 topics[schemaId],
                 isKey: false,
                 state: schemaId,
@@ -334,10 +334,10 @@ public sealed class SchemaRegistryCacheTests
     public async Task SubjectSchemaIdCache_PreemptedTurnoverWriterDoesNotBlockReaders()
     {
         var cache = new SubjectSchemaIdCache();
-        var entryCount = SubjectSchemaIdCache.MaxCachedEntries
+        int entryCount = SubjectSchemaIdCache.MaxCachedEntries
             + SubjectSchemaIdCache.FixedOverflowCapacity
             + 1;
-        for (var index = 0; index < entryCount; index++)
+        for (int index = 0; index < entryCount; index++)
         {
             _ = cache.GetOrAdd(
                 $"preemption-{index}",
@@ -347,16 +347,16 @@ public sealed class SchemaRegistryCacheTests
                 static (schemaId, _) => new SubjectSchemaIdCache.SubjectSchemaIdCacheValue(schemaId, null));
         }
 
-        var turnoverField = typeof(SubjectSchemaIdCache).GetField("_turnover", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        FieldInfo turnoverField = typeof(SubjectSchemaIdCache).GetField("_turnover", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var turnover = (Array)turnoverField.GetValue(cache)!;
-        var firstSlot = turnover.GetValue(0)!;
-        var versionField = firstSlot.GetType().GetField("_version", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        object firstSlot = turnover.GetValue(0)!;
+        FieldInfo versionField = firstSlot.GetType().GetField("_version", BindingFlags.Instance | BindingFlags.NonPublic)!;
         const int stableVersion = 2;
         const int writerOwnedVersion = 3;
         versionField.SetValue(firstSlot, writerOwnedVersion);
 
-        var turnoverTopic = $"preemption-{SubjectSchemaIdCache.MaxCachedEntries + SubjectSchemaIdCache.FixedOverflowCapacity}";
-        var lookup = Task.Run(() => cache.TryGet(turnoverTopic, isKey: false, out _));
+        string turnoverTopic = $"preemption-{SubjectSchemaIdCache.MaxCachedEntries + SubjectSchemaIdCache.FixedOverflowCapacity}";
+        Task<bool> lookup = Task.Run(() => cache.TryGet(turnoverTopic, isKey: false, out _));
         try
         {
             await Assert.That(await lookup.WaitAsync(TimeSpan.FromSeconds(1))).IsTrue();
@@ -380,7 +380,7 @@ public sealed class SchemaRegistryCacheTests
             registry,
             serialize: static (value, writer) =>
             {
-                var byteCount = System.Text.Encoding.UTF8.GetByteCount(value);
+                int byteCount = System.Text.Encoding.UTF8.GetByteCount(value);
                 System.Text.Encoding.UTF8.GetBytes(value, writer.GetSpan(byteCount));
                 writer.Advance(byteCount);
             },
@@ -414,13 +414,13 @@ public sealed class SchemaRegistryCacheTests
         var registry = new CountingSchemaRegistryClient();
         var strategy = new CountingSubjectNameStrategy();
         var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = """{ "type": "string" }""" };
-        var schemaFactoryCalls = 0;
+        int schemaFactoryCalls = 0;
 
         await using var serializer = new SchemaRegistrySerializer<string>(
             registry,
             serialize: static (value, writer) =>
             {
-                var byteCount = Encoding.UTF8.GetByteCount(value);
+                int byteCount = Encoding.UTF8.GetByteCount(value);
                 Encoding.UTF8.GetBytes(value, writer.GetSpan(byteCount));
                 writer.Advance(byteCount);
             },
@@ -431,7 +431,7 @@ public sealed class SchemaRegistryCacheTests
             },
             customSubjectNameStrategy: strategy);
 
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         var buffer1 = new ArrayBufferWriter<byte>();
         serializer.Serialize("msg-1", ref buffer1, context);
@@ -451,13 +451,13 @@ public sealed class SchemaRegistryCacheTests
         var registry = new CountingSchemaRegistryClient();
         var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = """{ "type": "string" }""" };
         var executor = new ReplacingRuleExecutor(serializedPayload: "encrypted"u8.ToArray());
-        var schemaFactoryCalls = 0;
+        int schemaFactoryCalls = 0;
 
         await using var serializer = new SchemaRegistrySerializer<string>(
             registry,
             serialize: static (value, writer) =>
             {
-                var byteCount = Encoding.UTF8.GetByteCount(value);
+                int byteCount = Encoding.UTF8.GetByteCount(value);
                 Encoding.UTF8.GetBytes(value, writer.GetSpan(byteCount));
                 writer.Advance(byteCount);
             },
@@ -489,7 +489,7 @@ public sealed class SchemaRegistryCacheTests
     [Test]
     public async Task Serializer_NormalizeSchemas_PassesNormalizeToRegistry()
     {
-        var registry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         registry.GetOrRegisterSchemaAsync(
                 Arg.Any<string>(),
                 Arg.Any<Schema>(),
@@ -502,7 +502,7 @@ public sealed class SchemaRegistryCacheTests
             registry,
             serialize: static (value, writer) =>
             {
-                var byteCount = Encoding.UTF8.GetByteCount(value);
+                int byteCount = Encoding.UTF8.GetByteCount(value);
                 Encoding.UTF8.GetBytes(value, writer.GetSpan(byteCount));
                 writer.Advance(byteCount);
             },
@@ -528,9 +528,9 @@ public sealed class SchemaRegistryCacheTests
             SchemaType = SchemaType.Json,
             SchemaString = """{ "type": "string", "title": "CustomRecord" }"""
         };
-        var schemaId = await registry.RegisterSchemaAsync("CustomRecord", schema);
-        var cipherText = "encrypted"u8.ToArray();
-        var wireBytes = new byte[5 + cipherText.Length];
+        int schemaId = await registry.RegisterSchemaAsync("CustomRecord", schema);
+        byte[] cipherText = "encrypted"u8.ToArray();
+        byte[] wireBytes = new byte[5 + cipherText.Length];
         wireBytes[0] = 0;
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), schemaId);
         cipherText.CopyTo(wireBytes.AsSpan(5));
@@ -545,7 +545,7 @@ public sealed class SchemaRegistryCacheTests
             },
             ruleExecutor: executor);
 
-        var result = deserializer.Deserialize(wireBytes, CreateContext());
+        string result = deserializer.Deserialize(wireBytes, CreateContext());
 
         await Assert.That(result).IsEqualTo("plain");
         await Assert.That(executor.DeserializeContext).IsNotNull();
@@ -564,7 +564,7 @@ public sealed class SchemaRegistryCacheTests
             SchemaString = """{ "type": "string" }"""
         };
         var registry = new NonCachingSchemaRegistryClient(schema);
-        var wireBytes = new byte[6];
+        byte[] wireBytes = new byte[6];
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), 42);
         wireBytes[5] = (byte)'x';
         await using var deserializer = SchemaRegistryDeserializer.Create(
@@ -572,7 +572,7 @@ public sealed class SchemaRegistryCacheTests
             static (ReadOnlyMemory<byte> payload, Schema _) => Encoding.UTF8.GetString(payload.Span),
             ruleExecutor: new ReplacingRuleExecutor());
 
-        var act = () => deserializer.Deserialize(wireBytes, CreateContext());
+        Func<string> act = () => deserializer.Deserialize(wireBytes, CreateContext());
 
         await Assert.That(act).Throws<NotSupportedException>()
             .And.HasMessageContaining("subject-scoped schema lookup");
@@ -582,15 +582,15 @@ public sealed class SchemaRegistryCacheTests
     [Test]
     public async Task Deserializer_RuleExecutor_CachesRuleMetadataBySubjectAndId()
     {
-        using var handler = new QueueingSchemaRegistryHandler()
+        using QueueingSchemaRegistryHandler handler = new QueueingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, SchemaWithRuleJson("topic-a-rule"))
             .Enqueue(HttpStatusCode.OK, SchemaWithRuleJson("topic-b-rule"));
         using var registry = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = "http://registry:8081"
         }, handler);
-        var payload = "plain"u8.ToArray();
-        var wireBytes = new byte[5 + payload.Length];
+        byte[] payload = "plain"u8.ToArray();
+        byte[] wireBytes = new byte[5 + payload.Length];
         wireBytes[0] = 0;
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), 42);
         payload.CopyTo(wireBytes.AsSpan(5));
@@ -601,9 +601,9 @@ public sealed class SchemaRegistryCacheTests
             ruleExecutor: executor);
 
         _ = deserializer.Deserialize(wireBytes, CreateContext("topic-a"));
-        var firstSchema = executor.DeserializeContext!.Schema!;
+        Schema firstSchema = executor.DeserializeContext!.Schema!;
         _ = deserializer.Deserialize(wireBytes, CreateContext("topic-b"));
-        var secondSchema = executor.DeserializeContext!.Schema!;
+        Schema secondSchema = executor.DeserializeContext!.Schema!;
         _ = deserializer.Deserialize(wireBytes, CreateContext("topic-a"));
 
         await Assert.That(firstSchema.RuleSet!.EncodingRules![0].Name).IsEqualTo("topic-a-rule");
@@ -612,7 +612,7 @@ public sealed class SchemaRegistryCacheTests
         await Assert.That(handler.RequestUris).Count().IsEqualTo(2);
         await Assert.That(handler.RequestUris[0].Query).IsEqualTo("?subject=topic-a-value");
         await Assert.That(handler.RequestUris[1].Query).IsEqualTo("?subject=topic-b-value");
-        await Assert.That(registry.TryGetCachedSchema(42, "topic-a-value", out var cached)).IsTrue();
+        await Assert.That(registry.TryGetCachedSchema(42, "topic-a-value", out Schema cached)).IsTrue();
         await Assert.That(cached).IsSameReferenceAs(firstSchema);
     }
 
@@ -627,7 +627,7 @@ public sealed class SchemaRegistryCacheTests
             """{ "type": "string" }""",
             strategy);
 
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         var buffer1 = new ArrayBufferWriter<byte>();
         serializer.Serialize("msg-1", ref buffer1, context);
@@ -642,7 +642,7 @@ public sealed class SchemaRegistryCacheTests
     [Test]
     public async Task JsonSerializer_NormalizeSchemas_PassesNormalizeToRegistry()
     {
-        var registry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         registry.GetOrRegisterSchemaAsync(
                 Arg.Any<string>(),
                 Arg.Any<Schema>(),
@@ -674,25 +674,25 @@ public sealed class SchemaRegistryCacheTests
             registry,
             """{ "type": "string" }""");
 
-        var topics = Enumerable.Range(0, 32)
+        string[] topics = Enumerable.Range(0, 32)
             .Select(static i => $"topic-{i}")
             .ToArray();
         var results = new ConcurrentBag<(string Topic, int SchemaId)>();
 
         Parallel.For(0, 4096, i =>
         {
-            var topic = topics[i % topics.Length];
+            string topic = topics[i % topics.Length];
             var buffer = new ArrayBufferWriter<byte>();
 
             serializer.Serialize($"msg-{i}", ref buffer, CreateContext(topic));
 
-            var schemaId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
+            int schemaId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
             results.Add((topic, schemaId));
         });
 
-        foreach (var result in results)
+        foreach ((string Topic, int SchemaId) result in results)
         {
-            var expectedSchemaId = registry.GetSchemaId(result.Topic + "-value");
+            int expectedSchemaId = registry.GetSchemaId(result.Topic + "-value");
             await Assert.That(result.SchemaId).IsEqualTo(expectedSchemaId);
         }
     }
@@ -704,8 +704,8 @@ public sealed class SchemaRegistryCacheTests
         var strategy = new CountingSubjectNameStrategy();
         var config = new AvroSerializerConfig { CustomSubjectNameStrategy = strategy };
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(registry, config);
-        var record = CreateAvroRecord();
-        var context = CreateContext();
+        GenericRecord record = CreateAvroRecord();
+        SerializationContext context = CreateContext();
 
         var buffer1 = new ArrayBufferWriter<byte>();
         serializer.Serialize(record, ref buffer1, context);
@@ -725,7 +725,7 @@ public sealed class SchemaRegistryCacheTests
         var config = new ProtobufSerializerConfig { CustomSubjectNameStrategy = strategy };
         await using var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(registry, config);
         var message = new TestMessage { Id = 1, Name = "Test", Value = 3.14 };
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         var buffer1 = new ArrayBufferWriter<byte>();
         serializer.Serialize(message, ref buffer1, context);
@@ -760,14 +760,14 @@ public sealed class SchemaRegistryCacheTests
             ref buffer,
             new SerializationContext { Topic = "topic", Component = SerializationComponent.Value });
 
-        var written = buffer.WrittenMemory.ToArray();
-        var schemaId = BinaryPrimitives.ReadInt32BigEndian(written.AsSpan(1, 4));
-        var actualPayload = written.AsSpan(5).ToArray();
+        byte[] written = buffer.WrittenMemory.ToArray();
+        int schemaId = BinaryPrimitives.ReadInt32BigEndian(written.AsSpan(1, 4));
+        byte[] actualPayload = written.AsSpan(5).ToArray();
 
         await Assert.That(written[0]).IsEqualTo((byte)0);
         await Assert.That(schemaId).IsEqualTo(registry.GetSchemaId("topic-value"));
 
-        var expectedPayload = JsonSerializer.SerializeToUtf8Bytes(payload, CamelCaseJsonOptions);
+        byte[] expectedPayload = JsonSerializer.SerializeToUtf8Bytes(payload, CamelCaseJsonOptions);
         await Assert.That(actualPayload).IsEquivalentTo(expectedPayload);
         await Assert.That(registry.GetCallCount("topic-value")).IsEqualTo(1);
     }
@@ -846,7 +846,7 @@ public sealed class SchemaRegistryCacheTests
     [Test]
     public async Task Client_CreateHttpHandler_SetsPooledConnectionLifetime()
     {
-        using var handler = SchemaRegistryClient.CreateConfiguredHttpHandler(new SchemaRegistryConfig
+        using HttpMessageHandler handler = SchemaRegistryClient.CreateConfiguredHttpHandler(new SchemaRegistryConfig
         {
             Url = "http://localhost:8081"
         });
@@ -859,7 +859,7 @@ public sealed class SchemaRegistryCacheTests
     [Test]
     public async Task Client_FailsOverToNextUrl_OnRetriableStatus()
     {
-        using var handler = new QueueingSchemaRegistryHandler()
+        using QueueingSchemaRegistryHandler handler = new QueueingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.ServiceUnavailable, "{}")
             .Enqueue(HttpStatusCode.OK, "[]");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -867,7 +867,7 @@ public sealed class SchemaRegistryCacheTests
             Url = "http://primary:8081, http://secondary:8081"
         }, handler);
 
-        var subjects = await client.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await client.GetAllSubjectsAsync();
 
         await Assert.That(subjects).IsEmpty();
         await Assert.That(handler.RequestUris).Count().IsEqualTo(2);
@@ -878,7 +878,7 @@ public sealed class SchemaRegistryCacheTests
     [Test]
     public async Task Client_DoesNotFailOver_OnSchemaRegistryClientError()
     {
-        using var handler = new QueueingSchemaRegistryHandler()
+        using QueueingSchemaRegistryHandler handler = new QueueingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.NotFound, """{ "error_code": 40401, "message": "not found" }""")
             .Enqueue(HttpStatusCode.OK, "[]");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -887,7 +887,7 @@ public sealed class SchemaRegistryCacheTests
             Url = "http://ignored:8081"
         }, handler);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(() => client.GetAllSubjectsAsync());
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(() => client.GetAllSubjectsAsync());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(40401);
         await Assert.That(handler.RequestUris).Count().IsEqualTo(1);
@@ -897,7 +897,7 @@ public sealed class SchemaRegistryCacheTests
     [Test]
     public async Task Client_AddsNormalizeQuery_WhenConfigured()
     {
-        using var handler = new QueueingSchemaRegistryHandler()
+        using QueueingSchemaRegistryHandler handler = new QueueingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, """{ "id": 42 }""");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -905,7 +905,7 @@ public sealed class SchemaRegistryCacheTests
             NormalizeSchemas = true
         }, handler);
 
-        var schemaId = await client.RegisterSchemaAsync("topic-value", NewSchema(1));
+        int schemaId = await client.RegisterSchemaAsync("topic-value", NewSchema(1));
 
         await Assert.That(schemaId).IsEqualTo(42);
         await Assert.That(handler.RequestUris[0].Query).IsEqualTo("?normalize=true");
@@ -914,17 +914,17 @@ public sealed class SchemaRegistryCacheTests
     [Test]
     public async Task Client_RegisterSchema_CacheKeyIncludesNormalizeFlag()
     {
-        using var handler = new QueueingSchemaRegistryHandler()
+        using QueueingSchemaRegistryHandler handler = new QueueingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, """{ "id": 41 }""")
             .Enqueue(HttpStatusCode.OK, """{ "id": 42 }""");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = "http://registry:8081"
         }, handler);
-        var schema = NewSchema(1);
+        Schema schema = NewSchema(1);
 
-        var firstId = await client.RegisterSchemaAsync("topic-value", schema, normalize: false);
-        var secondId = await client.RegisterSchemaAsync("topic-value", schema, normalize: true);
+        int firstId = await client.RegisterSchemaAsync("topic-value", schema, normalize: false);
+        int secondId = await client.RegisterSchemaAsync("topic-value", schema, normalize: true);
 
         await Assert.That(firstId).IsEqualTo(41);
         await Assert.That(secondId).IsEqualTo(42);
@@ -936,17 +936,17 @@ public sealed class SchemaRegistryCacheTests
     [Test]
     public async Task Client_GetOrRegisterSchema_CacheKeyIncludesNormalizeFlag()
     {
-        using var handler = new QueueingSchemaRegistryHandler()
+        using QueueingSchemaRegistryHandler handler = new QueueingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, RegisteredSchemaJson(41))
             .Enqueue(HttpStatusCode.OK, RegisteredSchemaJson(42));
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = "http://registry:8081"
         }, handler);
-        var schema = NewSchema(1);
+        Schema schema = NewSchema(1);
 
-        var firstId = await client.GetOrRegisterSchemaAsync("topic-value", schema, normalize: false);
-        var secondId = await client.GetOrRegisterSchemaAsync("topic-value", schema, normalize: true);
+        int firstId = await client.GetOrRegisterSchemaAsync("topic-value", schema, normalize: false);
+        int secondId = await client.GetOrRegisterSchemaAsync("topic-value", schema, normalize: true);
 
         await Assert.That(firstId).IsEqualTo(41);
         await Assert.That(secondId).IsEqualTo(42);
@@ -958,7 +958,7 @@ public sealed class SchemaRegistryCacheTests
     [Test]
     public async Task Client_GetOrRegisterSchema_CachesServerSchemaReferencesById()
     {
-        using var handler = new QueueingSchemaRegistryHandler()
+        using QueueingSchemaRegistryHandler handler = new QueueingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, """
                 {
                   "subject": "topic-value",
@@ -981,8 +981,8 @@ public sealed class SchemaRegistryCacheTests
             SchemaString = """{ "$ref": "address.json" }"""
         };
 
-        var id = await client.GetOrRegisterSchemaAsync("topic-value", localSchema);
-        var cached = client.TryGetCachedSchema(id, out var schema);
+        int id = await client.GetOrRegisterSchemaAsync("topic-value", localSchema);
+        bool cached = client.TryGetCachedSchema(id, out Schema schema);
 
         await Assert.That(cached).IsTrue();
         await Assert.That(schema).IsNotSameReferenceAs(localSchema);
@@ -999,9 +999,9 @@ public sealed class SchemaRegistryCacheTests
             SchemaType = SchemaType.Json,
             SchemaString = """{ "type": "string", "title": "JsonRecord" }"""
         };
-        var schemaId = await registry.RegisterSchemaAsync("JsonRecord", schema);
-        var payloadBytes = "hello"u8.ToArray();
-        var wireBytes = new byte[5 + payloadBytes.Length];
+        int schemaId = await registry.RegisterSchemaAsync("JsonRecord", schema);
+        byte[] payloadBytes = "hello"u8.ToArray();
+        byte[] wireBytes = new byte[5 + payloadBytes.Length];
         wireBytes[0] = 0;
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), schemaId);
         payloadBytes.CopyTo(wireBytes.AsSpan(5));
@@ -1011,12 +1011,12 @@ public sealed class SchemaRegistryCacheTests
             registry,
             (ReadOnlyMemory<byte> payload, Schema _) =>
             {
-                MemoryMarshal.TryGetArray(payload, out var segment);
+                MemoryMarshal.TryGetArray(payload, out ArraySegment<byte> segment);
                 payloadSegment = segment;
                 return Encoding.UTF8.GetString(payload.Span);
             });
 
-        var result = deserializer.Deserialize(
+        string result = deserializer.Deserialize(
             wireBytes,
             new SerializationContext { Topic = "topic", Component = SerializationComponent.Value });
 
@@ -1033,8 +1033,8 @@ public sealed class SchemaRegistryCacheTests
     {
         var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = """{ "type": "string" }""" };
         var registry = new NonCachingSchemaRegistryClient(schema);
-        var payloadBytes = "hello"u8.ToArray();
-        var wireBytes = new byte[5 + payloadBytes.Length];
+        byte[] payloadBytes = "hello"u8.ToArray();
+        byte[] wireBytes = new byte[5 + payloadBytes.Length];
         wireBytes[0] = 0;
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), 123);
         payloadBytes.CopyTo(wireBytes.AsSpan(5));
@@ -1043,7 +1043,7 @@ public sealed class SchemaRegistryCacheTests
             registry,
             static (ReadOnlyMemory<byte> payload, Schema _) => Encoding.UTF8.GetString(payload.Span));
 
-        var result = deserializer.Deserialize(
+        string result = deserializer.Deserialize(
             wireBytes,
             new SerializationContext { Topic = "topic", Component = SerializationComponent.Value });
 
@@ -1056,16 +1056,16 @@ public sealed class SchemaRegistryCacheTests
     {
         var registry = new MockSchemaRegistryClient();
         var schema = new Schema { SchemaType = SchemaType.Json, SchemaString = """{ "type": "string" }""" };
-        var schemaId = await registry.RegisterSchemaAsync("topic-value", schema);
-        var payloadBytes = JsonSerializer.SerializeToUtf8Bytes("hello");
-        var wireBytes = new byte[5 + payloadBytes.Length];
+        int schemaId = await registry.RegisterSchemaAsync("topic-value", schema);
+        byte[] payloadBytes = JsonSerializer.SerializeToUtf8Bytes("hello");
+        byte[] wireBytes = new byte[5 + payloadBytes.Length];
         wireBytes[0] = 0;
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), schemaId);
         payloadBytes.CopyTo(wireBytes.AsSpan(5));
 
         await using var deserializer = new JsonSchemaRegistryDeserializer<string>(registry);
 
-        var result = deserializer.Deserialize(
+        string result = deserializer.Deserialize(
             wireBytes,
             new SerializationContext { Topic = "topic", Component = SerializationComponent.Value });
 
@@ -1083,14 +1083,14 @@ public sealed class SchemaRegistryCacheTests
             SchemaType = SchemaType.Json,
             SchemaString = """{ "type": "string", "title": "JsonRecord" }"""
         };
-        var schemaId = await registry.RegisterSchemaAsync("JsonRecord", schema);
-        var cipherText = "encrypted-json"u8.ToArray();
-        var wireBytes = new byte[5 + cipherText.Length];
+        int schemaId = await registry.RegisterSchemaAsync("JsonRecord", schema);
+        byte[] cipherText = "encrypted-json"u8.ToArray();
+        byte[] wireBytes = new byte[5 + cipherText.Length];
         wireBytes[0] = 0;
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), schemaId);
         cipherText.CopyTo(wireBytes.AsSpan(5));
 
-        var plainJson = JsonSerializer.SerializeToUtf8Bytes("plain");
+        byte[] plainJson = JsonSerializer.SerializeToUtf8Bytes("plain");
         var executor = new ReplacingRuleExecutor(deserializedPayload: plainJson);
         await using var deserializer = new JsonSchemaRegistryDeserializer<string>(
             registry,
@@ -1101,7 +1101,7 @@ public sealed class SchemaRegistryCacheTests
             },
             ruleExecutor: executor);
 
-        var result = deserializer.Deserialize(wireBytes, CreateContext());
+        string result = deserializer.Deserialize(wireBytes, CreateContext());
 
         await Assert.That(result).IsEqualTo("plain");
         await Assert.That(executor.DeserializeContext).IsNotNull();

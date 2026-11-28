@@ -20,8 +20,8 @@ public class AddShareConsumerServiceTests
         services.AddDekaf(builder => builder
             .AddShareConsumerService<Worker, string, string>("first", Configure, dlq => dlq.WithTopicSuffix(".first"))
             .AddShareConsumerService<Worker, string, string>("second", Configure, dlq => dlq.WithTopicSuffix(".second")));
-        await using var provider = services.BuildServiceProvider();
-        var workers = provider.GetServices<IHostedService>().OfType<Worker>().ToArray();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        Worker[] workers = provider.GetServices<IHostedService>().OfType<Worker>().ToArray();
         await Assert.That(workers.Length).IsEqualTo(2);
         await Assert.That(workers[0].Consumer).IsSameReferenceAs(provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("first"));
         await Assert.That(workers[1].Consumer).IsSameReferenceAs(provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("second"));
@@ -39,17 +39,17 @@ public class AddShareConsumerServiceTests
             .AddShareConsumerService<Worker, string, string>("first", Configure)
             .AddShareConsumerService<Worker, string, string>("second", Configure));
         // Replace only private consumer factories, preserving aliases and hosted activation.
-        var descriptors = services.Where(x => x.IsKeyedService &&
+        ServiceDescriptor[] descriptors = services.Where(x => x.IsKeyedService &&
             x.ServiceType == typeof(IKafkaShareConsumer<string, string>) && x.ServiceKey is not string).ToArray();
-        foreach (var descriptor in descriptors)
+        foreach (ServiceDescriptor descriptor in descriptors)
         {
             services.Remove(descriptor);
             services.AddKeyedSingleton<IKafkaShareConsumer<string, string>>(descriptor.ServiceKey, new TestConsumer(Record(0)));
         }
 
-        await using var provider = services.BuildServiceProvider();
-        var workers = provider.GetServices<IHostedService>().OfType<Worker>().ToArray();
-        foreach (var worker in workers)
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        Worker[] workers = provider.GetServices<IHostedService>().OfType<Worker>().ToArray();
+        foreach (Worker worker in workers)
         {
             await worker.StartAsync(default);
         }
@@ -67,9 +67,9 @@ public class AddShareConsumerServiceTests
         services.AddDekaf(builder => builder
             .AddShareConsumerService<Worker, string, string>(Configure)
             .AddShareConsumerService<OtherWorker, string, string>(Configure));
-        await using var provider = services.BuildServiceProvider();
-        var first = provider.GetServices<IHostedService>().OfType<Worker>().Single();
-        var second = provider.GetServices<IHostedService>().OfType<OtherWorker>().Single();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        Worker first = provider.GetServices<IHostedService>().OfType<Worker>().Single();
+        OtherWorker second = provider.GetServices<IHostedService>().OfType<OtherWorker>().Single();
         await Assert.That(ReferenceEquals(first.Consumer, second.Consumer)).IsFalse();
     }
 
@@ -92,15 +92,15 @@ public class AddShareConsumerServiceTests
                 builder.AddShareConsumerService<OtherWorker, string, string>(Configure);
             }
         });
-        await using var provider = services.BuildServiceProvider();
-        var first = provider.GetServices<IHostedService>().OfType<Worker>().Single().Consumer;
-        var last = provider.GetServices<IHostedService>().OfType<OtherWorker>().Single().Consumer;
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaShareConsumer<string, string> first = provider.GetServices<IHostedService>().OfType<Worker>().Single().Consumer;
+        IKafkaShareConsumer<string, string> last = provider.GetServices<IHostedService>().OfType<OtherWorker>().Single().Consumer;
         object? serviceKey = keyed ? "shared" : null;
 
-        var alias = keyed
+        IKafkaShareConsumer<string, string> alias = keyed
             ? provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("shared")
             : provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
-        var all = (keyed
+        IKafkaShareConsumer<string, string>[] all = (keyed
             ? provider.GetKeyedServices<IKafkaShareConsumer<string, string>>("shared")
             : provider.GetServices<IKafkaShareConsumer<string, string>>()).ToArray();
 
@@ -131,8 +131,8 @@ public class AddShareConsumerServiceTests
                 builder.AddShareConsumerService<Worker, string, string>(Configure);
             }
         });
-        var descriptors = services.ToArray();
-        var called = false;
+        ServiceDescriptor[] descriptors = services.ToArray();
+        bool called = false;
 
         void Duplicate()
         {
@@ -167,8 +167,8 @@ public class AddShareConsumerServiceTests
             .AddConsumerService<OrdinaryWorker, string, string>("worker", c => c.WithBootstrapServers("localhost:9092").WithGroupId("ordinary"),
                 dlq => dlq.WithTopicSuffix(".ordinary"))
             .AddShareConsumerService<Worker, string, string>("worker", Configure, dlq => dlq.WithTopicSuffix(".share")));
-        await using var provider = services.BuildServiceProvider();
-        var workers = provider.GetServices<IHostedService>().ToArray();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IHostedService[] workers = provider.GetServices<IHostedService>().ToArray();
         await Assert.That(workers.OfType<OrdinaryWorker>().Single().ConfiguredDeadLetterOptions!.TopicSuffix).IsEqualTo(".ordinary");
         await Assert.That(workers.OfType<Worker>().Single().ConfiguredDeadLetterOptions!.TopicSuffix).IsEqualTo(".share");
         await Assert.That(provider.GetService<DeadLetterOptions>()).IsNull();
@@ -180,16 +180,16 @@ public class AddShareConsumerServiceTests
         var services = new ServiceCollection();
         var settings = new Settings("localhost:9092", "from-provider");
         services.AddSingleton(settings);
-        var calls = 0;
+        int calls = 0;
         services.AddDekaf(builder => builder.AddShareConsumerService<Worker, string, string>("worker", (provider, consumer) =>
         {
             calls++;
-            var resolved = provider.GetRequiredService<Settings>();
+            Settings resolved = provider.GetRequiredService<Settings>();
             consumer.WithBootstrapServers(resolved.Servers).WithGroupId(resolved.Group);
         }, dlq => dlq.WithMaxFailures(3)));
         await Assert.That(calls).IsEqualTo(0);
-        await using var provider = services.BuildServiceProvider();
-        var worker = provider.GetServices<IHostedService>().OfType<Worker>().Single();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        Worker worker = provider.GetServices<IHostedService>().OfType<Worker>().Single();
         _ = provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("worker");
         await Assert.That(calls).IsEqualTo(1);
         await Assert.That(worker.ConfiguredDeadLetterOptions!.MaxFailures).IsEqualTo(3);
@@ -199,7 +199,7 @@ public class AddShareConsumerServiceTests
     public async Task TypedAndConfigurationOverloads_ApplyExplicitModeAndFluentOverrides()
     {
         var services = new ServiceCollection();
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        IConfigurationRoot configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["BootstrapServers:0"] = "localhost:9092",
             ["GroupId"] = "configured",
@@ -209,8 +209,8 @@ public class AddShareConsumerServiceTests
             .AddShareConsumerService<Worker, string, string>("typed", new ShareConsumerOptions
             { BootstrapServers = ["localhost:9092"], GroupId = "typed", AcknowledgementMode = ShareAcknowledgementMode.Explicit })
             .AddShareConsumerService<Worker, string, string>("config", configuration, consumer => consumer.WithMaxPollRecords(1)));
-        await using var provider = services.BuildServiceProvider();
-        foreach (var worker in provider.GetServices<IHostedService>().OfType<Worker>())
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        foreach (Worker worker in provider.GetServices<IHostedService>().OfType<Worker>())
         {
             await Assert.That(((IShareConsumerConfiguration)worker.Consumer).AcknowledgementMode).IsEqualTo(ShareAcknowledgementMode.Explicit);
         }
@@ -224,7 +224,7 @@ public class AddShareConsumerServiceTests
             .AddConsumer<string, string>("same", c => c.WithBootstrapServers("localhost:9092").WithGroupId("ordinary"), dlq => dlq.WithTopicSuffix(".ordinary"))
             .AddShareConsumer<string, string>("same", Configure, dlq => dlq.WithTopicSuffix(".share"))
             .AddShareConsumer<string, string>(Configure));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
         await Assert.That(provider.GetRequiredKeyedService<DeadLetterOptions>("same").TopicSuffix).IsEqualTo(".ordinary");
         await Assert.That(provider.GetRequiredKeyedService<DeadLetterOptions>(
             services.Single(descriptor => descriptor.ServiceType == typeof(DeadLetterOptions) && descriptor.ServiceKey is not string).ServiceKey).TopicSuffix).IsEqualTo(".share");
@@ -237,7 +237,7 @@ public class AddShareConsumerServiceTests
     {
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumerService<OtherWorker, string, string>(Configure, dlq => dlq.WithMaxFailures(1)));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
         await Assert.That(() => provider.GetServices<IHostedService>().ToArray()).Throws<InvalidOperationException>();
     }
 
