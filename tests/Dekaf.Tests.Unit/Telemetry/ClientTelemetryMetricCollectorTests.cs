@@ -25,6 +25,24 @@ public sealed class ClientTelemetryMetricCollectorTests
     }
 
     [Test]
+    public async Task Disabled_StopsRecordingConnectionAndLatencyMeasurements()
+    {
+        var collector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Producer);
+        collector.Subscribe([string.Empty]);
+        collector.Disable();
+        collector.RecordConnectionCreated();
+        collector.RecordRequestLatency(1, TimeSpan.FromMilliseconds(10));
+        collector.RecordRequestLatency(1, Stopwatch.GetTimestamp(), ApiKey.Produce);
+        collector.RecordRequestLatency(-1, Stopwatch.GetTimestamp(), ApiKey.Produce);
+
+        var snapshot = collector.Collect(Subscription(deltaTemporality: false, string.Empty));
+        await Assert.That(collector.IsDisabled).IsTrue();
+        // Connection creation, node latency and request-rate metrics all share the producer prefix.
+        await Assert.That(snapshot.Metrics.Any(m =>
+            m.Name.StartsWith(StandardClientTelemetryMetrics.ProducerPrefix, StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
     public async Task SharedConnectionTotals_KeepIndependentDeltaCursors()
     {
         long total = 3;

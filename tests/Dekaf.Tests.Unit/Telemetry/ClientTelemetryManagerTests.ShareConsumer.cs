@@ -58,6 +58,21 @@ public sealed partial class ClientTelemetryManagerTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
+    public async Task ShareConsumer_GroupConfigAdmin_InheritsMetricsPush(bool enabled)
+    {
+        var adminOptions = KafkaShareConsumer<string, string>.CreateGroupConfigAdminOptions(new ShareConsumerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            GroupId = "share-telemetry",
+            EnableMetricsPush = enabled
+        });
+
+        await Assert.That(adminOptions.EnableMetricsPush).IsEqualTo(enabled);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     public async Task ShareConsumer_CountersFollowSubscriptionTemporality(bool delta)
     {
         double value = 3;

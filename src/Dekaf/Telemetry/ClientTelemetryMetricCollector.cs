@@ -107,6 +107,8 @@ internal sealed class ClientTelemetryMetricCollector
 
     private long _connectionCreationTotal;
     private long _connectionCreationDelta;
+    // Terminal: once telemetry is off, no push reads connection or latency measurements.
+    private int _disabled;
     private long _sharedConnectionCreationPrevious;
 
     // Shared clients observe their physical pool; each collector owns its delta cursor.
@@ -143,6 +145,7 @@ internal sealed class ClientTelemetryMetricCollector
 
     internal void Disable()
     {
+        Volatile.Write(ref _disabled, 1);
         ShareConsumerMetrics?.Disable();
         StandardMetrics?.Disable();
     }
@@ -200,14 +203,26 @@ internal sealed class ClientTelemetryMetricCollector
         _applicationCounterPreviousValues.TryRemove(name, out _);
     }
 
+    internal bool IsDisabled => Volatile.Read(ref _disabled) != 0;
+
     public void RecordConnectionCreated()
     {
+        if (IsDisabled)
+        {
+            return;
+        }
+
         Interlocked.Increment(ref _connectionCreationTotal);
         Interlocked.Increment(ref _connectionCreationDelta);
     }
 
     public void RecordRequestLatency(int brokerId, long startTimestamp, ApiKey? apiKey = null)
     {
+        if (IsDisabled)
+        {
+            return;
+        }
+
         if (brokerId < 0)
         {
             if (apiKey is { } requestApiKey)
@@ -241,7 +256,7 @@ internal sealed class ClientTelemetryMetricCollector
 
     internal void RecordRequestLatency(int brokerId, TimeSpan elapsed)
     {
-        if (brokerId < 0)
+        if (brokerId < 0 || IsDisabled)
         {
             return;
         }
