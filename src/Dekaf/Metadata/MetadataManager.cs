@@ -1268,6 +1268,21 @@ public sealed partial class MetadataManager : IAsyncDisposable
             allowAutoTopicCreation: _options.AllowAutoTopicCreation,
             cancellationToken);
 
+    /// <summary>
+    /// Forces a metadata refresh for specific topics, overriding whether the request may
+    /// auto-create missing topics.
+    /// </summary>
+    internal ValueTask RefreshTopicMetadataAsync(
+        IEnumerable<string> topics,
+        bool allowAutoTopicCreation,
+        CancellationToken cancellationToken) =>
+        RefreshMetadataAsyncCore(
+            topics,
+            forceRefresh: true,
+            BootstrapResolutionFailureMode.PublicException,
+            allowAutoTopicCreation,
+            cancellationToken);
+
     private ValueTask RefreshMetadataForInitializationAsync(CancellationToken cancellationToken) =>
         RefreshMetadataAsyncCore(
             topics: null,

@@ -13,6 +13,7 @@ public sealed partial class InMemoryAdminClient :
     IAdminClient,
     IReplicaLogDirAdminClient,
     ITopicIdAdminClient,
+    ITopicDescriptionAdminClient,
     IStreamsGroupManagementAdminClient,
     IStreamsGroupDescriptionAdminClient,
     ITransactionRemediationAdminClient,
@@ -191,9 +192,28 @@ public sealed partial class InMemoryAdminClient :
         return _cluster.TopicListings(options?.ListInternal == true);
     }
 
-    public async ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
+    public ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
         IEnumerable<string> topicNames,
+        CancellationToken cancellationToken = default) =>
+        DescribeTopicsCoreAsync(topicNames, allowAutoCreate: true, cancellationToken);
+
+    /// <remarks>
+    /// Setting <see cref="DescribeTopicsOptions.AllowAutoTopicCreation"/> to <see langword="false"/> stops a
+    /// cluster with <see cref="InMemoryKafkaClusterOptions.AutoCreateTopics"/> creating a missing topic.
+    /// </remarks>
+    public ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
+        IEnumerable<string> topicNames,
+        DescribeTopicsOptions options,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return DescribeTopicsCoreAsync(topicNames, options.AllowAutoTopicCreation ?? true, cancellationToken);
+    }
+
+    private async ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsCoreAsync(
+        IEnumerable<string> topicNames,
+        bool allowAutoCreate,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(topicNames);
         cancellationToken.ThrowIfCancellationRequested();
@@ -208,7 +228,7 @@ public sealed partial class InMemoryAdminClient :
         {
             await ApplyAdminFaultAsync(cancellationToken, topic: names[index]).ConfigureAwait(false);
         }
-        return _cluster.DescribeTopics(names);
+        return _cluster.DescribeTopics(names, allowAutoCreate);
     }
 
     public async ValueTask<IReadOnlyDictionary<Guid, TopicDescription>> DescribeTopicsAsync(

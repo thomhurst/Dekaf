@@ -26,6 +26,7 @@ public sealed partial class AdminClient :
     IReplicaLogDirAdminClient,
     INodeFeatureAdminClient,
     ITopicIdAdminClient,
+    ITopicDescriptionAdminClient,
     IStreamsGroupManagementAdminClient,
     IStreamsGroupDescriptionAdminClient,
     ITransactionRemediationAdminClient,
@@ -841,14 +842,37 @@ public sealed partial class AdminClient :
             .ToList();
     }
 
-    public async ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
+    public ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
         IEnumerable<string> topicNames,
+        CancellationToken cancellationToken = default) =>
+        DescribeTopicsCoreAsync(topicNames, allowAutoTopicCreation: null, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
+        IEnumerable<string> topicNames,
+        DescribeTopicsOptions options,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return DescribeTopicsCoreAsync(topicNames, options.AllowAutoTopicCreation, cancellationToken);
+    }
+
+    private async ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsCoreAsync(
+        IEnumerable<string> topicNames,
+        bool? allowAutoTopicCreation,
+        CancellationToken cancellationToken)
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
 
         // Refresh metadata for specific topics
-        await _metadataManager.RefreshMetadataAsync(topicNames, forceRefresh: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (allowAutoTopicCreation is { } allow)
+        {
+            await _metadataManager.RefreshTopicMetadataAsync(topicNames, allow, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await _metadataManager.RefreshMetadataAsync(topicNames, forceRefresh: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
 
         var result = new Dictionary<string, TopicDescription>();
 

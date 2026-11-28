@@ -2,6 +2,7 @@ using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Errors;
 using Dekaf.Producer;
+using Dekaf.Protocol;
 
 namespace Dekaf.Tests.Integration;
 
@@ -62,6 +63,26 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
         }, CancellationToken.None);
 
         await Assert.That(await TopicExistsAsync(topic)).IsTrue();
+    }
+
+    [Test]
+    public async Task DescribeTopicsByName_AutoCreateDisabled_ReportsMissingTopicWithoutCreatingIt()
+    {
+        var missingTopic = $"describe-only-{Guid.NewGuid():N}";
+        const string invalidTopic = "invalid topic name";
+
+        await using var adminClient = Kafka.CreateAdminClient()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .Build();
+
+        var result = await adminClient.DescribeTopicsAsync(
+            [missingTopic, invalidTopic],
+            new DescribeTopicsOptions { AllowAutoTopicCreation = false });
+
+        await Assert.That(result[missingTopic].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        await Assert.That(result[invalidTopic].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+        await Assert.That(await TopicExistsAsync(missingTopic)).IsFalse();
     }
 
     private async Task<bool> TopicExistsAsync(string topic)
