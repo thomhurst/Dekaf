@@ -1,5 +1,6 @@
 using Dekaf.Admin;
 using Dekaf.Security;
+using DotNet.Testcontainers.Builders;
 using Testcontainers.Kafka;
 
 namespace Dekaf.Tests.Integration.Security;
@@ -87,8 +88,8 @@ public class SaslSslKafkaContainer : KafkaTestContainer
         // Mount the server keystore and truststore. The byte[] overload copies the content to an
         // exact file path; the string-path overload bind-mounts and can create a directory at the
         // target on some Docker hosts (e.g. Windows).
-        .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerKeystorePath), KeystoreContainerPath)
-        .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerTruststorePath), TruststoreContainerPath);
+        .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerKeystorePath), FilePath.Of(KeystoreContainerPath))
+        .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerTruststorePath), FilePath.Of(TruststoreContainerPath));
 
     /// <summary>
     /// Creates an admin client authenticated with SASL/PLAIN over TLS.

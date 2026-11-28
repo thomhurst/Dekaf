@@ -1,4 +1,5 @@
 using System.Text;
+using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using Testcontainers.Kafka;
 
@@ -88,7 +89,7 @@ public class KafkaContainerDefault : KafkaTestContainer
         }
 
         return builder
-            .WithResourceMapping(RunWrapperScript, "/etc/kafka/docker/run", 0, 0,
+            .WithResourceMapping(RunWrapperScript, FilePath.Of("/etc/kafka/docker/run"), 0, 0,
                 UnixFileModes.UserRead | UnixFileModes.UserWrite | UnixFileModes.UserExecute |
                 UnixFileModes.GroupRead | UnixFileModes.GroupExecute |
                 UnixFileModes.OtherRead | UnixFileModes.OtherExecute)
