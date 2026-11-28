@@ -3232,10 +3232,12 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
     /// <see cref="PartitionStopPolicy.Drain"/>, before a failure or the shutdown deadline.
     /// </summary>
     private bool IsDrainingStop(CancellationToken cancellationToken)
-        => cancellationToken.IsCancellationRequested
+    {
+        return cancellationToken.IsCancellationRequested
             && _options.StopPolicy == PartitionStopPolicy.Drain
             && _failure is null
             && !_shutdownCancellation.IsCancellationRequested;
+    }
 
     /// <summary>
     /// Waits until every active lane's processor completed the records it read. Completions signal
