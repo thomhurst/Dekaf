@@ -151,18 +151,21 @@ public class HotPathAllocationTests
         await Assert.That(allocatedBytes).IsEqualTo(ZeroAllocationBudget);
     }
 
-    private static ProducerOptions CreateProducerOptions() => new()
+    private static ProducerOptions CreateProducerOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        ClientId = "allocation-gate",
-        BufferMemory = 32UL * 1024 * 1024,
-        BatchSize = 1_048_576,
-        LingerMs = 1_000,
-        RequestTimeoutMs = 500,
-        DeliveryTimeoutMs = 1_000,
-        CloseTimeoutMs = 1_000,
-        EnableIdempotence = false,
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "allocation-gate",
+            BufferMemory = 32UL * 1024 * 1024,
+            BatchSize = 1_048_576,
+            LingerMs = 1_000,
+            RequestTimeoutMs = 500,
+            DeliveryTimeoutMs = 1_000,
+            CloseTimeoutMs = 1_000,
+            EnableIdempotence = false,
+        };
+    }
 
     private static int WriteProtocolPrimitives(ArrayBufferWriter<byte> buffer)
     {
@@ -337,7 +340,9 @@ public class HotPathAllocationTests
     }
 
     private static ValueTask StopProducerBackgroundLoopsAsync(KafkaProducer<string, string> producer)
-        => producer.StopSenderLoopsForTestingAsync();
+    {
+        return producer.StopSenderLoopsForTestingAsync();
+    }
 
     private static T GetInstanceField<T>(object target, string name)
     {
@@ -365,7 +370,9 @@ public class HotPathAllocationTests
             SerializationContext context)
             where TWriter : IBufferWriter<byte>
             , allows ref struct
-            => throw new InvalidOperationException("Expected allocation-gate failure");
+        {
+            throw new InvalidOperationException("Expected allocation-gate failure");
+        }
     }
 
     private sealed class ConsumeBatchFixture(
@@ -383,6 +390,9 @@ public class HotPathAllocationTests
             get;
         } = valueLength;
 
-        public void Dispose() => pending.Dispose();
+        public void Dispose()
+        {
+            pending.Dispose();
+        }
     }
 }

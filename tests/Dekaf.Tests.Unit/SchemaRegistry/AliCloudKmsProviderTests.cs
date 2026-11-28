@@ -602,21 +602,27 @@ public sealed class AliCloudKmsProviderTests
     private static AliCloudKmsProvider CreateProvider(
         IAliCloudKmsClientFactory factory,
         AliCloudKmsProviderOptions? options = null,
-        IReadOnlyDictionary<string, string>? environment = null) => new(
-            factory,
-            options,
-            AliCloudKmsProvider.DefaultType,
-            name => environment is not null && environment.TryGetValue(name, out var value) ? value : null,
-            clientCacheCountChangedForTesting: null);
+        IReadOnlyDictionary<string, string>? environment = null)
+    {
+        return new(
+                factory,
+                options,
+                AliCloudKmsProvider.DefaultType,
+                name => environment is not null && environment.TryGetValue(name, out var value) ? value : null,
+                clientCacheCountChangedForTesting: null);
+    }
 
     private static SchemaRegistryKmsKeyReference CreateReference(
         string keyUri = KeyUri,
-        IReadOnlyDictionary<string, string>? properties = null) => new()
+        IReadOnlyDictionary<string, string>? properties = null)
+    {
+        return new()
         {
             KmsType = AliCloudKmsProvider.DefaultType,
             KmsKeyId = keyUri,
             KmsProps = properties
         };
+    }
 
     private sealed class RecordingFactory(Func<AliCloudKmsClientConfiguration, IAliCloudKmsClient> createClient)
         : IAliCloudKmsClientFactory
@@ -695,7 +701,10 @@ public sealed class AliCloudKmsProviderTests
 
         public ValueTask<byte[]> DecryptAsync(
             ReadOnlyMemory<byte> ciphertext,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class FailingClient(Exception failure) : IAliCloudKmsClient
@@ -703,11 +712,17 @@ public sealed class AliCloudKmsProviderTests
         public ValueTask<byte[]> EncryptAsync(
             string keyId,
             ReadOnlyMemory<byte> plaintext,
-            CancellationToken cancellationToken = default) => ValueTask.FromException<byte[]>(failure);
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromException<byte[]>(failure);
+        }
 
         public ValueTask<byte[]> DecryptAsync(
             ReadOnlyMemory<byte> ciphertext,
-            CancellationToken cancellationToken = default) => ValueTask.FromException<byte[]>(failure);
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromException<byte[]>(failure);
+        }
     }
 
     private sealed class EmptyClient : IAliCloudKmsClient
@@ -715,10 +730,16 @@ public sealed class AliCloudKmsProviderTests
         public ValueTask<byte[]> EncryptAsync(
             string keyId,
             ReadOnlyMemory<byte> plaintext,
-            CancellationToken cancellationToken = default) => ValueTask.FromResult(Array.Empty<byte>());
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(Array.Empty<byte>());
+        }
 
         public ValueTask<byte[]> DecryptAsync(
             ReadOnlyMemory<byte> ciphertext,
-            CancellationToken cancellationToken = default) => ValueTask.FromResult(Array.Empty<byte>());
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(Array.Empty<byte>());
+        }
     }
 }

@@ -33,20 +33,29 @@ public class KafkaConnectionCapabilitiesBenchmarks
 
     [Benchmark(Baseline = true)]
     [BenchmarkCategory("SteadyStateLookup")]
-    public int VolatileProducerCache() => Volatile.Read(ref _volatileProducerVersion);
+    public int VolatileProducerCache()
+    {
+        return Volatile.Read(ref _volatileProducerVersion);
+    }
 
     [Benchmark]
     [BenchmarkCategory("SteadyStateLookup")]
-    public short ConnectionSnapshotLookup() =>
-        _capabilities.NegotiateVersion(ApiKey.Produce, 3, 13);
+    public short ConnectionSnapshotLookup()
+    {
+        return _capabilities.NegotiateVersion(ApiKey.Produce, 3, 13);
+    }
 
     [Benchmark]
     [BenchmarkCategory("SteadyStateLookup")]
-    public short ConcurrentDictionaryLookup() =>
-        _dictionary.TryGetValue((ApiKey.Produce, 3, 13), out var version) ? version : (short)-1;
+    public short ConcurrentDictionaryLookup()
+    {
+        return _dictionary.TryGetValue((ApiKey.Produce, 3, 13), out var version) ? version : (short)-1;
+    }
 
     [Benchmark]
     [BenchmarkCategory("ConnectionSetup")]
-    public object ConnectionSnapshotCreation() =>
-        KafkaConnectionCapabilities.Create(_response);
+    public object ConnectionSnapshotCreation()
+    {
+        return KafkaConnectionCapabilities.Create(_response);
+    }
 }

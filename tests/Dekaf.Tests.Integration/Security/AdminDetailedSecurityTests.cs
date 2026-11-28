@@ -135,11 +135,14 @@ public sealed class AdminDetailedSecurityTests(AclKafkaContainer kafka)
         await Assert.That(scram["detailed-denied"].ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
     }
 
-    private static UserScramCredentialUpsertion Upsert(string user, int iterations) => new()
+    private static UserScramCredentialUpsertion Upsert(string user, int iterations)
     {
-        User = user,
-        Mechanism = ScramMechanism.ScramSha256,
-        Iterations = iterations,
-        Password = "integration-fixture-password"
-    };
+        return new()
+        {
+            User = user,
+            Mechanism = ScramMechanism.ScramSha256,
+            Iterations = iterations,
+            Password = "integration-fixture-password"
+        };
+    }
 }

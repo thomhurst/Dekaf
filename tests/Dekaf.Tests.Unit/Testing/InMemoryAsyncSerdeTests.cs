@@ -43,7 +43,10 @@ public sealed class InMemoryAsyncSerdeTests
     private sealed class AsyncRawKeyDeserializer : IAsyncDeserializer<ReadOnlyMemory<byte>>
     {
         public ValueTask<ReadOnlyMemory<byte>> DeserializeAsync(ReadOnlyMemory<byte> data,
-            SerializationContext context, CancellationToken cancellationToken = default) => new(data);
+            SerializationContext context, CancellationToken cancellationToken = default)
+        {
+            return new(data);
+        }
     }
 
     [Test]
@@ -702,8 +705,10 @@ public sealed class InMemoryAsyncSerdeTests
 
     private sealed class ThrowingDeserializer : IDeserializer<string>
     {
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
             throw new InvalidOperationException("Deserialization failed.");
+        }
     }
 
     private sealed class CapturingStringDeserializer : IDeserializer<string>
@@ -739,7 +744,10 @@ public sealed class InMemoryAsyncSerdeTests
             return Encoding.UTF8.GetString(data.Span);
         }
 
-        public void Release() => _release.TrySetResult();
+        public void Release()
+        {
+            _release.TrySetResult();
+        }
     }
 
     private sealed class AsyncHeaderCapturingDeserializer :
@@ -768,8 +776,10 @@ public sealed class InMemoryAsyncSerdeTests
         public ValueTask<string> DeserializeAsync(
             ReadOnlyMemory<byte> data,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Encoding.UTF8.GetString(data.Span));
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(Encoding.UTF8.GetString(data.Span));
+        }
     }
 
     private sealed class HeaderValueCapturingDeserializer :

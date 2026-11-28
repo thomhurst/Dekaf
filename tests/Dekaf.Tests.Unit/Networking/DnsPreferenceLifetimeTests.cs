@@ -98,8 +98,13 @@ public sealed class DnsPreferenceLifetimeTests
         {
             get; set;
         } = [First, Second];
-        public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken) => ValueTask.FromResult(Addresses);
-        public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(new IPHostEntry { HostName = "canonical.example", AddressList = Addresses });
+        public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken)
+        {
+            return ValueTask.FromResult(Addresses);
+        }
+        public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken)
+        {
+            return ValueTask.FromResult(new IPHostEntry { HostName = "canonical.example", AddressList = Addresses });
+        }
     }
 }

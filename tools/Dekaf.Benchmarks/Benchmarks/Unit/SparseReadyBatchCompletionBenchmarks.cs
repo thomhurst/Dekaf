@@ -60,7 +60,10 @@ public class SparseReadyBatchCompletionBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _sourcePool.DisposeAsync().GetAwaiter().GetResult();
+    public void Cleanup()
+    {
+        _sourcePool.DisposeAsync().GetAwaiter().GetResult();
+    }
 
     private static void Append(
         PartitionBatch batch,

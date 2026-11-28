@@ -233,10 +233,14 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
     }
 
     private static ImmutableArray<Diagnostic> RunGenerator(string declaration)
-        => RunGeneratorResult(declaration).Diagnostics;
+    {
+        return RunGeneratorResult(declaration).Diagnostics;
+    }
 
     private static GeneratorDriverRunResult RunGeneratorResult(string declaration)
-        => RunGeneratorResult(("Test.cs", declaration));
+    {
+        return RunGeneratorResult(("Test.cs", declaration));
+    }
 
     private static GeneratorDriverRunResult RunGeneratorResult(params (string Path, string Declaration)[] declarations)
     {

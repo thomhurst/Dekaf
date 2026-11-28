@@ -16,8 +16,9 @@ public sealed class ControllerOnlyKafkaContainer : IAsyncInitializer, IAsyncDisp
 
     // The controller advertises its host port, so the port is chosen before Docker binds it and
     // another container can take it in between. Each attempt probes a fresh port.
-    public Task InitializeAsync() =>
-        ContainerStartupRetry.RunAsync(
+    public Task InitializeAsync()
+    {
+        return ContainerStartupRetry.RunAsync(
             async () =>
             {
                 _hostPort = GetFreeTcpPort();
@@ -26,6 +27,7 @@ public sealed class ControllerOnlyKafkaContainer : IAsyncInitializer, IAsyncDisp
             },
             DisposeAsync,
             ContainerStartupRetry.IsKnownTransient);
+    }
 
     private IContainer CreateContainer()
     {

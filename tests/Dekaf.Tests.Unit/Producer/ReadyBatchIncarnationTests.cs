@@ -32,9 +32,11 @@ public sealed class ReadyBatchIncarnationTests
         BindingFlags.NonPublic)!;
 
     private static int GetReadyBatchInt32(ReadyBatch batch, string fieldName)
-        => (int)typeof(ReadyBatch)
+    {
+        return (int)typeof(ReadyBatch)
             .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(batch)!;
+    }
 
     private static ReadyBatch CreateInitializedBatch(string topic = "t", int partition = 0)
     {
@@ -321,21 +323,24 @@ public sealed class ReadyBatchIncarnationTests
         clearReferences.Invoke(scratch, null);
     }
 
-    private static TopicMetadata CreateTopicMetadata(string name, Guid topicId) => new()
+    private static TopicMetadata CreateTopicMetadata(string name, Guid topicId)
     {
-        ErrorCode = ErrorCode.None,
-        Name = name,
-        TopicId = topicId,
-        Partitions =
-        [
-            new PartitionMetadata
-            {
-                ErrorCode = ErrorCode.None,
-                PartitionIndex = 0,
-                LeaderId = 1,
-                ReplicaNodes = [1],
-                IsrNodes = [1]
-            }
-        ]
-    };
+        return new()
+        {
+            ErrorCode = ErrorCode.None,
+            Name = name,
+            TopicId = topicId,
+            Partitions =
+            [
+                new PartitionMetadata
+                {
+                    ErrorCode = ErrorCode.None,
+                    PartitionIndex = 0,
+                    LeaderId = 1,
+                    ReplicaNodes = [1],
+                    IsrNodes = [1]
+                }
+            ]
+        };
+    }
 }

@@ -255,8 +255,10 @@ public sealed class SchemaRegistryCompatibilityConfigurationTests
         SchemaString = "\"string\""
     };
 
-    private static SchemaRegistryClient CreateClient(HttpMessageHandler handler) =>
-        new(new SchemaRegistryConfig { Url = "http://schema-registry.local" }, handler);
+    private static SchemaRegistryClient CreateClient(HttpMessageHandler handler)
+    {
+        return new(new SchemaRegistryConfig { Url = "http://schema-registry.local" }, handler);
+    }
 
     private sealed class CapturingHandler : HttpMessageHandler
     {

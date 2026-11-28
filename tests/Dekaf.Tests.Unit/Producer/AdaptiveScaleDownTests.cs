@@ -41,7 +41,9 @@ public sealed class AdaptiveScaleDownTests
         long? scaleCooldownMs = null,
         long? scaleDownSustainedMs = null,
         bool enableDeliveryDiagnostics = false,
-        int connectionsPerBroker = 1) => new()
+        int connectionsPerBroker = 1)
+    {
+        return new()
         {
             BootstrapServers = ["localhost:9092"],
             MaxInFlightRequestsPerConnection = maxInFlightRequests,
@@ -59,6 +61,7 @@ public sealed class AdaptiveScaleDownTests
             ScaleCooldownMsOverride = scaleCooldownMs,
             ScaleDownSustainedMsOverride = scaleDownSustainedMs
         };
+    }
 
     [Test]
     public async Task PartitionLimitedPressure_RealSendLoopWiring_RecordsOncePerDelta()
@@ -337,7 +340,9 @@ public sealed class AdaptiveScaleDownTests
     }
 
     private static long StaleIdleTimestamp()
-        => Environment.TickCount64 - IdleConnectionMaxIdleMs - 1;
+    {
+        return Environment.TickCount64 - IdleConnectionMaxIdleMs - 1;
+    }
 
     [Test]
     public async Task FloorWidth_ReapsNeverRoutedSlots_ButKeepsRoutedSlot()
@@ -550,36 +555,40 @@ public sealed class AdaptiveScaleDownTests
         return batch;
     }
 
-    private static MetadataResponse CreateMetadata(int leaderId) => new()
+    private static MetadataResponse CreateMetadata(int leaderId)
     {
-        Brokers =
-        [
-            new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 },
-            new BrokerMetadata { NodeId = 2, Host = "localhost", Port = 9093 }
-        ],
-        Topics =
-        [
-            new TopicMetadata
-            {
-                ErrorCode = ErrorCode.None,
-                Name = Topic,
-                Partitions =
-                [
-                    new PartitionMetadata
-                    {
-                        ErrorCode = ErrorCode.None,
-                        PartitionIndex = 0,
-                        LeaderId = leaderId,
-                        ReplicaNodes = [leaderId],
-                        IsrNodes = [leaderId]
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 },
+                new BrokerMetadata { NodeId = 2, Host = "localhost", Port = 9093 }
+            ],
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    ErrorCode = ErrorCode.None,
+                    Name = Topic,
+                    Partitions =
+                    [
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 0,
+                            LeaderId = leaderId,
+                            ReplicaNodes = [leaderId],
+                            IsrNodes = [leaderId]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
-    private static ProduceResponse CreateSuccessResponseForAllPartitions() =>
-        new()
+    private static ProduceResponse CreateSuccessResponseForAllPartitions()
+    {
+        return new()
         {
             TopicCount = 1,
             Responses =
@@ -598,6 +607,7 @@ public sealed class AdaptiveScaleDownTests
                 }
             ]
         };
+    }
 
     private static BrokerSender CreateSender(
         IConnectionPool pool,
@@ -608,8 +618,9 @@ public sealed class AdaptiveScaleDownTests
         bool canPhysicallyShrinkConnections = true,
         TimeSpan? disposalDrainTimeout = null,
         BrokerUnackedByteBudget? unackedBudget = null,
-        Func<long>? getTimestamp = null) =>
-        new(
+        Func<long>? getTimestamp = null)
+    {
+        return new(
             brokerId: 1, pool,
             new MetadataManager(pool, options.BootstrapServers),
             accumulator, options,
@@ -630,20 +641,25 @@ public sealed class AdaptiveScaleDownTests
             unackedBudget: unackedBudget,
             disposalDrainTimeout: disposalDrainTimeout,
             getTimestamp: getTimestamp);
+    }
 
     private static IKafkaConnection?[] GetPinnedConnections(BrokerSender sender)
-        => (IKafkaConnection?[])typeof(BrokerSender).GetField(
+    {
+        return (IKafkaConnection?[])typeof(BrokerSender).GetField(
             "_pinnedConnections",
             BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sender)!;
+    }
 
     private static ValueTask<KafkaConnectionLease> GetConnectionLeaseAtIndexAsync(
         BrokerSender sender,
         int connectionIndex)
-        => (ValueTask<KafkaConnectionLease>)typeof(BrokerSender).GetMethod(
+    {
+        return (ValueTask<KafkaConnectionLease>)typeof(BrokerSender).GetMethod(
             "GetConnectionLeaseAtIndexAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(
                 sender,
                 [connectionIndex, CancellationToken.None])!;
+    }
 
     private static async Task AssertDisposeWaitsForLeaseAsync(
         BrokerSender sender,
@@ -1269,21 +1285,27 @@ public sealed class AdaptiveScaleDownTests
     private static int InvokeMaybeScaleConnections(
         BrokerSender sender,
         object? carryOver = null,
-        bool hasUnreadEvent = false) =>
-        (int)typeof(BrokerSender).GetMethod(
+        bool hasUnreadEvent = false)
+    {
+        return (int)typeof(BrokerSender).GetMethod(
             "MaybeScaleConnections",
             BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(sender, [carryOver ?? CreateCarryOver(), hasUnreadEvent])!;
+    }
 
-    private static T GetField<T>(object instance, string fieldName) =>
-        (T)instance.GetType().GetField(
+    private static T GetField<T>(object instance, string fieldName)
+    {
+        return (T)instance.GetType().GetField(
             fieldName,
             BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+    }
 
-    private static void SetField<T>(object instance, string fieldName, T value) =>
+    private static void SetField<T>(object instance, string fieldName, T value)
+    {
         instance.GetType().GetField(
             fieldName,
             BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(instance, value);
+    }
 
     private static async Task StopSendLoopAsync(BrokerSender sender)
     {
@@ -1926,42 +1948,62 @@ public sealed class AdaptiveScaleDownTests
 
         public ValueTask<IKafkaConnection> GetConnectionAsync(
             int requestedBrokerId,
-            CancellationToken cancellationToken = default) =>
-            inner.GetConnectionAsync(requestedBrokerId, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.GetConnectionAsync(requestedBrokerId, cancellationToken);
+        }
 
         public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(
             int requestedBrokerId,
             int requestedIndex,
-            CancellationToken cancellationToken = default) =>
-            inner.GetConnectionByIndexAsync(requestedBrokerId, requestedIndex, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.GetConnectionByIndexAsync(requestedBrokerId, requestedIndex, cancellationToken);
+        }
 
         public ValueTask<IKafkaConnection> GetConnectionAsync(
             string host,
             int port,
-            CancellationToken cancellationToken = default) =>
-            inner.GetConnectionAsync(host, port, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.GetConnectionAsync(host, port, cancellationToken);
+        }
 
-        public void RegisterBroker(int requestedBrokerId, string host, int port) =>
+        public void RegisterBroker(int requestedBrokerId, string host, int port)
+        {
             inner.RegisterBroker(requestedBrokerId, host, port);
+        }
 
         public ValueTask<int> ScaleConnectionGroupAsync(
             int requestedBrokerId,
             int newCount,
-            CancellationToken cancellationToken = default) =>
-            inner.ScaleConnectionGroupAsync(requestedBrokerId, newCount, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.ScaleConnectionGroupAsync(requestedBrokerId, newCount, cancellationToken);
+        }
 
         public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(
             int requestedBrokerId,
             int newCount,
-            CancellationToken cancellationToken = default) =>
-            inner.ShrinkConnectionGroupAsync(requestedBrokerId, newCount, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.ShrinkConnectionGroupAsync(requestedBrokerId, newCount, cancellationToken);
+        }
 
-        public ValueTask RemoveConnectionAsync(int requestedBrokerId) =>
-            inner.RemoveConnectionAsync(requestedBrokerId);
+        public ValueTask RemoveConnectionAsync(int requestedBrokerId)
+        {
+            return inner.RemoveConnectionAsync(requestedBrokerId);
+        }
 
-        public ValueTask CloseAllAsync() => inner.CloseAllAsync();
+        public ValueTask CloseAllAsync()
+        {
+            return inner.CloseAllAsync();
+        }
 
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
 
         public bool IsConnectionAtIndex(
             int requestedBrokerId,

@@ -341,8 +341,9 @@ public sealed class SchemaRegistryCelRuleTests
         };
     }
 
-    private static SchemaRegistryRuleContext CreateContext(Schema schema, string topic = "orders") =>
-        new()
+    private static SchemaRegistryRuleContext CreateContext(Schema schema, string topic = "orders")
+    {
+        return new()
         {
             Topic = topic,
             Component = SerializationComponent.Value,
@@ -351,9 +352,11 @@ public sealed class SchemaRegistryCelRuleTests
             Schema = schema,
             PayloadFormat = SchemaRegistryPayloadFormat.Json
         };
+    }
 
-    private static Schema CreateSchema(params SchemaRule[] rules) =>
-        new()
+    private static Schema CreateSchema(params SchemaRule[] rules)
+    {
+        return new()
         {
             SchemaType = SchemaType.Json,
             SchemaString = "{}",
@@ -374,14 +377,16 @@ public sealed class SchemaRegistryCelRuleTests
                 EncodingRules = rules
             }
         };
+    }
 
     private static SchemaRule CreateCelRule(
         string name,
         SchemaRuleKind kind,
         SchemaRuleMode mode,
         string expression,
-        bool disabled = false) =>
-        new()
+        bool disabled = false)
+    {
+        return new()
         {
             Name = name,
             Kind = kind,
@@ -390,4 +395,5 @@ public sealed class SchemaRegistryCelRuleTests
             Expr = expression,
             Disabled = disabled
         };
+    }
 }

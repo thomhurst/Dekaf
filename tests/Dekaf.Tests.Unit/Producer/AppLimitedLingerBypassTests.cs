@@ -17,21 +17,26 @@ public class AppLimitedLingerBypassTests
 {
     private const string Topic = "bypass-topic";
 
-    private static ProducerOptions CreateOptions(int lingerMs = 5_000) => new()
+    private static ProducerOptions CreateOptions(int lingerMs = 5_000)
     {
-        BootstrapServers = ["localhost:9092"],
-        ClientId = "test-producer",
-        BufferMemory = ulong.MaxValue,
-        BatchSize = 1_000_000,
-        LingerMs = lingerMs,
-        EnableIdempotence = false
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 1_000_000,
+            LingerMs = lingerMs,
+            EnableIdempotence = false
+        };
+    }
 
     private static bool AppendAwaited(
         RecordAccumulator accumulator,
         ValueTaskSourcePool<RecordMetadata> pool,
         int partition = 0)
-        => AccumulatorTestHelpers.AppendAwaitedNullRecord(accumulator, pool, Topic, partition);
+    {
+        return AccumulatorTestHelpers.AppendAwaitedNullRecord(accumulator, pool, Topic, partition);
+    }
 
     [Test]
     public async Task SoleAwaitedProduce_SealsImmediately_WithoutWaitingLinger()
@@ -201,23 +206,26 @@ public class AppLimitedLingerBypassTests
 
     private const string TxnTopic = "bypass-txn-topic";
 
-    private static ProducerOptions CreateTransactionalOptions() => new()
+    private static ProducerOptions CreateTransactionalOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        ClientId = "bypass-txn",
-        TransactionalId = "bypass-txn",
-        EnableIdempotence = true,
-        Acks = Acks.All,
-        BufferMemory = 32UL * 1024 * 1024,
-        BatchSize = 1_048_576,
-        LingerMs = 5,
-        RequestTimeoutMs = 500,
-        DeliveryTimeoutMs = 1_000,
-        CloseTimeoutMs = 1_000,
-        // The test host installs a process-wide sample-everything ActivityListener; the stress
-        // lane this mirrors runs without listeners — pin that branch.
-        SkipProduceActivityListenerCheckForTesting = true,
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "bypass-txn",
+            TransactionalId = "bypass-txn",
+            EnableIdempotence = true,
+            Acks = Acks.All,
+            BufferMemory = 32UL * 1024 * 1024,
+            BatchSize = 1_048_576,
+            LingerMs = 5,
+            RequestTimeoutMs = 500,
+            DeliveryTimeoutMs = 1_000,
+            CloseTimeoutMs = 1_000,
+            // The test host installs a process-wide sample-everything ActivityListener; the stress
+            // lane this mirrors runs without listeners — pin that branch.
+            SkipProduceActivityListenerCheckForTesting = true,
+        };
+    }
 
     private static void InitializeTransactionalState(KafkaProducer<string, string> producer)
     {

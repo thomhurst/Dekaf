@@ -257,20 +257,24 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     }
 
     private async Task<IKafkaProducer<string, string>> CreateProducerAsync(
-        CancellationToken cancellationToken) =>
-        await Kafka.CreateProducer<string, string>()
+        CancellationToken cancellationToken)
+    {
+        return await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithMetadataMaxAge(MetadataMaxAge)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
 
     private async Task<IKafkaConsumer<string, string>> CreateGroupConsumerAsync(
         string topic,
         string groupId,
-        CancellationToken cancellationToken) =>
-        await CreateGroupConsumerAsync(topic, groupId, AutoOffsetReset.Earliest, cancellationToken)
+        CancellationToken cancellationToken)
+    {
+        return await CreateGroupConsumerAsync(topic, groupId, AutoOffsetReset.Earliest, cancellationToken)
             .ConfigureAwait(false);
+    }
 
     private async Task<IKafkaConsumer<string, string>> CreateGroupConsumerAsync(
         string topic,
@@ -448,12 +452,14 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     private static async Task<Guid> GetTopicIdAsync(
         IAdminClient admin,
         string topic,
-        CancellationToken cancellationToken) =>
-        await WaitForTopicIdAsync(
+        CancellationToken cancellationToken)
+    {
+        return await WaitForTopicIdAsync(
             admin,
             topic,
             static topicId => topicId != Guid.Empty,
             cancellationToken).ConfigureAwait(false);
+    }
 
     private static async Task<Guid> WaitForTopicIdAsync(
         IAdminClient admin,

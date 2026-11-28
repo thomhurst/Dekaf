@@ -30,6 +30,8 @@ public class InMemoryAdminTimeoutBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<IReadOnlyDictionary<string, StreamsGroupOffsetsResult>> ListOffsets() =>
-        _admin.ListStreamsGroupOffsetsAsync(_groupSpecs);
+    public ValueTask<IReadOnlyDictionary<string, StreamsGroupOffsetsResult>> ListOffsets()
+    {
+        return _admin.ListStreamsGroupOffsetsAsync(_groupSpecs);
+    }
 }

@@ -432,8 +432,9 @@ public sealed class SchemaRegistryRuleExecutorTests
         await Assert.That(result.ToArray()).IsEquivalentTo(payload);
     }
 
-    private static SchemaRegistryRuleContext CreateContext(Schema? schema) =>
-        new()
+    private static SchemaRegistryRuleContext CreateContext(Schema? schema)
+    {
+        return new()
         {
             Topic = "test-topic",
             Component = SerializationComponent.Value,
@@ -442,15 +443,19 @@ public sealed class SchemaRegistryRuleExecutorTests
             Schema = schema,
             PayloadFormat = SchemaRegistryPayloadFormat.Json
         };
+    }
 
-    private static Schema CreateSchema(params SchemaRule[] rules) =>
-        CreateSchema(encodingRules: rules);
+    private static Schema CreateSchema(params SchemaRule[] rules)
+    {
+        return CreateSchema(encodingRules: rules);
+    }
 
     private static Schema CreateSchema(
         IReadOnlyList<SchemaRule>? domainRules = null,
         IReadOnlyList<SchemaRule>? encodingRules = null,
-        string? enableAt = null) =>
-        new()
+        string? enableAt = null)
+    {
+        return new()
         {
             SchemaType = SchemaType.Json,
             SchemaString = "{}",
@@ -461,6 +466,7 @@ public sealed class SchemaRegistryRuleExecutorTests
                 EnableAt = enableAt
             }
         };
+    }
 
     private static SchemaRule CreateRule(
         string name,
@@ -469,8 +475,9 @@ public sealed class SchemaRegistryRuleExecutorTests
         bool disabled = false,
         SchemaRuleKind kind = SchemaRuleKind.Transform,
         string? onSuccess = null,
-        string? onFailure = null) =>
-        new()
+        string? onFailure = null)
+    {
+        return new()
         {
             Name = name,
             Kind = kind,
@@ -480,6 +487,7 @@ public sealed class SchemaRegistryRuleExecutorTests
             OnFailure = onFailure,
             Disabled = disabled
         };
+    }
 
     private sealed class AppendingRuleHandler(
         string type,
@@ -537,13 +545,17 @@ public sealed class SchemaRegistryRuleExecutorTests
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) =>
+            SchemaRegistryRuleHandlerContext context)
+        {
             throw new InvalidOperationException("Handler failed.");
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) =>
+            SchemaRegistryRuleHandlerContext context)
+        {
             throw new InvalidOperationException("Handler failed.");
+        }
     }
 
     private sealed class PassthroughTaggedFieldTransformer : ISchemaRegistryTaggedFieldTransformer
@@ -557,6 +569,9 @@ public sealed class SchemaRegistryRuleExecutorTests
             ReadOnlyMemory<byte> payload,
             SchemaRegistryRuleHandlerContext context,
             TState state,
-            SchemaRegistryFieldTransform<TState> transform) => payload;
+            SchemaRegistryFieldTransform<TState> transform)
+        {
+            return payload;
+        }
     }
 }

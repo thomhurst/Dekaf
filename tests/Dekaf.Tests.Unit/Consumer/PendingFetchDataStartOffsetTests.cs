@@ -91,7 +91,13 @@ public class PendingFetchDataStartOffsetTests
                     : throw new InvalidOperationException("The next record is malformed.");
             }
         }
-        public IEnumerator<Record> GetEnumerator() => throw new NotSupportedException();
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        public IEnumerator<Record> GetEnumerator()
+        {
+            throw new NotSupportedException();
+        }
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 }

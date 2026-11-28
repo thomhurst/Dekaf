@@ -88,7 +88,10 @@ public class ConsumerBatchEofDrainBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<long> Drain() => Raw ? RawStream() : TypedStream();
+    public ValueTask<long> Drain()
+    {
+        return Raw ? RawStream() : TypedStream();
+    }
 
     private void Seed()
     {

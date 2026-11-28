@@ -481,13 +481,16 @@ public sealed class ConsumerLagTests
         await Assert.That(consumer.GetCurrentLag(Partition)).IsEqualTo(15);
     }
 
-    private static FetchResponsePartition CreateFetchResponse(long offset) => new()
+    private static FetchResponsePartition CreateFetchResponse(long offset)
     {
-        PartitionIndex = Partition.Partition,
-        HighWatermark = offset,
-        LastStableOffset = offset,
-        LogStartOffset = 0
-    };
+        return new()
+        {
+            PartitionIndex = Partition.Partition,
+            HighWatermark = offset,
+            LastStableOffset = offset,
+            LogStartOffset = 0
+        };
+    }
 
     [Test]
     public async Task QueryCurrentLagAsync_UnassignedPartitionCompletesSynchronouslyWithoutNetwork()
@@ -556,19 +559,25 @@ public sealed class ConsumerLagTests
     }
 
     private static KafkaConsumer<string, string> CreateConsumer(
-        IsolationLevel isolationLevel = IsolationLevel.ReadUncommitted) => new(
-        new ConsumerOptions
-        {
-            BootstrapServers = ["localhost:9092"],
-            GroupId = "lag-tests",
-            IsolationLevel = isolationLevel
-        },
-        Serializers.String,
-        Serializers.String);
+        IsolationLevel isolationLevel = IsolationLevel.ReadUncommitted)
+    {
+        return new(
+            new ConsumerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                GroupId = "lag-tests",
+                IsolationLevel = isolationLevel
+            },
+            Serializers.String,
+            Serializers.String);
+    }
 
     private static void SetCachedWatermarks(
         KafkaConsumer<string, string> consumer,
-        WatermarkOffsets watermarks) => SetCachedWatermarks(consumer, Partition, watermarks);
+        WatermarkOffsets watermarks)
+    {
+        SetCachedWatermarks(consumer, Partition, watermarks);
+    }
 
     private static void RetainWatermarksForPartitions(
         KafkaConsumer<string, string> consumer,
@@ -608,13 +617,16 @@ public sealed class ConsumerLagTests
         FetchResponsePartition response,
         int? fetchBufferEpoch = null,
         int leaderEpoch = -1,
-        long watermarkUpdateSequence = 0) => UpdateWatermarksFromFetchResponse(
-            consumer,
-            Partition,
-            response,
-            fetchBufferEpoch,
-            leaderEpoch,
-            watermarkUpdateSequence);
+        long watermarkUpdateSequence = 0)
+    {
+        UpdateWatermarksFromFetchResponse(
+                consumer,
+                Partition,
+                response,
+                fetchBufferEpoch,
+                leaderEpoch,
+                watermarkUpdateSequence);
+    }
 
     private static void UpdateWatermarksFromFetchResponse(
         KafkaConsumer<string, string> consumer,
@@ -671,23 +683,29 @@ public sealed class ConsumerLagTests
         method.Invoke(consumer, [Partition, lagEndOffset, -1, watermarkUpdateSequence]);
     }
 
-    private static int GetAssignmentVersion(KafkaConsumer<string, string> consumer) =>
-        (int)(typeof(KafkaConsumer<string, string>)
+    private static int GetAssignmentVersion(KafkaConsumer<string, string> consumer)
+    {
+        return (int)(typeof(KafkaConsumer<string, string>)
             .GetField("_assignmentEnsureVersion", BindingFlags.NonPublic | BindingFlags.Instance)
             ?.GetValue(consumer)
             ?? throw new InvalidOperationException("_assignmentEnsureVersion field not found"));
+    }
 
-    private static int GetFetchBufferEpoch(KafkaConsumer<string, string> consumer) =>
-        (int)(typeof(KafkaConsumer<string, string>)
+    private static int GetFetchBufferEpoch(KafkaConsumer<string, string> consumer)
+    {
+        return (int)(typeof(KafkaConsumer<string, string>)
             .GetField("_fetchBufferEpoch", BindingFlags.NonPublic | BindingFlags.Instance)
             ?.GetValue(consumer)
             ?? throw new InvalidOperationException("_fetchBufferEpoch field not found"));
+    }
 
-    private static HashSet<TopicPartition> GetAssignment(KafkaConsumer<string, string> consumer) =>
-        (HashSet<TopicPartition>)(typeof(KafkaConsumer<string, string>)
+    private static HashSet<TopicPartition> GetAssignment(KafkaConsumer<string, string> consumer)
+    {
+        return (HashSet<TopicPartition>)(typeof(KafkaConsumer<string, string>)
             .GetField("_assignment", BindingFlags.NonPublic | BindingFlags.Instance)
             ?.GetValue(consumer)
             ?? throw new InvalidOperationException("_assignment field not found"));
+    }
 
     private static void PublishAssignmentSnapshot(KafkaConsumer<string, string> consumer)
     {
@@ -709,18 +727,22 @@ public sealed class ConsumerLagTests
         method.Invoke(consumer, [partitions]);
     }
 
-    private static int GetWatermarkCacheCount(KafkaConsumer<string, string> consumer) =>
-        ((System.Collections.IDictionary)(typeof(KafkaConsumer<string, string>)
+    private static int GetWatermarkCacheCount(KafkaConsumer<string, string> consumer)
+    {
+        return ((System.Collections.IDictionary)(typeof(KafkaConsumer<string, string>)
             .GetField("_watermarks", BindingFlags.NonPublic | BindingFlags.Instance)
             ?.GetValue(consumer)
             ?? throw new InvalidOperationException("_watermarks field not found"))).Count;
+    }
 
-    private static object GetWatermarkCacheEntry(KafkaConsumer<string, string> consumer) =>
-        ((System.Collections.IDictionary)(typeof(KafkaConsumer<string, string>)
+    private static object GetWatermarkCacheEntry(KafkaConsumer<string, string> consumer)
+    {
+        return ((System.Collections.IDictionary)(typeof(KafkaConsumer<string, string>)
             .GetField("_watermarks", BindingFlags.NonPublic | BindingFlags.Instance)
             ?.GetValue(consumer)
             ?? throw new InvalidOperationException("_watermarks field not found")))[Partition]
         ?? throw new InvalidOperationException("Watermark cache entry not found");
+    }
 
     private static long ReadCachedLagEndOffset(KafkaConsumer<string, string> consumer)
     {

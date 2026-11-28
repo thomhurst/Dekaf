@@ -289,7 +289,8 @@ public sealed class ConsumeAsyncRecoveryTests
         string topic,
         int partition,
         params PendingFetchData[] fetches)
-        => CreateConsumerWithPendingFetchesCore(
+    {
+        return CreateConsumerWithPendingFetchesCore(
             loggerFactory,
             topic,
             partition,
@@ -297,16 +298,20 @@ public sealed class ConsumeAsyncRecoveryTests
             Serializers.String,
             Serializers.String,
             fetches);
+    }
 
     private static KafkaConsumer<string, string> CreateConsumerWithPendingFetches(
         ILoggerFactory? loggerFactory,
         params PendingFetchData[] fetches)
-        => CreateConsumerWithPendingFetches(loggerFactory, Topic, Partition, fetches);
+    {
+        return CreateConsumerWithPendingFetches(loggerFactory, Topic, Partition, fetches);
+    }
 
     private static KafkaConsumer<string, string> CreateConsumerWithPendingFetches(
         OffsetCommitMode offsetCommitMode,
         params PendingFetchData[] fetches)
-        => CreateConsumerWithPendingFetchesCore(
+    {
+        return CreateConsumerWithPendingFetchesCore(
             null,
             Topic,
             Partition,
@@ -314,6 +319,7 @@ public sealed class ConsumeAsyncRecoveryTests
             Serializers.String,
             Serializers.String,
             fetches);
+    }
 
     private static ConcurrentDictionary<TopicPartition, long> GetPositions(
         KafkaConsumer<string, string> consumer)
@@ -329,7 +335,9 @@ public sealed class ConsumeAsyncRecoveryTests
     /// Creates a valid RecordBatch with the specified records.
     /// </summary>
     private static RecordBatch CreateBatch(long baseOffset, params Record[] records)
-        => CreateBatch(baseOffset, (IReadOnlyList<Record>)records);
+    {
+        return CreateBatch(baseOffset, (IReadOnlyList<Record>)records);
+    }
 
     private static RecordBatch CreateBatch(long baseOffset, IReadOnlyList<Record> records)
     {
@@ -1044,7 +1052,10 @@ public sealed class ConsumeAsyncRecoveryTests
         }
         public ReadOnlyMemory<byte> Memory => ReadOnlyMemory<byte>.Empty;
 
-        public void Dispose() => DisposeCount++;
+        public void Dispose()
+        {
+            DisposeCount++;
+        }
     }
 
     private sealed class SingleRecordList(Record record) : IReadOnlyList<Record>
@@ -1066,7 +1077,10 @@ public sealed class ConsumeAsyncRecoveryTests
             yield return record;
         }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     /// <summary>
@@ -1108,7 +1122,10 @@ public sealed class ConsumeAsyncRecoveryTests
             }
         }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     /// <summary>
@@ -1133,7 +1150,10 @@ public sealed class ConsumeAsyncRecoveryTests
             yield return this[0];
         }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     /// <summary>
@@ -1157,7 +1177,10 @@ public sealed class ConsumeAsyncRecoveryTests
             yield return this[0];
         }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     /// <summary>
@@ -1180,7 +1203,10 @@ public sealed class ConsumeAsyncRecoveryTests
         {
         }
 
-        public CapturingLogger GetLogger() => _logger ?? throw new InvalidOperationException("No logger was created — CreateLogger was never called");
+        public CapturingLogger GetLogger()
+        {
+            return _logger ?? throw new InvalidOperationException("No logger was created — CreateLogger was never called");
+        }
     }
 
     private sealed class CapturingLogger : ILogger
@@ -1190,8 +1216,14 @@ public sealed class ConsumeAsyncRecoveryTests
             get;
         } = [];
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {

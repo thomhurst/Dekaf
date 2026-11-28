@@ -330,7 +330,10 @@ public class CustomPartitionerFireHotPathBenchmarks
     {
         internal static readonly FirstPartitioner Instance = new();
 
-        public int Partition(string topic, ReadOnlySpan<byte> key, bool keyIsNull, int partitionCount) => 0;
+        public int Partition(string topic, ReadOnlySpan<byte> key, bool keyIsNull, int partitionCount)
+        {
+            return 0;
+        }
     }
 
     private sealed class RecursivePartitioner : IPartitioner
@@ -385,6 +388,8 @@ public class CustomPartitionerFireHotPathBenchmarks
 #if NET10_0_OR_GREATER
             , allows ref struct
 #endif
-            => Serializers.String.Serialize(value, ref destination, context);
+        {
+            Serializers.String.Serialize(value, ref destination, context);
+        }
     }
 }

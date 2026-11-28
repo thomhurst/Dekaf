@@ -28,8 +28,14 @@ internal sealed class FollowerRecoveryOracle
         }
     }
     public string? LastViolation => Volatile.Read(ref _lastViolation);
-    public void BeginPhase() => Interlocked.Increment(ref _epoch);
-    public void CompleteRewind() => Volatile.Write(ref _rewinding, 0);
+    public void BeginPhase()
+    {
+        Interlocked.Increment(ref _epoch);
+    }
+    public void CompleteRewind()
+    {
+        Volatile.Write(ref _rewinding, 0);
+    }
 
     public FollowerRecoveryOracle(long[] endOffsets)
     {
@@ -124,9 +130,12 @@ internal sealed class FollowerRecoveryOracle
         return true;
     }
 
-    public FollowerRecoverySnapshot Snapshot() => new(
-        Interlocked.Read(ref _faults), Interlocked.Read(ref _retries), _passes,
-        Interlocked.Read(ref _progressRetries), Interlocked.Read(ref _violations), Interlocked.Read(ref _unmatchedLeaderResponses));
+    public FollowerRecoverySnapshot Snapshot()
+    {
+        return new(
+            Interlocked.Read(ref _faults), Interlocked.Read(ref _retries), _passes,
+            Interlocked.Read(ref _progressRetries), Interlocked.Read(ref _violations), Interlocked.Read(ref _unmatchedLeaderResponses));
+    }
 
     private InvalidOperationException Fail(string message)
     {
@@ -139,11 +148,14 @@ internal sealed class FollowerRecoveryOracle
 internal sealed record FollowerRecoverySnapshot(long InjectedFaults, long MatchingLeaderResponses, long CompletePasses,
     long LeaderResponsesAfterVerifiedProgress = 0, long Violations = 0, long UnmatchedLeaderResponses = 0)
 {
-    public FollowerRecoverySnapshot Since(FollowerRecoverySnapshot start) => new(
-        InjectedFaults - start.InjectedFaults,
-        MatchingLeaderResponses - start.MatchingLeaderResponses,
-        CompletePasses - start.CompletePasses,
-        LeaderResponsesAfterVerifiedProgress - start.LeaderResponsesAfterVerifiedProgress,
-        Violations - start.Violations,
-        UnmatchedLeaderResponses - start.UnmatchedLeaderResponses);
+    public FollowerRecoverySnapshot Since(FollowerRecoverySnapshot start)
+    {
+        return new(
+            InjectedFaults - start.InjectedFaults,
+            MatchingLeaderResponses - start.MatchingLeaderResponses,
+            CompletePasses - start.CompletePasses,
+            LeaderResponsesAfterVerifiedProgress - start.LeaderResponsesAfterVerifiedProgress,
+            Violations - start.Violations,
+            UnmatchedLeaderResponses - start.UnmatchedLeaderResponses);
+    }
 }

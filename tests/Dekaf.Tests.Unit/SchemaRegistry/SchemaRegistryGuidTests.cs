@@ -470,23 +470,34 @@ public sealed class SchemaRegistryGuidTests
 
     private static SchemaRegistryClient CreateClient(
         HttpMessageHandler handler,
-        int maxCachedSchemas = 1_000) =>
-        new(
+        int maxCachedSchemas = 1_000)
+    {
+        return new(
             new SchemaRegistryConfig
             {
                 Url = "https://schema-registry.example.test",
                 MaxCachedSchemas = maxCachedSchemas
             },
             handler);
+    }
 
-    private static Schema NewSchema(string identity) => new() { SchemaString = identity };
-
-    private static Guid GuidFromInt(int value) => new(value, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-
-    private static HttpResponseMessage JsonResponse(HttpStatusCode statusCode, string content) => new(statusCode)
+    private static Schema NewSchema(string identity)
     {
-        Content = new StringContent(content, Encoding.UTF8, "application/json")
-    };
+        return new() { SchemaString = identity };
+    }
+
+    private static Guid GuidFromInt(int value)
+    {
+        return new(value, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    }
+
+    private static HttpResponseMessage JsonResponse(HttpStatusCode statusCode, string content)
+    {
+        return new(statusCode)
+        {
+            Content = new StringContent(content, Encoding.UTF8, "application/json")
+        };
+    }
 
     private sealed class RecordingHandler(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? send = null) : HttpMessageHandler

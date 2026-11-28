@@ -107,22 +107,40 @@ public class CompressionBenchmarks
     // Includes the producer's output rent, growth, estimate snapshot, CRC, and pool return.
     // The 5 MiB case exceeds both default BatchSize and the producer pool's 4 MiB cap.
     [Benchmark]
-    public int Zstd_PreCompress_1MB() => PreCompressAndReturn(_batch1MB, _zstd1MB);
+    public int Zstd_PreCompress_1MB()
+    {
+        return PreCompressAndReturn(_batch1MB, _zstd1MB);
+    }
 
     [Benchmark]
-    public int Zstd_PreCompress_5MB() => PreCompressAndReturn(_batch5MB, _zstd5MB);
+    public int Zstd_PreCompress_5MB()
+    {
+        return PreCompressAndReturn(_batch5MB, _zstd5MB);
+    }
 
     [Benchmark]
-    public int Lz4_PreCompress_1MB() => PreCompressAndReturn(_batch1MB, _lz41MB);
+    public int Lz4_PreCompress_1MB()
+    {
+        return PreCompressAndReturn(_batch1MB, _lz41MB);
+    }
 
     [Benchmark]
-    public int Lz4_PreCompress_5MB() => PreCompressAndReturn(_batch5MB, _lz45MB);
+    public int Lz4_PreCompress_5MB()
+    {
+        return PreCompressAndReturn(_batch5MB, _lz45MB);
+    }
 
     [Benchmark]
-    public int Snappy_PreCompress_1MB() => PreCompressAndReturn(_batch1MB, _snappy1MB);
+    public int Snappy_PreCompress_1MB()
+    {
+        return PreCompressAndReturn(_batch1MB, _snappy1MB);
+    }
 
     [Benchmark]
-    public int Snappy_PreCompress_5MB() => PreCompressAndReturn(_batch5MB, _snappy5MB);
+    public int Snappy_PreCompress_5MB()
+    {
+        return PreCompressAndReturn(_batch5MB, _snappy5MB);
+    }
 
     private static int PreCompressAndReturn(RecordBatch batch, Action preCompress)
     {

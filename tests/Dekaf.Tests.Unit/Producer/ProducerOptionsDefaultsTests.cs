@@ -7,10 +7,13 @@ namespace Dekaf.Tests.Unit.Producer;
 
 public class ProducerOptionsDefaultsTests
 {
-    private static ProducerOptions CreateOptions() => new()
+    private static ProducerOptions CreateOptions()
     {
-        BootstrapServers = ["localhost:9092"]
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"]
+        };
+    }
 
     [Test]
     public async Task ClientId_DefaultsTo_DekafProducer()

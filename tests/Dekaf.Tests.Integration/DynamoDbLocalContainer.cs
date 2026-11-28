@@ -47,22 +47,30 @@ public sealed class DynamoDbLocalContainer : IAsyncInitializer, IAsyncDisposable
     /// Only read transport failures before a response arrives can be retried. Writes may
     /// already be applied when the connection fails, so they are never replayed.
     /// </summary>
-    public AmazonDynamoDBClient CreateClient() => new OutboxDynamoDbLocalClient(Credentials, CreateConfig(ServiceUrl));
+    public AmazonDynamoDBClient CreateClient()
+    {
+        return new OutboxDynamoDbLocalClient(Credentials, CreateConfig(ServiceUrl));
+    }
 
     /// <summary>A client like <see cref="CreateClient()"/>, with every request passing
     /// <paramref name="beforeCall"/> first.</summary>
     internal AmazonDynamoDBClient CreateClient(
-        Func<AmazonWebServiceRequest, ValueTask<OutboxDynamoDbFault>> beforeCall) =>
-        OutboxDynamoDbCallInterceptor.CreateClient(Credentials, CreateConfig(ServiceUrl), beforeCall);
+        Func<AmazonWebServiceRequest, ValueTask<OutboxDynamoDbFault>> beforeCall)
+    {
+        return OutboxDynamoDbCallInterceptor.CreateClient(Credentials, CreateConfig(ServiceUrl), beforeCall);
+    }
 
     private static BasicAWSCredentials Credentials => new("dekaf", "dekaf");
 
-    internal static AmazonDynamoDBConfig CreateConfig(string serviceUrl) => new()
+    internal static AmazonDynamoDBConfig CreateConfig(string serviceUrl)
     {
-        ServiceURL = serviceUrl,
-        AuthenticationRegion = "us-east-1",
-        MaxErrorRetry = 0
-    };
+        return new()
+        {
+            ServiceURL = serviceUrl,
+            AuthenticationRegion = "us-east-1",
+            MaxErrorRetry = 0
+        };
+    }
 
     /// <summary>Creates a fresh table and returns the options addressing it.</summary>
     public static async Task<DynamoDbOutboxOptions> CreateTableAsync(

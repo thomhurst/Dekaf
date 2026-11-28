@@ -433,14 +433,16 @@ public class DefaultPartitionerTests
         int stickyBatchSize = int.MaxValue,
         bool adaptivePartitioning = false,
         int availabilityTimeoutMs = 0,
-        bool ignoreKeys = false) =>
-        new(
+        bool ignoreKeys = false)
+    {
+        return new(
             stickyBatchSize,
             adaptivePartitioning,
             availabilityTimeoutMs,
             ignoreKeys,
             rackAwarePartitioning: true,
             clientRack: "rack-a");
+    }
 
     [Test]
     public async Task Partition_NearUIntMaxValue_NeverReturnsNegative()

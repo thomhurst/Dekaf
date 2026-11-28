@@ -118,11 +118,14 @@ public sealed class LeaderHandoffSequenceOracleTests
         return new LeaderHandoffSequenceOracle(acknowledgements, offsets.Length, enableIdempotence);
     }
 
-    private static RecordMetadata CreateMetadata(long offset) => new()
+    private static RecordMetadata CreateMetadata(long offset)
     {
-        Topic = "topic",
-        Partition = 0,
-        Offset = offset,
-        Timestamp = DateTimeOffset.UnixEpoch
-    };
+        return new()
+        {
+            Topic = "topic",
+            Partition = 0,
+            Offset = offset,
+            Timestamp = DateTimeOffset.UnixEpoch
+        };
+    }
 }

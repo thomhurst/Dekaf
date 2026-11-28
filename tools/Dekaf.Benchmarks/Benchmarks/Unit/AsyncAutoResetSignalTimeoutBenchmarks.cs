@@ -12,8 +12,14 @@ public class AsyncAutoResetSignalTimeoutBenchmarks
     private readonly AsyncAutoResetSignal _signal = new(inlineTimeoutContinuations: true);
 
     [Benchmark]
-    public ValueTask<bool> TimeoutWait() => _signal.WaitAsync(1);
+    public ValueTask<bool> TimeoutWait()
+    {
+        return _signal.WaitAsync(1);
+    }
 
     [GlobalCleanup]
-    public void Cleanup() => _signal.Dispose();
+    public void Cleanup()
+    {
+        _signal.Dispose();
+    }
 }

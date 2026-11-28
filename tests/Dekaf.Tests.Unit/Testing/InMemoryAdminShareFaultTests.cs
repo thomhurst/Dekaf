@@ -1190,12 +1190,18 @@ public sealed class InMemoryAdminShareFaultTests
             get; private set;
         }
 
-        public bool HasMatchingFault(in KafkaFaultScope operationScope) => false;
+        public bool HasMatchingFault(in KafkaFaultScope operationScope)
+        {
+            return false;
+        }
 
         public bool HasPotentialFault(
             KafkaFaultOperation operation,
             string? groupId,
-            IReadOnlySet<TopicPartition> resources) => false;
+            IReadOnlySet<TopicPartition> resources)
+        {
+            return false;
+        }
 
         public bool TryGetFirstMatchingFaultScope(
             ReadOnlySpan<KafkaFaultScope> operationScopes,
@@ -1215,14 +1221,20 @@ public sealed class InMemoryAdminShareFaultTests
             return false;
         }
 
-        public void Fail(KafkaFaultScope scope, Exception exception, int occurrenceCount = 1) =>
+        public void Fail(KafkaFaultScope scope, Exception exception, int occurrenceCount = 1)
+        {
             throw new NotSupportedException();
+        }
 
-        public void FailPersistently(KafkaFaultScope scope, Exception exception) =>
+        public void FailPersistently(KafkaFaultScope scope, Exception exception)
+        {
             throw new NotSupportedException();
+        }
 
-        public KafkaFaultBarrier PauseNext(KafkaFaultScope scope) =>
+        public KafkaFaultBarrier PauseNext(KafkaFaultScope scope)
+        {
             throw new NotSupportedException();
+        }
 
         public ValueTask ApplyAsync(
             KafkaFaultScope operationScope,
@@ -1234,19 +1246,33 @@ public sealed class InMemoryAdminShareFaultTests
                 : ValueTask.CompletedTask;
         }
 
-        public int Clear(KafkaFaultScope scope) => 0;
+        public int Clear(KafkaFaultScope scope)
+        {
+            return 0;
+        }
 
-        public int Clear() => 0;
+        public int Clear()
+        {
+            return 0;
+        }
 
-        void IValueTaskSource.GetResult(short token) => GetResultCount++;
+        void IValueTaskSource.GetResult(short token)
+        {
+            GetResultCount++;
+        }
 
-        ValueTaskSourceStatus IValueTaskSource.GetStatus(short token) =>
-            ValueTaskSourceStatus.Succeeded;
+        ValueTaskSourceStatus IValueTaskSource.GetStatus(short token)
+        {
+            return ValueTaskSourceStatus.Succeeded;
+        }
 
         void IValueTaskSource.OnCompleted(
             Action<object?> continuation,
             object? state,
             short token,
-            ValueTaskSourceOnCompletedFlags flags) => throw new InvalidOperationException();
+            ValueTaskSourceOnCompletedFlags flags)
+        {
+            throw new InvalidOperationException();
+        }
     }
 }

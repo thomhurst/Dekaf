@@ -18,7 +18,10 @@ public class RefCountedMemoryOwnerTests
             get;
         } = new byte[] { 1, 2, 3 };
 
-        public void Dispose() => DisposeCount++;
+        public void Dispose()
+        {
+            DisposeCount++;
+        }
     }
 
     [Test]

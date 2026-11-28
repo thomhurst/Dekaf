@@ -92,5 +92,8 @@ public class CachingStringDeserializerBenchmarks
     }
 
     [Benchmark]
-    public string RepeatedKey() => _repeatedDeserializer.Deserialize(_repeatedKey, _context);
+    public string RepeatedKey()
+    {
+        return _repeatedDeserializer.Deserialize(_repeatedKey, _context);
+    }
 }

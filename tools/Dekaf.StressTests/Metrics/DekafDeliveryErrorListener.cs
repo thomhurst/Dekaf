@@ -63,5 +63,8 @@ internal sealed class DekafDeliveryErrorListener : IDisposable
         return false;
     }
 
-    public void Dispose() => _listener.Dispose();
+    public void Dispose()
+    {
+        _listener.Dispose();
+    }
 }

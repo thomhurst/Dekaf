@@ -246,7 +246,9 @@ public sealed class ProducerBatchLifecycleHammerTests
     }
 
     private static long GetInFlightBatchCount(RecordAccumulator accumulator)
-        => (long)InFlightBatchCountField.GetValue(accumulator)!;
+    {
+        return (long)InFlightBatchCountField.GetValue(accumulator)!;
+    }
 
     private static PooledMemory RentPayload(int seed)
     {

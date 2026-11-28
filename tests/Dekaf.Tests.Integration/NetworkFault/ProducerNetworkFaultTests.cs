@@ -288,29 +288,35 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     private async Task<IKafkaProducer<string, string>> CreateTransactionalProducerAsync(
         string transactionalId,
         TimeSpan maxBlock,
-        CancellationToken cancellationToken) =>
-        await Kafka.CreateProducer<string, string>()
+        CancellationToken cancellationToken)
+    {
+        return await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithTransactionalId(transactionalId)
             .WithMaxBlock(maxBlock)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
+    }
 
     private Task<List<string>> ReadCommittedAsync(
         string topic,
         int expectedCount,
-        CancellationToken cancellationToken) =>
-        ReadCommittedCoreAsync(topic, values => values.Count >= expectedCount, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return ReadCommittedCoreAsync(topic, values => values.Count >= expectedCount, cancellationToken);
+    }
 
     private Task<List<string>> ReadCommittedUntilAsync(
         string topic,
         string lastExpectedValue,
-        CancellationToken cancellationToken) =>
-        ReadCommittedCoreAsync(
+        CancellationToken cancellationToken)
+    {
+        return ReadCommittedCoreAsync(
             topic,
             values => values.Count > 0 && values[^1] == lastExpectedValue,
             cancellationToken);
+    }
 
     private async Task<List<string>> ReadCommittedCoreAsync(
         string topic,

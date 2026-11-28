@@ -61,8 +61,10 @@ public sealed class SchemaRegistryContainerStartupRetryTests
         } =
             TestcontainersSettings.OS.DockerEndpointAuthConfig;
 
-        protected override KafkaBuilder ConfigureKafkaBuilder(KafkaBuilder builder) =>
-            builder.WithCommand(KafkaTestContainer.StartupCommandOverride);
+        protected override KafkaBuilder ConfigureKafkaBuilder(KafkaBuilder builder)
+        {
+            return builder.WithCommand(KafkaTestContainer.StartupCommandOverride);
+        }
 
         protected override async Task StartKafkaContainerAsync(KafkaContainer container, CancellationToken cancellationToken)
         {
@@ -104,8 +106,10 @@ public sealed class SchemaRegistryContainerStartupRetryTests
 public sealed class SkipWhenExternalSchemaRegistryAttribute() : SkipAttribute(
     "This fault-injection test requires locally managed Kafka and Schema Registry containers.")
 {
-    public override Task<bool> ShouldSkip(TestRegisteredContext context) =>
-        Task.FromResult(
+    public override Task<bool> ShouldSkip(TestRegisteredContext context)
+    {
+        return Task.FromResult(
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KAFKA_BOOTSTRAP_SERVERS")) &&
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SCHEMA_REGISTRY_URL")));
+    }
 }

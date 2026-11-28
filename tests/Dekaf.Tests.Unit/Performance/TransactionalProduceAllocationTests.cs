@@ -136,24 +136,27 @@ public class TransactionalProduceAllocationTests
         return metadata.Partition == topicPartition.Partition ? 1 : 0;
     }
 
-    private static ProducerOptions CreateTransactionalProducerOptions() => new()
+    private static ProducerOptions CreateTransactionalProducerOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        ClientId = "txn-allocation-gate",
-        TransactionalId = "txn-allocation-gate",
-        EnableIdempotence = true,
-        Acks = Acks.All,
-        BufferMemory = 32UL * 1024 * 1024,
-        BatchSize = 1_048_576,
-        LingerMs = 0,
-        RequestTimeoutMs = 500,
-        DeliveryTimeoutMs = 1_000,
-        CloseTimeoutMs = 1_000,
-        // The test host (TUnit) installs a process-wide sample-everything ActivityListener for
-        // its OTel report, which would divert every produce onto the tracing path. The stress
-        // lane this gate mirrors runs without listeners; pin that branch.
-        SkipProduceActivityListenerCheckForTesting = true,
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "txn-allocation-gate",
+            TransactionalId = "txn-allocation-gate",
+            EnableIdempotence = true,
+            Acks = Acks.All,
+            BufferMemory = 32UL * 1024 * 1024,
+            BatchSize = 1_048_576,
+            LingerMs = 0,
+            RequestTimeoutMs = 500,
+            DeliveryTimeoutMs = 1_000,
+            CloseTimeoutMs = 1_000,
+            // The test host (TUnit) installs a process-wide sample-everything ActivityListener for
+            // its OTel report, which would divert every produce onto the tracing path. The stress
+            // lane this gate mirrors runs without listeners; pin that branch.
+            SkipProduceActivityListenerCheckForTesting = true,
+        };
+    }
 
     /// <summary>
     /// Puts the producer in the state InitTransactionsAsync would leave it in against a

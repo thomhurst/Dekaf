@@ -204,8 +204,10 @@ public sealed class InMemoryConfigTests
         await Assert.That((await admin.DescribeConfigsAsync([resource]))[resource].Single().Value).IsEqualTo("1000");
     }
 
-    private static Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> Changes(ConfigResource resource, params ConfigEntry[] entries) =>
-        new() { [resource] = entries };
+    private static Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> Changes(ConfigResource resource, params ConfigEntry[] entries)
+    {
+        return new() { [resource] = entries };
+    }
 
     private static async Task AlterAsync(InMemoryAdminClient admin,
         IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> changes, bool detailed, bool validateOnly)

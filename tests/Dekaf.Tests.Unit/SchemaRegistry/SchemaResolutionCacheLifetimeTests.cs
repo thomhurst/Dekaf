@@ -185,6 +185,8 @@ public class SchemaResolutionCacheLifetimeTests
         return references;
     }
 
-    private static ValueTask<object> Resolve(SchemaResolutionCache<object> cache, string subject, Schema schema) =>
-        cache.ResolveAsync(subject, schema, 0, static (_, _, _) => Task.FromResult(new object()), CancellationToken.None);
+    private static ValueTask<object> Resolve(SchemaResolutionCache<object> cache, string subject, Schema schema)
+    {
+        return cache.ResolveAsync(subject, schema, 0, static (_, _, _) => Task.FromResult(new object()), CancellationToken.None);
+    }
 }

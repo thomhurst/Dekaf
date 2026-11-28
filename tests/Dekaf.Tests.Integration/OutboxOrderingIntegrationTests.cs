@@ -89,17 +89,20 @@ public sealed class OutboxOrderingIntegrationTests(KafkaTestContainer kafka) : K
         await Assert.That(string.Join(',', deduplicated)).IsEqualTo("2,3,1");
     }
 
-    private static OutboxMessage Row(string topic, int id, int valueLength, Guid? messageId = null) => new()
+    private static OutboxMessage Row(string topic, int id, int valueLength, Guid? messageId = null)
     {
-        Id = id,
-        MessageId = messageId ?? Guid.NewGuid(),
-        Bucket = 0,
-        Topic = topic,
-        Key = [1],
-        Value = new byte[valueLength],
-        Partition = 0,
-        CreatedAtUtc = DateTimeOffset.UtcNow
-    };
+        return new()
+        {
+            Id = id,
+            MessageId = messageId ?? Guid.NewGuid(),
+            Bucket = 0,
+            Topic = topic,
+            Key = [1],
+            Value = new byte[valueLength],
+            Partition = 0,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+    }
 
     private static async Task<long> EndOffsetAsync(IAdminClient admin, string topic, CancellationToken cancellationToken)
     {

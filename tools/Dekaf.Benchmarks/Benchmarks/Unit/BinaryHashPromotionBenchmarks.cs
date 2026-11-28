@@ -53,6 +53,9 @@ public class BinaryHashPromotionBenchmarks
     }
 
     [Benchmark]
-    public Task Dispatch() => BinaryKeyDispatchBenchmarks.DispatchAsync(_records,
-        maxConcurrentHandlers: 2, holdAllWorkers: true, expectedKeyCount: ExistingLanes + 9);
+    public Task Dispatch()
+    {
+        return BinaryKeyDispatchBenchmarks.DispatchAsync(_records,
+            maxConcurrentHandlers: 2, holdAllWorkers: true, expectedKeyCount: ExistingLanes + 9);
+    }
 }

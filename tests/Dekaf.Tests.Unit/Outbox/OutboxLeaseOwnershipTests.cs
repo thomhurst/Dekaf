@@ -280,13 +280,16 @@ public sealed class OutboxLeaseOwnershipTests
         await Assert.That(store.ReleaseCount).IsEqualTo(0);
     }
 
-    private static async Task<IReadOnlyList<int>> NextAcquisitionAsync(OwnershipStore store) =>
-        await store.Acquisitions.Reader.ReadAsync().AsTask().WaitAsync(SignalTimeout);
+    private static async Task<IReadOnlyList<int>> NextAcquisitionAsync(OwnershipStore store)
+    {
+        return await store.Acquisitions.Reader.ReadAsync().AsTask().WaitAsync(SignalTimeout);
+    }
 
     // PollInterval equals the renewal interval so an idle relay schedules exactly one timer
     // per cycle, which the tests advance to reach the next acquisition.
-    private static OutboxRelayService CreateRelay(IOutboxStore store, IOutboxPublisher publisher, TimeProvider time) =>
-        new(store, publisher,
+    private static OutboxRelayService CreateRelay(IOutboxStore store, IOutboxPublisher publisher, TimeProvider time)
+    {
+        return new(store, publisher,
             new OutboxRelayOptions
             {
                 RelayId = "relay-a",
@@ -295,6 +298,7 @@ public sealed class OutboxLeaseOwnershipTests
                 LeaseRenewInterval = RenewInterval
             },
             NullLogger<OutboxRelayService>.Instance, time);
+    }
 
     /// <summary>
     /// Ignores cancellation until the gate opens, like a producer that cannot retract
@@ -348,7 +352,10 @@ public sealed class OutboxLeaseOwnershipTests
             return new OutboxPublishResult(AckedCount ?? messages.Count, null);
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class OwnershipStore : IOutboxStore, IOutboxLeaseRenewalStore, IOutboxLeaseOwnershipStore
@@ -456,7 +463,10 @@ public sealed class OutboxLeaseOwnershipTests
         }
 
         public ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets,
-            CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(true);
+        }
 
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
             CancellationToken cancellationToken = default)

@@ -138,28 +138,43 @@ public class ConsumeOneStringSerdeBenchmarks
     }
 
     [IterationSetup(Targets = [nameof(String_Grouped_AutoCommit)])]
-    public void StringGroupedIterationSetup() => ReseedPendingFetches(_stringGroupedConsumer);
+    public void StringGroupedIterationSetup()
+    {
+        ReseedPendingFetches(_stringGroupedConsumer);
+    }
 
     [IterationSetup(Targets = [nameof(String_NoGroup_ManualCommit)])]
-    public void StringNoGroupIterationSetup() => ReseedPendingFetches(_stringNoGroupConsumer);
+    public void StringNoGroupIterationSetup()
+    {
+        ReseedPendingFetches(_stringNoGroupConsumer);
+    }
 
     [IterationSetup(Targets = [nameof(RawBytes_NoGroup_Control)])]
-    public void RawBytesIterationSetup() => ReseedPendingFetches(_rawBytesConsumer);
+    public void RawBytesIterationSetup()
+    {
+        ReseedPendingFetches(_rawBytesConsumer);
+    }
 
     [BenchmarkCategory("PollOneStringSerde")]
     [Benchmark(Baseline = true)]
     public ValueTask<ConsumeResult<string, string>?> String_Grouped_AutoCommit()
-        => _stringGroupedConsumer.ConsumeOneAsync(PollTimeout);
+    {
+        return _stringGroupedConsumer.ConsumeOneAsync(PollTimeout);
+    }
 
     [BenchmarkCategory("PollOneStringSerde")]
     [Benchmark]
     public ValueTask<ConsumeResult<string, string>?> String_NoGroup_ManualCommit()
-        => _stringNoGroupConsumer.ConsumeOneAsync(PollTimeout);
+    {
+        return _stringNoGroupConsumer.ConsumeOneAsync(PollTimeout);
+    }
 
     [BenchmarkCategory("PollOneStringSerde")]
     [Benchmark]
     public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>?> RawBytes_NoGroup_Control()
-        => _rawBytesConsumer.ConsumeOneAsync(PollTimeout);
+    {
+        return _rawBytesConsumer.ConsumeOneAsync(PollTimeout);
+    }
 
     [GlobalCleanup]
     public void Cleanup()
@@ -174,13 +189,17 @@ public class ConsumeOneStringSerdeBenchmarks
     }
 
     private void ReseedPendingFetches<TKey, TValue>(KafkaConsumer<TKey, TValue> consumer)
-        => BufferedConsumerHarness.ReseedPendingFetches(
+    {
+        BufferedConsumerHarness.ReseedPendingFetches(
             consumer, Topic, Partition, _batchRecords, BatchCount, RecordsPerBatch);
+    }
 
     // Mirrors the ConsumerBuilder default key wrap; the constants are shared so a builder
     // retune cannot leave this benchmark silently measuring a stale configuration.
-    private static CachingStringDeserializer CreatePollSingleKeyDeserializer() =>
-        new(Serializers.String,
+    private static CachingStringDeserializer CreatePollSingleKeyDeserializer()
+    {
+        return new(Serializers.String,
             CachingStringDeserializer.DefaultKeyCacheMaxBytes,
             CachingStringDeserializer.DefaultKeyCacheMaxEntries);
+    }
 }

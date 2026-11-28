@@ -11,9 +11,15 @@ internal sealed class FakeOutboxTimeProvider : TimeProvider
     // Starts nonzero: the relay treats timestamp 0 as "never acquired".
     private long _timestamp = TimeSpan.TicksPerSecond;
 
-    public override DateTimeOffset GetUtcNow() => _now;
+    public override DateTimeOffset GetUtcNow()
+    {
+        return _now;
+    }
 
-    public override long GetTimestamp() => Volatile.Read(ref _timestamp);
+    public override long GetTimestamp()
+    {
+        return Volatile.Read(ref _timestamp);
+    }
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 

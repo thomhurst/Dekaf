@@ -79,7 +79,10 @@ public class BatchMemoryAllocationBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => CompleteAndReturnBatch();
+    public void Cleanup()
+    {
+        CompleteAndReturnBatch();
+    }
 
     [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public int Append()

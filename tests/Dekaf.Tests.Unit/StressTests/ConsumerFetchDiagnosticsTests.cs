@@ -311,8 +311,9 @@ public sealed class ConsumerFetchDiagnosticsTests
         int pendingFetchDepth = 0,
         int prefetchBufferDepth = 0,
         long prefetchedBytes = 0,
-        ConnectionReapDiagnostic[]? connectionReaps = null) =>
-        new()
+        ConnectionReapDiagnostic[]? connectionReaps = null)
+    {
+        return new()
         {
             CapturedAtUtc = capturedAtUtc,
             FetchPositions = [],
@@ -332,6 +333,7 @@ public sealed class ConsumerFetchDiagnosticsTests
             AdaptiveFetchMaxBytes = null,
             ConnectionReapEvents = connectionReaps ?? []
         };
+    }
 
     private static StressTestResult CreateResult(
         ConsumerFetchDiagnosticsSnapshot diagnostics,

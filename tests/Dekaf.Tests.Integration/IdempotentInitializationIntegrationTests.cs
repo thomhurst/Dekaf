@@ -97,11 +97,15 @@ public sealed class IdempotentInitializationIntegrationTests(RackAwareKafkaConta
     private sealed class FailingDnsLookup(bool returnEmptyAddresses) : IDnsLookup
     {
         public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken)
-            => returnEmptyAddresses
+        {
+            return returnEmptyAddresses
                 ? ValueTask.FromResult<IPAddress[]>([])
                 : ValueTask.FromException<IPAddress[]>(new SocketException((int)SocketError.HostNotFound));
+        }
 
         public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken)
-            => ValueTask.FromException<IPHostEntry>(new SocketException((int)SocketError.HostNotFound));
+        {
+            return ValueTask.FromException<IPHostEntry>(new SocketException((int)SocketError.HostNotFound));
+        }
     }
 }

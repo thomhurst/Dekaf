@@ -131,5 +131,8 @@ public sealed class ReleasedKafkaApiVersionTests
             .Because($"{type.Name} would negotiate {apiKey} v{highestVersion}, which no released Kafka broker ships");
     }
 
-    public static IEnumerable<string> MessageTypeNames() => MessageTypes.Select(static type => type.Name);
+    public static IEnumerable<string> MessageTypeNames()
+    {
+        return MessageTypes.Select(static type => type.Name);
+    }
 }

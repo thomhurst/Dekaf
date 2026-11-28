@@ -187,5 +187,7 @@ public sealed class PartitionedSeekIntegrationTests(KafkaTestContainer kafka) : 
     }
 
     private static TaskCompletionSource NewCompletionSource()
-        => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 }

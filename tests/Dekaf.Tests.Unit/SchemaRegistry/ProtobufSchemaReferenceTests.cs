@@ -372,11 +372,26 @@ public sealed class ReferenceGraphMessage : IMessage<ReferenceGraphMessage>, IBu
     public static MessageParser<ReferenceGraphMessage> Parser => MessageParser;
     MessageDescriptor IMessage.Descriptor => Descriptor;
 
-    public int CalculateSize() => 0;
-    public ReferenceGraphMessage Clone() => new();
-    public bool Equals(ReferenceGraphMessage? other) => other is not null;
-    public override bool Equals(object? obj) => obj is ReferenceGraphMessage;
-    public override int GetHashCode() => 0;
+    public int CalculateSize()
+    {
+        return 0;
+    }
+    public ReferenceGraphMessage Clone()
+    {
+        return new();
+    }
+    public bool Equals(ReferenceGraphMessage? other)
+    {
+        return other is not null;
+    }
+    public override bool Equals(object? obj)
+    {
+        return obj is ReferenceGraphMessage;
+    }
+    public override int GetHashCode()
+    {
+        return 0;
+    }
     public void MergeFrom(ReferenceGraphMessage message)
     {
     }

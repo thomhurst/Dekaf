@@ -101,31 +101,34 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         throw new InvalidOperationException("Unreachable: the delay only ends by cancellation.");
     }
 
-    private static OffsetFetchResponse OffsetFetchResponseFor(ErrorCode partitionErrorCode) => new()
+    private static OffsetFetchResponse OffsetFetchResponseFor(ErrorCode partitionErrorCode)
     {
-        Groups =
-        [
-            new OffsetFetchResponseGroup
-            {
-                GroupId = "test-group",
-                ErrorCode = ErrorCode.None,
-                Topics =
-                [
-                    new OffsetFetchResponseTopic
-                    {
-                        Name = "test-topic",
-                        Partitions =
-                        [
-                            new OffsetFetchResponsePartition
-                            {
-                                PartitionIndex = 0,
-                                CommittedOffset = partitionErrorCode == ErrorCode.None ? 42 : -1,
-                                ErrorCode = partitionErrorCode
-                            }
-                        ]
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Groups =
+            [
+                new OffsetFetchResponseGroup
+                {
+                    GroupId = "test-group",
+                    ErrorCode = ErrorCode.None,
+                    Topics =
+                    [
+                        new OffsetFetchResponseTopic
+                        {
+                            Name = "test-topic",
+                            Partitions =
+                            [
+                                new OffsetFetchResponsePartition
+                                {
+                                    PartitionIndex = 0,
+                                    CommittedOffset = partitionErrorCode == ErrorCode.None ? 42 : -1,
+                                    ErrorCode = partitionErrorCode
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 }

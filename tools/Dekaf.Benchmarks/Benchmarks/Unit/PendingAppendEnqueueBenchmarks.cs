@@ -71,8 +71,9 @@ public class PendingAppendEnqueueBenchmarks
         }
     }
 
-    private ValueTask<bool> Enqueue() =>
-        _accumulator.AppendAsync(
+    private ValueTask<bool> Enqueue()
+    {
+        return _accumulator.AppendAsync(
             Topic,
             0,
             0,
@@ -83,6 +84,7 @@ public class PendingAppendEnqueueBenchmarks
             null,
             null,
             CancellationToken.None);
+    }
 
     private static void ObserveDisposed(ValueTask<bool> pending)
     {

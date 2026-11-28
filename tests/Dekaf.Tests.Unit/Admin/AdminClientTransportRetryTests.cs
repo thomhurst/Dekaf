@@ -18,12 +18,15 @@ public sealed class AdminClientTransportRetryTests
 {
     private const string GroupId = "transport-group";
 
-    private static AdminClientOptions FastRetryOptions() => new()
+    private static AdminClientOptions FastRetryOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        RetryBackoffMs = 1,
-        RetryBackoffMaxMs = 5
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            RetryBackoffMs = 1,
+            RetryBackoffMaxMs = 5
+        };
+    }
 
     [Test]
     public async Task DescribeConsumerGroupsAsync_TransportFailuresBeyondRetryCount_SucceedsWithinApiTimeout()
@@ -752,11 +755,13 @@ public sealed class AdminClientTransportRetryTests
     }
 
     // The helpers build the client; the budget is an init-only test hook.
-    private static void SetDefaultApiTimeoutBudget(AdminClient admin, int budgetMs) =>
+    private static void SetDefaultApiTimeoutBudget(AdminClient admin, int budgetMs)
+    {
         typeof(AdminClient)
             .GetProperty(nameof(AdminClient.DefaultApiTimeoutBudgetMs),
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .SetValue(admin, budgetMs);
+    }
 
     private static AdminClient CreateAdminWithUnreachableBootstrap(
         int defaultApiTimeoutBudgetMs = AdminClient.DefaultApiTimeoutMs,
@@ -847,49 +852,69 @@ public sealed class AdminClientTransportRetryTests
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            Down
+            where TResponse : IKafkaResponse
+        {
+            return Down
                 ? ValueTask.FromException<TResponse>(new SocketException((int)SocketError.ConnectionRefused))
                 : inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request, short apiVersion, CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
-            inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TResponse : IKafkaResponse
+        {
+            return inner.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => inner.ConnectAsync(cancellationToken);
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.ConnectAsync(cancellationToken);
+        }
 
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
     }
 
-    private static int SentRequests(IKafkaConnection connection) =>
-        connection.ReceivedCalls().Count(static call => call.GetMethodInfo().Name == nameof(IKafkaConnection.SendAsync));
+    private static int SentRequests(IKafkaConnection connection)
+    {
+        return connection.ReceivedCalls().Count(static call => call.GetMethodInfo().Name == nameof(IKafkaConnection.SendAsync));
+    }
 
     // More consecutive failures than the count-bounded retry (RetryHelper.MaxRetries) allows.
     private const int FailuresBeyondRetryCount = 6;
 
     // What a connection reports when the broker closes it before the response arrives.
-    private static KafkaException ConnectionClosedByBroker() =>
-        new(ErrorCode.NetworkException, "Connection closed by the broker (EOF).");
+    private static KafkaException ConnectionClosedByBroker()
+    {
+        return new(ErrorCode.NetworkException, "Connection closed by the broker (EOF).");
+    }
 
     private static void SetupFindCoordinator(IKafkaConnection connection)
     {

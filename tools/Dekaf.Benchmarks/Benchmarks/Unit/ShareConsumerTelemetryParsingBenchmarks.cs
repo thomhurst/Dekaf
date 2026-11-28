@@ -102,5 +102,8 @@ public class ShareConsumerTelemetryParsingBenchmarks
     }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _parsing.Cleanup();
+    public ValueTask Cleanup()
+    {
+        return _parsing.Cleanup();
+    }
 }

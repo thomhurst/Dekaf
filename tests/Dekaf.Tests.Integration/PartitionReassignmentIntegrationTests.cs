@@ -440,8 +440,9 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
     private static Task WaitForReassignmentAsync(
         IAdminClient admin,
         string topic,
-        CancellationToken cancellationToken) =>
-        WaitUntilAsync(
+        CancellationToken cancellationToken)
+    {
+        return WaitUntilAsync(
             async token =>
             {
                 var reassignments = await admin.ListPartitionReassignmentsAsync(
@@ -455,14 +456,16 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
             },
             $"Topic '{topic}' did not enter reassignment to broker 3.",
             cancellationToken);
+    }
 
     private static Task WaitForAssignmentAsync(
         IAdminClient admin,
         string topic,
         IReadOnlyList<int> expectedReplicas,
         int? expectedLeader,
-        CancellationToken cancellationToken) =>
-        WaitUntilAsync(
+        CancellationToken cancellationToken)
+    {
+        return WaitUntilAsync(
             async token =>
             {
                 var active = await admin.ListPartitionReassignmentsAsync(
@@ -488,6 +491,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
             $"Topic '{topic}' did not reach assignment [{string.Join(",", expectedReplicas)}] " +
             $"with leader {(expectedLeader is null ? "in the replica set" : expectedLeader)}.",
             cancellationToken);
+    }
 
     private static async Task WaitUntilAsync(
         Func<CancellationToken, Task<bool>> predicate,

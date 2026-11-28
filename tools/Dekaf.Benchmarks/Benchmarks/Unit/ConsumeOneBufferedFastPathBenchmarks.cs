@@ -143,28 +143,43 @@ public class ConsumeOneBufferedFastPathBenchmarks
     }
 
     [IterationSetup(Targets = [nameof(PollOne_Grouped_AutoCommit)])]
-    public void GroupedIterationSetup() => ReseedPendingFetches(_groupedConsumer);
+    public void GroupedIterationSetup()
+    {
+        ReseedPendingFetches(_groupedConsumer);
+    }
 
     [IterationSetup(Targets = [nameof(PollOne_NoGroup_ManualCommit)])]
-    public void NoGroupIterationSetup() => ReseedPendingFetches(_noGroupConsumer);
+    public void NoGroupIterationSetup()
+    {
+        ReseedPendingFetches(_noGroupConsumer);
+    }
 
     [IterationSetup(Targets = [nameof(PollOne_FilterPassAll)])]
-    public void FilteredIterationSetup() => ReseedPendingFetches(_filteredConsumer);
+    public void FilteredIterationSetup()
+    {
+        ReseedPendingFetches(_filteredConsumer);
+    }
 
     [BenchmarkCategory("PollOneFastPath")]
     [Benchmark(Baseline = true)]
     public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>?> PollOne_Grouped_AutoCommit()
-        => _groupedConsumer.ConsumeOneAsync(PollTimeout);
+    {
+        return _groupedConsumer.ConsumeOneAsync(PollTimeout);
+    }
 
     [BenchmarkCategory("PollOneFastPath")]
     [Benchmark]
     public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>?> PollOne_NoGroup_ManualCommit()
-        => _noGroupConsumer.ConsumeOneAsync(PollTimeout);
+    {
+        return _noGroupConsumer.ConsumeOneAsync(PollTimeout);
+    }
 
     [BenchmarkCategory("PollOneFilter")]
     [Benchmark]
     public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>?> PollOne_FilterPassAll()
-        => _filteredConsumer.ConsumeOneAsync(PollTimeout);
+    {
+        return _filteredConsumer.ConsumeOneAsync(PollTimeout);
+    }
 
     [GlobalCleanup]
     public void Cleanup()
@@ -180,12 +195,17 @@ public class ConsumeOneBufferedFastPathBenchmarks
 
     private void ReseedPendingFetches(
         KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> consumer)
-        => BufferedConsumerHarness.ReseedPendingFetches(
+    {
+        BufferedConsumerHarness.ReseedPendingFetches(
             consumer, Topic, Partition, _batchRecords, BatchCount, RecordsPerBatch);
+    }
 
     private sealed class PassAllRecordFilter : IConsumerRecordFilter
     {
-        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context) => true;
+        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context)
+        {
+            return true;
+        }
     }
 }
 
@@ -215,10 +235,14 @@ public class ConsumeOneZeroTimeoutBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>?> PollOne() =>
-        _consumer.ConsumeOneAsync(TimeSpan.Zero);
+    public ValueTask<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>?> PollOne()
+    {
+        return _consumer.ConsumeOneAsync(TimeSpan.Zero);
+    }
 
     [GlobalCleanup]
-    public void Cleanup() =>
+    public void Cleanup()
+    {
         _consumer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
 }

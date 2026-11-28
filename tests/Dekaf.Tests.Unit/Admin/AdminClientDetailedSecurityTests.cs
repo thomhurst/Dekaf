@@ -226,14 +226,25 @@ public sealed class AdminClientDetailedSecurityTests
         await Assert.ThrowsAsync<NotSupportedException>(() => client.AlterUserScramCredentialsDetailedAsync([]).AsTask());
     }
 
-    internal static AclBinding Binding(string name) => AclBinding.Allow(ResourcePattern.Topic(name), "User:fixture", AclOperation.Read);
-    internal static UserScramCredentialDeletion Delete(string user) => new() { User = user, Mechanism = ScramMechanism.ScramSha256 };
-    private static (AdminClient, IKafkaConnection) CreateAdmin() =>
-        AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreateAcls, ApiKey.AlterUserScramCredentials);
+    internal static AclBinding Binding(string name)
+    {
+        return AclBinding.Allow(ResourcePattern.Topic(name), "User:fixture", AclOperation.Read);
+    }
+    internal static UserScramCredentialDeletion Delete(string user)
+    {
+        return new() { User = user, Mechanism = ScramMechanism.ScramSha256 };
+    }
+    private static (AdminClient, IKafkaConnection) CreateAdmin()
+    {
+        return AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreateAcls, ApiKey.AlterUserScramCredentials);
+    }
 
-    private static async Task<AdminMutationResult[]> Invoke(AdminClient admin, bool scram, int timeout = 30000, CancellationToken token = default) => scram
-        ? (await admin.AlterUserScramCredentialsDetailedAsync([Delete("a")], new() { TimeoutMs = timeout }, token)).Values.ToArray()
-        : (await admin.CreateAclsDetailedAsync([Binding("a")], new() { TimeoutMs = timeout }, token)).Select(item => item.Result).ToArray();
+    private static async Task<AdminMutationResult[]> Invoke(AdminClient admin, bool scram, int timeout = 30000, CancellationToken token = default)
+    {
+        return scram
+            ? (await admin.AlterUserScramCredentialsDetailedAsync([Delete("a")], new() { TimeoutMs = timeout }, token)).Values.ToArray()
+            : (await admin.CreateAclsDetailedAsync([Binding("a")], new() { TimeoutMs = timeout }, token)).Select(item => item.Result).ToArray();
+    }
 
     private static void Configure(IKafkaConnection connection, bool scram, Action onSend)
     {

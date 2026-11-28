@@ -33,10 +33,16 @@ internal sealed class UnobservedTaskExceptionProbe : IDisposable
         return Volatile.Read(ref _observed) != 0;
     }
 
-    public void Dispose() => TaskScheduler.UnobservedTaskException -= OnUnobserved;
+    public void Dispose()
+    {
+        TaskScheduler.UnobservedTaskException -= OnUnobserved;
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static Task RunScenarioAsync(Func<Task> scenario) => scenario();
+    private static Task RunScenarioAsync(Func<Task> scenario)
+    {
+        return scenario();
+    }
 
     private void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs e)
     {

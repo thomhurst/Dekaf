@@ -918,24 +918,32 @@ public sealed class AdminClientClassicGroupDescriptionTests
         return buffer.WrittenSpan.ToArray();
     }
 
-    private static DescribeGroupsResponseGroup Group(string id, ErrorCode code = ErrorCode.None) => new()
+    private static DescribeGroupsResponseGroup Group(string id, ErrorCode code = ErrorCode.None)
     {
-        GroupId = id,
-        GroupState = "Empty",
-        ProtocolType = "",
-        ProtocolData = "",
-        Members = [],
-        ErrorCode = code,
-        ErrorMessage = code == ErrorCode.None ? null : "broker detail"
-    };
-    private static FindCoordinatorResponse Coordinator(string id, int node, ErrorCode code = ErrorCode.None) => new()
+        return new()
+        {
+            GroupId = id,
+            GroupState = "Empty",
+            ProtocolType = "",
+            ProtocolData = "",
+            Members = [],
+            ErrorCode = code,
+            ErrorMessage = code == ErrorCode.None ? null : "broker detail"
+        };
+    }
+    private static FindCoordinatorResponse Coordinator(string id, int node, ErrorCode code = ErrorCode.None)
     {
-        Coordinators = [new Coordinator { Key = id, NodeId = node, Host = "localhost", Port = 9092, ErrorCode = code }]
-    };
-    private static void Respond(IKafkaConnection connection, params DescribeGroupsResponseGroup[] groups) =>
+        return new()
+        {
+            Coordinators = [new Coordinator { Key = id, NodeId = node, Host = "localhost", Port = 9092, ErrorCode = code }]
+        };
+    }
+    private static void Respond(IKafkaConnection connection, params DescribeGroupsResponseGroup[] groups)
+    {
         connection.SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(Arg.Any<DescribeGroupsRequest>(),
                 Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<DescribeGroupsResponse>(new DescribeGroupsResponse { Groups = groups }));
+    }
 
     private static (AdminClient Admin, IKafkaConnection Connection, IConnectionPool Pool) CreateAdmin(
         bool initializeMetadata = true, short describeVersion = 5)

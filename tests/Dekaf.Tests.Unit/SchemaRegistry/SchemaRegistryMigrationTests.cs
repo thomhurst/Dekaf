@@ -859,8 +859,9 @@ public sealed class SchemaRegistryMigrationTests
         await Assert.That(observedSchema).IsSameReferenceAs(v2);
     }
 
-    private static SchemaRule CreateJsonTransformRule(string ruleType, string property, int value) =>
-        new()
+    private static SchemaRule CreateJsonTransformRule(string ruleType, string property, int value)
+    {
+        return new()
         {
             Name = $"{property}-{value}",
             Kind = SchemaRuleKind.Transform,
@@ -868,21 +869,26 @@ public sealed class SchemaRegistryMigrationTests
             Type = ruleType,
             Expr = ruleType == "JSONATA" ? $"{{'{property}': {value}}}" : $"'{{\"{property}\":{value}}}'"
         };
+    }
 
-    private static Schema CreateSchema(string name, params SchemaRule[] migrationRules) =>
-        new()
+    private static Schema CreateSchema(string name, params SchemaRule[] migrationRules)
+    {
+        return new()
         {
             SchemaType = SchemaType.Json,
             SchemaString = name,
             RuleSet = new SchemaRuleSet { MigrationRules = migrationRules }
         };
+    }
 
     private static SchemaRule CreateRule(
         string name,
         SchemaRuleMode mode,
         bool disabled = false,
-        string? onSuccess = null) =>
-        CreateRule(name, mode, CapturingMigrationHandler.RuleType, disabled, onSuccess);
+        string? onSuccess = null)
+    {
+        return CreateRule(name, mode, CapturingMigrationHandler.RuleType, disabled, onSuccess);
+    }
 
     private static SchemaRule CreateRule(
         string name,
@@ -890,8 +896,9 @@ public sealed class SchemaRegistryMigrationTests
         string type,
         bool disabled = false,
         string? onSuccess = null,
-        string? onFailure = null) =>
-        new()
+        string? onFailure = null)
+    {
+        return new()
         {
             Name = name,
             Kind = SchemaRuleKind.Transform,
@@ -901,6 +908,7 @@ public sealed class SchemaRegistryMigrationTests
             OnSuccess = onSuccess,
             OnFailure = onFailure
         };
+    }
 
     private sealed class CapturingMigrationHandler(List<string> calls) : ISchemaRegistryRuleHandler
     {
@@ -910,11 +918,17 @@ public sealed class SchemaRegistryMigrationTests
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => Transform(payload, context);
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return Transform(payload, context);
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => Transform(payload, context);
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return Transform(payload, context);
+        }
 
         private ReadOnlyMemory<byte> Transform(
             ReadOnlyMemory<byte> payload,
@@ -986,7 +1000,10 @@ public sealed class SchemaRegistryMigrationTests
             ReadOnlyMemory<byte> payload,
             SchemaRegistryRuleHandlerContext context,
             TState state,
-            SchemaRegistryFieldTransform<TState> transform) => payload;
+            SchemaRegistryFieldTransform<TState> transform)
+        {
+            return payload;
+        }
     }
 
     private sealed class CapturingAction(List<string> calls) : ISchemaRegistryRuleAction
@@ -996,8 +1013,10 @@ public sealed class SchemaRegistryMigrationTests
         public void Run(
             ReadOnlyMemory<byte> payload,
             SchemaRegistryRuleHandlerContext context,
-            SchemaRegistryRuleException? exception) =>
+            SchemaRegistryRuleException? exception)
+        {
             calls.Add($"action:{context.Rule.Name}:{context.PayloadContext.RuleMode}");
+        }
     }
 
     private sealed class ThrowingMigrationHandler : ISchemaRegistryRuleHandler
@@ -1008,11 +1027,17 @@ public sealed class SchemaRegistryMigrationTests
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => throw new InvalidOperationException("failure");
+            SchemaRegistryRuleHandlerContext context)
+        {
+            throw new InvalidOperationException("failure");
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => throw new InvalidOperationException("failure");
+            SchemaRegistryRuleHandlerContext context)
+        {
+            throw new InvalidOperationException("failure");
+        }
     }
 
     private sealed class ReplacingRuleHandler(List<string> calls) : ISchemaRegistryRuleHandler
@@ -1023,11 +1048,17 @@ public sealed class SchemaRegistryMigrationTests
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => Transform(payload, context);
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return Transform(payload, context);
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => Transform(payload, context);
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return Transform(payload, context);
+        }
 
         private ReadOnlyMemory<byte> Transform(
             ReadOnlyMemory<byte> payload,
@@ -1111,16 +1142,23 @@ public sealed class SchemaRegistryMigrationTests
             return id;
         }
 
-        internal void RemoveVersion(int version) => _byVersion.Remove(version);
+        internal void RemoveVersion(int version)
+        {
+            _byVersion.Remove(version);
+        }
 
-        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_byId[id].Schema);
+        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(_byId[id].Schema);
+        }
 
         public Task<Schema> GetSchemaAsync(
             int id,
             string subject,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(_byId[id].Schema);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(_byId[id].Schema);
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
@@ -1147,8 +1185,10 @@ public sealed class SchemaRegistryMigrationTests
             string subject,
             string version,
             bool ignoreDeletedSchemas,
-            CancellationToken cancellationToken = default) =>
-            GetSchemaBySubjectAsync(subject, version, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return GetSchemaBySubjectAsync(subject, version, cancellationToken);
+        }
 
         public async Task<RegisteredSchema> LookupSchemaAsync(
             string subject,
@@ -1174,36 +1214,48 @@ public sealed class SchemaRegistryMigrationTests
         public Task<int> RegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<string>> GetAllSubjectsAsync(
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             Schema schema,
             string version = "latest",
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public void Dispose()
         {

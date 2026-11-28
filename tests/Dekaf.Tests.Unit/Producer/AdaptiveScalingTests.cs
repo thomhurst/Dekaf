@@ -24,11 +24,13 @@ public class AdaptiveScalingTests
         });
     }
 
-    private static int GetConfiguredMaximumConnections(object builder) =>
-        (int)builder.GetType()
+    private static int GetConfiguredMaximumConnections(object builder)
+    {
+        return (int)builder.GetType()
             .GetField("_maxConnectionsPerBroker", System.Reflection.BindingFlags.Instance |
                 System.Reflection.BindingFlags.NonPublic)!
             .GetValue(builder)!;
+    }
 
     private static async ValueTask AppendOneRecordAsync(RecordAccumulator accumulator)
     {

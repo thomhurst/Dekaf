@@ -123,6 +123,8 @@ public sealed class RecordBoundaryRoundTripTests(KafkaTestContainer kafka) : Kaf
         return (record.Key, record.Value, copiedHeaders);
     }
 
-    private static IReadOnlyList<Header> UserHeaders(IEnumerable<Header> headers) =>
-        headers.Where(header => header.Key.StartsWith("boundary-", StringComparison.Ordinal)).ToArray();
+    private static IReadOnlyList<Header> UserHeaders(IEnumerable<Header> headers)
+    {
+        return headers.Where(header => header.Key.StartsWith("boundary-", StringComparison.Ordinal)).ToArray();
+    }
 }

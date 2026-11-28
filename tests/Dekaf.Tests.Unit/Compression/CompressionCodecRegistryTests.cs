@@ -144,8 +144,17 @@ public class CompressionCodecRegistryTests
             get;
         } = level;
         public CompressionType Type => CompressionType.Lz4;
-        public ICompressionCodec WithCompressionLevel(int compressionLevel) => new ConfigurableCodec(compressionLevel);
-        public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination) => throw new NotSupportedException();
-        public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination) => throw new NotSupportedException();
+        public ICompressionCodec WithCompressionLevel(int compressionLevel)
+        {
+            return new ConfigurableCodec(compressionLevel);
+        }
+        public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+        {
+            throw new NotSupportedException();
+        }
+        public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+        {
+            throw new NotSupportedException();
+        }
     }
 }

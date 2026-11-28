@@ -183,8 +183,9 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
         string topic,
         IReadOnlyList<int> expectedReplicas,
         int expectedLeader,
-        CancellationToken cancellationToken) =>
-        WaitUntilAsync(
+        CancellationToken cancellationToken)
+    {
+        return WaitUntilAsync(
             async token =>
             {
                 var active = await admin.ListPartitionReassignmentsAsync(
@@ -204,6 +205,7 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
             $"Topic '{topic}' did not reach assignment [{string.Join(",", expectedReplicas)}] " +
             $"with leader {expectedLeader}.",
             cancellationToken);
+    }
 
     private static async Task WaitUntilAsync(
         Func<CancellationToken, Task<bool>> predicate,

@@ -266,16 +266,37 @@ public sealed class AdminClientKRaftQuorumTests
             get;
         }
 
-        public void EnqueueDescribe(DescribeQuorumResponse response) => _describeResponses.Enqueue(response);
-        public void EnqueueAdd(AddRaftVoterResponse response) => _addResponses.Enqueue(response);
-        public void EnqueueRemove(RemoveRaftVoterResponse response) => _removeResponses.Enqueue(response);
-        public void EnqueueUnregister(UnregisterBrokerResponse response) => _unregisterResponses.Enqueue(response);
+        public void EnqueueDescribe(DescribeQuorumResponse response)
+        {
+            _describeResponses.Enqueue(response);
+        }
+        public void EnqueueAdd(AddRaftVoterResponse response)
+        {
+            _addResponses.Enqueue(response);
+        }
+        public void EnqueueRemove(RemoveRaftVoterResponse response)
+        {
+            _removeResponses.Enqueue(response);
+        }
+        public void EnqueueUnregister(UnregisterBrokerResponse response)
+        {
+            _unregisterResponses.Enqueue(response);
+        }
 
-        public T SingleRequest<T>() where T : class => _requests.Select(static request => request.Request).OfType<T>().Single();
+        public T SingleRequest<T>() where T : class
+        {
+            return _requests.Select(static request => request.Request).OfType<T>().Single();
+        }
 
-        public short SingleVersion<T>() where T : class => _requests.Single(request => request.Request is T).Version;
+        public short SingleVersion<T>() where T : class
+        {
+            return _requests.Single(request => request.Request is T).Version;
+        }
 
-        public int RequestCount<T>() where T : class => _requests.Count(request => request.Request is T);
+        public int RequestCount<T>() where T : class
+        {
+            return _requests.Count(request => request.Request is T);
+        }
 
         public async ValueTask DisposeAsync()
         {
@@ -284,22 +305,28 @@ public sealed class AdminClientKRaftQuorumTests
             await _pool.DisposeAsync().ConfigureAwait(false);
         }
 
-        private void Capture(object request, short version) => _requests.Add((request, version));
-
-        private static MetadataResponse CreateMetadataResponse() => new()
+        private void Capture(object request, short version)
         {
-            Brokers =
-            [
-                new BrokerMetadata
-                {
-                    NodeId = 1,
-                    Host = "localhost",
-                    Port = 9092
-                }
-            ],
-            ClusterId = "test-cluster",
-            ControllerId = 1,
-            Topics = []
-        };
+            _requests.Add((request, version));
+        }
+
+        private static MetadataResponse CreateMetadataResponse()
+        {
+            return new()
+            {
+                Brokers =
+                [
+                    new BrokerMetadata
+                    {
+                        NodeId = 1,
+                        Host = "localhost",
+                        Port = 9092
+                    }
+                ],
+                ClusterId = "test-cluster",
+                ControllerId = 1,
+                Topics = []
+            };
+        }
     }
 }

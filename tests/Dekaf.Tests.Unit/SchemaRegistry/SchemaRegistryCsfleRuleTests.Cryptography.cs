@@ -228,12 +228,16 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         public string Type => LocalKmsProvider.DefaultType;
 
         public ValueTask<byte[]> WrapKeyAsync(ReadOnlyMemory<byte> keyMaterial,
-            SchemaRegistryKmsKeyReference keyReference, CancellationToken cancellationToken = default) =>
+            SchemaRegistryKmsKeyReference keyReference, CancellationToken cancellationToken = default)
+        {
             throw new InvalidOperationException("Shared KEKs must not wrap keys locally.");
+        }
 
         public ValueTask<byte[]> UnwrapKeyAsync(ReadOnlyMemory<byte> encryptedKeyMaterial,
-            SchemaRegistryKmsKeyReference keyReference, CancellationToken cancellationToken = default) =>
+            SchemaRegistryKmsKeyReference keyReference, CancellationToken cancellationToken = default)
+        {
             throw new InvalidOperationException("Server plaintext keys must not be unwrapped locally.");
+        }
     }
 
     [Test]
@@ -285,26 +289,32 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await Assert.That(() => handler.TransformDeserializedPayload(ciphertext, context)).Throws<SchemaRegistryRuleException>();
     }
 
-    private static Dek TestDek(DekAlgorithm algorithm, byte[] key, long? timestamp = null) => new()
+    private static Dek TestDek(DekAlgorithm algorithm, byte[] key, long? timestamp = null)
     {
-        KekName = "payments-kek",
-        Subject = "orders-value",
-        Version = 1,
-        Algorithm = algorithm,
-        KeyMaterial = Convert.ToBase64String(key),
-        Timestamp = timestamp
-    };
-
-    private static SchemaRule AlgorithmRule(DekAlgorithm algorithm, bool rotate = false) => CreateRule(
-        parameters: new Dictionary<string, string>(StringComparer.Ordinal)
+        return new()
         {
-            ["encrypt.kek.name"] = "payments-kek",
-            ["encrypt.dek.algorithm"] = algorithm switch
+            KekName = "payments-kek",
+            Subject = "orders-value",
+            Version = 1,
+            Algorithm = algorithm,
+            KeyMaterial = Convert.ToBase64String(key),
+            Timestamp = timestamp
+        };
+    }
+
+    private static SchemaRule AlgorithmRule(DekAlgorithm algorithm, bool rotate = false)
+    {
+        return CreateRule(
+            parameters: new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                DekAlgorithm.Aes128Gcm => "AES128_GCM",
-                DekAlgorithm.Aes256Siv => "AES256_SIV",
-                _ => "AES256_GCM"
-            },
-            ["encrypt.dek.expiry.days"] = rotate ? "1" : "0"
-        });
+                ["encrypt.kek.name"] = "payments-kek",
+                ["encrypt.dek.algorithm"] = algorithm switch
+                {
+                    DekAlgorithm.Aes128Gcm => "AES128_GCM",
+                    DekAlgorithm.Aes256Siv => "AES256_SIV",
+                    _ => "AES256_GCM"
+                },
+                ["encrypt.dek.expiry.days"] = rotate ? "1" : "0"
+            });
+    }
 }

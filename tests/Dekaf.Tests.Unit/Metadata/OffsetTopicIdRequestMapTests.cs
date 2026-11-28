@@ -87,31 +87,34 @@ public sealed class OffsetTopicIdRequestMapTests
         return metadata;
     }
 
-    private static MetadataResponse CreateMetadataResponse(Guid topicId) => new()
+    private static MetadataResponse CreateMetadataResponse(Guid topicId)
     {
-        Brokers =
-        [
-            new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }
-        ],
-        Topics =
-        [
-            new TopicMetadata
-            {
-                Name = "test-topic",
-                TopicId = topicId,
-                ErrorCode = ErrorCode.None,
-                Partitions =
-                [
-                    new PartitionMetadata
-                    {
-                        PartitionIndex = 0,
-                        LeaderId = 1,
-                        ErrorCode = ErrorCode.None,
-                        ReplicaNodes = [1],
-                        IsrNodes = [1]
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }
+            ],
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    Name = "test-topic",
+                    TopicId = topicId,
+                    ErrorCode = ErrorCode.None,
+                    Partitions =
+                    [
+                        new PartitionMetadata
+                        {
+                            PartitionIndex = 0,
+                            LeaderId = 1,
+                            ErrorCode = ErrorCode.None,
+                            ReplicaNodes = [1],
+                            IsrNodes = [1]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 }

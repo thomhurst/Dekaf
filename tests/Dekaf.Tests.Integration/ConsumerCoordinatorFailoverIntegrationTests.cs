@@ -932,12 +932,15 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     /// Coordinator heartbeats, assignment updates and epoch changes log at Debug. A failover
     /// convergence failure is diagnosable only from that sequence, so these consumers keep it.
     /// </summary>
-    private static ILoggerFactory CreateConsumerLoggerFactory() => LoggerFactory.Create(builder =>
+    private static ILoggerFactory CreateConsumerLoggerFactory()
     {
-        builder.SetMinimumLevel(LogLevel.Information);
-        builder.AddFilter("Dekaf.Consumer", LogLevel.Debug);
-        builder.AddTUnit(TestContext.Current!, LogLevel.Debug);
-    });
+        return LoggerFactory.Create(builder =>
+        {
+            builder.SetMinimumLevel(LogLevel.Information);
+            builder.AddFilter("Dekaf.Consumer", LogLevel.Debug);
+            builder.AddTUnit(TestContext.Current!, LogLevel.Debug);
+        });
+    }
 
     private ConfluentKafka.IConsumer<string, string> CreateClassicConsumer(
         string groupId,
@@ -1056,8 +1059,9 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     private static Task ConsumeAndCommitClassicAsync(
         ConfluentKafka.IConsumer<string, string> consumer,
         ConcurrentDictionary<(int Partition, long Offset), int> records,
-        CancellationToken cancellationToken) =>
-        Task.Factory.StartNew(
+        CancellationToken cancellationToken)
+    {
+        return Task.Factory.StartNew(
             () =>
             {
                 while (!cancellationToken.IsCancellationRequested)
@@ -1085,6 +1089,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             cancellationToken,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default);
+    }
 
     private static ConfluentKafka.ConsumeResult<string, string>? ConsumeClassicTolerant(
         ConfluentKafka.IConsumer<string, string> consumer,
@@ -1145,13 +1150,16 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         }
     }
 
-    private static bool IsUnknownTopicError(ConfluentKafka.ErrorCode errorCode) =>
-        errorCode.ToString() is
+    private static bool IsUnknownTopicError(ConfluentKafka.ErrorCode errorCode)
+    {
+        return errorCode.ToString() is
             "UnknownTopicOrPart" or
             "Local_UnknownTopic";
+    }
 
-    private static bool IsTransientCoordinatorError(ConfluentKafka.ErrorCode errorCode) =>
-        errorCode.ToString() is
+    private static bool IsTransientCoordinatorError(ConfluentKafka.ErrorCode errorCode)
+    {
+        return errorCode.ToString() is
             "CoordinatorLoadInProgress" or
             "CoordinatorNotAvailable" or
             "NotCoordinator" or
@@ -1159,12 +1167,15 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             "Local_Transport" or
             "Local_TimedOut" or
             "Local_WaitCoord";
+    }
 
-    private static bool IsRejoinError(ConfluentKafka.ErrorCode errorCode) =>
-        errorCode.ToString() is
+    private static bool IsRejoinError(ConfluentKafka.ErrorCode errorCode)
+    {
+        return errorCode.ToString() is
             "IllegalGeneration" or
             "UnknownMemberId" or
             "RebalanceInProgress";
+    }
 
     private static async Task PollAsync(
         IKafkaConsumer<string, string> consumer,
@@ -1178,8 +1189,9 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
 
     private static Task PollClassicAsync(
         ConfluentKafka.IConsumer<string, string> consumer,
-        CancellationToken cancellationToken) =>
-        Task.Factory.StartNew(
+        CancellationToken cancellationToken)
+    {
+        return Task.Factory.StartNew(
             () =>
             {
                 while (!cancellationToken.IsCancellationRequested)
@@ -1190,6 +1202,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             cancellationToken,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default);
+    }
 
     /// <summary>
     /// Polls <paramref name="condition"/> until it holds, one of the background tasks faults,
@@ -1225,12 +1238,14 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         ConcurrentDictionary<(int Partition, long Offset), int> records,
         int expectedCount,
         IReadOnlyList<Task> consumeTasks,
-        CancellationToken cancellationToken) =>
-        WaitForConvergenceAsync(
+        CancellationToken cancellationToken)
+    {
+        return WaitForConvergenceAsync(
             () => records.Count >= expectedCount,
             () => $"consumed {records.Count} of {expectedCount} expected records",
             consumeTasks,
             cancellationToken);
+    }
 
     /// <summary>
     /// Waits until the two members between them own every partition exactly once, each owning
@@ -1243,24 +1258,29 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         AssignmentListener first,
         AssignmentListener second,
         IReadOnlyList<Task> pollTasks,
-        CancellationToken cancellationToken) =>
-        WaitForStableAssignmentAsync(
+        CancellationToken cancellationToken)
+    {
+        return WaitForStableAssignmentAsync(
             () => first.Assignment, () => second.Assignment, pollTasks, cancellationToken);
+    }
 
     private static Task WaitForAssignmentCountAsync(
         AssignmentListener listener,
         int expectedCount,
         IReadOnlyList<Task> pollTasks,
-        CancellationToken cancellationToken) =>
-        WaitForAssignmentCountAsync(
+        CancellationToken cancellationToken)
+    {
+        return WaitForAssignmentCountAsync(
             () => listener.Assignment, expectedCount, pollTasks, cancellationToken);
+    }
 
     private static Task WaitForStableAssignmentAsync(
         Func<HashSet<TopicPartition>> first,
         Func<HashSet<TopicPartition>> second,
         IReadOnlyList<Task> pollTasks,
-        CancellationToken cancellationToken) =>
-        WaitForConvergenceAsync(
+        CancellationToken cancellationToken)
+    {
+        return WaitForConvergenceAsync(
             () =>
             {
                 var firstAssignment = first();
@@ -1274,6 +1294,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                   $"(first: [{Describe(first())}], second: [{Describe(second())}])",
             pollTasks,
             cancellationToken);
+    }
 
     private async Task<string> DescribeGroupAsync(string groupId, CancellationToken cancellationToken)
     {
@@ -1299,15 +1320,19 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         }
     }
 
-    private static string Describe(IEnumerable<TopicPartition> assignment) =>
-        string.Join(", ", assignment.Select(static tp => tp.Partition).Order());
+    private static string Describe(IEnumerable<TopicPartition> assignment)
+    {
+        return string.Join(", ", assignment.Select(static tp => tp.Partition).Order());
+    }
 
     private static HashSet<TopicPartition> ClassicAssignment(
-        ConfluentKafka.IConsumer<string, string> consumer) =>
-        consumer.Assignment
+        ConfluentKafka.IConsumer<string, string> consumer)
+    {
+        return consumer.Assignment
             .Select(static topicPartition =>
                 new TopicPartition(topicPartition.Topic, topicPartition.Partition.Value))
             .ToHashSet();
+    }
 
     private async Task AssertMembersSurviveCoordinatorMoveAsync(
         string groupId,
@@ -1346,12 +1371,14 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         Func<HashSet<TopicPartition>> assignment,
         int expectedCount,
         IReadOnlyList<Task> pollTasks,
-        CancellationToken cancellationToken) =>
-        WaitForConvergenceAsync(
+        CancellationToken cancellationToken)
+    {
+        return WaitForConvergenceAsync(
             () => assignment().Count == expectedCount,
             () => $"expected {expectedCount} assigned partitions, actual [{Describe(assignment())}]",
             pollTasks,
             cancellationToken);
+    }
 
     private static async Task ObserveCancellationAsync(IEnumerable<Task> tasks)
     {
@@ -1549,7 +1576,10 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             Remove(partitions);
         }
 
-        public void Lose(IEnumerable<TopicPartition> partitions) => Remove(partitions);
+        public void Lose(IEnumerable<TopicPartition> partitions)
+        {
+            Remove(partitions);
+        }
 
         public ValueTask OnPartitionsAssignedAsync(
             IEnumerable<TopicPartition> partitions,

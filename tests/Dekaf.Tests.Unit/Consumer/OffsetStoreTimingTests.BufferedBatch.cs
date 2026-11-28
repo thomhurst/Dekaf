@@ -329,7 +329,10 @@ public sealed partial class OffsetStoreTimingTests
 
     private sealed class RejectOddOffsets : IConsumerRecordFilter
     {
-        public bool ShouldDeserialize(in ConsumerRecordFilterContext record) => record.Offset % 2 == 0;
+        public bool ShouldDeserialize(in ConsumerRecordFilterContext record)
+        {
+            return record.Offset % 2 == 0;
+        }
     }
 
     private sealed class CancelOnSecondValue(CancellationTokenSource cancellation) : Dekaf.Serialization.IDeserializer<string>

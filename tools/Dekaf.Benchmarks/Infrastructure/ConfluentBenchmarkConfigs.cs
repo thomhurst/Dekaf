@@ -47,7 +47,8 @@ public static class ConfluentBenchmarkConfigs
         string clientId,
         string groupId,
         bool enableAutoCommit = true)
-        => new()
+    {
+        return new()
         {
             BootstrapServers = bootstrapServers,
             ClientId = clientId,
@@ -56,4 +57,5 @@ public static class ConfluentBenchmarkConfigs
             EnableAutoCommit = enableAutoCommit,
             CheckCrcs = true
         };
+    }
 }

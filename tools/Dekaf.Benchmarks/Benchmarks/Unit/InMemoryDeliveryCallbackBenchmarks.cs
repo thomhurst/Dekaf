@@ -51,5 +51,8 @@ public class InMemoryDeliveryCallbackBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _producer.DisposeAsync().GetAwaiter().GetResult();
+    public void Cleanup()
+    {
+        _producer.DisposeAsync().GetAwaiter().GetResult();
+    }
 }

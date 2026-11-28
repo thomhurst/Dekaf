@@ -765,8 +765,10 @@ public class HeadersTests
         await Assert.That(allocated).IsEqualTo(0);
     }
 
-    private static string Keys(IEnumerable<Header> headers) =>
-        string.Join(",", headers.Select(static header => header.Key));
+    private static string Keys(IEnumerable<Header> headers)
+    {
+        return string.Join(",", headers.Select(static header => header.Key));
+    }
 
     #endregion
 

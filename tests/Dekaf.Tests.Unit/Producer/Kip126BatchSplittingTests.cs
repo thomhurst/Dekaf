@@ -718,8 +718,14 @@ public sealed class Kip126BatchSplittingTests
             }
         }
 
-        public IEnumerator<Record> GetEnumerator() => throw new NotSupportedException();
+        public IEnumerator<Record> GetEnumerator()
+        {
+            throw new NotSupportedException();
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 }

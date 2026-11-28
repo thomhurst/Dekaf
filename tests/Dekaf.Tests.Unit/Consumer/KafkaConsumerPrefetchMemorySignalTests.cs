@@ -235,11 +235,13 @@ public sealed class KafkaConsumerPrefetchMemorySignalTests
             ?? throw new InvalidOperationException("ReportAdaptiveProcessingComplete method not found - was it renamed?");
     }
 
-    private static T GetPrivateField<T>(KafkaConsumer<string, string> consumer, string fieldName) =>
-        (T)(typeof(KafkaConsumer<string, string>)
+    private static T GetPrivateField<T>(KafkaConsumer<string, string> consumer, string fieldName)
+    {
+        return (T)(typeof(KafkaConsumer<string, string>)
             .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
             ?.GetValue(consumer)
         ?? throw new InvalidOperationException($"{fieldName} field not found - was it renamed?"));
+    }
 
     private static void SetPrivateField<T>(
         KafkaConsumer<string, string> consumer,

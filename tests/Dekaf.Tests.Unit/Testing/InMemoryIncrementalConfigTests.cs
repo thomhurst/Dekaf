@@ -201,8 +201,10 @@ public sealed class InMemoryIncrementalConfigTests
         await Assert.That(configs["cleanup.policy"]).IsEqualTo("delete");
     }
 
-    private static Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> Changes(ConfigResource resource, params ConfigAlter[] changes) =>
-        new() { [resource] = changes };
+    private static Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> Changes(ConfigResource resource, params ConfigAlter[] changes)
+    {
+        return new() { [resource] = changes };
+    }
 
     private static async Task MutateAsync(InMemoryAdminClient admin, bool detailed,
         Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> changes, bool validateOnly)

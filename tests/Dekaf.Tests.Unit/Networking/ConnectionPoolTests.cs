@@ -3466,18 +3466,22 @@ public sealed class ConnectionPoolTests
         ((TestIdleConnection)timedOut).PendingRequestCount = 0;
     }
 
-    private static OAuthBearerConfig CreateOAuthBearerConfig() => new()
+    private static OAuthBearerConfig CreateOAuthBearerConfig()
     {
-        TokenEndpointUrl = "https://auth.example.invalid/token",
-        ClientId = "client",
-        ClientSecret = "secret"
-    };
+        return new()
+        {
+            TokenEndpointUrl = "https://auth.example.invalid/token",
+            ClientId = "client",
+            ClientSecret = "secret"
+        };
+    }
 
     private static ConnectionPool CreateReconnectBackoffPool(
         int reconnectBackoffMs,
         int reconnectBackoffMaxMs,
         double randomValue)
-        => new(
+    {
+        return new(
             clientId: "test-client",
             connectionOptions: new ConnectionOptions
             {
@@ -3487,13 +3491,15 @@ public sealed class ConnectionPoolTests
             connectionsPerBroker: 1,
             connectionFactory: (_, _, _, _, _) => throw new InvalidOperationException("Connection not expected"),
             randomDouble: () => randomValue);
+    }
 
     private static ConnectionPool CreateConnectionSetupTimeoutPool(
         double randomValue,
         Func<int, string, int, int, CancellationToken, ValueTask<IKafkaConnection>>? connectionFactory = null,
         Action<TimeSpan>? timeoutObserver = null,
         int connectionsPerBroker = 1)
-        => new(
+    {
+        return new(
             clientId: "test-client",
             connectionOptions: new ConnectionOptions
             {
@@ -3507,19 +3513,27 @@ public sealed class ConnectionPoolTests
                 ?? ((_, _, _, _, _) => throw new InvalidOperationException("Connection not expected")),
             randomDouble: () => randomValue,
             connectionSetupTimeoutObserver: timeoutObserver);
+    }
 
-    private static OAuthBearerToken CreateOAuthBearerToken() => new()
+    private static OAuthBearerToken CreateOAuthBearerToken()
     {
-        TokenValue = "token",
-        PrincipalName = "principal",
-        Expiration = DateTimeOffset.UtcNow.AddHours(1)
-    };
+        return new()
+        {
+            TokenValue = "token",
+            PrincipalName = "principal",
+            Expiration = DateTimeOffset.UtcNow.AddHours(1)
+        };
+    }
 
     private static long GetBrokerStateChangeTimestamp(ConnectionPool pool, int brokerId)
-        => GetBrokerRuntimeTimestamp(pool, brokerId, "LastStateChangeTimestampMs");
+    {
+        return GetBrokerRuntimeTimestamp(pool, brokerId, "LastStateChangeTimestampMs");
+    }
 
     private static long GetBrokerSuccessfulRequestTimestamp(ConnectionPool pool, int brokerId)
-        => GetBrokerRuntimeTimestamp(pool, brokerId, "LastSuccessfulRequestTimestampMs");
+    {
+        return GetBrokerRuntimeTimestamp(pool, brokerId, "LastSuccessfulRequestTimestampMs");
+    }
 
     private static long GetBrokerRuntimeTimestamp(
         ConnectionPool pool,
@@ -3543,10 +3557,14 @@ public sealed class ConnectionPoolTests
     }
 
     private static long GetEndpointStateChangeTimestamp(ConnectionPool pool, string host, int port)
-        => GetEndpointRuntimeTimestamp(pool, host, port, "LastStateChangeTimestampMs");
+    {
+        return GetEndpointRuntimeTimestamp(pool, host, port, "LastStateChangeTimestampMs");
+    }
 
     private static long GetEndpointSuccessfulRequestTimestamp(ConnectionPool pool, string host, int port)
-        => GetEndpointRuntimeTimestamp(pool, host, port, "LastSuccessfulRequestTimestampMs");
+    {
+        return GetEndpointRuntimeTimestamp(pool, host, port, "LastSuccessfulRequestTimestampMs");
+    }
 
     private static long GetEndpointRuntimeTimestamp(
         ConnectionPool pool,
@@ -3582,7 +3600,10 @@ public sealed class ConnectionPoolTests
         return (MemoryPool<byte>)field!.GetValue(pool)!;
     }
 
-    private static long StaleIdleTimestamp() => Environment.TickCount64 - IdleThresholdMs - 1;
+    private static long StaleIdleTimestamp()
+    {
+        return Environment.TickCount64 - IdleThresholdMs - 1;
+    }
 
     private static async Task<SemaphoreSlim> AssertSingleReconnectBackoffGate(ConnectionPool pool)
     {
@@ -3722,7 +3743,10 @@ public sealed class ConnectionPoolTests
         int IIdleTrackedKafkaConnection.PendingRequestCount =>
             PendingRequestCountProvider?.Invoke() ?? PendingRequestCount;
 
-        void IIdleTrackedKafkaConnection.Touch() => LastUsedTimestampMs = Environment.TickCount64;
+        void IIdleTrackedKafkaConnection.Touch()
+        {
+            LastUsedTimestampMs = Environment.TickCount64;
+        }
 
         long IKafkaConnectionStatusSource.LastSuccessfulRequestTimestampMs =>
             LastSuccessfulRequestTimestampMs;
@@ -3751,13 +3775,25 @@ public sealed class ConnectionPoolTests
             return false;
         }
 
-        void IRetirableKafkaConnection.ReleaseLease() => Interlocked.Decrement(ref _leaseCount);
+        void IRetirableKafkaConnection.ReleaseLease()
+        {
+            Interlocked.Decrement(ref _leaseCount);
+        }
 
-        void IRetirableKafkaConnection.BeginRetirement() => Volatile.Write(ref _retirementState, 1);
+        void IRetirableKafkaConnection.BeginRetirement()
+        {
+            Volatile.Write(ref _retirementState, 1);
+        }
 
-        void IRetirableKafkaConnection.CompleteRetirement() => Volatile.Write(ref _retirementState, 2);
+        void IRetirableKafkaConnection.CompleteRetirement()
+        {
+            Volatile.Write(ref _retirementState, 2);
+        }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request,
@@ -3765,7 +3801,9 @@ public sealed class ConnectionPoolTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => ValueTask.FromException<TResponse>(new NotSupportedException());
+        {
+            return ValueTask.FromException<TResponse>(new NotSupportedException());
+        }
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(
             TRequest request,
@@ -3773,7 +3811,9 @@ public sealed class ConnectionPoolTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => ValueTask.FromException(new NotSupportedException());
+        {
+            return ValueTask.FromException(new NotSupportedException());
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
@@ -3781,7 +3821,9 @@ public sealed class ConnectionPoolTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => Task.FromException<TResponse>(new NotSupportedException());
+        {
+            return Task.FromException<TResponse>(new NotSupportedException());
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -3789,7 +3831,9 @@ public sealed class ConnectionPoolTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => ValueTask.FromException(new NotSupportedException());
+        {
+            return ValueTask.FromException(new NotSupportedException());
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -3797,7 +3841,9 @@ public sealed class ConnectionPoolTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => Task.FromException<TResponse>(new NotSupportedException());
+        {
+            return Task.FromException<TResponse>(new NotSupportedException());
+        }
 
         public ValueTask DisposeAsync()
         {

@@ -170,8 +170,9 @@ public partial class OutboxMetricTests
         }
     }
 
-    private static OutboxRelayService CoordinatedRelay(SamplingStore store, TimeProvider time, bool coordinated) =>
-        new(store, new MetricPublisher(), new OutboxRelayOptions
+    private static OutboxRelayService CoordinatedRelay(SamplingStore store, TimeProvider time, bool coordinated)
+    {
+        return new(store, new MetricPublisher(), new OutboxRelayOptions
         {
             BucketCount = 2,
             MetricsName = "coordinated",
@@ -181,16 +182,23 @@ public partial class OutboxMetricTests
             MetricsCollectionTimeout = TimeSpan.FromSeconds(50),
             CollectMetricsOnBucketZeroOwnerOnly = coordinated
         }, NullLogger<OutboxRelayService>.Instance, time);
+    }
 
-    private static void SetLeaseTimestamp(OutboxRelayService relay, long timestamp) =>
+    private static void SetLeaseTimestamp(OutboxRelayService relay, long timestamp)
+    {
         typeof(OutboxRelayService).GetField("_leaseTimestamp", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(relay, timestamp);
+    }
 
-    private static void InvokeUpdateMetricsLease(OutboxRelayService relay) =>
+    private static void InvokeUpdateMetricsLease(OutboxRelayService relay)
+    {
         typeof(OutboxRelayService).GetMethod("UpdateMetricsLease", BindingFlags.NonPublic | BindingFlags.Instance)!
             .Invoke(relay, null);
+    }
 
-    private static Task StartSampling(OutboxRelayService relay, IOutboxMetricsStore store, CancellationToken cancellationToken) =>
-        (Task)typeof(OutboxRelayService).GetMethod("CollectPendingMetricsAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+    private static Task StartSampling(OutboxRelayService relay, IOutboxMetricsStore store, CancellationToken cancellationToken)
+    {
+        return (Task)typeof(OutboxRelayService).GetMethod("CollectPendingMetricsAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
             .Invoke(relay, [store, cancellationToken])!;
+    }
 }

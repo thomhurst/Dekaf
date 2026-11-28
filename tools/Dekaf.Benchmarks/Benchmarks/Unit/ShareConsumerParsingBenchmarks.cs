@@ -197,20 +197,31 @@ public class ShareConsumerParsingBenchmarks
     }
 
     [Benchmark]
-    public long TraverseRetainedBatch() => Traverse(_retained);
+    public long TraverseRetainedBatch()
+    {
+        return Traverse(_retained);
+    }
 
     // Older products release batches inside parsing. Newer products release them
     // at the poll boundary after traversal. Bind once; both revisions measure the
     // same parse/traverse/release operation without reflection in the timed body.
-    private static Action BindPollRelease(KafkaShareConsumer<int, int> consumer) =>
-        typeof(KafkaShareConsumer<int, int>)
+    private static Action BindPollRelease(KafkaShareConsumer<int, int> consumer)
+    {
+        return typeof(KafkaShareConsumer<int, int>)
             .GetMethod("ReleasePolledBatchOwners", BindingFlags.Instance | BindingFlags.NonPublic)?
             .CreateDelegate<Action>(consumer) ?? (static () =>
         {
         });
-    public ValueTask<long> ParseBorrowedSynchronousBatch() => ParseBorrowedBatch(_synchronousConsumer);
+    }
+    public ValueTask<long> ParseBorrowedSynchronousBatch()
+    {
+        return ParseBorrowedBatch(_synchronousConsumer);
+    }
 
-    public ValueTask<long> ParseBorrowedWarmPreparedBatch() => ParseBorrowedBatch(_preparedConsumer);
+    public ValueTask<long> ParseBorrowedWarmPreparedBatch()
+    {
+        return ParseBorrowedBatch(_preparedConsumer);
+    }
 
     public ValueTask<long> ParseBorrowedColdPreparedBatch()
     {
@@ -443,13 +454,18 @@ public class ShareConsumerParsingBenchmarks
         }
 
         public ValueTask PrepareAsync(ReadOnlyMemory<byte> data, SerializationContext context,
-            CancellationToken cancellationToken = default) => throw new InvalidOperationException("The context deserializer is warm.");
+            CancellationToken cancellationToken = default)
+        {
+            throw new InvalidOperationException("The context deserializer is warm.");
+        }
     }
 
     private sealed class WarmInt32Deserializer : IDeserializer<int>, IAsyncDeserializerPreparer<int>
     {
         public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
-            => Serializers.Int32.Deserialize(data, context);
+        {
+            return Serializers.Int32.Deserialize(data, context);
+        }
 
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out int value)
         {
@@ -459,7 +475,9 @@ public class ShareConsumerParsingBenchmarks
 
         public ValueTask PrepareAsync(ReadOnlyMemory<byte> data, SerializationContext context,
             CancellationToken cancellationToken = default)
-            => throw new InvalidOperationException("This benchmark models a warm deserializer.");
+        {
+            throw new InvalidOperationException("This benchmark models a warm deserializer.");
+        }
     }
 
     // Models one schema/cache miss per batch. The deserializer's asynchronous preparation
@@ -467,9 +485,14 @@ public class ShareConsumerParsingBenchmarks
     private sealed class ColdInt32Deserializer : IDeserializer<int>, IAsyncDeserializerPreparer<int>
     {
         private bool _prepared;
-        internal void Reset() => _prepared = false;
+        internal void Reset()
+        {
+            _prepared = false;
+        }
         public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
-            => Serializers.Int32.Deserialize(data, context);
+        {
+            return Serializers.Int32.Deserialize(data, context);
+        }
 
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out int value)
         {

@@ -43,8 +43,10 @@ public sealed class SchemaRegistryTombstoneIntegrationTests(KafkaWithSchemaRegis
         await AssertTombstoneAsync(deserializer);
     }
 
-    private SchemaRegistryClient CreateRegistryClient() =>
-        new(new SchemaRegistryConfig { Url = testInfra.RegistryUrl });
+    private SchemaRegistryClient CreateRegistryClient()
+    {
+        return new(new SchemaRegistryConfig { Url = testInfra.RegistryUrl });
+    }
 
     private async Task AssertTombstoneAsync<T>(IDeserializer<T> deserializer)
         where T : class

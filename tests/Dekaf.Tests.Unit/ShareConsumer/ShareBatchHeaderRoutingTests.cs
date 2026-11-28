@@ -227,9 +227,11 @@ public sealed class ShareBatchHeaderRoutingTests
         await Assert.That(records.Current.Value).IsEqualTo(-1);
     }
 
-    private static KafkaShareConsumer<int, int> CreateConsumer(IDeserializer<int> value) =>
-        new(new ShareConsumerOptions { BootstrapServers = ["localhost:9092"], GroupId = "routing" },
+    private static KafkaShareConsumer<int, int> CreateConsumer(IDeserializer<int> value)
+    {
+        return new(new ShareConsumerOptions { BootstrapServers = ["localhost:9092"], GroupId = "routing" },
             Serializers.Int32, value);
+    }
 
     private static ReadOnlyMemory<byte> CreateBytes(string name, int count, bool duplicateNull = false)
     {
@@ -273,6 +275,9 @@ public sealed class ShareBatchHeaderRoutingTests
 
     private sealed class ConstantDeserializer(int value) : IDeserializer<int>
     {
-        public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => value;
+        public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return value;
+        }
     }
 }

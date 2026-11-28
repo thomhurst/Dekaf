@@ -222,11 +222,20 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     {
         public int AbandonCalls;
 
-        public void Abandon(short token) => Interlocked.Increment(ref AbandonCalls);
+        public void Abandon(short token)
+        {
+            Interlocked.Increment(ref AbandonCalls);
+        }
 
-        public ProduceResponse GetResult(short token) => throw new InvalidOperationException();
+        public ProduceResponse GetResult(short token)
+        {
+            throw new InvalidOperationException();
+        }
 
-        public ValueTaskSourceStatus GetStatus(short token) => ValueTaskSourceStatus.Pending;
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return ValueTaskSourceStatus.Pending;
+        }
 
         public void OnCompleted(
             Action<object?> continuation,
@@ -1119,7 +1128,9 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         bool enableDeliveryDiagnostics = false,
         SaslMechanism saslMechanism = SaslMechanism.None,
         bool useTls = false, int? connectionsMaxIdleMs = null,
-        int retries = int.MaxValue) => new()
+        int retries = int.MaxValue)
+    {
+        return new()
         {
             BootstrapServers = ["localhost:9092"],
             Retries = retries,
@@ -1142,16 +1153,21 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             UseTls = useTls,
             ConnectionsMaxIdleMs = connectionsMaxIdleMs ?? ConnectionOptions.DefaultConnectionsMaxIdleMs
         };
+    }
 
     private sealed class ThrowingCompressionCodec : ICompressionCodec
     {
         public CompressionType Type => CompressionType.Gzip;
 
         public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
-            => throw new InvalidOperationException("Injected compression failure.");
+        {
+            throw new InvalidOperationException("Injected compression failure.");
+        }
 
         public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
     }
 
     /// <summary>
@@ -1229,8 +1245,9 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         return (batch, delivery);
     }
 
-    private static ProduceResponse CreateErrorResponse(string topic, int partition, ErrorCode errorCode) =>
-        new()
+    private static ProduceResponse CreateErrorResponse(string topic, int partition, ErrorCode errorCode)
+    {
+        return new()
         {
             TopicCount = 1,
             Responses =
@@ -1251,9 +1268,11 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                 }
             ]
         };
+    }
 
-    private static ProduceResponse CreateSuccessResponseForPartitions(string topic, int partitionCount) =>
-        new()
+    private static ProduceResponse CreateSuccessResponseForPartitions(string topic, int partitionCount)
+    {
+        return new()
         {
             TopicCount = 1,
             Responses =
@@ -1272,14 +1291,16 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                 }
             ]
         };
+    }
 
     private static MetadataResponse CreateLeaderMetadataResponse(
         string topic,
         int leaderId,
         int leaderEpoch,
         int partitionCount = 1,
-        Guid topicId = default) =>
-        new()
+        Guid topicId = default)
+    {
+        return new()
         {
             Brokers =
             [
@@ -1306,13 +1327,15 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                 }
             ]
         };
+    }
 
     private static ProduceResponse CreateTopicIdResponse(
         Guid topicId,
         int partition,
         ErrorCode errorCode,
-        long baseOffset = -1) =>
-        new()
+        long baseOffset = -1)
+    {
+        return new()
         {
             TopicCount = 1,
             Responses =
@@ -1333,6 +1356,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                 }
             ]
         };
+    }
 
     [Test]
     [MethodDataSource(nameof(TopicIdRetryErrorCodes))]
@@ -4248,7 +4272,10 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         {
             private Action? _afterFirstWrite = afterFirstWrite;
 
-            public override bool TryComplete(Exception? error = null) => inner.TryComplete(error);
+            public override bool TryComplete(Exception? error = null)
+            {
+                return inner.TryComplete(error);
+            }
 
             public override bool TryWrite(T item)
             {
@@ -4261,8 +4288,10 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                 return written;
             }
 
-            public override ValueTask<bool> WaitToWriteAsync(CancellationToken cancellationToken = default) =>
-                inner.WaitToWriteAsync(cancellationToken);
+            public override ValueTask<bool> WaitToWriteAsync(CancellationToken cancellationToken = default)
+            {
+                return inner.WaitToWriteAsync(cancellationToken);
+            }
         }
     }
 
@@ -5634,20 +5663,26 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         }
     }
 
-    private static int GetPendingResponseCount(BrokerSender sender) =>
-        (int)typeof(BrokerSender).GetField(
+    private static int GetPendingResponseCount(BrokerSender sender)
+    {
+        return (int)typeof(BrokerSender).GetField(
             "_totalPendingResponseCount",
             BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sender)!;
+    }
 
-    private static IKafkaConnection? GetPinnedConnection(BrokerSender sender, int connectionIndex) =>
-        ((IKafkaConnection?[])typeof(BrokerSender).GetField(
+    private static IKafkaConnection? GetPinnedConnection(BrokerSender sender, int connectionIndex)
+    {
+        return ((IKafkaConnection?[])typeof(BrokerSender).GetField(
             "_pinnedConnections",
             BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sender)!)[connectionIndex];
+    }
 
-    private static int GetDeferredPendingResponseCleanupCount(BrokerSender sender) =>
-        (int)typeof(BrokerSender).GetField(
+    private static int GetDeferredPendingResponseCleanupCount(BrokerSender sender)
+    {
+        return (int)typeof(BrokerSender).GetField(
             "_deferredPendingResponseCleanupCount",
             BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sender)!;
+    }
 
     private static BrokerUnackedByteBudget.DeliverySnapshot GetDeliverySnapshot(
         BrokerSender sender,

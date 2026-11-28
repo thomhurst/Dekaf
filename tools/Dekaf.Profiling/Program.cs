@@ -77,7 +77,10 @@ public static class Program
     /// Gets a pre-allocated key using modulo indexing for zero-allocation key selection.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static string GetKey(long index) => PreAllocatedKeys[index % PreAllocatedKeys.Length];
+    private static string GetKey(long index)
+    {
+        return PreAllocatedKeys[index % PreAllocatedKeys.Length];
+    }
 
     public static async Task<int> Main(string[] args)
     {
@@ -568,7 +571,9 @@ public static class Program
     }
 
     private static async Task RunIdleControlAsync(int durationSeconds)
-        => PrintIdleResults(await MeasureIdleAsync(durationSeconds).ConfigureAwait(false));
+    {
+        PrintIdleResults(await MeasureIdleAsync(durationSeconds).ConfigureAwait(false));
+    }
 
     private static async Task<IdleProfileResult> MeasureIdleAsync(int durationSeconds)
     {
@@ -952,8 +957,10 @@ public static class Program
             _container = container;
         }
 
-        public Task CreateTopicAsync(string topic, int partitions) =>
-            AdminCreateTopicAsync(BootstrapServers, topic, partitions);
+        public Task CreateTopicAsync(string topic, int partitions)
+        {
+            return AdminCreateTopicAsync(BootstrapServers, topic, partitions);
+        }
 
         private static async Task AdminCreateTopicAsync(string bootstrapServers, string topic, int partitions)
         {

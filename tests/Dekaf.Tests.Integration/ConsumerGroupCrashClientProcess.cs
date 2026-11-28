@@ -151,8 +151,10 @@ internal sealed class ConsumerGroupCrashClientProcess : IAsyncDisposable
         }
     }
 
-    public Task TerminateAsync(CancellationToken cancellationToken) =>
-        ForceTerminateAsync(requireRunning: true, cancellationToken);
+    public Task TerminateAsync(CancellationToken cancellationToken)
+    {
+        return ForceTerminateAsync(requireRunning: true, cancellationToken);
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -396,7 +398,9 @@ public sealed class ConsumerGroupCrashClient
         await Task.Delay(Timeout.InfiniteTimeSpan, CancellationToken.None);
     }
 
-    private static string GetRequiredEnvironmentVariable(string name) =>
-        Environment.GetEnvironmentVariable(name)
+    private static string GetRequiredEnvironmentVariable(string name)
+    {
+        return Environment.GetEnvironmentVariable(name)
         ?? throw new InvalidOperationException($"Required environment variable '{name}' is not set.");
+    }
 }

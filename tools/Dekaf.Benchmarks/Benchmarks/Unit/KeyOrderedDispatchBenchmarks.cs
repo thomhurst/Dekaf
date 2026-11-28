@@ -205,9 +205,18 @@ public class KeyOrderedDispatchBenchmarks
             }
         }
 
-        public void GetResult(short token) => _source.GetResult(token);
-        public ValueTaskSourceStatus GetStatus(short token) => _source.GetStatus(token);
+        public void GetResult(short token)
+        {
+            _source.GetResult(token);
+        }
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return _source.GetStatus(token);
+        }
         public void OnCompleted(Action<object?> continuation, object? state, short token,
-            ValueTaskSourceOnCompletedFlags flags) => _source.OnCompleted(continuation, state, token, flags);
+            ValueTaskSourceOnCompletedFlags flags)
+        {
+            _source.OnCompleted(continuation, state, token, flags);
+        }
     }
 }

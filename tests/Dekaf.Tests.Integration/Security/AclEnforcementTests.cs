@@ -54,18 +54,22 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
         AclBindingFilter filter,
         int expectedCount,
         int maxRetries = 30,
-        int initialDelayMs = 100) =>
-        WaitForAclCountAsync(admin, filter, count => count >= expectedCount,
+        int initialDelayMs = 100)
+    {
+        return WaitForAclCountAsync(admin, filter, count => count >= expectedCount,
             $"propagation (expected >= {expectedCount})", maxRetries, initialDelayMs);
+    }
 
     private static Task WaitForAclDeletionAsync(
         IAdminClient admin,
         AclBindingFilter filter,
         int expectedCount = 0,
         int maxRetries = 30,
-        int initialDelayMs = 100) =>
-        WaitForAclCountAsync(admin, filter, count => count <= expectedCount,
+        int initialDelayMs = 100)
+    {
+        return WaitForAclCountAsync(admin, filter, count => count <= expectedCount,
             $"deletion (expected <= {expectedCount})", maxRetries, initialDelayMs);
+    }
 
     #region Producer ACL Enforcement
 

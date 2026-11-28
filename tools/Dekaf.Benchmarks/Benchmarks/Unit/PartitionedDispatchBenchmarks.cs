@@ -155,11 +155,17 @@ public class PartitionedOffsetTrackingBenchmarks
     private readonly ConsumeResult<int, int>[] _delivered = new ConsumeResult<int, int>[RecordCount];
 
     [GlobalSetup]
-    public void Setup() => _records = PartitionedBenchmarkInput.CreateRecords(RecordCount, distinct: false);
+    public void Setup()
+    {
+        _records = PartitionedBenchmarkInput.CreateRecords(RecordCount, distinct: false);
+    }
 
     // All three rows use the same denominator: one partition lifetime / 128 records.
     [Benchmark(OperationsPerInvoke = RecordCount)]
-    public object CreatePartition() => PartitionedBenchmarkInput.CreateLane(RecordCount);
+    public object CreatePartition()
+    {
+        return PartitionedBenchmarkInput.CreateLane(RecordCount);
+    }
 
     [Benchmark(OperationsPerInvoke = RecordCount)]
     public long CompleteInOrder()
@@ -216,13 +222,16 @@ public class PartitionedOffsetTrackingBenchmarks
 
 internal static class PartitionedBenchmarkInput
 {
-    internal static PartitionLane<int, int> CreateLane(int capacity) => new(
-        new TopicPartition("dispatch", 0), capacity,
-        static (_, _) => default, static _ =>
-        {
-        }, static (_, _) =>
-        {
-        });
+    internal static PartitionLane<int, int> CreateLane(int capacity)
+    {
+        return new(
+            new TopicPartition("dispatch", 0), capacity,
+            static (_, _) => default, static _ =>
+            {
+            }, static (_, _) =>
+            {
+            });
+    }
 
     internal static void EnqueueRecords(PartitionLane<int, int> lane, ConsumeResult<int, int>[] records)
     {

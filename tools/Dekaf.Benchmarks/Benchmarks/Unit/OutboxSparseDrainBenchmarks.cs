@@ -70,7 +70,10 @@ public class OutboxSparseDrainBenchmarks
 
     private sealed class FrozenTimeProvider : TimeProvider
     {
-        public override long GetTimestamp() => 1;
+        public override long GetTimestamp()
+        {
+            return 1;
+        }
     }
 
     private sealed class Store(int buckets) : IOutboxStore, IOutboxLeaseRenewalStore
@@ -80,8 +83,14 @@ public class OutboxSparseDrainBenchmarks
         private readonly OutboxMessage[] _rows = [new() { Id = 1, Bucket = 0, Topic = "benchmark", MessageId = Guid.Empty, CreatedAtUtc = DateTimeOffset.UnixEpoch }];
         public bool Pending;
         public int Commands;
-        public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(OutboxLeaseRequest request, CancellationToken cancellationToken = default) => new(_owned);
-        public ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets, CancellationToken cancellationToken = default) => new(true);
+        public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(OutboxLeaseRequest request, CancellationToken cancellationToken = default)
+        {
+            return new(_owned);
+        }
+        public ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets, CancellationToken cancellationToken = default)
+        {
+            return new(true);
+        }
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets, CancellationToken cancellationToken = default)
         {
             Commands++;
@@ -102,9 +111,17 @@ public class OutboxSparseDrainBenchmarks
 
     private sealed class Publisher : IOutboxPublisher
     {
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => default;
-        public ValueTask DisposeAsync() => default;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return default;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return default;
+        }
         public ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages, string messageIdHeaderName, CancellationToken cancellationToken = default)
-            => new(new OutboxPublishResult(messages.Count, null));
+        {
+            return new(new OutboxPublishResult(messages.Count, null));
+        }
     }
 }

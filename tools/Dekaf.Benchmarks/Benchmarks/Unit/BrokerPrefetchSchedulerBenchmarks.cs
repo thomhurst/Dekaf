@@ -25,7 +25,10 @@ public class BrokerPrefetchSchedulerBenchmarks
     }
 
     [IterationCleanup]
-    public void Cleanup() => _cancellation.Dispose();
+    public void Cleanup()
+    {
+        _cancellation.Dispose();
+    }
 
     [Benchmark(Baseline = true)]
     public ValueTask TaskWhenAny_PendingCancellable()

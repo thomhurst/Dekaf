@@ -161,6 +161,8 @@ public sealed class TransportFailureClassifierTests
         yield return ("retired connection", static () => new ObjectDisposedException("KafkaConnection"), false);
     }
 
-    private static bool Classify(Exception failure, TransportRetryPolicy policy) =>
-        TransportFailureClassifier.IsRetriable(failure, policy, ownerDisposed: false);
+    private static bool Classify(Exception failure, TransportRetryPolicy policy)
+    {
+        return TransportFailureClassifier.IsRetriable(failure, policy, ownerDisposed: false);
+    }
 }

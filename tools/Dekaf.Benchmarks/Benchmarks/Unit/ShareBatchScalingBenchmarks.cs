@@ -144,5 +144,8 @@ public class ShareBatchScalingBenchmarks
     }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _consumer.DisposeAsync();
+    public ValueTask Cleanup()
+    {
+        return _consumer.DisposeAsync();
+    }
 }

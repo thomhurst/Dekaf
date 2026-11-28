@@ -25,18 +25,24 @@ public class RecordAccumulatorTests
     /// from boot, so on a CI runner booted less than an hour ago that timestamp is negative, and
     /// <c>ReadyBatch.Initialize</c> treats a non-positive creation timestamp as "now".
     /// </summary>
-    private static ProducerOptions CreateSweepTestOptions() => new()
+    private static ProducerOptions CreateSweepTestOptions()
     {
-        BootstrapServers = new[] { "localhost:9092" },
-        ClientId = "test-producer",
-        BufferMemory = ulong.MaxValue,
-        BatchSize = 1000,
-        LingerMs = 10,
-        DeliveryTimeoutMs = 100
-    };
+        return new()
+        {
+            BootstrapServers = new[] { "localhost:9092" },
+            ClientId = "test-producer",
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 1000,
+            LingerMs = 10,
+            DeliveryTimeoutMs = 100
+        };
+    }
 
     /// <summary>One second ago: past the sweep deadline of <see cref="CreateSweepTestOptions"/>.</summary>
-    private static long SweepExpiredCreatedTimestamp() => Stopwatch.GetTimestamp() - Stopwatch.Frequency;
+    private static long SweepExpiredCreatedTimestamp()
+    {
+        return Stopwatch.GetTimestamp() - Stopwatch.Frequency;
+    }
 
     private static ProducerOptions CreateTestOptions(
         CompressionType compressionType = CompressionType.None)
@@ -5127,11 +5133,15 @@ public class RecordAccumulatorTests
     }
 
     private static ProduceException CreatePurgedException()
-        => new(ProduceErrorKind.Purged, "purged");
+    {
+        return new(ProduceErrorKind.Purged, "purged");
+    }
 
     private static PartitionBatch GetCurrentPartitionBatch(RecordAccumulator accumulator, TopicPartition topicPartition)
-        => GetCurrentPartitionBatchOrDefault(accumulator, topicPartition)
+    {
+        return GetCurrentPartitionBatchOrDefault(accumulator, topicPartition)
            ?? throw new InvalidOperationException("Partition deque has no current batch.");
+    }
 
     private static PartitionBatch? GetCurrentPartitionBatchOrDefault(
         RecordAccumulator accumulator,
@@ -5224,8 +5234,10 @@ public class RecordAccumulatorTests
             [partitionDeque, topicPartition.Topic, topicPartition.Partition, budget]);
     }
 
-    private static T GetPartitionDequeField<T>(object partitionDeque, string fieldName) =>
-        (T)partitionDeque.GetType().GetField(fieldName)!.GetValue(partitionDeque)!;
+    private static T GetPartitionDequeField<T>(object partitionDeque, string fieldName)
+    {
+        return (T)partitionDeque.GetType().GetField(fieldName)!.GetValue(partitionDeque)!;
+    }
 
     private static bool CompleteAndReturnPipelineBatch(
         RecordAccumulator accumulator,
@@ -5237,16 +5249,19 @@ public class RecordAccumulatorTests
         return exited;
     }
 
-    private static void ForceLingerSweepForTest(RecordAccumulator accumulator) =>
+    private static void ForceLingerSweepForTest(RecordAccumulator accumulator)
+    {
         SetPrivateField(
             accumulator,
             "_oldestBatchCreatedTicks",
             Stopwatch.GetTimestamp() - 10 * Stopwatch.Frequency);
+    }
 
     private static ValueTask<bool> AppendNullRecordAsync(
         RecordAccumulator accumulator,
-        int partition = 0) =>
-        accumulator.AppendAsync(
+        int partition = 0)
+    {
+        return accumulator.AppendAsync(
             "test-topic",
             partition,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -5257,9 +5272,12 @@ public class RecordAccumulatorTests
             completionSource: null,
             callback: null,
             CancellationToken.None);
+    }
 
     private static ProducerOptions CreatePendingAppendTestOptions(
-        long? unackedByteBudgetCapOverride = null) => new()
+        long? unackedByteBudgetCapOverride = null)
+    {
+        return new()
         {
             BootstrapServers = new[] { "localhost:9092" },
             BufferMemory = 4096,
@@ -5268,6 +5286,7 @@ public class RecordAccumulatorTests
             MaxBlockMs = 30000,
             UnackedByteBudgetCapOverride = unackedByteBudgetCapOverride
         };
+    }
 
     private static void InvokePendingAppendTimeout(PendingAppend op)
     {
@@ -5290,8 +5309,10 @@ public class RecordAccumulatorTests
         return overestimatedBytes;
     }
 
-    private static void PoisonBatchArena(PartitionBatch batch) =>
+    private static void PoisonBatchArena(PartitionBatch batch)
+    {
         SetPrivateField<BatchArena?>(batch, "_arena", null);
+    }
 
     private static void SetPrivateField<T>(object instance, string fieldName, T value)
     {
@@ -5319,8 +5340,10 @@ public class RecordAccumulatorTests
         }
     }
 
-    private static Task<T> RunOnDedicatedThread<T>(Func<T> action) =>
-        StartOnDedicatedThread(action).Completion;
+    private static Task<T> RunOnDedicatedThread<T>(Func<T> action)
+    {
+        return StartOnDedicatedThread(action).Completion;
+    }
 
     private static (Thread Thread, Task<T> Completion) StartOnDedicatedThread<T>(Func<T> action)
     {
@@ -5382,8 +5405,10 @@ public class RecordAccumulatorTests
             return property != null && (bool)property.GetValue(partitionLock)!;
         }
 
-        public override MemoryHandle Pin(int elementIndex = 0) =>
+        public override MemoryHandle Pin(int elementIndex = 0)
+        {
             throw new NotSupportedException();
+        }
 
         public override void Unpin()
         {
@@ -5403,9 +5428,15 @@ public class RecordAccumulatorTests
 
         public ReadOnlyMemory<byte> ReadOnlyMemory => CreateMemory(buffer.Length);
 
-        public Task WaitUntilEnteredAsync() => _entered.Task;
+        public Task WaitUntilEnteredAsync()
+        {
+            return _entered.Task;
+        }
 
-        public void Release() => _release.TrySetResult();
+        public void Release()
+        {
+            _release.TrySetResult();
+        }
 
         public override Span<byte> GetSpan()
         {
@@ -5414,8 +5445,10 @@ public class RecordAccumulatorTests
             return buffer;
         }
 
-        public override MemoryHandle Pin(int elementIndex = 0) =>
+        public override MemoryHandle Pin(int elementIndex = 0)
+        {
             throw new NotSupportedException();
+        }
 
         public override void Unpin()
         {
@@ -5430,11 +5463,15 @@ public class RecordAccumulatorTests
     {
         public ReadOnlyMemory<byte> ReadOnlyMemory => CreateMemory(length);
 
-        public override Span<byte> GetSpan() =>
+        public override Span<byte> GetSpan()
+        {
             throw new InvalidOperationException("Header value span failed.");
+        }
 
-        public override MemoryHandle Pin(int elementIndex = 0) =>
+        public override MemoryHandle Pin(int elementIndex = 0)
+        {
             throw new NotSupportedException();
+        }
 
         public override void Unpin()
         {

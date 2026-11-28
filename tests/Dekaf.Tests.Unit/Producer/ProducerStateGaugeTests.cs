@@ -41,7 +41,8 @@ public sealed class ProducerStateGaugeTests
     }
 
     private static KafkaProducer<string, string> CreateProducer(string clientId)
-        => new(
+    {
+        return new(
             new ProducerOptions
             {
                 BootstrapServers = ["localhost:9092"],
@@ -50,6 +51,7 @@ public sealed class ProducerStateGaugeTests
             },
             Serializers.String,
             Serializers.String);
+    }
 
     [Test]
     public async Task BufferLimitGauge_ReportsConfiguredBufferMemoryWithClientIdTag()

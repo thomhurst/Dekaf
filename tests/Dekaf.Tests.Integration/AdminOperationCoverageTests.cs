@@ -57,8 +57,11 @@ public sealed class TransactionListingIntegrationTests(KafkaTestContainer kafka)
 
 public sealed class MultiLogDirKafkaContainer : KafkaContainerDefault
 {
-    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder) => base.ConfigureBuilder(builder)
-        .WithEnvironment("KAFKA_LOG_DIRS", "/tmp/dekaf-log-a,/tmp/dekaf-log-b");
+    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
+    {
+        return base.ConfigureBuilder(builder)
+            .WithEnvironment("KAFKA_LOG_DIRS", "/tmp/dekaf-log-a,/tmp/dekaf-log-b");
+    }
 }
 
 [Category("Admin")]

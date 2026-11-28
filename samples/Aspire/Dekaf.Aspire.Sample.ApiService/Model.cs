@@ -24,7 +24,10 @@ public sealed class TaskCounter
     public int Processed => Volatile.Read(ref _processed);
 
     /// <summary>Records one processed task.</summary>
-    public void Increment() => Interlocked.Increment(ref _processed);
+    public void Increment()
+    {
+        Interlocked.Increment(ref _processed);
+    }
 }
 
 /// <summary>Processes queued tasks. Records are accepted after <see cref="ProcessAsync"/> returns.</summary>
@@ -65,5 +68,8 @@ public sealed class TopicInitializer(IAdminClient admin) : IHostedService
     }
 
     /// <inheritdoc />
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        return Task.CompletedTask;
+    }
 }

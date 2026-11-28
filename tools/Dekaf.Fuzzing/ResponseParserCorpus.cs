@@ -9,16 +9,20 @@ public static class ResponseParserCorpus
     private const string ResourcePrefix = "Dekaf.Fuzzing.Corpus.Responses.";
     private const string RegressionResourcePrefix = "Dekaf.Fuzzing.Corpus.ResponseRegressions.";
 
-    public static IReadOnlyList<ResponseParserCorpusSeed> LoadEmbedded() =>
-        LoadEmbedded(ResourcePrefix);
+    public static IReadOnlyList<ResponseParserCorpusSeed> LoadEmbedded()
+    {
+        return LoadEmbedded(ResourcePrefix);
+    }
 
     /// <summary>
     /// Loads promoted crash inputs that must be rejected by the response parsers.
     /// Unlike <see cref="LoadEmbedded()"/> seeds, these are intentionally malformed and
     /// carry descriptive names rather than the strict TypeName.vN naming.
     /// </summary>
-    public static IReadOnlyList<ResponseParserCorpusSeed> LoadEmbeddedRegressions() =>
-        LoadEmbedded(RegressionResourcePrefix);
+    public static IReadOnlyList<ResponseParserCorpusSeed> LoadEmbeddedRegressions()
+    {
+        return LoadEmbedded(RegressionResourcePrefix);
+    }
 
     private static IReadOnlyList<ResponseParserCorpusSeed> LoadEmbedded(string resourcePrefix)
     {

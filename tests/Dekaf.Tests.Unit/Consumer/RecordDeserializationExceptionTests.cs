@@ -101,6 +101,9 @@ public sealed class RecordDeserializationExceptionTests
 
     private sealed class ThrowingDeserializer(Exception exception) : IDeserializer<string>
     {
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => throw exception;
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            throw exception;
+        }
     }
 }

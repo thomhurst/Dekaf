@@ -28,14 +28,20 @@ public class ObjectPoolTests
     {
         private int _nextId;
 
-        protected override TestItem Create() => new() { Id = Interlocked.Increment(ref _nextId) };
+        protected override TestItem Create()
+        {
+            return new() { Id = Interlocked.Increment(ref _nextId) };
+        }
         protected override void Reset(TestItem item)
         {
             item.WasReset = true;
             item.WasDestroyed = false;
         }
 
-        protected override void Destroy(TestItem item) => item.WasDestroyed = true;
+        protected override void Destroy(TestItem item)
+        {
+            item.WasDestroyed = true;
+        }
     }
 
     [Test]

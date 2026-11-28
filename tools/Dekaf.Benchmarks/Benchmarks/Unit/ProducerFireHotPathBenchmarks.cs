@@ -221,7 +221,9 @@ public class ProducerFireHotPathBenchmarks
     }
 
     private static ValueTask StopBackgroundLoopsAsync(KafkaProducer<string, string> producer)
-        => producer.StopSenderLoopsForTestingAsync();
+    {
+        return producer.StopSenderLoopsForTestingAsync();
+    }
 
     private static T GetInstanceField<T>(object target, string name)
     {
@@ -242,14 +244,19 @@ public class ProducerFireHotPathBenchmarks
         public ValueTask PrepareAsync(
             string value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) => new(CompletedPreparationSource.Instance, 0);
+            CancellationToken cancellationToken = default)
+        {
+            return new(CompletedPreparationSource.Instance, 0);
+        }
 
         public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
 #if NET10_0_OR_GREATER
             , allows ref struct
 #endif
-            => Serializers.String.Serialize(value, ref destination, context);
+        {
+            Serializers.String.Serialize(value, ref destination, context);
+        }
     }
 
     // Source-backed like a pooled custom preparer, so the measured fast path includes consuming
@@ -258,13 +265,19 @@ public class ProducerFireHotPathBenchmarks
     {
         internal static readonly CompletedPreparationSource Instance = new();
 
-        public ValueTaskSourceStatus GetStatus(short token) => ValueTaskSourceStatus.Succeeded;
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return ValueTaskSourceStatus.Succeeded;
+        }
 
         public void OnCompleted(
             Action<object?> continuation,
             object? state,
             short token,
-            ValueTaskSourceOnCompletedFlags flags) => continuation(state);
+            ValueTaskSourceOnCompletedFlags flags)
+        {
+            continuation(state);
+        }
 
         public void GetResult(short token)
         {

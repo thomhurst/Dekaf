@@ -41,10 +41,14 @@ public class ConsumerCoordinatorStablePollBenchmarks
     }
 
     [Benchmark]
-    public ValueTask EnsureActiveGroup() =>
-        _coordinator.EnsureActiveGroupAsync(_topics, null, CancellationToken.None);
+    public ValueTask EnsureActiveGroup()
+    {
+        return _coordinator.EnsureActiveGroupAsync(_topics, null, CancellationToken.None);
+    }
 
     [Benchmark]
-    public ValueTask EnsureActiveGroupTopicsOnly() =>
-        _coordinator.EnsureActiveGroupAsync(_topics, CancellationToken.None);
+    public ValueTask EnsureActiveGroupTopicsOnly()
+    {
+        return _coordinator.EnsureActiveGroupAsync(_topics, CancellationToken.None);
+    }
 }

@@ -283,9 +283,18 @@ public class AccumulatorAdmissionAppendBenchmarks
             Name = $"accumulator-admission-append-{partition}",
         };
 
-        public void Start() => _thread.Start();
-        public void Stop() => owner._stopWorkers = true;
-        public void Join() => _thread.Join();
+        public void Start()
+        {
+            _thread.Start();
+        }
+        public void Stop()
+        {
+            owner._stopWorkers = true;
+        }
+        public void Join()
+        {
+            _thread.Join();
+        }
 
         private static void Run(
             AccumulatorAdmissionAppendBenchmarks owner,

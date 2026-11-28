@@ -111,17 +111,21 @@ public sealed class ProducerCompressionLevelTests
             .Throws<ArgumentOutOfRangeException>();
     }
 
-    private static ProducerBuilder<string, string> Builder(CompressionType type) =>
-        Kafka.CreateProducer<string, string>()
+    private static ProducerBuilder<string, string> Builder(CompressionType type)
+    {
+        return Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithBufferMemory(1024 * 1024)
             .WithValueTaskSourcePoolSize(8)
             .UseCompression(type);
+    }
 
-    private static CompressionCodecRegistry GetRegistry(IKafkaProducer<string, string> producer) =>
-        (CompressionCodecRegistry)typeof(KafkaProducer<string, string>)
+    private static CompressionCodecRegistry GetRegistry(IKafkaProducer<string, string> producer)
+    {
+        return (CompressionCodecRegistry)typeof(KafkaProducer<string, string>)
             .GetField("_compressionCodecs", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(producer)!;
+    }
 
     private static ICompressionCodec CreateCodec(CompressionType type, int level)
     {

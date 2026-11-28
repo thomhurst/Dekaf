@@ -184,10 +184,13 @@ public sealed class OAuthBearerRefreshConcurrencyTests
         await Assert.That(calls).IsEqualTo(1);
     }
 
-    private static OAuthBearerToken Token(string value, int lifetimeSeconds = 3600) => new()
+    private static OAuthBearerToken Token(string value, int lifetimeSeconds = 3600)
     {
-        TokenValue = value,
-        PrincipalName = "test-user",
-        Expiration = DateTimeOffset.UtcNow.AddSeconds(lifetimeSeconds)
-    };
+        return new()
+        {
+            TokenValue = value,
+            PrincipalName = "test-user",
+            Expiration = DateTimeOffset.UtcNow.AddSeconds(lifetimeSeconds)
+        };
+    }
 }

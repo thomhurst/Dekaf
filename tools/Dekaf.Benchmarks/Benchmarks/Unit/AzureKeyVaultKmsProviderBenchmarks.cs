@@ -35,26 +35,37 @@ public class AzureKeyVaultKmsProviderBenchmarks
     private readonly AzureKeyVaultKmsProvider _provider = new(new ClientFactory());
 
     [Benchmark]
-    public ValueTask<byte[]> WrapVersionlessKey() =>
-        _provider.WrapKeyAsync(_keyMaterial, _keyReference);
+    public ValueTask<byte[]> WrapVersionlessKey()
+    {
+        return _provider.WrapKeyAsync(_keyMaterial, _keyReference);
+    }
 
     [Benchmark]
-    public ValueTask<byte[]> WrapVersionedKey() =>
-        _provider.WrapKeyAsync(_keyMaterial, _versionedKeyReference);
+    public ValueTask<byte[]> WrapVersionedKey()
+    {
+        return _provider.WrapKeyAsync(_keyMaterial, _versionedKeyReference);
+    }
 
     [Benchmark]
-    public ValueTask<byte[]> UnwrapVersionlessKey() =>
-        _provider.UnwrapKeyAsync(_versionlessEncryptedKeyMaterial, _keyReference);
+    public ValueTask<byte[]> UnwrapVersionlessKey()
+    {
+        return _provider.UnwrapKeyAsync(_versionlessEncryptedKeyMaterial, _keyReference);
+    }
 
     [Benchmark]
-    public ValueTask<byte[]> UnwrapVersionedKey() =>
-        _provider.UnwrapKeyAsync(_versionedEncryptedKeyMaterial, _keyReference);
+    public ValueTask<byte[]> UnwrapVersionedKey()
+    {
+        return _provider.UnwrapKeyAsync(_versionedEncryptedKeyMaterial, _keyReference);
+    }
 
     private sealed class ClientFactory : IAzureKeyVaultCryptographyClientFactory
     {
         private readonly CryptographyClient _client = new SuccessfulClient();
 
-        public CryptographyClient CreateClient(Uri keyId) => _client;
+        public CryptographyClient CreateClient(Uri keyId)
+        {
+            return _client;
+        }
     }
 
     private sealed class SuccessfulClient : CryptographyClient
@@ -71,11 +82,17 @@ public class AzureKeyVaultKmsProviderBenchmarks
         public override Task<WrapResult> WrapKeyAsync(
             KeyWrapAlgorithm algorithm,
             byte[] key,
-            CancellationToken cancellationToken = default) => _wrapResult;
+            CancellationToken cancellationToken = default)
+        {
+            return _wrapResult;
+        }
 
         public override Task<UnwrapResult> UnwrapKeyAsync(
             KeyWrapAlgorithm algorithm,
             byte[] ciphertext,
-            CancellationToken cancellationToken = default) => _unwrapResult;
+            CancellationToken cancellationToken = default)
+        {
+            return _unwrapResult;
+        }
     }
 }

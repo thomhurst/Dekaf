@@ -94,13 +94,16 @@ public sealed class AdminClientScramCredentialsTests
         await Assert.That(exception!.ErrorCode).IsEqualTo(errorCode);
     }
 
-    private static DescribeUserScramCredentialsResult MissingUser() => new()
+    private static DescribeUserScramCredentialsResult MissingUser()
     {
-        User = "missing",
-        ErrorCode = ErrorCode.ResourceNotFound,
-        ErrorMessage = "Attempt to describe a user credential that does not exist: missing",
-        CredentialInfos = []
-    };
+        return new()
+        {
+            User = "missing",
+            ErrorCode = ErrorCode.ResourceNotFound,
+            ErrorMessage = "Attempt to describe a user credential that does not exist: missing",
+            CredentialInfos = []
+        };
+    }
 
     private static AdminClient CreateAdmin(DescribeUserScramCredentialsResponse response)
     {

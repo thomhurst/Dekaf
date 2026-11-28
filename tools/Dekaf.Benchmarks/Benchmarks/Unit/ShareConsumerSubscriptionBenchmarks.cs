@@ -28,7 +28,9 @@ public class ShareConsumerSubscriptionBenchmarks
 
     [Benchmark]
     public ValueTask<long> StablePoll()
-        => Batch ? _consumer.PollBorrowedBatch() : _consumer.PollCompatibilityBatch();
+    {
+        return Batch ? _consumer.PollBorrowedBatch() : _consumer.PollCompatibilityBatch();
+    }
 
     [Benchmark]
     public ValueTask<long> EquivalentSubscriptionAndPoll()
@@ -38,5 +40,8 @@ public class ShareConsumerSubscriptionBenchmarks
     }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _consumer.Cleanup();
+    public ValueTask Cleanup()
+    {
+        return _consumer.Cleanup();
+    }
 }

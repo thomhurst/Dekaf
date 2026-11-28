@@ -370,12 +370,16 @@ public sealed class ConsumerPartitionStopListenerTests
             Serializers.String);
     }
 
-    private static ConsumerCoordinator GetCoordinator(KafkaConsumer<string, string> consumer) =>
-        (ConsumerCoordinator)GetField(consumer, "_coordinator");
+    private static ConsumerCoordinator GetCoordinator(KafkaConsumer<string, string> consumer)
+    {
+        return (ConsumerCoordinator)GetField(consumer, "_coordinator");
+    }
 
-    private static object GetField(object instance, string fieldName) =>
-        instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(instance)
+    private static object GetField(object instance, string fieldName)
+    {
+        return instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(instance)
         ?? throw new InvalidOperationException($"{fieldName} field not found.");
+    }
 
     private static void SetField(object instance, string fieldName, object value)
     {
@@ -409,11 +413,17 @@ public sealed class ConsumerPartitionStopListenerTests
 
         public ValueTask OnPartitionsAssignedAsync(
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask OnPartitionsRevokedAsync(
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask OnPartitionsLostAsync(
             IEnumerable<TopicPartition> partitions,

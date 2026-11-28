@@ -49,8 +49,9 @@ public class AclKafkaContainer : KafkaTestContainer
     public override string ContainerName => "apache/kafka:4.0.2";
     public override int Version => 402;
 
-    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder) =>
-        builder
+    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
+    {
+        return builder
             // Enable StandardAuthorizer for KRaft mode
             .WithEnvironment("KAFKA_AUTHORIZER_CLASS_NAME",
                 "org.apache.kafka.metadata.authorizer.StandardAuthorizer")
@@ -76,6 +77,7 @@ public class AclKafkaContainer : KafkaTestContainer
             .WithEnvironment("KAFKA_LISTENER_NAME_BROKER_PLAIN_SASL_JAAS_CONFIG", JaasConfig)
             // Inter-broker communication uses admin credentials
             .WithEnvironment("KAFKA_SASL_JAAS_CONFIG", JaasConfig);
+    }
 
     /// <summary>
     /// Creates an admin client authenticated as the super user.

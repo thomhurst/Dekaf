@@ -349,21 +349,27 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         }
     }
 
-    private static Dictionary<string, ListShareGroupOffsetsSpec> Specs(params string[] groups) => groups.ToDictionary(group => group, _ => new ListShareGroupOffsetsSpec());
-
-    private static DescribeShareGroupOffsetsResponseGroup Group(string groupId, ErrorCode error = ErrorCode.None) => new()
+    private static Dictionary<string, ListShareGroupOffsetsSpec> Specs(params string[] groups)
     {
-        GroupId = groupId,
-        ErrorCode = error,
-        ErrorMessage = error == ErrorCode.None ? null : "group error",
-        Topics = [new()
+        return groups.ToDictionary(group => group, _ => new ListShareGroupOffsetsSpec());
+    }
+
+    private static DescribeShareGroupOffsetsResponseGroup Group(string groupId, ErrorCode error = ErrorCode.None)
+    {
+        return new()
         {
-            TopicName = "input",
-            Partitions =
-        [new() { PartitionIndex = 0, StartOffset = 42, LeaderEpoch = 7, Lag = 9 },
-         new() { PartitionIndex = 1, ErrorCode = ErrorCode.TopicAuthorizationFailed, ErrorMessage = "denied" }]
-        }]
-    };
+            GroupId = groupId,
+            ErrorCode = error,
+            ErrorMessage = error == ErrorCode.None ? null : "group error",
+            Topics = [new()
+            {
+                TopicName = "input",
+                Partitions =
+            [new() { PartitionIndex = 0, StartOffset = 42, LeaderEpoch = 7, Lag = 9 },
+             new() { PartitionIndex = 1, ErrorCode = ErrorCode.TopicAuthorizationFailed, ErrorMessage = "denied" }]
+            }]
+        };
+    }
 
     private static (AdminClient Admin, IKafkaConnection Connection) CreateAdmin(short version = 1, bool supported = true)
     {

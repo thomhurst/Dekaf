@@ -8,8 +8,10 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public class ProtobufSchemaRegistryRoundTripTests
 {
-    private static SerializationContext CreateContext(string topic = "test-topic", bool isKey = false) =>
-        new() { Topic = topic, Component = isKey ? SerializationComponent.Key : SerializationComponent.Value };
+    private static SerializationContext CreateContext(string topic = "test-topic", bool isKey = false)
+    {
+        return new() { Topic = topic, Component = isKey ? SerializationComponent.Key : SerializationComponent.Value };
+    }
 
     [Test]
     public async Task RoundTrip_PreservesMessageData()

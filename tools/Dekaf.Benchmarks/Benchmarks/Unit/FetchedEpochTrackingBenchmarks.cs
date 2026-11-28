@@ -71,7 +71,10 @@ public class FetchedEpochTrackingBenchmarks
     }
 
     [GlobalCleanup]
-    public async Task Cleanup() => await _consumer.DisposeAsync().ConfigureAwait(false);
+    public async Task Cleanup()
+    {
+        await _consumer.DisposeAsync().ConfigureAwait(false);
+    }
 
     [Benchmark(OperationsPerInvoke = PartitionCount)]
     public int BuildFetchRequestAheadOfConsumedPosition()

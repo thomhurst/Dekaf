@@ -98,15 +98,42 @@ public sealed class OutboxNotificationTransportTests
     private sealed class NonEnumeratingSet : IReadOnlySet<int>
     {
         public int Count => 3;
-        public bool Contains(int item) => throw new InvalidOperationException("Must not probe on commit.");
-        public IEnumerator<int> GetEnumerator() => throw new InvalidOperationException("Must not enumerate on commit.");
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-        public bool IsProperSubsetOf(IEnumerable<int> other) => throw new NotSupportedException();
-        public bool IsProperSupersetOf(IEnumerable<int> other) => throw new NotSupportedException();
-        public bool IsSubsetOf(IEnumerable<int> other) => throw new NotSupportedException();
-        public bool IsSupersetOf(IEnumerable<int> other) => throw new NotSupportedException();
-        public bool Overlaps(IEnumerable<int> other) => throw new NotSupportedException();
-        public bool SetEquals(IEnumerable<int> other) => throw new NotSupportedException();
+        public bool Contains(int item)
+        {
+            throw new InvalidOperationException("Must not probe on commit.");
+        }
+        public IEnumerator<int> GetEnumerator()
+        {
+            throw new InvalidOperationException("Must not enumerate on commit.");
+        }
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
+        public bool IsProperSubsetOf(IEnumerable<int> other)
+        {
+            throw new NotSupportedException();
+        }
+        public bool IsProperSupersetOf(IEnumerable<int> other)
+        {
+            throw new NotSupportedException();
+        }
+        public bool IsSubsetOf(IEnumerable<int> other)
+        {
+            throw new NotSupportedException();
+        }
+        public bool IsSupersetOf(IEnumerable<int> other)
+        {
+            throw new NotSupportedException();
+        }
+        public bool Overlaps(IEnumerable<int> other)
+        {
+            throw new NotSupportedException();
+        }
+        public bool SetEquals(IEnumerable<int> other)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     [Test]
@@ -246,8 +273,10 @@ public sealed class OutboxNotificationTransportTests
         await Assert.That(buckets[0]).IsEqualTo(-1);
     }
 
-    private static OutboxNotificationService Service(Transport transport, OutboxNotifier notifier, TimeProvider time) =>
-        new(transport, notifier, new OutboxRelayOptions { BucketCount = 2 }, time, NullLogger<OutboxNotificationService>.Instance);
+    private static OutboxNotificationService Service(Transport transport, OutboxNotifier notifier, TimeProvider time)
+    {
+        return new(transport, notifier, new OutboxRelayOptions { BucketCount = 2 }, time, NullLogger<OutboxNotificationService>.Instance);
+    }
 
     private sealed class Transport : IOutboxNotificationTransport
     {

@@ -70,7 +70,10 @@ public class ReceiveLoopCopyBenchmark
     /// <c>ToArray</c>. Allocates per-call.
     /// </summary>
     [Benchmark]
-    public byte[] BufferToArray() => _sequence.ToArray();
+    public byte[] BufferToArray()
+    {
+        return _sequence.ToArray();
+    }
 
     /// <summary>
     /// Hand-rolled segment-by-segment copy. If this materially beats <see cref="BufferCopyTo"/>
@@ -163,7 +166,10 @@ public class ReceiveLoopCopyBenchmark
             RunningIndex = runningIndex;
         }
 
-        public void SetNext(BufferSegment next) => Next = next;
+        public void SetNext(BufferSegment next)
+        {
+            Next = next;
+        }
     }
 
     private sealed class ThroughputConfig : ManualConfig
@@ -184,11 +190,19 @@ public class ReceiveLoopCopyBenchmark
         public ColumnCategory Category => ColumnCategory.Custom;
         public int PriorityInCategory => 0;
         public bool IsNumeric => true;
-        public bool IsAvailable(Summary summary) => true;
-        public bool IsDefault(Summary summary, BenchmarkDotNet.Running.BenchmarkCase benchmarkCase) => false;
+        public bool IsAvailable(Summary summary)
+        {
+            return true;
+        }
+        public bool IsDefault(Summary summary, BenchmarkDotNet.Running.BenchmarkCase benchmarkCase)
+        {
+            return false;
+        }
 
         public string GetValue(Summary summary, BenchmarkDotNet.Running.BenchmarkCase benchmarkCase)
-            => GetValue(summary, benchmarkCase, SummaryStyle.Default);
+        {
+            return GetValue(summary, benchmarkCase, SummaryStyle.Default);
+        }
 
         public string GetValue(Summary summary, BenchmarkDotNet.Running.BenchmarkCase benchmarkCase, SummaryStyle style)
         {

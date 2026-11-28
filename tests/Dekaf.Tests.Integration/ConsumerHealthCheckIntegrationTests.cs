@@ -50,14 +50,16 @@ public sealed class ConsumerHealthCheckIntegrationTests(KafkaTestContainer kafka
         }
     }
 
-    private async Task<IKafkaConsumer<string, string>> CreateConsumerAsync(string clientId, string groupId) =>
-        await Kafka.CreateConsumer<string, string>()
+    private async Task<IKafkaConsumer<string, string>> CreateConsumerAsync(string clientId, string groupId)
+    {
+        return await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId(clientId)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromSeconds(10))
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
+    }
 
     private static async Task ConsumeUntilCancelledAsync(
         IKafkaConsumer<string, string> consumer,

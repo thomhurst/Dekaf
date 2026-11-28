@@ -22,13 +22,22 @@ public class FetchResponseParsingBenchmarks
         "00000000"); // Records
 
     [GlobalSetup]
-    public void WarmPoolsAndTopicCache() => ParseAndReturn();
+    public void WarmPoolsAndTopicCache()
+    {
+        ParseAndReturn();
+    }
 
     [Benchmark]
-    public int ParseLegacyV6() => ParseAndReturn();
+    public int ParseLegacyV6()
+    {
+        return ParseAndReturn();
+    }
 
     [Benchmark]
-    public int ParseLegacyV6FromSpan() => ParseAndReturnFromSpan();
+    public int ParseLegacyV6FromSpan()
+    {
+        return ParseAndReturnFromSpan();
+    }
 
     private int ParseAndReturn()
     {

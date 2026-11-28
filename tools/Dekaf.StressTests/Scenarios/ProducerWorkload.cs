@@ -12,12 +12,14 @@ internal static class ProducerWorkload
         IKafkaProducer<string, string> producer, StressTestOptions options, string client, string scenario,
         ThroughputTracker throughput, LatencyTracker latency, TimeSpan duration,
         bool awaitDelivery, CancellationToken cancellationToken, TimeSpan? drainTimeout = null,
-        TimeProvider? ingressTimeProvider = null) =>
-        MeasureAsync(options, throughput, latency, duration, client, scenario,
+        TimeProvider? ingressTimeProvider = null)
+    {
+        return MeasureAsync(options, throughput, latency, duration, client, scenario,
             (ingress, delivery) => ProduceDekafAsync(producer, options, throughput, latency, awaitDelivery, ingress, delivery),
             (timeout, token) => StressTestHelpers.FlushWithinDeadlineAsync(producer, throughput, timeout, token),
             !awaitDelivery, drainTimeout ?? StressTestHelpers.OperationTimeout, cancellationToken,
             () => StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options), ingressTimeProvider);
+    }
 
     // Separate overloads keep calls to each client direct inside the loop. Delegates below
     // run once per load phase, never once per message.
@@ -71,8 +73,9 @@ internal static class ProducerWorkload
         ConfluentKafka.IProducer<string, string> producer, StressTestOptions options, string client, string scenario,
         ThroughputTracker throughput, LatencyTracker latency, TimeSpan duration,
         bool awaitDelivery, CancellationToken cancellationToken, TimeSpan? drainTimeout = null,
-        TimeProvider? ingressTimeProvider = null) =>
-        MeasureAsync(options, throughput, latency, duration, client, scenario,
+        TimeProvider? ingressTimeProvider = null)
+    {
+        return MeasureAsync(options, throughput, latency, duration, client, scenario,
             (ingress, delivery) => ProduceConfluentAsync(producer, options, throughput, latency, awaitDelivery, ingress, delivery),
             (timeout, _) =>
             {
@@ -81,6 +84,7 @@ internal static class ProducerWorkload
             },
             !awaitDelivery, drainTimeout ?? StressTestHelpers.OperationTimeout, cancellationToken,
             ingressTimeProvider: ingressTimeProvider);
+    }
 
     private static async Task ProduceConfluentAsync(
         ConfluentKafka.IProducer<string, string> producer, StressTestOptions options,

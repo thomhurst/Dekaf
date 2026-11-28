@@ -227,70 +227,79 @@ public sealed class StreamsGroupHeartbeatMessageTests
         await Assert.That(exception.Message).Contains("Invalid protocol data");
     }
 
-    private static StreamsGroupHeartbeatRequest CreateFullRequest() => new()
+    private static StreamsGroupHeartbeatRequest CreateFullRequest()
     {
-        GroupId = "streams-a",
-        MemberId = "member-a",
-        MemberEpoch = 3,
-        EndpointInformationEpoch = 8,
-        InstanceId = "instance-a",
-        RackId = "rack-a",
-        RebalanceTimeoutMs = 30_000,
-        Topology = new StreamsGroupHeartbeatTopology
+        return new()
         {
-            Epoch = 7,
-            Subtopologies =
+            GroupId = "streams-a",
+            MemberId = "member-a",
+            MemberEpoch = 3,
+            EndpointInformationEpoch = 8,
+            InstanceId = "instance-a",
+            RackId = "rack-a",
+            RebalanceTimeoutMs = 30_000,
+            Topology = new StreamsGroupHeartbeatTopology
+            {
+                Epoch = 7,
+                Subtopologies =
+                [
+                    new StreamsGroupHeartbeatSubtopology
+                    {
+                        SubtopologyId = "sub-0",
+                        SourceTopics = ["input"],
+                        SourceTopicRegex = ["input-.*"],
+                        StateChangelogTopics = [TopicInfo("store-changelog", 0)],
+                        RepartitionSinkTopics = ["repartition"],
+                        RepartitionSourceTopics = [TopicInfo("repartition", 6)],
+                        CopartitionGroups =
+                        [
+                            new StreamsGroupHeartbeatCopartitionGroup
+                            {
+                                SourceTopics = [0],
+                                SourceTopicRegex = [0],
+                                RepartitionSourceTopics = [0]
+                            }
+                        ]
+                    }
+                ]
+            },
+            ActiveTasks = [TaskIds("sub-0", [0, 1])],
+            StandbyTasks = [TaskIds("sub-0", [2])],
+            WarmupTasks = [TaskIds("sub-0", [3])],
+            ProcessId = "process-a",
+            UserEndpoint = new StreamsGroupHeartbeatEndpoint { Host = "localhost", Port = 7070 },
+            ClientTags = [new StreamsGroupHeartbeatKeyValue { Key = "zone", Value = "a" }],
+            TaskOffsets =
             [
-                new StreamsGroupHeartbeatSubtopology
-                {
-                    SubtopologyId = "sub-0",
-                    SourceTopics = ["input"],
-                    SourceTopicRegex = ["input-.*"],
-                    StateChangelogTopics = [TopicInfo("store-changelog", 0)],
-                    RepartitionSinkTopics = ["repartition"],
-                    RepartitionSourceTopics = [TopicInfo("repartition", 6)],
-                    CopartitionGroups =
-                    [
-                        new StreamsGroupHeartbeatCopartitionGroup
-                        {
-                            SourceTopics = [0],
-                            SourceTopicRegex = [0],
-                            RepartitionSourceTopics = [0]
-                        }
-                    ]
-                }
-            ]
-        },
-        ActiveTasks = [TaskIds("sub-0", [0, 1])],
-        StandbyTasks = [TaskIds("sub-0", [2])],
-        WarmupTasks = [TaskIds("sub-0", [3])],
-        ProcessId = "process-a",
-        UserEndpoint = new StreamsGroupHeartbeatEndpoint { Host = "localhost", Port = 7070 },
-        ClientTags = [new StreamsGroupHeartbeatKeyValue { Key = "zone", Value = "a" }],
-        TaskOffsets =
-        [
-            new StreamsGroupHeartbeatTaskOffset { SubtopologyId = "sub-0", Partition = 0, Offset = 42 }
-        ],
-        TaskEndOffsets =
-        [
-            new StreamsGroupHeartbeatTaskOffset { SubtopologyId = "sub-0", Partition = 0, Offset = 50 }
-        ],
-        ShutdownApplication = true
-    };
+                new StreamsGroupHeartbeatTaskOffset { SubtopologyId = "sub-0", Partition = 0, Offset = 42 }
+            ],
+            TaskEndOffsets =
+            [
+                new StreamsGroupHeartbeatTaskOffset { SubtopologyId = "sub-0", Partition = 0, Offset = 50 }
+            ],
+            ShutdownApplication = true
+        };
+    }
 
-    private static StreamsGroupHeartbeatTopicInfo TopicInfo(string name, int partitions) => new()
+    private static StreamsGroupHeartbeatTopicInfo TopicInfo(string name, int partitions)
     {
-        Name = name,
-        Partitions = partitions,
-        ReplicationFactor = 3,
-        TopicConfigs = [new StreamsGroupHeartbeatKeyValue { Key = "cleanup.policy", Value = "compact" }]
-    };
+        return new()
+        {
+            Name = name,
+            Partitions = partitions,
+            ReplicationFactor = 3,
+            TopicConfigs = [new StreamsGroupHeartbeatKeyValue { Key = "cleanup.policy", Value = "compact" }]
+        };
+    }
 
-    private static StreamsGroupHeartbeatTaskIds TaskIds(string subtopologyId, IReadOnlyList<int> partitions) => new()
+    private static StreamsGroupHeartbeatTaskIds TaskIds(string subtopologyId, IReadOnlyList<int> partitions)
     {
-        SubtopologyId = subtopologyId,
-        Partitions = partitions
-    };
+        return new()
+        {
+            SubtopologyId = subtopologyId,
+            Partitions = partitions
+        };
+    }
 
     private const string FullRequestFixture =
         "0A73747265616D732D61096D656D6265722D6100000003000000080B696E7374616E63652D61077261636B2D6100007530010000000702067375622D300206696E7075740209696E7075742D2E2A021073746F72652D6368616E67656C6F67000000000003020F636C65616E75702E706F6C69637908636F6D706163740000020C7265706172746974696F6E020C7265706172746974696F6E000000060003020F636C65616E75702E706F6C69637908636F6D7061637400000202000002000002000000000002067375622D300300000000000000010002067375622D3002000000020002067375622D300200000003000A70726F636573732D61010A6C6F63616C686F73741B9E0002057A6F6E6502610002067375622D3000000000000000000000002A0002067375622D30000000000000000000000032000100";

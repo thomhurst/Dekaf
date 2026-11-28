@@ -67,7 +67,10 @@ public class OutboxDrainBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _relay.Dispose();
+    public void Cleanup()
+    {
+        _relay.Dispose();
+    }
 
     private sealed class Store : IOutboxStore, IOutboxLeaseRenewalStore
     {
@@ -118,14 +121,25 @@ public class OutboxDrainBenchmarks
             }
         }
         public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(OutboxLeaseRequest request,
-            CancellationToken cancellationToken = default) => new(_buckets);
+            CancellationToken cancellationToken = default)
+        {
+            return new(_buckets);
+        }
         public ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets,
-            CancellationToken cancellationToken = default) => new(true);
+            CancellationToken cancellationToken = default)
+        {
+            return new(true);
+        }
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
-            CancellationToken cancellationToken = default) => new(_buckets);
+            CancellationToken cancellationToken = default)
+        {
+            return new(_buckets);
+        }
         public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount,
             CancellationToken cancellationToken = default)
-            => new(_remaining[bucket] == 0 ? Array.Empty<OutboxMessage>() : _remaining[bucket] == 1 ? _short[bucket] : _full[bucket]);
+        {
+            return new(_remaining[bucket] == 0 ? Array.Empty<OutboxMessage>() : _remaining[bucket] == 1 ? _short[bucket] : _full[bucket]);
+        }
         public ValueTask MarkPublishedAsync(int bucket, IReadOnlyList<OutboxMessage> messages,
             CancellationToken cancellationToken = default)
         {
@@ -139,12 +153,20 @@ public class OutboxDrainBenchmarks
     {
         private static readonly InvalidOperationException Rejected = new("Simulated MESSAGE_TOO_LARGE.");
 
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
         public ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages,
             string messageIdHeaderName, CancellationToken cancellationToken = default)
-            => new(messages[0].Bucket == poisonBucket
+        {
+            return new(messages[0].Bucket == poisonBucket
                 ? new OutboxPublishResult(0, Rejected)
                 : new OutboxPublishResult(messages.Count, null));
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

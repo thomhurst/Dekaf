@@ -79,7 +79,9 @@ public class KafkaContainerDefault : KafkaTestContainer
         "exec /etc/kafka/docker/launch\n");
 
     protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
-        => ConfigureBuilderForVersion(builder, Tag);
+    {
+        return ConfigureBuilderForVersion(builder, Tag);
+    }
 
     internal static KafkaBuilder ConfigureBuilderForVersion(KafkaBuilder builder, string tag)
     {

@@ -87,7 +87,9 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : Transac
         private bool _prepared;
 
         public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
-            => Serializers.String.Deserialize(data, context);
+        {
+            return Serializers.String.Deserialize(data, context);
+        }
 
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out string value)
         {

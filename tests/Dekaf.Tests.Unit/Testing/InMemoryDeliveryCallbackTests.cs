@@ -137,14 +137,17 @@ public sealed class InMemoryDeliveryCallbackTests
     private static ValueTask Send(
         InMemoryProducer<string, string> producer,
         bool topicWrapper,
-        Action<RecordMetadata, Exception?> handler) => topicWrapper
-        ? producer.ForTopic("events").FireAsync("key", "value", handler)
-        : producer.FireAsync(new ProducerMessage<string, string>
-        {
-            Topic = "events",
-            Key = "key",
-            Value = "value"
-        }, handler);
+        Action<RecordMetadata, Exception?> handler)
+    {
+        return topicWrapper
+            ? producer.ForTopic("events").FireAsync("key", "value", handler)
+            : producer.FireAsync(new ProducerMessage<string, string>
+            {
+                Topic = "events",
+                Key = "key",
+                Value = "value"
+            }, handler);
+    }
 
     private sealed class PausedSerializer(Exception? failure) : IAsyncSerializer<string>
     {

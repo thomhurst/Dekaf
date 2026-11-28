@@ -504,8 +504,10 @@ public sealed class StreamsGroupMemberIntegrationTests(KafkaTestContainer kafka)
 
         public int Revoked => Volatile.Read(ref _revoked);
 
-        public ValueTask OnTasksAssignedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken) =>
-            ReportAsync(tasks, add: true, cancellationToken);
+        public ValueTask OnTasksAssignedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken)
+        {
+            return ReportAsync(tasks, add: true, cancellationToken);
+        }
 
         public ValueTask OnTasksRevokedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken)
         {
@@ -558,41 +560,49 @@ public sealed class StreamsGroupMemberIntegrationTests(KafkaTestContainer kafka)
     private static IStreamsGroupMember CreateStaticMember(
         KafkaClient client,
         string groupId,
-        string instanceId) =>
-        client.CreateStreamsGroupMember(new StreamsGroupMemberOptions
+        string instanceId)
+    {
+        return client.CreateStreamsGroupMember(new StreamsGroupMemberOptions
         {
             GroupId = groupId,
             InstanceId = instanceId,
             RebalanceTimeout = TimeSpan.FromSeconds(10)
         });
+    }
 
-    private static StreamsGroupMemberUpdate CreateInitialState(string topic, string processId) => new()
+    private static StreamsGroupMemberUpdate CreateInitialState(string topic, string processId)
     {
-        Topology = CreateTopology(topic, epoch: 0),
-        ActiveTasks = [],
-        StandbyTasks = [],
-        WarmupTasks = [],
-        ProcessId = processId,
-        ClientTags = []
-    };
+        return new()
+        {
+            Topology = CreateTopology(topic, epoch: 0),
+            ActiveTasks = [],
+            StandbyTasks = [],
+            WarmupTasks = [],
+            ProcessId = processId,
+            ClientTags = []
+        };
+    }
 
-    private static StreamsGroupTopology CreateTopology(string topic, int epoch) => new()
+    private static StreamsGroupTopology CreateTopology(string topic, int epoch)
     {
-        Epoch = epoch,
-        Subtopologies =
-        [
-            new StreamsGroupSubtopology
-            {
-                SubtopologyId = "0",
-                SourceTopics = [topic],
-                SourceTopicRegex = [],
-                StateChangelogTopics = [],
-                RepartitionSinkTopics = [],
-                RepartitionSourceTopics = [],
-                CopartitionGroups = []
-            }
-        ]
-    };
+        return new()
+        {
+            Epoch = epoch,
+            Subtopologies =
+            [
+                new StreamsGroupSubtopology
+                {
+                    SubtopologyId = "0",
+                    SourceTopics = [topic],
+                    SourceTopicRegex = [],
+                    StateChangelogTopics = [],
+                    RepartitionSinkTopics = [],
+                    RepartitionSourceTopics = [],
+                    CopartitionGroups = []
+                }
+            ]
+        };
+    }
 
     private static async Task ReceiveActiveTasksAsync(
         Dekaf.Admin.IAdminClient admin,
@@ -699,21 +709,24 @@ public sealed class StreamsGroupMemberIntegrationTests(KafkaTestContainer kafka)
         await Assert.That(fenced.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
     }
 
-    private static StreamsGroupHeartbeatTopology CreateProtocolTopology(string topic) => new()
+    private static StreamsGroupHeartbeatTopology CreateProtocolTopology(string topic)
     {
-        Epoch = 0,
-        Subtopologies =
-        [
-            new StreamsGroupHeartbeatSubtopology
-            {
-                SubtopologyId = "0",
-                SourceTopics = [topic],
-                SourceTopicRegex = [],
-                StateChangelogTopics = [],
-                RepartitionSinkTopics = [],
-                RepartitionSourceTopics = [],
-                CopartitionGroups = []
-            }
-        ]
-    };
+        return new()
+        {
+            Epoch = 0,
+            Subtopologies =
+            [
+                new StreamsGroupHeartbeatSubtopology
+                {
+                    SubtopologyId = "0",
+                    SourceTopics = [topic],
+                    SourceTopicRegex = [],
+                    StateChangelogTopics = [],
+                    RepartitionSinkTopics = [],
+                    RepartitionSourceTopics = [],
+                    CopartitionGroups = []
+                }
+            ]
+        };
+    }
 }

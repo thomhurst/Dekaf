@@ -56,8 +56,10 @@ public class ConsumerFetchWatermarkBenchmarks
     }
 
     [Benchmark]
-    public void UpdateFromFetchResponse() =>
+    public void UpdateFromFetchResponse()
+    {
         _updateWatermarks(_consumer, _partition, _response, _fetchBufferEpoch, 5, 0);
+    }
 
     [Benchmark]
     public void UpdateDivergentFromFetchResponse()
@@ -67,7 +69,10 @@ public class ConsumerFetchWatermarkBenchmarks
     }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _consumer.DisposeAsync();
+    public ValueTask Cleanup()
+    {
+        return _consumer.DisposeAsync();
+    }
 
     private delegate void UpdateWatermarks(
         KafkaConsumer<byte[], byte[]> consumer,

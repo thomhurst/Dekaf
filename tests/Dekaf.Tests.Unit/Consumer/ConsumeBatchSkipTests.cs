@@ -650,10 +650,12 @@ public sealed class ConsumeBatchSkipTests
         }
     }
 
-    private static void ApplyStagedClears(KafkaConsumer<string, string> consumer) =>
+    private static void ApplyStagedClears(KafkaConsumer<string, string> consumer)
+    {
         typeof(KafkaConsumer<string, string>)
             .GetMethod("RecoverAndClearFetchBufferForPendingCoordinatorRevocations", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(consumer, null);
+    }
 
     private static async Task PublishPrefetchedAsync(
         KafkaConsumer<string, string> consumer,
@@ -750,8 +752,10 @@ public sealed class ConsumeBatchSkipTests
     /// releases complete synchronously; with the stubbed prefetch loop (or the delayed direct
     /// fetch) the request then waits until cancelled.
     /// </summary>
-    private static Task<bool> LeaveBatchLoop(IAsyncEnumerator<BatchView> batches) =>
-        batches.MoveNextAsync().AsTask();
+    private static Task<bool> LeaveBatchLoop(IAsyncEnumerator<BatchView> batches)
+    {
+        return batches.MoveNextAsync().AsTask();
+    }
 
     private static async Task StopWaitingAsync(CancellationTokenSource cts, Task<bool> waiting)
     {
@@ -1294,8 +1298,14 @@ public sealed class ConsumeBatchSkipTests
             () => _ = inner.Current.GetEnumerator(),
             inner.Current.IsPartitionEof,
             inner.Current.PartitionEofOffset);
-        public ValueTask<bool> MoveNextAsync() => inner.MoveNextAsync();
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        public ValueTask<bool> MoveNextAsync()
+        {
+            return inner.MoveNextAsync();
+        }
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
     }
 
     private sealed class RawEnumerator(IAsyncEnumerator<ConsumeRawBatch> inner)
@@ -1307,8 +1317,14 @@ public sealed class ConsumeBatchSkipTests
             () => _ = inner.Current.GetEnumerator(),
             inner.Current.IsPartitionEof,
             inner.Current.PartitionEofOffset);
-        public ValueTask<bool> MoveNextAsync() => inner.MoveNextAsync();
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        public ValueTask<bool> MoveNextAsync()
+        {
+            return inner.MoveNextAsync();
+        }
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
     }
 
     private sealed class BatchView(
@@ -1330,17 +1346,25 @@ public sealed class ConsumeBatchSkipTests
         {
             get;
         } = eofOffset;
-        public long[] Offsets() => offsets();
-        public void CreateEnumeratorOnly() => createEnumerator();
+        public long[] Offsets()
+        {
+            return offsets();
+        }
+        public void CreateEnumeratorOnly()
+        {
+            createEnumerator();
+        }
     }
 
     private static IAsyncEnumerator<BatchView> Open(
         KafkaConsumer<string, string> consumer,
         bool raw,
-        CancellationToken cancellationToken = default) =>
-        raw
+        CancellationToken cancellationToken = default)
+    {
+        return raw
             ? new RawEnumerator(consumer.ConsumeRawBatchAsync(cancellationToken).GetAsyncEnumerator(CancellationToken.None))
             : new TypedEnumerator(consumer.ConsumeBatchAsync(cancellationToken).GetAsyncEnumerator(CancellationToken.None));
+    }
 
     private sealed class PassThroughInterceptor : IConsumerInterceptor<string, string>
     {
@@ -1356,25 +1380,33 @@ public sealed class ConsumeBatchSkipTests
         }
     }
 
-    private static KafkaConsumer<string, string> CreateConsumer(params PendingFetchData[] fetches) =>
-        CreateConsumer(500, null, fetches);
+    private static KafkaConsumer<string, string> CreateConsumer(params PendingFetchData[] fetches)
+    {
+        return CreateConsumer(500, null, fetches);
+    }
 
-    private static KafkaConsumer<string, string> CreateConsumer(int maxPollRecords, params PendingFetchData[] fetches) =>
-        CreateConsumer(maxPollRecords, null, fetches);
+    private static KafkaConsumer<string, string> CreateConsumer(int maxPollRecords, params PendingFetchData[] fetches)
+    {
+        return CreateConsumer(maxPollRecords, null, fetches);
+    }
 
     private static KafkaConsumer<string, string> CreateConsumer(
         int maxPollRecords,
         IConsumerInterceptor<string, string>[]? interceptors,
-        params PendingFetchData[] fetches) =>
-        CreateConsumer(maxPollRecords, interceptors, prefetch: false, unknownPosition: null, fetches);
+        params PendingFetchData[] fetches)
+    {
+        return CreateConsumer(maxPollRecords, interceptors, prefetch: false, unknownPosition: null, fetches);
+    }
 
     private static KafkaConsumer<string, string> CreateConsumer(
         int maxPollRecords,
         IConsumerInterceptor<string, string>[]? interceptors,
         bool prefetch,
         TopicPartition? unknownPosition,
-        params PendingFetchData[] fetches) =>
-        CreateConsumer(maxPollRecords, interceptors, prefetch, unknownPosition, enablePartitionEof: false, fetches);
+        params PendingFetchData[] fetches)
+    {
+        return CreateConsumer(maxPollRecords, interceptors, prefetch, unknownPosition, enablePartitionEof: false, fetches);
+    }
 
     /// <summary>
     /// With <paramref name="prefetch"/>, the prefetch loop is marked started without running,
@@ -1453,21 +1485,31 @@ public sealed class ConsumeBatchSkipTests
     }
 
     private static ConcurrentQueue<(TopicPartition Partition, long Offset)> GetEofEvents(
-        KafkaConsumer<string, string> consumer) =>
-        (ConcurrentQueue<(TopicPartition Partition, long Offset)>)GetField("_pendingEofEvents").GetValue(consumer)!;
+        KafkaConsumer<string, string> consumer)
+    {
+        return (ConcurrentQueue<(TopicPartition Partition, long Offset)>)GetField("_pendingEofEvents").GetValue(consumer)!;
+    }
 
-    private static int GetFetchBufferEpoch(KafkaConsumer<string, string> consumer) =>
-        (int)GetField("_fetchBufferEpoch").GetValue(consumer)!;
+    private static int GetFetchBufferEpoch(KafkaConsumer<string, string> consumer)
+    {
+        return (int)GetField("_fetchBufferEpoch").GetValue(consumer)!;
+    }
 
-    private static Queue<PendingFetchData> GetPendingFetches(KafkaConsumer<string, string> consumer) =>
-        (Queue<PendingFetchData>)GetField("_pendingFetches").GetValue(consumer)!;
+    private static Queue<PendingFetchData> GetPendingFetches(KafkaConsumer<string, string> consumer)
+    {
+        return (Queue<PendingFetchData>)GetField("_pendingFetches").GetValue(consumer)!;
+    }
 
     private static ConcurrentDictionary<TopicPartition, long> GetDictionary(
         KafkaConsumer<string, string> consumer,
-        string name) =>
-        (ConcurrentDictionary<TopicPartition, long>)GetField(name).GetValue(consumer)!;
+        string name)
+    {
+        return (ConcurrentDictionary<TopicPartition, long>)GetField(name).GetValue(consumer)!;
+    }
 
-    private static FieldInfo GetField(string name) =>
-        typeof(KafkaConsumer<string, string>).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+    private static FieldInfo GetField(string name)
+    {
+        return typeof(KafkaConsumer<string, string>).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException($"{name} field not found");
+    }
 }

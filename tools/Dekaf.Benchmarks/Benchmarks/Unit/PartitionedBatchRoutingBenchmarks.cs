@@ -100,17 +100,25 @@ public class PartitionedBatchRoutingBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _lane.EnableAutomaticCompletion();
+    public void Cleanup()
+    {
+        _lane.EnableAutomaticCompletion();
+    }
 
     private static PartitionLane<Ignore, ReadOnlyMemory<byte>> CreateMonitoredLane(TopicPartition partition, int capacity)
-        => new(partition, capacity, static (_, _) => default, static _ =>
+    {
+        return new(partition, capacity, static (_, _) => default, static _ =>
         {
         }, static (_, _) =>
         {
         }, limits: null, monitor: new PartitionedProcessingMonitor());
+    }
 
     private sealed class RejectAllFilter : IConsumerRecordFilter
     {
-        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context) => false;
+        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context)
+        {
+            return false;
+        }
     }
 }

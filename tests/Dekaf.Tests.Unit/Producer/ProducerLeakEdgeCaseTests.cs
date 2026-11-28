@@ -514,15 +514,18 @@ public sealed class ProducerLeakEdgeCaseTests
         }
     }
 
-    private static ProducerOptions CreateOptions(string clientId, ulong bufferMemory) => new()
+    private static ProducerOptions CreateOptions(string clientId, ulong bufferMemory)
     {
-        BootstrapServers = ["localhost:9092"],
-        ClientId = clientId,
-        BufferMemory = bufferMemory,
-        BatchSize = 16384,
-        LingerMs = 1_000,
-        MaxBlockMs = 60_000,
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = clientId,
+            BufferMemory = bufferMemory,
+            BatchSize = 16384,
+            LingerMs = 1_000,
+            MaxBlockMs = 60_000,
+        };
+    }
 
     /// <summary>
     /// Flushes, then drains inline as the sole simulated sender until every appended record

@@ -39,7 +39,10 @@ public class ShareAcknowledgedOffsetsLookupBenchmarks
     }
 
     [Benchmark]
-    public int CreateAndCount() => new ShareAcknowledgedOffsets(_batches).Length;
+    public int CreateAndCount()
+    {
+        return new ShareAcknowledgedOffsets(_batches).Length;
+    }
 
     [Benchmark]
     public long CreateAndLookupLast()

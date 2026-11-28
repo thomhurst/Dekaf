@@ -132,7 +132,9 @@ public class HostedConsumerStartupTests
         protected override IEnumerable<string> Topics => ["orders"];
 
         protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class FastRestartShareWorker(IKafkaShareConsumer<string, string> consumer)

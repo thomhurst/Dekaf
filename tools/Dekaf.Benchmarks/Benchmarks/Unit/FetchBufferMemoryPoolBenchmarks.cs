@@ -20,7 +20,10 @@ public class FetchBufferMemoryPoolBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _pool.Dispose();
+    public void Cleanup()
+    {
+        _pool.Dispose();
+    }
 
     [Benchmark]
     public long ReserveAndRelease()

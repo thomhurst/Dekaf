@@ -39,8 +39,10 @@ internal sealed class OutboxDynamoDbCallInterceptor(
     /// earlier round abandoned would.</param>
     public static AmazonDynamoDBClient CreateClient(
         AWSCredentials credentials, AmazonDynamoDBConfig config,
-        Func<AmazonWebServiceRequest, ValueTask<OutboxDynamoDbFault>> beforeCall) =>
-        new InterceptedClient(credentials, config, beforeCall);
+        Func<AmazonWebServiceRequest, ValueTask<OutboxDynamoDbFault>> beforeCall)
+    {
+        return new InterceptedClient(credentials, config, beforeCall);
+    }
 
     public override async Task<T> InvokeAsync<T>(IExecutionContext executionContext)
     {

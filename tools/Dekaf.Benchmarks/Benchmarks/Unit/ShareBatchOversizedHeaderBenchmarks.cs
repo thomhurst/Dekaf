@@ -43,5 +43,8 @@ public class ShareBatchOversizedHeaderBenchmarks
     }
 
     [Benchmark]
-    public int LookupRecordHeaders() => _keys.Get(_configured).Length + _keys.Get(_unrelated).Length;
+    public int LookupRecordHeaders()
+    {
+        return _keys.Get(_configured).Length + _keys.Get(_unrelated).Length;
+    }
 }

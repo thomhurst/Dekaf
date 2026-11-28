@@ -12,25 +12,33 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
     [Arguments(false)]
     [Arguments(true)]
     public Task PublicHandlers_ByteArrayKeysUseContent(bool batches)
-        => VerifyOrderingAsync(Serializers.ByteArray, null, batches);
+    {
+        return VerifyOrderingAsync(Serializers.ByteArray, null, batches);
+    }
 
     [Test]
     [Arguments(false)]
     [Arguments(true)]
     public Task PublicHandlers_RawMemoryKeysUseContent(bool batches)
-        => VerifyOrderingAsync(Serializers.RawBytes, null, batches);
+    {
+        return VerifyOrderingAsync(Serializers.RawBytes, null, batches);
+    }
 
     [Test]
     [Arguments(false)]
     [Arguments(true)]
     public Task PublicHandlers_CustomReferenceKeysUseProvidedComparer(bool batches)
-        => VerifyOrderingAsync(new CustomerKeyDeserializer(), new CustomerKeyComparer(), batches);
+    {
+        return VerifyOrderingAsync(new CustomerKeyDeserializer(), new CustomerKeyComparer(), batches);
+    }
 
     [Test]
     [Arguments(false)]
     [Arguments(true)]
     public Task PublicHandlers_NullAndEmptyRawMemoryKeysStayDistinct(bool batches)
-        => VerifyOrderingAsync(Serializers.RawBytes, null, batches, nullAndEmpty: true);
+    {
+        return VerifyOrderingAsync(Serializers.RawBytes, null, batches, nullAndEmpty: true);
+    }
 
     [Test]
     [Arguments(false)]
@@ -80,15 +88,18 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
     [Arguments(true, 2)]
     [Arguments(false, 3)]
     [Arguments(true, 3)]
-    public Task PublicHandlers_DeserializedNullStaysDistinctFromWireNull(bool batches, int keyKind) => keyKind switch
+    public Task PublicHandlers_DeserializedNullStaysDistinctFromWireNull(bool batches, int keyKind)
     {
-        0 => VerifyOrderingAsync(new NullKeyDeserializer<byte[]?>(), null, batches, nullAndEmpty: true),
-        1 => VerifyOrderingAsync(new NullKeyDeserializer<string?>(), null, batches, nullAndEmpty: true),
-        2 => VerifyOrderingAsync(new NullKeyDeserializer<int?>(), null, batches, nullAndEmpty: true),
-        3 => VerifyOrderingAsync(new NullKeyDeserializer<string?>(), new NullRejectingComparer(), batches,
-            nullAndEmpty: true),
-        _ => throw new ArgumentOutOfRangeException(nameof(keyKind))
-    };
+        return keyKind switch
+        {
+            0 => VerifyOrderingAsync(new NullKeyDeserializer<byte[]?>(), null, batches, nullAndEmpty: true),
+            1 => VerifyOrderingAsync(new NullKeyDeserializer<string?>(), null, batches, nullAndEmpty: true),
+            2 => VerifyOrderingAsync(new NullKeyDeserializer<int?>(), null, batches, nullAndEmpty: true),
+            3 => VerifyOrderingAsync(new NullKeyDeserializer<string?>(), new NullRejectingComparer(), batches,
+                nullAndEmpty: true),
+            _ => throw new ArgumentOutOfRangeException(nameof(keyKind))
+        };
+    }
 
     [Test]
     [Arguments(false, false)]
@@ -153,8 +164,10 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
     [Arguments(false)]
     [Arguments(true)]
     public Task PublicHandlers_CollisionTransitionKeepsExistingKeyOrdered(bool rawMemory)
-        => rawMemory ? VerifyCollisionTransitionAsync(Serializers.RawBytes)
+    {
+        return rawMemory ? VerifyCollisionTransitionAsync(Serializers.RawBytes)
             : VerifyCollisionTransitionAsync(Serializers.ByteArray);
+    }
 
     private async Task VerifyCollisionTransitionAsync<TKey>(IDeserializer<TKey> deserializer)
     {
@@ -346,16 +359,21 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
     {
         private static readonly byte[] Replacement = "replaced"u8.ToArray();
         public ConsumeResult<ReadOnlyMemory<byte>, string> OnConsume(ConsumeResult<ReadOnlyMemory<byte>, string> result)
-            => new(result.Topic, result.Partition, result.Offset, result.Key, result.IsKeyNull,
+        {
+            return new(result.Topic, result.Partition, result.Offset, result.Key, result.IsKeyNull,
                 Replacement, false, result.Headers, result.TimestampMs, result.TimestampType,
                 result.LeaderEpoch, Serializers.RawBytes, Serializers.String, result.IsPartitionEof);
+        }
 
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {
         }
     }
 
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewSignal()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class AsyncKeyDeserializer<TKey>(IDeserializer<TKey> deserializer,
         TaskCompletionSource started, Task release) : IAsyncDeserializer<TKey>
@@ -379,7 +397,10 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
 
     private sealed class NullKeyDeserializer<TKey> : IDeserializer<TKey>
     {
-        public TKey Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => default!;
+        public TKey Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return default!;
+        }
     }
 
     private sealed class NullRejectingComparer : IEqualityComparer<string?>
@@ -400,12 +421,21 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
 
     private sealed class CustomerKeyDeserializer : IDeserializer<CustomerKey>
     {
-        public CustomerKey Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => new(data.Span[0]);
+        public CustomerKey Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return new(data.Span[0]);
+        }
     }
 
     private sealed class CustomerKeyComparer : IEqualityComparer<CustomerKey>
     {
-        public bool Equals(CustomerKey? x, CustomerKey? y) => x!.Id == y!.Id;
-        public int GetHashCode(CustomerKey obj) => obj.Id;
+        public bool Equals(CustomerKey? x, CustomerKey? y)
+        {
+            return x!.Id == y!.Id;
+        }
+        public int GetHashCode(CustomerKey obj)
+        {
+            return obj.Id;
+        }
     }
 }

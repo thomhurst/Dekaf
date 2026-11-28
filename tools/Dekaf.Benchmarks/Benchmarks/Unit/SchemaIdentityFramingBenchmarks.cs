@@ -81,20 +81,29 @@ public class SchemaIdentityFramingBenchmarks
     }
 
     [Benchmark]
-    public SchemaIdentity SharedPrefixRead() => SchemaIdentityFraming.ReadPrefix(_idPrefix, out _);
+    public SchemaIdentity SharedPrefixRead()
+    {
+        return SchemaIdentityFraming.ReadPrefix(_idPrefix, out _);
+    }
 
     [Benchmark]
-    public SchemaIdentity SelectedHeaderRead() => SchemaIdentityFraming.ReadHeader(
-        in _identityHeader,
-        out _);
+    public SchemaIdentity SelectedHeaderRead()
+    {
+        return SchemaIdentityFraming.ReadHeader(
+            in _identityHeader,
+            out _);
+    }
 
     [Benchmark]
-    public SchemaIdentity DualSelectedHeaderRead() => SchemaIdentityFraming.Read(
-        _idPrefix,
-        _identityHeader,
-        SchemaIdDeserializerStrategy.Dual,
-        out _,
-        out _);
+    public SchemaIdentity DualSelectedHeaderRead()
+    {
+        return SchemaIdentityFraming.Read(
+            _idPrefix,
+            _identityHeader,
+            SchemaIdDeserializerStrategy.Dual,
+            out _,
+            out _);
+    }
 
     [Benchmark]
     public SchemaIdentity RoutedProtobufHeaderReadWith32NoiseHeaders()
@@ -160,9 +169,12 @@ public class SchemaIdentityFramingBenchmarks
     }
 
     [Benchmark]
-    public Header CreateHeader() => SchemaIdentityFraming.CreateSchemaGuidHeader(
-        SerializationComponent.Value,
-        _guidFrame);
+    public Header CreateHeader()
+    {
+        return SchemaIdentityFraming.CreateSchemaGuidHeader(
+            SerializationComponent.Value,
+            _guidFrame);
+    }
 
     [Benchmark]
     public int AddAndClearOrdinaryHeader()
@@ -194,7 +206,10 @@ public class SchemaIdentityFramingBenchmarks
     {
         internal static readonly IdentityRoutingDeserializer Instance = new();
 
-        public byte Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => 0;
+        public byte Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return 0;
+        }
 
         public void CollectHeaderNames(List<string> names)
         {
@@ -228,14 +243,24 @@ public class SchemaIdentityFramingBenchmarks
         public int PriorityInCategory => 0;
         public bool AlwaysShow => true;
 
-        public string GetValue(Summary summary, BenchmarkCase benchmarkCase) =>
-            GetValue(summary, benchmarkCase, summary.Style);
+        public string GetValue(Summary summary, BenchmarkCase benchmarkCase)
+        {
+            return GetValue(summary, benchmarkCase, summary.Style);
+        }
 
-        public string GetValue(Summary summary, BenchmarkCase benchmarkCase, SummaryStyle style) =>
-            summary[benchmarkCase]?.ResultStatistics?.Percentiles.Percentile(99)
+        public string GetValue(Summary summary, BenchmarkCase benchmarkCase, SummaryStyle style)
+        {
+            return summary[benchmarkCase]?.ResultStatistics?.Percentiles.Percentile(99)
                 .ToString("N3", style.CultureInfo) ?? "NA";
+        }
 
-        public bool IsAvailable(Summary summary) => true;
-        public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase) => false;
+        public bool IsAvailable(Summary summary)
+        {
+            return true;
+        }
+        public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase)
+        {
+            return false;
+        }
     }
 }

@@ -73,7 +73,10 @@ public class ClusterMetadataSnapshotRebuildBenchmarks
     }
 
     [Benchmark]
-    public void Refresh() => _metadata.Update(_response);
+    public void Refresh()
+    {
+        _metadata.Update(_response);
+    }
 
     [Benchmark]
     public bool LeaderHint()

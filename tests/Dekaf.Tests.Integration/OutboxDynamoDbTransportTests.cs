@@ -213,8 +213,9 @@ public sealed class OutboxDynamoDbTransportTests
         await Assert.That(endpoint.RequestCount).IsEqualTo(0);
     }
 
-    private static Task MutateAsync(IAmazonDynamoDB client, string operation, CancellationToken cancellationToken) =>
-        operation switch
+    private static Task MutateAsync(IAmazonDynamoDB client, string operation, CancellationToken cancellationToken)
+    {
+        return operation switch
         {
             nameof(PutItemRequest) => WriteAsync(client, cancellationToken),
             nameof(UpdateItemRequest) => client.UpdateItemAsync(new UpdateItemRequest
@@ -248,10 +249,12 @@ public sealed class OutboxDynamoDbTransportTests
             }, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };
+    }
 
     private static Task ReadAsync(
-        IAmazonDynamoDB client, CancellationToken cancellationToken, string operation = nameof(QueryRequest)) =>
-        operation switch
+        IAmazonDynamoDB client, CancellationToken cancellationToken, string operation = nameof(QueryRequest))
+    {
+        return operation switch
         {
             nameof(QueryRequest) => client.QueryAsync(new QueryRequest
             {
@@ -279,19 +282,25 @@ public sealed class OutboxDynamoDbTransportTests
             nameof(ListTablesRequest) => client.ListTablesAsync(new ListTablesRequest(), cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };
+    }
 
     private static Task<PutItemResponse> WriteAsync(
-        IAmazonDynamoDB client, CancellationToken cancellationToken, bool conditional = false) =>
-        client.PutItemAsync(new PutItemRequest
+        IAmazonDynamoDB client, CancellationToken cancellationToken, bool conditional = false)
+    {
+        return client.PutItemAsync(new PutItemRequest
         {
             TableName = "outbox",
             ConditionExpression = conditional ? "attribute_not_exists(id)" : null,
             Item = new() { ["id"] = new AttributeValue { S = "one" } }
         }, cancellationToken);
+    }
 
-    private static Exception TransportError(bool httpRequestException) => httpRequestException
-        ? new HttpRequestException("Injected transport failure.")
-        : new IOException("Injected aborted read.");
+    private static Exception TransportError(bool httpRequestException)
+    {
+        return httpRequestException
+            ? new HttpRequestException("Injected transport failure.")
+            : new IOException("Injected aborted read.");
+    }
 
     private sealed class FaultingClient(AmazonDynamoDBConfig config, FailingTransport transport)
         : OutboxDynamoDbLocalClient(new BasicAWSCredentials("dekaf", "dekaf"), config)

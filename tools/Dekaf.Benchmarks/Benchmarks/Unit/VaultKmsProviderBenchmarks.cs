@@ -27,30 +27,38 @@ public class VaultKmsProviderBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    public ValueTask<byte[]> DirectWrapAsync() =>
-        _client.EncryptAsync(
+    public ValueTask<byte[]> DirectWrapAsync()
+    {
+        return _client.EncryptAsync(
             VaultAddress,
             "transit",
             "benchmark-kek",
             "benchmarks",
             _plaintext);
+    }
 
     [Benchmark]
-    public ValueTask<byte[]> ProviderWrapAsync() =>
-        _provider.WrapKeyAsync(_plaintext, _keyReference);
+    public ValueTask<byte[]> ProviderWrapAsync()
+    {
+        return _provider.WrapKeyAsync(_plaintext, _keyReference);
+    }
 
     [Benchmark]
-    public ValueTask<byte[]> DirectUnwrapAsync() =>
-        _client.DecryptAsync(
+    public ValueTask<byte[]> DirectUnwrapAsync()
+    {
+        return _client.DecryptAsync(
             VaultAddress,
             "transit",
             "benchmark-kek",
             "benchmarks",
             _ciphertext);
+    }
 
     [Benchmark]
-    public ValueTask<byte[]> ProviderUnwrapAsync() =>
-        _provider.UnwrapKeyAsync(_ciphertext, _keyReference);
+    public ValueTask<byte[]> ProviderUnwrapAsync()
+    {
+        return _provider.UnwrapKeyAsync(_ciphertext, _keyReference);
+    }
 
     private sealed class SynchronousTransitClient(byte[] ciphertext, byte[] plaintext)
         : IVaultTransitClient
@@ -61,8 +69,10 @@ public class VaultKmsProviderBenchmarks
             string keyName,
             string? vaultNamespace,
             ReadOnlyMemory<byte> value,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(ciphertext);
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(ciphertext);
+        }
 
         public ValueTask<byte[]> DecryptAsync(
             Uri vaultAddress,
@@ -70,8 +80,10 @@ public class VaultKmsProviderBenchmarks
             string keyName,
             string? vaultNamespace,
             ReadOnlyMemory<byte> value,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(plaintext);
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(plaintext);
+        }
     }
 }
 
@@ -91,11 +103,16 @@ public class VaultTransitHttpClientBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _httpClient.Dispose();
+    public void Cleanup()
+    {
+        _httpClient.Dispose();
+    }
 
     [Benchmark]
-    public ValueTask<byte[]> EncryptAsync() =>
-        _client.EncryptAsync(VaultAddress, "transit", "benchmark-kek", null, Plaintext);
+    public ValueTask<byte[]> EncryptAsync()
+    {
+        return _client.EncryptAsync(VaultAddress, "transit", "benchmark-kek", null, Plaintext);
+    }
 
     private sealed class VaultResponseHandler : HttpMessageHandler
     {
@@ -104,10 +121,12 @@ public class VaultTransitHttpClientBenchmarks
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent(Response)
             });
+        }
     }
 }

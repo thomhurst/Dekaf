@@ -45,8 +45,14 @@ public class ShareBatchRenewalPollBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<long> AcquireRenewAndReplay() => _poll.PollBorrowedRenewalCycle();
+    public ValueTask<long> AcquireRenewAndReplay()
+    {
+        return _poll.PollBorrowedRenewalCycle();
+    }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _poll.Cleanup();
+    public ValueTask Cleanup()
+    {
+        return _poll.Cleanup();
+    }
 }

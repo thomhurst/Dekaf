@@ -39,15 +39,18 @@ public class OAuthBearerKafkaContainer : KafkaTestContainer
     public override string ContainerName => "apache/kafka:4.0.2";
     public override int Version => 402;
 
-    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder) => builder
-        // External (PLAINTEXT-named) listener uses SASL_PLAINTEXT; inter-broker stays PLAINTEXT.
-        .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "PLAINTEXT:SASL_PLAINTEXT,BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT")
-        // Enable only OAUTHBEARER on the external listener.
-        .WithEnvironment("KAFKA_SASL_ENABLED_MECHANISMS", "OAUTHBEARER")
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SASL_ENABLED_MECHANISMS", "OAUTHBEARER")
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_OAUTHBEARER_SASL_JAAS_CONFIG", JaasConfig)
-        // Validate incoming client tokens as unsecured JWS (no external OAuth server required).
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_OAUTHBEARER_SASL_SERVER_CALLBACK_HANDLER_CLASS", UnsecuredValidatorCallbackHandler);
+    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
+    {
+        return builder
+            // External (PLAINTEXT-named) listener uses SASL_PLAINTEXT; inter-broker stays PLAINTEXT.
+            .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "PLAINTEXT:SASL_PLAINTEXT,BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT")
+            // Enable only OAUTHBEARER on the external listener.
+            .WithEnvironment("KAFKA_SASL_ENABLED_MECHANISMS", "OAUTHBEARER")
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SASL_ENABLED_MECHANISMS", "OAUTHBEARER")
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_OAUTHBEARER_SASL_JAAS_CONFIG", JaasConfig)
+            // Validate incoming client tokens as unsecured JWS (no external OAuth server required).
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_OAUTHBEARER_SASL_SERVER_CALLBACK_HANDLER_CLASS", UnsecuredValidatorCallbackHandler);
+    }
 
     /// <summary>
     /// Creates an admin client authenticated with SASL/OAUTHBEARER.
@@ -65,8 +68,10 @@ public class OAuthBearerKafkaContainer : KafkaTestContainer
     /// Token provider supplying a fresh, valid unsecured JWS for <see cref="Principal"/>.
     /// Matches the <see cref="Func{T, TResult}"/> shape expected by <c>WithOAuthBearer</c>.
     /// </summary>
-    public static ValueTask<OAuthBearerToken> GetTokenAsync(CancellationToken cancellationToken) =>
-        new(CreateToken(Principal));
+    public static ValueTask<OAuthBearerToken> GetTokenAsync(CancellationToken cancellationToken)
+    {
+        return new(CreateToken(Principal));
+    }
 
     /// <summary>
     /// Builds a valid unsecured JWS (<c>alg=none</c>) bearer token for the given principal.
@@ -111,16 +116,20 @@ public class OAuthBearerKafkaContainer : KafkaTestContainer
         return $"{Base64UrlEncode(header)}.{Base64UrlEncode(payload)}.";
     }
 
-    private static string Base64UrlEncode(string value) =>
-        Convert.ToBase64String(Encoding.UTF8.GetBytes(value))
+    private static string Base64UrlEncode(string value)
+    {
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(value))
             .TrimEnd('=')
             .Replace('+', '-')
             .Replace('/', '_');
+    }
 
     /// <summary>
     /// After the broker is TCP-ready, poll until an OAUTHBEARER-authenticated admin client
     /// can list topics, confirming the SASL handshake path is fully ready.
     /// </summary>
-    protected override ValueTask OnAfterInitializeAsync() =>
-        new(WaitForAdminReadyAsync("OAUTHBEARER"));
+    protected override ValueTask OnAfterInitializeAsync()
+    {
+        return new(WaitForAdminReadyAsync("OAUTHBEARER"));
+    }
 }

@@ -299,7 +299,10 @@ public sealed class StandardClientTelemetryMetricsTests
         await Assert.That(Collect(recorder, ["org.apache.kafka.consumer.share."]).Count).IsEqualTo(0);
     }
 
-    private static double Value(List<ClientTelemetryMetric> metrics, string name) => metrics.Single(m => m.Name == name).Value;
+    private static double Value(List<ClientTelemetryMetric> metrics, string name)
+    {
+        return metrics.Single(m => m.Name == name).Value;
+    }
 
     private static List<ClientTelemetryMetric> Collect(StandardClientTelemetryMetrics recorder, string[] prefixes,
         bool delta = false, long connections = 0)

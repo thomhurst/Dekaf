@@ -143,52 +143,58 @@ public sealed class ConsumerReadCommittedEndOffsetTests
     }
 
     // No records: the broker returns nothing past the LSO while a transaction is open.
-    private static FetchResponse CreateFetchResponse() => new()
+    private static FetchResponse CreateFetchResponse()
     {
-        Responses =
-        [
-            new FetchResponseTopic
-            {
-                Topic = Topic,
-                Partitions =
-                [
-                    new FetchResponsePartition
-                    {
-                        PartitionIndex = 0,
-                        HighWatermark = HighWatermark,
-                        LastStableOffset = LastStableOffset
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Responses =
+            [
+                new FetchResponseTopic
+                {
+                    Topic = Topic,
+                    Partitions =
+                    [
+                        new FetchResponsePartition
+                        {
+                            PartitionIndex = 0,
+                            HighWatermark = HighWatermark,
+                            LastStableOffset = LastStableOffset
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
-    private static MetadataResponse CreateMetadataResponse() => new()
+    private static MetadataResponse CreateMetadataResponse()
     {
-        ClusterId = "test-cluster",
-        ControllerId = 1,
-        Brokers = [new BrokerMetadata { NodeId = 1, Host = "broker-1", Port = 9093 }],
-        Topics =
-        [
-            new TopicMetadata
-            {
-                ErrorCode = ErrorCode.None,
-                Name = Topic,
-                Partitions =
-                [
-                    new PartitionMetadata
-                    {
-                        ErrorCode = ErrorCode.None,
-                        PartitionIndex = 0,
-                        LeaderId = 1,
-                        LeaderEpoch = 5,
-                        ReplicaNodes = [1],
-                        IsrNodes = [1]
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "broker-1", Port = 9093 }],
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    ErrorCode = ErrorCode.None,
+                    Name = Topic,
+                    Partitions =
+                    [
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 0,
+                            LeaderId = 1,
+                            LeaderEpoch = 5,
+                            ReplicaNodes = [1],
+                            IsrNodes = [1]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     private static async ValueTask<List<PendingFetchData>?> InvokeFetchFromBrokerAsync(
         KafkaConsumer<string, string> consumer)
@@ -225,10 +231,14 @@ public sealed class ConsumerReadCommittedEndOffsetTests
         await valueTask.ConfigureAwait(false);
     }
 
-    private static int GetFetchBufferEpoch(KafkaConsumer<string, string> consumer) =>
-        (int)GetField("_fetchBufferEpoch").GetValue(consumer)!;
+    private static int GetFetchBufferEpoch(KafkaConsumer<string, string> consumer)
+    {
+        return (int)GetField("_fetchBufferEpoch").GetValue(consumer)!;
+    }
 
-    private static FieldInfo GetField(string name) =>
-        typeof(KafkaConsumer<string, string>).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
+    private static FieldInfo GetField(string name)
+    {
+        return typeof(KafkaConsumer<string, string>).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
         ?? throw new InvalidOperationException($"{name} field not found");
+    }
 }

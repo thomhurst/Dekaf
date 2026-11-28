@@ -569,13 +569,15 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         T toxic,
         CancellationToken cancellationToken,
         TimeSpan? retryDelay = null)
-        where T : ToxicBase =>
-        ExecuteToxiproxyControlPlaneAsync(
+        where T : ToxicBase
+    {
+        return ExecuteToxiproxyControlPlaneAsync(
             $"add toxic '{toxic.Name}' to proxy '{proxy.Name}'",
             () => proxy.AddAsync(toxic).WaitAsync(cancellationToken),
             cancellationToken,
             retryDelay,
             () => IsToxicAppliedAsync(proxy, toxic.Name, cancellationToken));
+    }
 
     private static async Task<bool> IsToxicAppliedAsync(
         Proxy proxy,
@@ -596,8 +598,10 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         return false;
     }
 
-    private static bool IsTransientToxiproxyControlPlaneFailure(Exception exception) =>
-        exception is JsonReaderException or HttpRequestException;
+    private static bool IsTransientToxiproxyControlPlaneFailure(Exception exception)
+    {
+        return exception is JsonReaderException or HttpRequestException;
+    }
 
     private async Task RestoreBrokerAsync(IContainer broker, string topic)
     {
@@ -690,12 +694,14 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
             lastError);
     }
 
-    private static ConfluentAdminClient CreateMetadataClient(string bootstrapServers) =>
-        new ConfluentAdminClientBuilder(new AdminClientConfig
+    private static ConfluentAdminClient CreateMetadataClient(string bootstrapServers)
+    {
+        return new ConfluentAdminClientBuilder(new AdminClientConfig
         {
             BootstrapServers = bootstrapServers,
             SocketTimeoutMs = 5_000
         }).Build();
+    }
 
     public async ValueTask DisposeAsync()
     {

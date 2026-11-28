@@ -473,7 +473,9 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
     private sealed class ImmediateRetryPolicy(int retries) : IRetryPolicy
     {
         public TimeSpan? GetNextDelay(int attemptNumber, Exception exception)
-            => attemptNumber <= retries ? TimeSpan.Zero : null;
+        {
+            return attemptNumber <= retries ? TimeSpan.Zero : null;
+        }
     }
 
     private sealed class StalledFirstRecordConsumerService(IKafkaConsumer<string, string> consumer, string topic)

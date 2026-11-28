@@ -200,25 +200,28 @@ public sealed class AdminClientPartitionReassignmentTests
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ClusterAuthorizationFailed);
     }
 
-    private static AlterPartitionReassignmentsResponse CreateAlterResponse(ErrorCode partitionError) => new()
+    private static AlterPartitionReassignmentsResponse CreateAlterResponse(ErrorCode partitionError)
     {
-        ErrorCode = ErrorCode.None,
-        Responses =
-        [
-            new AlterPartitionReassignmentsResponseTopic
-            {
-                Name = "test-topic",
-                Partitions =
-                [
-                    new AlterPartitionReassignmentsResponsePartition
-                    {
-                        PartitionIndex = 0,
-                        ErrorCode = partitionError
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            ErrorCode = ErrorCode.None,
+            Responses =
+            [
+                new AlterPartitionReassignmentsResponseTopic
+                {
+                    Name = "test-topic",
+                    Partitions =
+                    [
+                        new AlterPartitionReassignmentsResponsePartition
+                        {
+                            PartitionIndex = 0,
+                            ErrorCode = partitionError
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     private static (AdminClient Admin, IKafkaConnection Connection) CreateAdminWithMockConnection()
     {
@@ -269,19 +272,22 @@ public sealed class AdminClientPartitionReassignmentTests
         return (admin, connection);
     }
 
-    private static MetadataResponse CreateMetadataResponse() => new()
+    private static MetadataResponse CreateMetadataResponse()
     {
-        Brokers =
-        [
-            new BrokerMetadata
-            {
-                NodeId = 1,
-                Host = "localhost",
-                Port = 9092
-            }
-        ],
-        ClusterId = "test-cluster",
-        ControllerId = 1,
-        Topics = []
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata
+                {
+                    NodeId = 1,
+                    Host = "localhost",
+                    Port = 9092
+                }
+            ],
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Topics = []
+        };
+    }
 }

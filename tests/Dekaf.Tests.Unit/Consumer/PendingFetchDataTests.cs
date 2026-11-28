@@ -19,9 +19,11 @@ public class PendingFetchDataTests
     private static readonly FieldInfo ParsedRecordSlabLengthField = typeof(PendingFetchData)
         .GetField("_parsedRecordSlabLength", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-    private static void ClearPool() =>
+    private static void ClearPool()
+    {
         PoolField.FieldType.GetMethod(nameof(Reservoir.ObjectPool<object>.Clear))!
             .Invoke(PoolField.GetValue(null), null);
+    }
 
     [Test]
     public async Task Constructor_WithActivityName_UsesCachedValue()
@@ -227,7 +229,10 @@ public class PendingFetchDataTests
             get; private set;
         }
 
-        public override Record[] Rent(int minimumLength) => new Record[minimumLength];
+        public override Record[] Rent(int minimumLength)
+        {
+            return new Record[minimumLength];
+        }
 
         public override void Return(Record[] array, bool clearArray = false)
         {

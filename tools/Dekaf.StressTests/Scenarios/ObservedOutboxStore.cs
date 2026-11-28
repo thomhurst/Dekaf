@@ -19,10 +19,13 @@ internal sealed class ObservedOutboxStore<TContext>(EfCoreOutboxStore<TContext> 
 
     public long Published => Interlocked.Read(ref _published);
 
-    public OutboxOperationCounts Snapshot() => new(
-        Interlocked.Read(ref _acquisitions), Interlocked.Read(ref _renewals), Interlocked.Read(ref _probes),
-        Interlocked.Read(ref _reads), Interlocked.Read(ref _marks), Interlocked.Read(ref _metricQueries),
-        Interlocked.Read(ref _published), Interlocked.Read(ref _errors));
+    public OutboxOperationCounts Snapshot()
+    {
+        return new(
+            Interlocked.Read(ref _acquisitions), Interlocked.Read(ref _renewals), Interlocked.Read(ref _probes),
+            Interlocked.Read(ref _reads), Interlocked.Read(ref _marks), Interlocked.Read(ref _metricQueries),
+            Interlocked.Read(ref _published), Interlocked.Read(ref _errors));
+    }
 
     public async ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(OutboxLeaseRequest request, CancellationToken cancellationToken = default)
     {
@@ -119,10 +122,13 @@ internal sealed class ObservedOutboxStore<TContext>(EfCoreOutboxStore<TContext> 
 internal sealed record OutboxOperationCounts(long Acquisitions, long Renewals, long Probes,
     long Reads, long Marks, long MetricQueries, long Published, long Errors)
 {
-    public OutboxOperationCounts Since(OutboxOperationCounts start) => new(
-        Acquisitions - start.Acquisitions, Renewals - start.Renewals, Probes - start.Probes,
-        Reads - start.Reads, Marks - start.Marks, MetricQueries - start.MetricQueries,
-        Published - start.Published, Errors - start.Errors);
+    public OutboxOperationCounts Since(OutboxOperationCounts start)
+    {
+        return new(
+            Acquisitions - start.Acquisitions, Renewals - start.Renewals, Probes - start.Probes,
+            Reads - start.Reads, Marks - start.Marks, MetricQueries - start.MetricQueries,
+            Published - start.Published, Errors - start.Errors);
+    }
 }
 
 internal sealed class ObservedOutboxPublisher(IOutboxPublisher inner, OutboxWorkloadState state) : IOutboxPublisher
@@ -163,5 +169,8 @@ internal sealed class ObservedOutboxPublisher(IOutboxPublisher inner, OutboxWork
         }
     }
 
-    public ValueTask DisposeAsync() => inner.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        return inner.DisposeAsync();
+    }
 }

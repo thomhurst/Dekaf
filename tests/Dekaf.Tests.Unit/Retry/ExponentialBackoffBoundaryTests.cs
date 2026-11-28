@@ -139,11 +139,14 @@ public class ExponentialBackoffBoundaryTests
         }
     }
 
-    private static ExponentialBackoffRetryPolicy Create(long baseTicks, long maximumTicks) => new()
+    private static ExponentialBackoffRetryPolicy Create(long baseTicks, long maximumTicks)
     {
-        BaseDelay = TimeSpan.FromTicks(baseTicks),
-        MaxDelay = TimeSpan.FromTicks(maximumTicks),
-        MaxAttempts = int.MaxValue,
-        Jitter = false
-    };
+        return new()
+        {
+            BaseDelay = TimeSpan.FromTicks(baseTicks),
+            MaxDelay = TimeSpan.FromTicks(maximumTicks),
+            MaxAttempts = int.MaxValue,
+            Jitter = false
+        };
+    }
 }

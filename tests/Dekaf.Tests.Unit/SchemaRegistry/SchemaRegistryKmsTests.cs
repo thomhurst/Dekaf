@@ -176,15 +176,18 @@ public sealed class SchemaRegistryKmsTests
         await Assert.That(exception.Message).Contains("invalid");
     }
 
-    private static LocalKmsProvider CreateLocalProvider(string type = LocalKmsProvider.DefaultType) =>
-        new(new Dictionary<string, byte[]>(StringComparer.Ordinal)
+    private static LocalKmsProvider CreateLocalProvider(string type = LocalKmsProvider.DefaultType)
+    {
+        return new(new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
             ["local://payments"] = KekMaterial
         }, type);
+    }
 
     private static SchemaRegistryKmsKeyReference CreateKeyReference(
-        string kmsType = LocalKmsProvider.DefaultType) =>
-        new()
+        string kmsType = LocalKmsProvider.DefaultType)
+    {
+        return new()
         {
             KmsType = kmsType,
             KmsKeyId = "local://payments",
@@ -193,4 +196,5 @@ public sealed class SchemaRegistryKmsTests
                 ["environment"] = "test"
             }
         };
+    }
 }

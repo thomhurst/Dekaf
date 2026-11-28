@@ -84,8 +84,10 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         _associationLookupRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    public void EnqueueAssociationLookup(Task<IReadOnlyList<Association>> response) =>
+    public void EnqueueAssociationLookup(Task<IReadOnlyList<Association>> response)
+    {
         _associationLookupResponses.Enqueue(response);
+    }
 
     public async Task WaitForBlockedAssociationLookupAsync()
     {
@@ -290,8 +292,10 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         int id,
         string subject,
         string format,
-        CancellationToken cancellationToken = default) =>
-        GetSchemaAsync(id, subject, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetSchemaAsync(id, subject, cancellationToken);
+    }
 
     public bool TryGetCachedSchema(int id, out Schema schema)
     {
@@ -376,8 +380,10 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         string version,
         bool ignoreDeletedSchemas,
         string format,
-        CancellationToken cancellationToken = default) =>
-        GetSchemaBySubjectAsync(subject, version, ignoreDeletedSchemas, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetSchemaBySubjectAsync(subject, version, ignoreDeletedSchemas, cancellationToken);
+    }
 
     public Task<RegisteredSchema> LookupSchemaAsync(
         string subject,
@@ -711,5 +717,8 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         ObjectDisposedException.ThrowIf(_disposed, this);
     }
 
-    private static Guid GuidFromId(int id) => new(id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    private static Guid GuidFromId(int id)
+    {
+        return new(id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    }
 }

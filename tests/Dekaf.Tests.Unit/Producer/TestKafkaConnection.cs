@@ -175,7 +175,9 @@ internal sealed class TestKafkaConnection :
         CancellationToken cancellationToken = default)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+    {
+        return SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+    }
 
     public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
         TRequest request,
@@ -210,7 +212,10 @@ internal sealed class TestKafkaConnection :
         throw new NotSupportedException();
     }
 
-    public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+    {
+        return ValueTask.CompletedTask;
+    }
 
     public ValueTask DisposeAsync()
     {
@@ -247,10 +252,15 @@ internal sealed class TestKafkaConnection :
         return false;
     }
 
-    void IRetirableKafkaConnection.ReleaseLease() => Interlocked.Decrement(ref _leaseCount);
+    void IRetirableKafkaConnection.ReleaseLease()
+    {
+        Interlocked.Decrement(ref _leaseCount);
+    }
 
     void IRetirableKafkaConnection.BeginRetirement()
-        => Interlocked.CompareExchange(ref _retirementState, 1, 0);
+    {
+        Interlocked.CompareExchange(ref _retirementState, 1, 0);
+    }
 
     void IRetirableKafkaConnection.CompleteRetirement()
     {
@@ -360,5 +370,7 @@ internal sealed class TestKafkaConnection :
 
     private static async Task<TResponse> CastResponseTask<TResponse>(Task<ProduceResponse> responseTask)
         where TResponse : IKafkaResponse
-        => (TResponse)(IKafkaResponse)await responseTask.ConfigureAwait(false);
+    {
+        return (TResponse)(IKafkaResponse)await responseTask.ConfigureAwait(false);
+    }
 }

@@ -235,7 +235,10 @@ public sealed class ShareRecordBatchOwnerTests
         {
             get; private set;
         }
-        public override byte[] Rent(int minimumLength) => new byte[minimumLength];
+        public override byte[] Rent(int minimumLength)
+        {
+            return new byte[minimumLength];
+        }
         public override void Return(byte[] array, bool clearArray = false)
         {
             Returns++;
@@ -284,12 +287,15 @@ public sealed class ShareRecordBatchOwnerTests
         await Assert.That(record.DeliveryCount).IsEqualTo(count);
     }
 
-    private static ShareConsumeResult<int, int> CreateRecord(int deliveryCount, int partition = 0) => new()
+    private static ShareConsumeResult<int, int> CreateRecord(int deliveryCount, int partition = 0)
     {
-        Topic = "topic",
-        Partition = partition,
-        Offset = 7,
-        Value = 42,
-        DeliveryCount = deliveryCount
-    };
+        return new()
+        {
+            Topic = "topic",
+            Partition = partition,
+            Offset = 7,
+            Value = 42,
+            DeliveryCount = deliveryCount
+        };
+    }
 }

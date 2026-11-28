@@ -159,20 +159,24 @@ public class ToxiproxyControlPlaneTests
         });
     }
 
-    private static LatencyToxic CreateLatencyToxic() =>
-        new()
+    private static LatencyToxic CreateLatencyToxic()
+    {
+        return new()
         {
             Name = "latency-upstream",
             Stream = ToxicDirection.UpStream,
             Toxicity = 1,
             Attributes = { Latency = 300 }
         };
+    }
 
-    private static HttpResponseMessage JsonResponse(HttpStatusCode statusCode, string content) =>
-        new(statusCode)
+    private static HttpResponseMessage JsonResponse(HttpStatusCode statusCode, string content)
+    {
+        return new(statusCode)
         {
             Content = new StringContent(content, Encoding.UTF8, "application/json")
         };
+    }
 
     private sealed class StubHttpClientFactory(QueueHttpMessageHandler handler) : IHttpClientFactory
     {
@@ -181,10 +185,13 @@ public class ToxiproxyControlPlaneTests
             get;
         } = new("http://toxiproxy.test");
 
-        public HttpClient Create() => new(handler, disposeHandler: false)
+        public HttpClient Create()
         {
-            BaseAddress = BaseUrl
-        };
+            return new(handler, disposeHandler: false)
+            {
+                BaseAddress = BaseUrl
+            };
+        }
     }
 
     private sealed class QueueHttpMessageHandler(params HttpResponseMessage[] responses) : HttpMessageHandler
