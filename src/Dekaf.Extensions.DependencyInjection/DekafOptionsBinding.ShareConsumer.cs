@@ -84,6 +84,8 @@ internal static partial class DekafOptionsBinding
             builder.WithRetryPolicy(options.RetryPolicy);
         }
 
+        builder.WithMetricsPush(options.EnableMetricsPush);
+
         foreach (var metric in options.ApplicationMetrics)
         {
             builder.RegisterMetricForSubscription(metric);

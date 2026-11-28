@@ -2652,7 +2652,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _connectionPool,
             _metadataManager,
             loggerFactory?.CreateLogger<ClientTelemetryManager>(),
-            _telemetryMetricCollector);
+            _telemetryMetricCollector,
+            enabled: options.EnableMetricsPush);
 
         _compressionCodecs = CompressionCodecRegistry.Default;
         _appliedConnectionCount = options.ConnectionsPerBroker;

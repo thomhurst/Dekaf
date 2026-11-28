@@ -25,6 +25,7 @@ internal static class ConfluentConfigurationBinding
         "ClientId",
         "ClientRack",
         "ConnectionsMaxIdleMs",
+        "EnableMetricsPush",
         "EnableSslCertificateVerification",
         "MetadataMaxAgeMs",
         "MetadataRecoveryRebootstrapTriggerMs",
@@ -372,6 +373,11 @@ internal static class ConfluentConfigurationBinding
         if (TryGet(configuration, "SocketConnectionSetupTimeoutMs", out int connectionTimeoutMs))
         {
             builder.WithConnectionTimeout(TimeSpan.FromMilliseconds(connectionTimeoutMs));
+        }
+
+        if (TryGet(configuration, "EnableMetricsPush", out bool enableMetricsPush))
+        {
+            builder.WithMetricsPush(enableMetricsPush);
         }
 
         if (TryGet(configuration, "SocketKeepaliveEnable", out bool enableTcpKeepAlive))
@@ -902,6 +908,7 @@ internal static class ConfluentConfigurationBinding
         void WithReconnectBackoffMax(TimeSpan backoff);
         void WithConnectionTimeout(TimeSpan timeout);
         void WithTcpKeepAlive(bool enabled);
+        void WithMetricsPush(bool enabled);
         void WithSocketSendBufferBytes(int bytes);
         void WithSocketReceiveBufferBytes(int bytes);
         void UseTls(TlsConfig config);
@@ -971,6 +978,10 @@ internal static class ConfluentConfigurationBinding
         public void WithTcpKeepAlive(bool enabled)
         {
             builder.WithTcpKeepAlive(enabled);
+        }
+        public void WithMetricsPush(bool enabled)
+        {
+            builder.WithMetricsPush(enabled);
         }
         public void WithSocketSendBufferBytes(int bytes)
         {
@@ -1053,6 +1064,10 @@ internal static class ConfluentConfigurationBinding
         public void WithTcpKeepAlive(bool enabled)
         {
             builder.WithTcpKeepAlive(enabled);
+        }
+        public void WithMetricsPush(bool enabled)
+        {
+            builder.WithMetricsPush(enabled);
         }
         public void WithSocketSendBufferBytes(int bytes)
         {

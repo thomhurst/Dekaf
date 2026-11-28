@@ -140,6 +140,7 @@ public sealed class KafkaClientBuilder
     private MetadataRecoveryStrategy _metadataRecoveryStrategy = MetadataRecoveryStrategy.Rebootstrap;
     private bool _metadataClusterCheckEnabled = true;
     private bool _allowAutoCreateTopics = true;
+    private bool _enableMetricsPush = true;
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
     private ClientDnsLookup _clientDnsLookup = ClientDnsLookup.UseAllDnsIps;
     private int _bootstrapResolveTimeoutMs = 120000;
@@ -607,6 +608,17 @@ public sealed class KafkaClientBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sets the default for whether this client's producers, consumers and admin clients push their
+    /// metrics to the cluster through KIP-714 client telemetry (Java's <c>enable.metrics.push</c>).
+    /// Default is true. Each child builder can override it with its own <c>WithMetricsPush</c>.
+    /// </summary>
+    public KafkaClientBuilder WithMetricsPush(bool enabled = true)
+    {
+        _enableMetricsPush = enabled;
+        return this;
+    }
+
     public KafkaClientBuilder WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(trigger.TotalMilliseconds, int.MaxValue, nameof(trigger));
@@ -709,6 +721,7 @@ public sealed class KafkaClientBuilder
             MetadataRecoveryStrategy = _metadataRecoveryStrategy,
             MetadataClusterCheckEnabled = _metadataClusterCheckEnabled,
             AllowAutoCreateTopics = _allowAutoCreateTopics,
+            EnableMetricsPush = _enableMetricsPush,
             MetadataRecoveryRebootstrapTriggerMs = _metadataRecoveryRebootstrapTriggerMs,
             ClientDnsLookup = _clientDnsLookup,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
@@ -895,6 +908,10 @@ internal sealed class KafkaClientOptions
     {
         get; init;
     } = true;
+    public bool EnableMetricsPush
+    {
+        get; init;
+    } = true;
     public int MetadataRecoveryRebootstrapTriggerMs
     {
         get; init;
@@ -939,7 +956,8 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
         int retryBackoffMaxMs,
         int bootstrapResolveTimeoutMs,
         SaslMechanism saslMechanism,
-        bool usesDynamicSaslCredentials)
+        bool usesDynamicSaslCredentials,
+        bool enableMetricsPush)
     {
         BootstrapServers = bootstrapServers;
         ConnectionPool = connectionPool;
@@ -957,6 +975,7 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
         BootstrapResolveTimeoutMs = bootstrapResolveTimeoutMs;
         SaslMechanism = saslMechanism;
         UsesDynamicSaslCredentials = usesDynamicSaslCredentials;
+        EnableMetricsPush = enableMetricsPush;
     }
 
     public IReadOnlyList<string> BootstrapServers
@@ -1023,6 +1042,10 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
     {
         get;
     }
+    public bool EnableMetricsPush
+    {
+        get;
+    }
 
     public static KafkaClientInfrastructure Create(KafkaClientOptions options)
     {
@@ -1086,7 +1109,8 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
             options.RetryBackoffMaxMs,
             options.BootstrapResolveTimeoutMs,
             options.SaslMechanism,
-            options.SaslCredentialProvider is not null);
+            options.SaslCredentialProvider is not null,
+            options.EnableMetricsPush);
     }
 
     private static ConnectionOptions CreateConnectionOptions(KafkaClientOptions options)

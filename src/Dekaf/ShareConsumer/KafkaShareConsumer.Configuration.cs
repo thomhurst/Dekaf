@@ -32,17 +32,24 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         return alters;
     }
 
+    // The internal admin client runs its own telemetry, so it inherits the consumer's metrics-push opt-out.
+    internal static AdminClientOptions CreateGroupConfigAdminOptions(ShareConsumerOptions options)
+    {
+        return new AdminClientOptions
+        {
+            BootstrapServers = options.BootstrapServers,
+            RequestTimeoutMs = options.RequestTimeoutMs,
+            RetryBackoffMs = options.RetryBackoffMs,
+            RetryBackoffMaxMs = options.RetryBackoffMaxMs,
+            EnableMetricsPush = options.EnableMetricsPush
+        };
+    }
+
     private async ValueTask ConfigureGroupAsync(CancellationToken cancellationToken)
     {
         // Borrow the consumer's authenticated connections and metadata. The admin client owns
         // only its own telemetry; disposing it must not retire the consumer's infrastructure.
-        var admin = new AdminClient(new AdminClientOptions
-        {
-            BootstrapServers = _options.BootstrapServers,
-            RequestTimeoutMs = _options.RequestTimeoutMs,
-            RetryBackoffMs = _options.RetryBackoffMs,
-            RetryBackoffMaxMs = _options.RetryBackoffMaxMs
-        }, _connectionPool, _metadataManager);
+        var admin = new AdminClient(CreateGroupConfigAdminOptions(_options), _connectionPool, _metadataManager);
         await using var adminScope = admin.ConfigureAwait(false);
         // One request keeps the alterations atomic for the group resource.
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>

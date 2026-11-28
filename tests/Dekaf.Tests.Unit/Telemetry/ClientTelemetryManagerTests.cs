@@ -33,6 +33,22 @@ public sealed partial class ClientTelemetryManagerTests
     }
 
     [Test]
+    public async Task Disabled_StartAndStop_SendNoTelemetryRequests()
+    {
+        await using var context = new TelemetryTestContext(enabled: false);
+        context.Connection.Enqueue(Subscription(Guid.NewGuid(), subscriptionId: 42, pushIntervalMs: 10));
+
+        await context.Manager.StartAsync();
+        await context.Manager.StopAsync(TimeSpan.FromSeconds(2));
+
+        await Assert.That(context.Connection.RequestsOfType<GetTelemetrySubscriptionsRequest>()).IsEmpty();
+        await Assert.That(context.Connection.RequestsOfType<PushTelemetryRequest>()).IsEmpty();
+        await Assert.That(context.Manager.IsDisabled).IsTrue();
+        await Assert.That(context.Manager.IsStarted).IsFalse();
+        await Assert.That(context.Manager.ClientInstanceId).IsNull();
+    }
+
+    [Test]
     public async Task WaitForPushInterval_NeverEndsBeforeTheIntervalPlusTheBrokerClockMargin()
     {
         // The broker throttles, and drops the deltas of, a push that arrives before its interval
@@ -685,7 +701,8 @@ public sealed partial class ClientTelemetryManagerTests
             CompressionCodecRegistry? compressionCodecs = null,
             IClientTelemetryPayloadProvider? payloadProvider = null,
             ShareConsumerOptions? shareConsumerOptions = null,
-            TimeSpan? subscriptionRetryBackoff = null)
+            TimeSpan? subscriptionRetryBackoff = null,
+            bool enabled = true)
         {
             _pool = new TestConnectionPool();
             _metadataManager = new MetadataManager(_pool, ["localhost:9092"]);
@@ -714,7 +731,8 @@ public sealed partial class ClientTelemetryManagerTests
                     _metadataManager,
                     metricCollector: metricCollector,
                     compressionCodecs: compressionCodecs,
-                    payloadProvider: payloadProvider)
+                    payloadProvider: payloadProvider,
+                    enabled: enabled)
                 {
                     SubscriptionRetryBackoff = subscriptionRetryBackoff ?? TimeSpan.FromSeconds(1)
                 };

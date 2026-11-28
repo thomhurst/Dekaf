@@ -211,7 +211,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             _metadataManager,
             loggerFactory?.CreateLogger<ClientTelemetryManager>(),
             metricCollector: _telemetryMetricCollector,
-            compressionCodecs: _compressionCodecs);
+            compressionCodecs: _compressionCodecs,
+            enabled: options.EnableMetricsPush);
 
         _coordinator = new ShareConsumerCoordinator(
             options,

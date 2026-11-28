@@ -935,6 +935,16 @@ public sealed class ProducerOptions
     } = [];
 
     /// <summary>
+    /// Whether the client pushes its metrics to the cluster through KIP-714 client telemetry
+    /// (Java's <c>enable.metrics.push</c>). When false, the client sends no
+    /// <c>GetTelemetrySubscriptions</c> or <c>PushTelemetry</c> requests. Default is true.
+    /// </summary>
+    public bool EnableMetricsPush
+    {
+        get; init;
+    } = true;
+
+    /// <summary>
     /// Enables troubleshooting-only delivery diagnostics for live producer batches.
     /// Disabled by default to avoid diagnostic bookkeeping in normal producer runs.
     /// </summary>

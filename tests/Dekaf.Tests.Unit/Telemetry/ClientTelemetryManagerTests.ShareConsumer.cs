@@ -37,6 +37,40 @@ public sealed partial class ClientTelemetryManagerTests
     }
 
     [Test]
+    public async Task ShareConsumer_MetricsPushDisabled_SendsNoTelemetryRequests()
+    {
+        await using var context = new TelemetryTestContext(shareConsumerOptions: new ShareConsumerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            GroupId = "share-telemetry",
+            EnableMetricsPush = false
+        });
+        context.Connection.Enqueue(Subscription(Guid.NewGuid(), 7, 60000, requestedMetrics: ["org.apache.kafka."]));
+
+        await context.Manager.StartAsync();
+        await context.ShareConsumer!.CloseAsync();
+
+        await Assert.That(context.Manager.IsDisabled).IsTrue();
+        await Assert.That(context.Connection.RequestsOfType<GetTelemetrySubscriptionsRequest>()).IsEmpty();
+        await Assert.That(context.Connection.RequestsOfType<PushTelemetryRequest>()).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ShareConsumer_GroupConfigAdmin_InheritsMetricsPush(bool enabled)
+    {
+        var adminOptions = KafkaShareConsumer<string, string>.CreateGroupConfigAdminOptions(new ShareConsumerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            GroupId = "share-telemetry",
+            EnableMetricsPush = enabled
+        });
+
+        await Assert.That(adminOptions.EnableMetricsPush).IsEqualTo(enabled);
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task ShareConsumer_CountersFollowSubscriptionTemporality(bool delta)
