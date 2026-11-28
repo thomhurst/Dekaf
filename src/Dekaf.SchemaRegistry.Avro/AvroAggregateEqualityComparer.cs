@@ -1481,5 +1481,4 @@ internal static class AvroValueSchemaComparer
         }
         return true;
     }
-
 }

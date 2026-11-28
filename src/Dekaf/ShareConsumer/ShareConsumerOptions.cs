@@ -23,7 +23,6 @@ public sealed class ShareConsumerOptions
         get; init;
     } = [];
 
-
     /// <summary>
     /// Bootstrap servers (host:port,host:port).
     /// </summary>

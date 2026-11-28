@@ -668,5 +668,4 @@ public class ConsumeResultTests
 
         return PendingFetchData.Create("test-topic", 0, [batch]);
     }
-
 }

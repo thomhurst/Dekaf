@@ -324,7 +324,6 @@ public sealed class LocalKmsProvider : ISchemaRegistryKmsProvider
         aes.Key = kek;
         return aes.DecryptKeyWrapPadded(encryptedKeyMaterial);
     }
-
 }
 
 /// <summary>

@@ -125,5 +125,4 @@ public class ElectLeadersMessageTests
         await Assert.That(response.ReplicaElectionResults.Count).IsEqualTo(1);
         await Assert.That(response.ReplicaElectionResults[0].Topic).IsEqualTo("test");
     }
-
 }

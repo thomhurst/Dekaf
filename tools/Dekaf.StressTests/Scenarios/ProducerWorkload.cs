@@ -54,7 +54,10 @@ internal static class ProducerWorkload
                     await Task.Yield();
                 }
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                break;
+            }
             catch (Exception error) when (error is Dekaf.Errors.KafkaException or TimeoutException)
             {
                 // Expected client failures remain visible in the result. Harness bugs
@@ -117,7 +120,10 @@ internal static class ProducerWorkload
                     await Task.Yield();
                 }
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                break;
+            }
             catch (Exception error) when (error is ConfluentKafka.KafkaException or TimeoutException)
             {
                 throughput.RecordError(error, "Produce loop", index);

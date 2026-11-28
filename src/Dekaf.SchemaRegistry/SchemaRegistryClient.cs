@@ -104,7 +104,6 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             }
             throw;
         }
-
     }
 
     internal int CachedSchemaByIdCount => _schemaByIdCache.Count;
@@ -1902,7 +1901,6 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         _disposed = true;
         _httpClient.Dispose();
     }
-
 }
 
 /// <summary>

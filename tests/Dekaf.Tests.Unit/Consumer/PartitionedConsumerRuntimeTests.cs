@@ -2411,7 +2411,6 @@ public sealed partial class PartitionedConsumerRuntimeTests
             get; init;
         } = true;
 
-
         IReadOnlySet<TopicPartition> IConsumerPartitions.Assignment => Assignment;
 
         IReadOnlySet<TopicPartition> IConsumerPartitions.Paused => Paused;

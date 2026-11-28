@@ -149,7 +149,10 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
                 await socket.ConnectAsync(IPAddress.Loopback, port, cancellationToken);
                 return true;
             }
-            catch (SocketException) { return false; }
+            catch (SocketException)
+            {
+                return false;
+            }
         }, static ready => ready, description: "isolated local KDC accepts TCP connections");
         var cache = Path.Combine(_directory.FullName, "ccache");
         await RunAsync("kinit", ["-kt", clientKeytab, "-c", cache, $"client@{Realm}"], cancellationToken);

@@ -135,7 +135,6 @@ public class AdminDetailedMutationBenchmarks
         {
             throw new InvalidOperationException("Incorrect successful mutation count.");
         }
-
     }
 
     [Benchmark]

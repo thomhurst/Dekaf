@@ -158,7 +158,10 @@ public sealed class DynamicQuorumKafkaContainer : IAsyncInitializer, IAsyncDispo
                     await _leader.DisposeAsync();
                 }
             }
-            finally { await _network.DisposeAsync(); }
+            finally
+            {
+                await _network.DisposeAsync();
+            }
         }
     }
 }

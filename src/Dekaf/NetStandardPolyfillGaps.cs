@@ -100,7 +100,6 @@ internal ref struct SequenceReader<T>
         return default;
     }
 }
-
 }
 
 namespace System.Threading

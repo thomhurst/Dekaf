@@ -849,5 +849,4 @@ public class BufferMemoryTests
             await accumulator.DisposeAsync();
         }
     }
-
 }

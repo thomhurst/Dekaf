@@ -1449,7 +1449,6 @@ public class AvroPocoZeroWidthSkipBenchmarks
         writer.WriteInt32(42);
         return payload.AsSpan(0, writer.WrittenCount).ToArray();
     }
-
 }
 
 [AvroRecord(Name = "PocoZeroWidthSkipBenchmarkRecord", Namespace = "Dekaf.Benchmarks.Benchmarks.Unit")]

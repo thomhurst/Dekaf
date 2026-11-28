@@ -212,5 +212,4 @@ public sealed class ConsumerConnectionScalingTests
         var result = ConsumerConnectionScaler.GetFetchConnectionCount(connectionsPerBroker);
         await Assert.That(result).IsEqualTo(expectedFetchCount);
     }
-
 }

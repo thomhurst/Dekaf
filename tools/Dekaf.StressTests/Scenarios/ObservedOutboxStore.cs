@@ -31,7 +31,11 @@ internal sealed class ObservedOutboxStore<TContext>(EfCoreOutboxStore<TContext> 
         {
             return await inner.AcquireBucketLeasesAsync(request, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { RecordFailure(error); throw; }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            RecordFailure(error);
+            throw;
+        }
     }
 
     public async ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets, CancellationToken cancellationToken = default)
@@ -41,7 +45,11 @@ internal sealed class ObservedOutboxStore<TContext>(EfCoreOutboxStore<TContext> 
         {
             return await inner.RenewBucketLeasesAsync(request, buckets, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { RecordFailure(error); throw; }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            RecordFailure(error);
+            throw;
+        }
     }
 
     public async ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets, CancellationToken cancellationToken = default)
@@ -51,7 +59,11 @@ internal sealed class ObservedOutboxStore<TContext>(EfCoreOutboxStore<TContext> 
         {
             return await inner.GetBucketsWithPendingAsync(buckets, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { RecordFailure(error); throw; }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            RecordFailure(error);
+            throw;
+        }
     }
 
     public async ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount, CancellationToken cancellationToken = default)
@@ -61,7 +73,11 @@ internal sealed class ObservedOutboxStore<TContext>(EfCoreOutboxStore<TContext> 
         {
             return await inner.GetNextBatchAsync(bucket, maxCount, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { RecordFailure(error); throw; }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            RecordFailure(error);
+            throw;
+        }
     }
 
     public async ValueTask MarkPublishedAsync(int bucket, IReadOnlyList<OutboxMessage> publishedMessages, CancellationToken cancellationToken = default)
@@ -72,7 +88,11 @@ internal sealed class ObservedOutboxStore<TContext>(EfCoreOutboxStore<TContext> 
             await inner.MarkPublishedAsync(bucket, publishedMessages, cancellationToken).ConfigureAwait(false);
             Interlocked.Add(ref _published, publishedMessages.Count);
         }
-        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { RecordFailure(error); throw; }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            RecordFailure(error);
+            throw;
+        }
     }
 
     public async ValueTask<OutboxPendingMetrics?> GetPendingMetricsAsync(CancellationToken cancellationToken = default)
@@ -82,7 +102,11 @@ internal sealed class ObservedOutboxStore<TContext>(EfCoreOutboxStore<TContext> 
         {
             return await inner.GetPendingMetricsAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { RecordFailure(error); throw; }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            RecordFailure(error);
+            throw;
+        }
     }
 
     private void RecordFailure(Exception error)
@@ -109,7 +133,11 @@ internal sealed class ObservedOutboxPublisher(IOutboxPublisher inner, OutboxWork
         {
             await inner.InitializeAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { state.RecordFailure(error); throw; }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            state.RecordFailure(error);
+            throw;
+        }
     }
 
     public async ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages, string messageIdHeaderName,
@@ -128,7 +156,11 @@ internal sealed class ObservedOutboxPublisher(IOutboxPublisher inner, OutboxWork
             }
             return result;
         }
-        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { state.RecordFailure(error); throw; }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            state.RecordFailure(error);
+            throw;
+        }
     }
 
     public ValueTask DisposeAsync() => inner.DisposeAsync();
