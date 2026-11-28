@@ -1,7 +1,5 @@
-namespace Dekaf;
-
 using System.Net.Security;
-using Admin;
+using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Internal;
 using Dekaf.Metadata;
@@ -12,6 +10,8 @@ using Dekaf.Security;
 using Dekaf.Security.Sasl;
 using Dekaf.Streams;
 using Microsoft.Extensions.Logging;
+
+namespace Dekaf;
 
 /// <summary>
 /// Root client that owns shared Kafka infrastructure for related producers, consumers, and admin clients.

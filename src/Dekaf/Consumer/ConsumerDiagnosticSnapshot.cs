@@ -1,6 +1,6 @@
-namespace Dekaf.Consumer;
-
 using Dekaf.Networking;
+
+namespace Dekaf.Consumer;
 
 internal sealed class ConsumerDiagnosticSnapshot
 {
