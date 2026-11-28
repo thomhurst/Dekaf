@@ -41,6 +41,7 @@ public class HostedShareWorkloadTests
                 state.Process(Payload(sequence));
             }
         }
+
         await Assert.That(state.CanProduce).IsFalse();
         state.Process(Payload(0));
         await Assert.That(state.CanProduce).IsTrue();

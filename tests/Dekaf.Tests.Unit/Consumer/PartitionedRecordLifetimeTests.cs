@@ -69,6 +69,7 @@ public sealed class PartitionedRecordLifetimeTests
             await Assert.That(disposedInsideCallback).IsEqualTo(0);
             await Assert.That(memory.DisposeCount).IsEqualTo(0);
         }
+
         await Assert.That(memory.DisposeCount).IsEqualTo(1);
     }
 
@@ -130,8 +131,10 @@ public sealed class PartitionedRecordLifetimeTests
                         await Assert.That(lane.TryEnqueueForTest(rejectedRecords.Current)).IsFalse();
                     }
                 }
+
                 await Assert.That(rejectedMemory.DisposeCount).IsEqualTo(1);
             }
+
             await Assert.That(acceptedMemory.DisposeCount).IsEqualTo(0);
             await lane.StopAsync(PartitionStopPolicy.Cancel, TimeSpan.FromSeconds(1));
             await Assert.That(lane.TryEnqueueForTest(accepted)).IsFalse();
@@ -140,6 +143,7 @@ public sealed class PartitionedRecordLifetimeTests
             {
                 message.ReleaseStorage();
             }
+
             await Assert.That(dequeued).IsTrue();
             await Assert.That(acceptedMemory.DisposeCount).IsEqualTo(1);
         }
@@ -276,6 +280,7 @@ public sealed class PartitionedRecordLifetimeTests
                 await run;
             }
         }
+
         await Assert.That(memory.DisposeCount).IsEqualTo(1);
         // Automatic completion may start before routing, or retire the startup
         // reservation while the first handler is queued. Both release all storage.
@@ -294,6 +299,7 @@ public sealed class PartitionedRecordLifetimeTests
             yield return new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String);
             await handlerStarted.Task.WaitAsync(cancellationToken);
         }
+
         fetchAdvanced.TrySetResult();
         if (keepOpen)
         {
@@ -345,6 +351,7 @@ public sealed class PartitionedRecordLifetimeTests
             {
                 await releaseHandler.Task.WaitAsync(token);
             }
+
             await Assert.That(Encoding.UTF8.GetString(message.Value.Span)).IsEqualTo("original");
         }, new PartitionedProcessingOptions
         {
@@ -422,6 +429,7 @@ public sealed class PartitionedRecordLifetimeTests
             releaseHandler.TrySetResult();
             await run;
         }
+
         await Assert.That(memory.DisposeCount).IsEqualTo(1);
     }
 
@@ -464,6 +472,7 @@ public sealed class PartitionedRecordLifetimeTests
             {
                 await consumer.RevokeFromCoordinatorAsync(partition).WaitAsync(timeout.Token);
             }
+
             await memory.Disposed.Task.WaitAsync(timeout.Token);
             await Assert.That(memory.DisposeCount).IsEqualTo(1);
         }
@@ -492,6 +501,7 @@ public sealed class PartitionedRecordLifetimeTests
                 pending, Serializers.RawBytes, Serializers.RawBytes, onConsume: onConsume);
             await handlerStarted.Task.WaitAsync(cancellationToken);
         }
+
         fetchAdvanced.TrySetResult();
         if (keepOpen)
         {
@@ -524,10 +534,12 @@ public sealed class PartitionedRecordLifetimeTests
                 yield return new ConsumeBatch<BorrowedKey, ReadOnlyMemory<byte>>(first, new BorrowedKeyDeserializer(sameKeyFound), Serializers.RawBytes);
                 await firstStarted.Task.WaitAsync(timeout.Token);
             }
+
             using (second)
             {
                 yield return new ConsumeBatch<BorrowedKey, ReadOnlyMemory<byte>>(second, new BorrowedKeyDeserializer(sameKeyFound), Serializers.RawBytes);
             }
+
             advanced.TrySetResult();
         }
 
@@ -567,6 +579,7 @@ public sealed class PartitionedRecordLifetimeTests
             secondRelease.TrySetResult();
             await run;
         }
+
         await Assert.That(firstMemory.DisposeCount).IsEqualTo(1);
         await Assert.That(secondMemory.DisposeCount).IsEqualTo(1);
     }
@@ -585,6 +598,7 @@ public sealed class PartitionedRecordLifetimeTests
                 HeaderCount = 1
             };
         }
+
         var batch = new RecordBatch
         {
             BaseOffset = baseOffset,
@@ -627,6 +641,7 @@ public sealed class PartitionedRecordLifetimeTests
             {
                 sameKeyFound.TrySetResult();
             }
+
             return equal;
         }
         public override bool Equals(object? obj)

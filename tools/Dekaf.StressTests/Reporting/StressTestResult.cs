@@ -298,6 +298,7 @@ internal sealed class StressTestResult
             firstThirdTotal += samples[index];
             lastThirdTotal += samples[samples.Length - thirdCount + index];
         }
+
         var firstThirdAverage = firstThirdTotal / thirdCount;
         var lastThirdAverage = lastThirdTotal / thirdCount;
         var peak = GetPercentile(samples, 0.95);
@@ -305,6 +306,7 @@ internal sealed class StressTestResult
         {
             peak = samples.Max();
         }
+
         if (firstThirdAverage <= 0 || peak <= 0)
         {
             return false;

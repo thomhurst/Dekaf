@@ -77,6 +77,7 @@ public class PipelinedResponseAllocationBenchmarks
         {
             return _connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>;
         }
+
         var context = Activator.CreateInstance(contextType, BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null, args: [_serverCancellation.Token], culture: null)!;
         var method = capability.GetMethod("SendWithResponseCancellationAsync")!
@@ -101,6 +102,7 @@ public class PipelinedResponseAllocationBenchmarks
         {
             return _sendObserved;
         }
+
         var context = Activator.CreateInstance(contextType, BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null, args: [_serverCancellation.Token], culture: null)!;
         var request = Expression.Parameter(typeof(ApiVersionsRequest));
@@ -125,6 +127,7 @@ public class PipelinedResponseAllocationBenchmarks
                 ((IKafkaRequestWriteObserverConnection)_connection).SendWithWriteObservationAsync<ApiVersionsRequest, ApiVersionsResponse>(
                     request, version, callback, token);
         }
+
         return method.MakeGenericMethod(typeof(ApiVersionsRequest), typeof(ApiVersionsResponse))
             .CreateDelegate<TelemetrySender>(_connection);
     }
@@ -139,6 +142,7 @@ public class PipelinedResponseAllocationBenchmarks
                 ((IKafkaRequestWriteObserverConnection)_connection).SendPipelinedWithWriteObservationAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
                     request, version, callback, token);
         }
+
         return method.MakeGenericMethod(typeof(ApiVersionsRequest), typeof(ApiVersionsResponse))
             .CreateDelegate<PipelinedTelemetrySender>(_connection);
     }

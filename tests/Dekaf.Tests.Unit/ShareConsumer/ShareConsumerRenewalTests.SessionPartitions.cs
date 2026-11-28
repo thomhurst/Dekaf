@@ -22,6 +22,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     fixture!.MetadataManager.Metadata.Update(SessionMetadata(partition1Leader: 2));
                 }
+
                 return new(CreateFetchResponse(0, oldLeaderOffset++));
             }
         };
@@ -62,6 +63,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     PrepareForPoll(fixture!.Consumer, new TopicPartition("topic", 0));
                 }
+
                 return new(CreateFetchResponse(0, offset++));
             }
         };

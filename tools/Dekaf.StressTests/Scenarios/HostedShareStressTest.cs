@@ -32,6 +32,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
         {
             throw new ArgumentException("Hosted-share requires one broker, one producer connection and no compression.");
         }
+
         var group = $"stress-hosted-share-{Guid.NewGuid():N}";
         await using (var admin = Kafka.CreateAdminClient().WithBootstrapServers(options.BootstrapServers).Build())
         {
@@ -48,6 +49,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
         {
             await telemetry.ConfigureAsync(options.BootstrapServers, cancellationToken).ConfigureAwait(false);
         }
+
         var state = new HostedShareWorkloadState(options.Topic, options.MessageSizeBytes);
         var builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
@@ -86,8 +88,10 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
                 {
                     telemetry.ObserveIdentity(i, workers[i].Consumer);
                 }
+
                 await telemetry.VerifyAsync(false, options.OutputDirectory, cancellationToken).ConfigureAwait(false);
             }
+
             var warmupProcessed = new[] { workers[0].Processed, workers[1].Processed };
             var started = DateTime.UtcNow;
             var run = await RunCycleAsync(TimeSpan.FromMinutes(options.DurationMinutes), measured, cancellationToken).ConfigureAwait(false);
@@ -101,8 +105,10 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
                 {
                     await execution.WaitAsync(shutdown.Token).ConfigureAwait(false);
                 }
+
                 ValidateWorkerProgress(warmupProcessed[i], worker.Processed);
             }
+
             state.ThrowIfFailed();
             Console.WriteLine($"  Hosted workers stopped after processing {state.Completed:N0} unique records; duplicates={state.Duplicates:N0}.");
             result = CreateResult(options, started, run, measured, state.Latency, producer);
@@ -136,6 +142,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
         {
             result.ShareTelemetry = await telemetry.VerifyAsync(true, options.OutputDirectory, cancellationToken).ConfigureAwait(false);
         }
+
         return result;
 
         void Configure(ShareConsumerBuilder<string, byte[]> consumer, int worker)
@@ -160,6 +167,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
             {
                 Console.WriteLine($"  Running {Client} {Name} stress test for {options.DurationMinutes} minutes...");
             }
+
             using var deliveryErrors = new DekafDeliveryErrorListener(tracker, options.Topic);
             using var gc = new GcStats();
             using var ingress = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -180,6 +188,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
                         await Task.Delay(1, token).ConfigureAwait(false);
                         continue;
                     }
+
                     var sequence = state.Produced;
                     BinaryPrimitives.WriteInt64LittleEndian(payload, sequence);
                     BinaryPrimitives.WriteInt64LittleEndian(payload.AsSpan(8), Stopwatch.GetTimestamp());
@@ -188,6 +197,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
                     await producer.FireAsync(options.Topic, StressTestHelpers.GetKey(sequence), payload).ConfigureAwait(false);
                     state.RecordProduced();
                 }
+
                 workloadSeconds = tracker.Elapsed.TotalSeconds;
                 using var drain = CancellationTokenSource.CreateLinkedTokenSource(token);
                 drain.CancelAfter(StressTestHelpers.OperationTimeout);
@@ -199,6 +209,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
                     state.ThrowIfFailed();
                     await Task.Delay(1, drain.Token).ConfigureAwait(false);
                 }
+
                 state.ThrowIfFailed();
             }
             catch (OperationCanceledException exception) when (!token.IsCancellationRequested)
@@ -214,6 +225,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
                 tracker.Stop();
                 gc.Capture();
             }
+
             token.ThrowIfCancellationRequested();
             return new ProducerWorkloadResult(workloadSeconds, tracker.GetSnapshot(), gc.ToSnapshot());
         }
@@ -268,6 +280,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
             {
                 Volatile.Write(ref _processed, _processed + 1);
             }
+
             return ValueTask.CompletedTask;
         }
         protected override ValueTask OnErrorAsync(Exception exception, ShareConsumeResult<string, byte[]>? result, CancellationToken cancellationToken)
@@ -321,6 +334,7 @@ internal sealed class HostedShareWorkloadState
         {
             throw new InvalidOperationException("Previous hosted-share cycle has not drained.");
         }
+
         ThrowIfFailed();
         Latency.Reset();
         _throughput = throughput;
@@ -337,17 +351,20 @@ internal sealed class HostedShareWorkloadState
         {
             throw new InvalidOperationException("Hosted-share payload size does not match the workload.");
         }
+
         var sequence = BinaryPrimitives.ReadInt64LittleEndian(payload);
         if (sequence < 0)
         {
             throw new InvalidOperationException("Hosted-share sequence is negative.");
         }
+
         var timestamp = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(8));
         var ticks = Stopwatch.GetTimestamp() - timestamp;
         if (timestamp <= 0 || ticks < 0)
         {
             throw new InvalidOperationException("Hosted-share timestamp is invalid.");
         }
+
         ref var slot = ref _completedSequences[sequence % WindowSize];
         var previous = Interlocked.CompareExchange(ref slot, sequence, sequence - WindowSize);
         if (previous >= sequence)
@@ -355,10 +372,12 @@ internal sealed class HostedShareWorkloadState
             Interlocked.Increment(ref _duplicates);
             return false;
         }
+
         if (previous != sequence - WindowSize)
         {
             throw new InvalidOperationException("Hosted-share sequence skipped an unfinished slot generation.");
         }
+
         Latency.RecordTicks(ticks);
         _throughput!.RecordMessage(payload.Length);
         Interlocked.Increment(ref _completed);
@@ -386,6 +405,7 @@ internal sealed class HostedShareWorkloadState
         {
             ExceptionDispatchInfo.Capture(failure).Throw();
         }
+
         if (_throughput?.DeliveryErrorCount > 0)
         {
             throw new InvalidOperationException("The hosted-share feeder reported a delivery failure.");

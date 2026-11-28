@@ -39,6 +39,7 @@ public sealed class ConsumerWarmupTests
                         {
                             cancellation.Cancel();
                         }
+
                         return fail ? Task.FromException(new InvalidOperationException("replay failed")) : Task.CompletedTask;
                     }, connectionsPerBroker: 3, cancellationToken: cancellation.Token);
             }
@@ -51,6 +52,7 @@ public sealed class ConsumerWarmupTests
             {
                 await Assert.That(RunAsync).Throws<InvalidOperationException>();
             }
+
             await Assert.That(cycles).IsEqualTo(1);
         }
         finally

@@ -534,6 +534,7 @@ public sealed class AdminWorkflowTests(KafkaTestContainer kafka) : KafkaIntegrat
                 {
                     // Coordinator discovery may fail transiently
                 }
+
                 await Task.Delay(2000).ConfigureAwait(false);
             }
 
@@ -623,6 +624,7 @@ public sealed class AdminWorkflowTests(KafkaTestContainer kafka) : KafkaIntegrat
                     actualState = ourGroup.State;
                     break;
                 }
+
                 await Task.Delay(2000).ConfigureAwait(false);
             }
 

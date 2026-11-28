@@ -258,6 +258,7 @@ public class KafkaProducerFastPathTests
             {
                 throw new InvalidOperationException("Expected the reentrant hot path to complete synchronously.");
             }
+
             restoredHeaderCount = headers.Count;
             restoredHeaderKey = headers.Count > 0 ? headers[0].Key : null;
         };
@@ -1195,6 +1196,7 @@ public class KafkaProducerFastPathTests
         {
             releaseContinuation.TrySetResult();
         }
+
         await completionTask.WaitAsync(TimeSpan.FromSeconds(5));
 
         await Assert.That(completionReturned).IsTrue();
@@ -1774,6 +1776,7 @@ public class KafkaProducerFastPathTests
             {
                 continue;
             }
+
             if (value is not null)
             {
                 throw new InvalidOperationException($"Found duplicate '{key}' headers.");

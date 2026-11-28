@@ -143,6 +143,7 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
             await samplerTask.ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
+
         try
         {
             await resourceMonitorTask.ConfigureAwait(false);

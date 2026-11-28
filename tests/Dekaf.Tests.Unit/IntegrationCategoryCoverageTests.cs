@@ -20,6 +20,7 @@ public sealed class IntegrationCategoryCoverageTests
         {
             categories.Add("ShareConsumer");
         }
+
         var ci = File.ReadAllText(Path.Combine(root, ".github/workflows/ci.yml"));
         foreach (Match match in Regex.Matches(ci, "run-integration-categories\\.sh net10\\.0 \"([^\"]+)\""))
         {
@@ -43,6 +44,7 @@ public sealed class IntegrationCategoryCoverageTests
                 {
                     continue;
                 }
+
                 testCount++;
                 var selected = CategoryNames(method.AttributeLists)
                     .Concat(ClassCategories(type.Identifier.ValueText, classes, new HashSet<string>(StringComparer.Ordinal)))
@@ -66,16 +68,19 @@ public sealed class IntegrationCategoryCoverageTests
         {
             yield break;
         }
+
         foreach (var type in classes[name])
         {
             foreach (var category in CategoryNames(type.AttributeLists))
             {
                 yield return category;
             }
+
             if (type.BaseList is null)
             {
                 continue;
             }
+
             foreach (var parent in type.BaseList.Types)
             {
                 foreach (var category in ClassCategories(parent.Type.ToString(), classes, visited))
@@ -119,6 +124,7 @@ public sealed class IntegrationCategoryCoverageTests
                 return directory.FullName;
             }
         }
+
         throw new DirectoryNotFoundException("Cannot find integration-groups.yml above the test output directory.");
     }
 }

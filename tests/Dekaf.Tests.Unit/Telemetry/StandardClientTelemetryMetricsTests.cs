@@ -26,6 +26,7 @@ public sealed class StandardClientTelemetryMetricsTests
         {
             recorder.RecordRequest(ApiKey.Fetch, 1000, 10);
         }
+
         recorder.Collect(subscription, metrics, 0);
         using var start = new Barrier(5);
         var stop = 0;
@@ -71,6 +72,7 @@ public sealed class StandardClientTelemetryMetricsTests
                         inconsistent = metric.Value;
                     }
                 }
+
                 if (inconsistent.HasValue)
                 {
                     break;

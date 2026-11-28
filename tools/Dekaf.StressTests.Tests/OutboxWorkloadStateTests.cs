@@ -23,6 +23,7 @@ public class OutboxWorkloadStateTests
         {
             await Assert.That(async () => await publisher.PublishAsync([], "message-id", cancellation.Token)).Throws<InvalidOperationException>();
         }
+
         await Assert.That(() => state.ThrowIfFailed()).Throws<InvalidOperationException>();
     }
 
@@ -65,11 +66,13 @@ public class OutboxWorkloadStateTests
         {
             await Assert.That(state.TryReserve(out _)).IsTrue();
         }
+
         state.RecordCommitted(OutboxWorkloadState.WindowSize);
         for (var i = 1; i < OutboxWorkloadState.WindowSize; i++)
         {
             state.Process(state.CreatePayload(i), 0, i - 1);
         }
+
         await Assert.That(state.TryReserve(out _)).IsFalse();
         state.Process(state.CreatePayload(0), 0, OutboxWorkloadState.WindowSize - 1);
         await Assert.That(state.TryReserve(out var next)).IsTrue();

@@ -760,6 +760,7 @@ public class HeadersTests
         {
             Run(headers, replacement, header, keep);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);

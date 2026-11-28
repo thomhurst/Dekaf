@@ -15,15 +15,18 @@ internal static class FixedWorkerPool
         {
             return 0;
         }
+
         if (!int.TryParse(configured, NumberStyles.None, CultureInfo.InvariantCulture, out var requested)
             || requested is < 0 or > 1024)
         {
             throw new ArgumentException("DEKAF_STRESS_FIXED_WORKER_THREADS must be an integer from 0 to 1024.");
         }
+
         if (requested == 0)
         {
             return 0;
         }
+
         if (Thread.CurrentThread.IsThreadPoolThread)
         {
             throw new InvalidOperationException("The fixed worker pool must be initialized before asynchronous startup.");
@@ -35,6 +38,7 @@ internal static class FixedWorkerPool
         {
             throw new InvalidOperationException($"Fixed worker limits differ: requested={requested}, min={minimum}, max={maximum}.");
         }
+
         if (Environment.GetEnvironmentVariable("DOTNET_ThreadPool_ThreadTimeoutMs") != "-1")
         {
             throw new InvalidOperationException("Fixed workers require DOTNET_ThreadPool_ThreadTimeoutMs=-1 to prevent idle retirement.");
@@ -63,6 +67,7 @@ internal static class FixedWorkerPool
                     throw new InvalidOperationException("Could not queue fixed-worker startup.");
                 }
             }
+
             if (!startup.Ready.Wait(StartupTimeout))
             {
                 throw new TimeoutException("Could not start every configured worker before workload warmup.");
@@ -74,6 +79,7 @@ internal static class FixedWorkerPool
             {
                 startup.Finished.Signal(requested - queued);
             }
+
             startup.Release.Set();
             // Observe every queued callback before disposing its synchronization state.
             // On timeout the callbacks retain the state until process failure/cleanup.
@@ -83,6 +89,7 @@ internal static class FixedWorkerPool
                 startup.Dispose();
             }
         }
+
         if (!callbacksFinished)
         {
             throw new TimeoutException("Fixed-worker startup callbacks did not finish.");

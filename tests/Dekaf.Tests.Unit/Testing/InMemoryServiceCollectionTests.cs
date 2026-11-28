@@ -247,6 +247,7 @@ public sealed class InMemoryServiceCollectionTests
             await Assert.That(consumers[i]).IsSameReferenceAs(
                 provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>(privateKey));
         }
+
         await Assert.That(consumers[0]).IsNotSameReferenceAs(consumers[1]);
         await Assert.That(provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>(key))
             .IsSameReferenceAs(consumers[1]);

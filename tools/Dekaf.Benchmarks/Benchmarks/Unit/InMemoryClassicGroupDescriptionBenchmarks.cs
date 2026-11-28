@@ -49,6 +49,7 @@ public class InMemoryClassicGroupDescriptionBenchmarks
             {
                 continue;
             }
+
             cluster.SetClassicGroupDescription(new()
             {
                 GroupId = id,
@@ -73,6 +74,7 @@ public class InMemoryClassicGroupDescriptionBenchmarks
         {
             throw new InvalidOperationException("A result is required for every group.");
         }
+
         for (var i = 0; i < Groups; i++)
         {
             var result = results[_groups[i]];

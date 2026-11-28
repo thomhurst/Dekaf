@@ -495,6 +495,7 @@ public class AvroInlineValidationBenchmarks
             mapValue.Add("code", 1);
             mapMemberNestedValues.Add($"entry-{index}", mapValue);
         }
+
         var selectedMapValue = new GenericRecord(mapMemberNestedValueSchema);
         selectedMapValue.Add("code", 1);
         mapMemberNestedValues.Add("selected", selectedMapValue);
@@ -532,14 +533,17 @@ public class AvroInlineValidationBenchmarks
             {
                 unionSchemaText.Append(',');
             }
+
             unionSchemaText.Append("{\"name\":\"field").Append(index).Append("\",\"type\":\"int\"");
             if (index == 0)
             {
                 unionSchemaText.Append(
                     ",\"confluent:rules\":[{\"name\":\"positive\",\"expr\":\"this > 0\"}]");
             }
+
             unionSchemaText.Append('}');
         }
+
         unionSchemaText.Append(
             "]}],\"confluent:rules\":[{\"name\":\"selected\",\"expr\":\"this.field127 > 0\"}]}");
         var unionMemberNestedSchema = (UnionSchema)AvroSchema.Parse(unionSchemaText.ToString());
@@ -549,6 +553,7 @@ public class AvroInlineValidationBenchmarks
         {
             unionMemberNestedValue.Add($"field{index}", 1);
         }
+
         using var unionMemberNestedStream = new MemoryStream();
         var unionMemberNestedEncoder = new BinaryEncoder(unionMemberNestedStream);
         new GenericDatumWriter<object>(unionMemberNestedSchema).Write(
@@ -747,6 +752,7 @@ public class AvroInlineValidationBenchmarks
         {
             unionMapValues.Add($"item-{index}", 1);
         }
+
         unionMapValues.Add("selected", 1);
         var unionMapRecord = new GenericRecord(unionMapSchema);
         unionMapRecord.Add("value", unionMapValues);
@@ -862,6 +868,7 @@ public class AvroInlineValidationBenchmarks
         {
             payload[index * 2 + 1] = 2;
         }
+
         _recursiveValidationPayload = payload;
         _recursiveValidationValidator = new AvroInlineRuleValidator(schema);
         _recursiveValidationValidator.Validate(

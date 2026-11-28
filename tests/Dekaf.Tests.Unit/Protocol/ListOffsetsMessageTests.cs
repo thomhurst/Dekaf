@@ -37,6 +37,7 @@ public sealed class ListOffsetsMessageTests
         {
             await Assert.That(timeoutMs).IsEqualTo(12_345);
         }
+
         await Assert.That(remaining).IsEqualTo(0);
     }
 }

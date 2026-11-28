@@ -39,6 +39,7 @@ public class OutboxRemoteOwnershipBenchmarks
         {
             owned[index] = index * 2;
         }
+
         notifier.SetOwnedBuckets(owned);
         _bucket = owned[^1] + (Miss ? 1 : 0);
         _receive = notifier.GetType().GetMethod("NotifyReceived", BindingFlags.NonPublic | BindingFlags.Instance)!

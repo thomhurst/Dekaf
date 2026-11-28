@@ -33,6 +33,7 @@ public sealed class OutboxRelayResilienceTests
             {
                 await Assert.That(publisher.Deliveries(id)).IsEqualTo(1);
             }
+
             await Assert.That(store.MarkedIds).IsEmpty();
             // After the first attempt the relay asks for the head row alone.
             await Assert.That(store.FetchSizes.Skip(1).All(size => size == 1)).IsTrue();
@@ -51,6 +52,7 @@ public sealed class OutboxRelayResilienceTests
         {
             await Assert.That(publisher.Deliveries(id)).IsEqualTo(2);
         }
+
         await Assert.That(string.Join(',', store.MarkedIds)).IsEqualTo("1,2,3,4,5");
     }
 
@@ -229,6 +231,7 @@ public sealed class OutboxRelayResilienceTests
                 notifier.NotifyCommitted(new HashSet<int> { 0 });
                 await time.WaitForTimerAsync(options.ErrorBackoff);
             }
+
             await Assert.That(Volatile.Read(ref cycles) - cyclesBefore).IsEqualTo(0);
             await Assert.That(publisher.RejectedAttempts).IsEqualTo(1);
 
@@ -789,6 +792,7 @@ public sealed class OutboxRelayResilienceTests
                     {
                         _rows[row.Bucket] = list = [];
                     }
+
                     list.Add(row);
                 }
             }
@@ -808,6 +812,7 @@ public sealed class OutboxRelayResilienceTests
                 {
                     return Task.CompletedTask;
                 }
+
                 _bucketWaiters.Add((bucket, waiter));
             }
 
@@ -823,6 +828,7 @@ public sealed class OutboxRelayResilienceTests
             {
                 LeaseCallTimestamps.Enqueue(Clock.GetTimestamp());
             }
+
             return Volatile.Read(ref _owned) ?? _ownedBuckets;
         }
 
@@ -852,6 +858,7 @@ public sealed class OutboxRelayResilienceTests
                 {
                     return [];
                 }
+
                 FetchSizes.Enqueue(maxCount);
                 return list.GetRange(0, Math.Min(maxCount, list.Count));
             }
@@ -947,6 +954,7 @@ public sealed class OutboxRelayResilienceTests
                     {
                         AttemptsReached.TrySetResult();
                     }
+
                     continue;
                 }
 
@@ -1026,6 +1034,7 @@ public sealed class OutboxRelayResilienceTests
             {
                 SecondAcquisition.TrySetResult();
             }
+
             return ValueTask.FromResult(Buckets);
         }
 

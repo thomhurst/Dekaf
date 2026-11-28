@@ -45,6 +45,7 @@ public class ConsumerRawTrackingBenchmarks
                 IsValueNull = PayloadKind == 0
             };
         }
+
         _records = records;
         _consumer = new KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>(
             new ConsumerOptions { BootstrapServers = ["localhost:9092"], OffsetCommitMode = OffsetCommitMode.Manual },
@@ -72,10 +73,12 @@ public class ConsumerRawTrackingBenchmarks
             var record = await _consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
             lastOffset = record!.Value.Offset;
         }
+
         if (lastOffset != _nextOffset - 1)
         {
             throw new InvalidOperationException("Buffered batch was not fully consumed.");
         }
+
         return lastOffset;
     }
 

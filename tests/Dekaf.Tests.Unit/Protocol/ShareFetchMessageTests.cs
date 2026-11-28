@@ -53,6 +53,7 @@ public sealed class ShareFetchMessageTests
         {
             tracker.ReleaseUndeliveredRecords(topicPartition, 20, 22);
         }
+
         var first = tracker.FlushForPoll();
         var request = new ShareFetchRequestPartition { AcknowledgementData = first[topicPartition] };
         tracker.ReturnPollBatches(first);
@@ -970,6 +971,7 @@ public sealed class ShareFetchMessageTests
             writer.WriteUnsignedVarInt(0);
             return;
         }
+
         writer.WriteCompactString(value);
     }
 

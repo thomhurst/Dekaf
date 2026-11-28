@@ -158,6 +158,7 @@ public sealed partial class ConsumeOneFastPathTests
             {
                 throw new InvalidOperationException("The nested consume unexpectedly suspended.");
             }
+
             _ = nestedConsume.Result;
         });
         await using var outerConsumer = CreateInitializedConsumerWithDeserializers(
@@ -246,12 +247,14 @@ public sealed partial class ConsumeOneFastPathTests
             {
                 throw new InvalidOperationException("The second consume unexpectedly suspended.");
             }
+
             _ = secondConsume.Result;
         }
         finally
         {
             firstKeyDeserializer.Release();
         }
+
         _ = await firstConsume;
 
         await Assert.That(firstValueDeserializer.HeaderValue).IsEqualTo("first");
@@ -1379,6 +1382,7 @@ public sealed partial class ConsumeOneFastPathTests
         {
             fetchPositions[partition] = 0;
         }
+
         var pendingFetches = GetPendingFetches(consumer);
         foreach (var fetch in fetches)
         {
@@ -1504,6 +1508,7 @@ public sealed partial class ConsumeOneFastPathTests
             {
                 context.Headers!.Add("key-visited", Array.Empty<byte>());
             }
+
             return Encoding.UTF8.GetString(data.Span);
         }
     }
@@ -2127,6 +2132,7 @@ public sealed partial class ConsumeOneFastPathTests
                 {
                     throw new ArgumentOutOfRangeException(nameof(index), $"Simulated truncated record at index {index}");
                 }
+
                 return _goodRecords[index];
             }
         }

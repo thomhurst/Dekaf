@@ -68,6 +68,7 @@ public sealed class ConsumerFollowerOffsetRetryIntegrationTests(RackAwareKafkaCo
                     Value = offset.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 }, timeout.Token);
             }
+
             pool.ReleaseFollowerError.TrySetResult();
 
             for (var expected = 1; expected <= 2; expected++)
@@ -77,6 +78,7 @@ public sealed class ConsumerFollowerOffsetRetryIntegrationTests(RackAwareKafkaCo
                 await Assert.That(record!.Value.Offset).IsEqualTo(expected);
                 await Assert.That(record.Value.Value).IsEqualTo(expected.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
+
             await Assert.That(await pool.LeaderRetried.Task.WaitAsync(timeout.Token)).IsEqualTo(1);
             await Assert.That(consumer.GetPosition(new TopicPartition(topic, 0))).IsEqualTo(3);
         }
@@ -159,12 +161,14 @@ public sealed class ConsumerFollowerOffsetRetryIntegrationTests(RackAwareKafkaCo
                     {
                         continue;
                     }
+
                     foreach (var partition in requestedTopic.Partitions)
                     {
                         if (partition.Partition != 0)
                         {
                             continue;
                         }
+
                         if (brokerId == 2 && partition.FetchOffset == 1
                             && Interlocked.CompareExchange(ref _faultStarted, 1, 0) == 0)
                         {
@@ -195,6 +199,7 @@ public sealed class ConsumerFollowerOffsetRetryIntegrationTests(RackAwareKafkaCo
                                 ]
                             };
                         }
+
                         if (brokerId == 1 && Volatile.Read(ref _faultReturned) != 0)
                         {
                             LeaderRetried.TrySetResult(partition.FetchOffset);
@@ -202,6 +207,7 @@ public sealed class ConsumerFollowerOffsetRetryIntegrationTests(RackAwareKafkaCo
                     }
                 }
             }
+
             return await connection.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
         }
 

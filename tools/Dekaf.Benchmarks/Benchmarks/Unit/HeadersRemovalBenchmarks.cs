@@ -21,6 +21,7 @@ public class HeadersRemovalBenchmarks
         {
             _native[index] = new Header($"native-{index}", Data);
         }
+
         _native[2] = new Header("tenant", Data);
         _native[5] = new Header("duplicate", Data);
         _replacement.Add("tenant", Data).Add("duplicate", Data).Add("duplicate", Data);
@@ -35,6 +36,7 @@ public class HeadersRemovalBenchmarks
         {
             _headers.Remove(replacement[index].Key);
         }
+
         return _headers.Count;
     }
 

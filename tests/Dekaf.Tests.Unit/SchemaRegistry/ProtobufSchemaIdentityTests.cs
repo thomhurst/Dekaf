@@ -637,6 +637,7 @@ public class ProtobufSchemaIdentityTests
         {
             headers[index] = new Header($"noise-{index}", ReadOnlyMemory<byte>.Empty);
         }
+
         headers[32] = identity;
         var plan = RecordHeaderRoutingPlan.Create<string, TestMessage>(null, deserializer)!;
         var lookup = new RecordHeaderRoutingLookup(

@@ -403,6 +403,7 @@ public sealed class AvroSerializerTests
         {
             headers.Add(new Header($"application-{index}", ReadOnlyMemory<byte>.Empty));
         }
+
         var lookupCountBeforeDeserialize = schemaRegistry.LookupSchemaCallCount;
 
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
@@ -2650,6 +2651,7 @@ public sealed class AvroSerializerTests
         {
             await Assert.That((int)result["id"]).IsEqualTo(42);
         }
+
         await Assert.That(deserializer.CachedGenericReaderCount).IsLessThanOrEqualTo(1024);
         await Assert.That(deserializer.CachedGenericReaderCount).IsGreaterThan(0);
     }

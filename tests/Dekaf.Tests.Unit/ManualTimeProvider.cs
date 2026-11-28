@@ -26,6 +26,7 @@ internal sealed class ManualTimeProvider : TimeProvider
         {
             _timers.Add(timer);
         }
+
         timer.Change(dueTime, period);
         return timer;
     }
@@ -63,6 +64,7 @@ internal sealed class ManualTimeProvider : TimeProvider
                     return true;
                 }
             }
+
             return false;
         }
     }
@@ -80,6 +82,7 @@ internal sealed class ManualTimeProvider : TimeProvider
                 {
                     continue;
                 }
+
                 timer.Due = timer.Period > TimeSpan.Zero ? _ticks + timer.Period.Ticks : long.MaxValue;
                 due.Add(timer);
             }
@@ -114,6 +117,7 @@ internal sealed class ManualTimeProvider : TimeProvider
             {
                 owner._scheduled.Writer.TryWrite(dueTime);
             }
+
             return true;
         }
 

@@ -1202,6 +1202,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 ? provider.Get(first, firstAvro)
                 : provider.Get(second, secondAvro);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -2376,6 +2377,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             {
                 output[index] ^= 0x5a;
             }
+
             return output;
         }
     }
@@ -2448,6 +2450,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             {
                 throw new InvalidOperationException("Expected an array-backed CSFLE field output.");
             }
+
             CapturedOutput = segment.Array;
             return transformed.ToArray();
         }
@@ -2581,11 +2584,13 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         {
             blockEncoder.WriteString("first");
         }
+
         blockEncoder.WriteBytes(first);
         if (map)
         {
             blockEncoder.WriteString("second");
         }
+
         blockEncoder.WriteBytes(second);
         blockEncoder.Flush();
         var block = blockStream.ToArray();
@@ -2597,6 +2602,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         {
             encoder.WriteLong(block.Length);
         }
+
         encoder.Flush();
         stream.Write(block);
         encoder.WriteLong(0);
@@ -2613,6 +2619,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         {
             encoder.WriteLong(10);
         }
+
         encoder.Flush();
         return stream.ToArray();
     }
@@ -3112,10 +3119,12 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             {
                 return false;
             }
+
             if (string.Equals(left.SchemaString, right.SchemaString, StringComparison.Ordinal))
             {
                 return true;
             }
+
             if (left.SchemaType == SchemaType.Avro)
             {
                 return AvroSchema.Parse(left.SchemaString)

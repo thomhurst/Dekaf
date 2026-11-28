@@ -95,6 +95,7 @@ public class ConsumeOneBufferedFastPathBenchmarks
                     HeaderCount = 0,
                 };
             }
+
             _batchRecords[b] = records;
         }
 

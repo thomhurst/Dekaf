@@ -210,6 +210,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     {
                         exited.TrySetResult();
                     }
+
                     return;
                 }
 

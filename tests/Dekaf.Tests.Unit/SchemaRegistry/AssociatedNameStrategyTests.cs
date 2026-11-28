@@ -136,6 +136,7 @@ public sealed class AssociatedNameStrategyTests
         {
             await Assert.That(await resolutions[index]).IsEqualTo("orders-associated-key");
         }
+
         await Assert.That(client.AssociationLookupCallCount).IsEqualTo(1);
     }
 

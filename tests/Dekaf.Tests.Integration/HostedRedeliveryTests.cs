@@ -124,6 +124,7 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
         {
             await producer.ProduceAsync(topic, "key", $"value-{index}", cancellationToken);
         }
+
         await using var admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
 
@@ -213,16 +214,19 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
         {
             await KafkaContainer.CreateTopicAsync(routingTarget, partitions: 1);
         }
+
         if (failureHandling == "retryTopic")
         {
             await KafkaContainer.CreateTopicAsync(sideTopic + "-retry-5m", partitions: 1);
         }
+
         await using var producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
         for (var index = 0; index < 3; index++)
         {
             await producer.ProduceAsync(topic, "key", $"value-{index}", cancellationToken);
         }
+
         await using var admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
 
@@ -407,11 +411,13 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
                 FirstFailure.TrySetResult();
                 throw new InvalidOperationException("Transient handler failure.");
             }
+
             Successes.Enqueue(result.Value!);
             if (Successes.Count == expected)
             {
                 Completed.TrySetResult();
             }
+
             return ValueTask.CompletedTask;
         }
     }
@@ -544,11 +550,13 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
             {
                 throw new InvalidOperationException("Transient handler failure.");
             }
+
             Successes.TryAdd(result.Value!, result.DeliveryCount);
             if (Successes.Count == expected)
             {
                 Completed.TrySetResult();
             }
+
             return ValueTask.CompletedTask;
         }
     }

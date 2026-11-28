@@ -41,6 +41,7 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
         {
             await service.StartAsync(CancellationToken.None);
         }
+
         try
         {
             string[] keys = ["order-1", "order-2", "order-3", "order-4", "order-5"];
@@ -105,6 +106,7 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
         {
             await service.StartAsync(CancellationToken.None);
         }
+
         try
         {
             await WaitForOwnersAsync(client, options, owners =>
@@ -213,6 +215,7 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
             {
                 return;
             }
+
             await Task.Delay(100, deadline.Token);
         }
     }

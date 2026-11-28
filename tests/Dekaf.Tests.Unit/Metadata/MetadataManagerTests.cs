@@ -635,6 +635,7 @@ public class MetadataManagerTests
                 {
                     retried.TrySetResult();
                 }
+
                 return ValueTask.FromException<IKafkaConnection>(
                     new SocketException((int)SocketError.ConnectionRefused));
             });
@@ -677,6 +678,7 @@ public class MetadataManagerTests
                 {
                     retried.TrySetResult();
                 }
+
                 return ValueTask.FromException<IKafkaConnection>(CreateDnsFailure("localhost", 9092));
             });
         await using var manager = new MetadataManager(
@@ -872,6 +874,7 @@ public class MetadataManagerTests
                 {
                     _ = Volatile.Read(ref endBudget)!.CancelAsync();
                 }
+
                 return ValueTask.FromException<IKafkaConnection>(
                     new SocketException((int)SocketError.ConnectionRefused));
             });
@@ -974,10 +977,12 @@ public class MetadataManagerTests
         {
             await Assert.That(await manager.GetTopicMetadataAsync("orders", cancellationToken)).IsNotNull();
         }
+
         await using (var manager = new MetadataManager(pool, ["localhost:9092"], options))
         {
             await Assert.That(manager.WaitForTopicMetadataSync("orders", 30_000)).IsNotNull();
         }
+
         await using (var manager = new MetadataManager(pool, ["localhost:9092"], options))
         {
             await manager.RefreshMetadataAsync(["orders"], cancellationToken: cancellationToken);
@@ -1268,6 +1273,7 @@ public class MetadataManagerTests
             {
                 throw new DnsResolutionException("slow-host", 9092, ex);
             }
+
             return connection;
         }
     }
@@ -2376,6 +2382,7 @@ public class MetadataManagerTests
                 {
                     connectedAddresses.Add(address.ToString());
                 }
+
                 if (address.Equals(IPAddress.Parse("10.0.0.2")))
                 {
                     throw new SocketException((int)SocketError.ConnectionReset);

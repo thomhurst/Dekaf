@@ -633,6 +633,7 @@ public sealed class ConsumerGroupHeartbeatMessageTests
             writer.WriteUnsignedVarInt(0);
             return;
         }
+
         writer.WriteCompactString(value);
     }
 

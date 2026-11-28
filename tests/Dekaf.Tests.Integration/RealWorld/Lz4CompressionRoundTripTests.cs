@@ -28,6 +28,7 @@ public sealed class Lz4CompressionRoundTripTests(KafkaTestContainer kafka) : Kaf
         {
             builder.WithCompressionLevel(compressionLevel.Value);
         }
+
         await using var producer = await builder.BuildAsync();
 
         await producer.ProduceAsync(new ProducerMessage<string, string>

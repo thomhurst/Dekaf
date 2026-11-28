@@ -1250,6 +1250,7 @@ public class PooledValueTaskSourceTests
         {
             ExceptionDispatchInfo.Capture(completionException).Throw();
         }
+
         await continuationFinished.Task.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
 
         await Assert.That(completedBeforeRelease).IsTrue();

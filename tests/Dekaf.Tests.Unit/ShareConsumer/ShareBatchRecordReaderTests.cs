@@ -60,6 +60,7 @@ public sealed class ShareBatchRecordReaderTests
                 HeaderCount = 1
             });
         }
+
         _ = Parse(inputs[0]);
         var before = GC.GetAllocatedBytesForCurrentThread();
         long checksum = 0;
@@ -67,6 +68,7 @@ public sealed class ShareBatchRecordReaderTests
         {
             checksum += Parse(inputs[index]).OffsetDelta;
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(checksum).IsEqualTo(32640);
         await Assert.That(allocated).IsEqualTo(0);
@@ -87,6 +89,7 @@ public sealed class ShareBatchRecordReaderTests
         {
             throw new InvalidOperationException("The record reader left trailing bytes.");
         }
+
         return record;
     }
 

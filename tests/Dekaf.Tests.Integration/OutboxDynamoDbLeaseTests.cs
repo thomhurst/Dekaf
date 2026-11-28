@@ -47,6 +47,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         {
             await fleet.RoundAsync("relay-b", "relay-a");
         }
+
         await Assert.That(Join(fleet.Owned("relay-a"))).IsEqualTo("0,1,2,3");
         await Assert.That(Join(fleet.Owned("relay-b"))).IsEqualTo("4,5,6,7");
         await Assert.That(fleet.RefusedWrites).IsEqualTo(0);
@@ -449,6 +450,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
             {
                 await fleet.RoundAsync([.. live]);
             }
+
             await Assert.That(fleet.Describe([.. live.SkipLast(1)])).IsEqualTo(owners);
 
             var stopped = $"rs-z-{index}";
@@ -506,6 +508,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         {
             await fleet.RoundAsync("relay-c");
         }
+
         await Assert.That(Join(fleet.Owned("relay-c"))).IsEqualTo("0");
         await Assert.That(fleet.RefusedWrites).IsEqualTo(0);
     }
@@ -530,6 +533,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         {
             live.Add(NewPod());
         }
+
         await SettleAsync(fleet, live);
 
         for (var step = 0; step < 16; step++)
@@ -557,6 +561,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
                     {
                         await fleet.RoundAsync([.. live]);
                     }
+
                     break;
                 default:
                     await fleet.ConcurrentRoundAsync([.. live]);
@@ -602,6 +607,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         {
             await fleet.RoundAsync("relay-a");
         }
+
         await Assert.That(Join(fleet.Owned("relay-a"))).IsEqualTo("0,1,2,3,4,5,6,7");
         await Assert.That(fleet.RefusedWrites).IsEqualTo(0);
 
@@ -718,6 +724,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         {
             await fleet.ConcurrentRoundAsync(relays);
         }
+
         await Assert.That(fleet.RefusedWrites).IsEqualTo(settled);
     }
 
@@ -797,6 +804,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         {
             live.Add(NewPod());
         }
+
         await ConvergeAsync(fleet, [.. live]);
 
         for (var step = 0; step < 24; step++)
@@ -821,6 +829,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
                     {
                         await fleet.RoundAsync([.. live]);
                     }
+
                     break;
                 case 4 when live.Count > 2:
                     // Frozen for longer than its lease while its peers keep their cadence.
@@ -830,6 +839,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
                     {
                         await fleet.RoundAsync(awake);
                     }
+
                     break;
                 default:
                     // Every pod's round lands at the same moment.

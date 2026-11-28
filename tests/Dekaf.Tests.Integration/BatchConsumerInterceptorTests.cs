@@ -69,6 +69,7 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
             {
                 done.TrySetResult();
             }
+
             return ValueTask.CompletedTask;
         }
 
@@ -80,6 +81,7 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
                 {
                     received.Enqueue(Encoding.UTF8.GetString(record.Value.Span));
                 }
+
                 if (received.Count == count)
                 {
                     break;
@@ -94,6 +96,7 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
                 {
                     await Handle(record);
                 }
+
                 if (received.Count == count)
                 {
                     break;
@@ -127,6 +130,7 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
                 {
                     await run;
                 }
+
                 await done.Task.WaitAsync(deadline.Token);
             }
             finally
@@ -152,6 +156,7 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
             await Assert.That(record.Value).IsEqualTo($"changed-{record.Offset}");
             await Assert.That(record.LeaderEpoch).IsNotEqualTo(99);
         }
+
         if (delivery is "partitioned" or "partitioned-batches")
         {
             await using var admin = KafkaContainer.CreateAdminClient();

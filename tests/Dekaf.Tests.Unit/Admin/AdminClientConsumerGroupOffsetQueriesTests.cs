@@ -33,6 +33,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                 {
                     retryRefreshes++;
                 }
+
                 return ValueTask.FromResult(MetadataResponseFor((Topic, TopicId)));
             });
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -55,6 +56,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                             }]
                         };
                 }
+
                 return ValueTask.FromResult(response);
             });
 
@@ -163,12 +165,14 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                 {
                     fifthRequest.TrySetResult();
                 }
+
                 var groups = request.Groups!.Select(group =>
                 {
                     if (group.GroupId == "complete")
                     {
                         Interlocked.Increment(ref completedGroupRequests);
                     }
+
                     return new OffsetFetchResponseGroup
                     {
                         GroupId = group.GroupId,
@@ -283,6 +287,7 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
                         ? new OffsetFetchResponse { ErrorCode = ErrorCode.GroupAuthorizationFailed, Topics = [] }
                         : Response(request, version, [Partition(0, 42)]));
                 }
+
                 return ValueTask.FromResult(new OffsetFetchResponse
                 {
                     Groups = request.Groups!.Select(group => new OffsetFetchResponseGroup

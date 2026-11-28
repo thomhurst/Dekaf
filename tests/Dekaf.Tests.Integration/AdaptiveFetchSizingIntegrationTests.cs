@@ -27,6 +27,7 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
             {
                 await producer.FireAsync(topic, index.ToString(System.Globalization.CultureInfo.InvariantCulture), new string('x', 8192));
             }
+
             await producer.FlushAsync(cancellationToken);
         }
 
@@ -69,6 +70,7 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
             await TestWait.WaitForConditionAsync(() => consumer.CaptureDiagnosticSnapshot().PrefetchedBytes >= 32 * 1024,
                 TimeSpan.FromSeconds(10), description: "actual prefetch fills the configured byte budget");
         }
+
         for (var expected = 1; expected < count; expected++)
         {
             var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
@@ -86,6 +88,7 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
             await Assert.That(request.TotalBytes).IsGreaterThanOrEqualTo(options.MinFetchMaxBytes);
             await Assert.That(request.TotalBytes).IsLessThanOrEqualTo(options.MaxFetchMaxBytes);
         }
+
         await Assert.That(memoryPressure
             ? observed.Any(request => request.PartitionBytes < options.InitialPartitionFetchBytes)
             : observed.Any(request => request.PartitionBytes > options.InitialPartitionFetchBytes)).IsTrue()

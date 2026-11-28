@@ -64,12 +64,14 @@ public class PartitionedStorageLifetimeBenchmarks
                 throw new InvalidOperationException("The prepared queue could not accept all records.");
             }
         }
+
         for (var index = 0; index < 1024; index++)
         {
             if (!_lane.TryReadMessage(out var message))
             {
                 throw new InvalidOperationException("The queue lost a published record.");
             }
+
             message.ReleaseStorage();
         }
     }
@@ -85,6 +87,7 @@ public class PartitionedStorageLifetimeBenchmarks
                 Thread.SpinWait(1);
             }
         }
+
         _complete.WaitOne();
     }
 
@@ -110,6 +113,7 @@ public class PartitionedStorageLifetimeBenchmarks
             {
                 return;
             }
+
             for (var index = 0; index < 1024; index++)
             {
                 ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> message;
@@ -119,10 +123,13 @@ public class PartitionedStorageLifetimeBenchmarks
                     {
                         return;
                     }
+
                     Thread.SpinWait(1);
                 }
+
                 message.ReleaseStorage();
             }
+
             _complete.Set();
         }
     }

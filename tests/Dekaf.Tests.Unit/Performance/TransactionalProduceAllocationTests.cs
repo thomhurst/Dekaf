@@ -123,6 +123,7 @@ public class TransactionalProduceAllocationTests
         {
             return 0;
         }
+
         seal.GetAwaiter().GetResult();
 
         if (!accumulator.TryDrainBatch(topicPartition, out var batch))

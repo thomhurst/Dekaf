@@ -133,6 +133,7 @@ public sealed class BrokerUnackedAdmissionTests
             {
                 return drained;
             }
+
             drained.AddRange(batches);
         }
     }
@@ -413,6 +414,7 @@ public sealed class BrokerUnackedAdmissionTests
             {
                 ExitAndReturn(accumulator, batch);
             }
+
             await Assert.That(await blockedAppend).IsTrue();
         }
         finally

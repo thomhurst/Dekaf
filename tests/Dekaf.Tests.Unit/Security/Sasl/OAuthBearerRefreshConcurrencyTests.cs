@@ -67,6 +67,7 @@ public sealed class OAuthBearerRefreshConcurrencyTests
             {
                 activeToken = token;
             }
+
             return new ValueTask<OAuthBearerToken>(response.Task.WaitAsync(token));
         });
         var first = authenticator.GetTokenAsync().AsTask();
@@ -131,6 +132,7 @@ public sealed class OAuthBearerRefreshConcurrencyTests
             {
                 Interlocked.Increment(ref overlapping);
             }
+
             try
             {
                 await release.Task;
@@ -146,6 +148,7 @@ public sealed class OAuthBearerRefreshConcurrencyTests
         {
             requests[index] = authenticator.GetTokenAsync().AsTask();
         }
+
         release.SetResult();
         await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(10));
 

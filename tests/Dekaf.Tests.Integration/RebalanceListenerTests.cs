@@ -226,6 +226,7 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
             {
                 return;
             }
+
             if (Interlocked.Increment(ref _assignedCalls) == 1)
             {
                 var removal = await admin.RemoveMembersFromConsumerGroupAsync(groupId, new ConsumerGroupMemberRemovalOptions
@@ -237,6 +238,7 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
                 {
                     throw new InvalidOperationException("Member removal failed.");
                 }
+
                 return;
             }
 
@@ -284,6 +286,7 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
             {
                 _reassignedAfterLoss.TrySetResult();
             }
+
             return ValueTask.CompletedTask;
         }
 

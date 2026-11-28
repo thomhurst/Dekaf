@@ -911,11 +911,13 @@ public class JsonSchemaValidationBenchmarks
             schema.Append(
                 "{\"confluent:rules\":[{\"name\":\"equal\",\"expr\":\"this.left == this.right\"}],\"allOf\":[");
         }
+
         schema.Append("{}");
         for (var index = 0; index < depth; index++)
         {
             schema.Append("]}");
         }
+
         return schema.ToString();
     }
 
@@ -938,6 +940,7 @@ public class JsonSchemaValidationBenchmarks
             {
                 payload.Append(',');
             }
+
             payload.Append(index);
         }
     }
@@ -951,6 +954,7 @@ public class JsonSchemaValidationBenchmarks
         {
             json.Append(invalid);
         }
+
         json.Append("\"details\":{\"a\":1,\"b\":2,\"c\":3,\"d\":4,\"e\":5,\"f\":6,\"g\":7,\"h\":8}}");
         return Encoding.UTF8.GetBytes(json.ToString());
     }
@@ -965,11 +969,13 @@ public class JsonSchemaValidationBenchmarks
         {
             AppendDistinctDuplicateProperty(schema, payload, index);
         }
+
         schema.Append("}}");
         for (var index = 0; index < propertyCount; index++)
         {
             payload.Append(",\"p").Append(index).Append("\":1");
         }
+
         payload.Append('}');
         return (schema.ToString(), Encoding.UTF8.GetBytes(payload.ToString()));
     }
@@ -984,6 +990,7 @@ public class JsonSchemaValidationBenchmarks
             schema.Append(',');
             payload.Append(',');
         }
+
         schema.Append("\"p").Append(index)
             .Append("\":{\"confluent:rules\":[{\"name\":\"p").Append(index)
             .Append("\",\"expr\":\"this == 1\"}]}");
@@ -996,6 +1003,7 @@ public class JsonSchemaValidationBenchmarks
         {
             json.Append("{\"value\":");
         }
+
         json.Append('1');
         json.Append('}', depth);
     }
@@ -1009,6 +1017,7 @@ public class JsonSchemaValidationBenchmarks
         {
             AppendTerminalPrefixLevel(expression, path, payload);
         }
+
         payload.Append("{}");
         payload.Append('}', depth);
         var schema = $$"""
@@ -1029,6 +1038,7 @@ public class JsonSchemaValidationBenchmarks
         {
             expression.Append(" && ");
         }
+
         expression.Append(path).Append(" != null");
         payload.Append("{\"child\":");
     }
@@ -1045,12 +1055,14 @@ public class JsonSchemaValidationBenchmarks
                 "\":[{\"type\":\"object\",\"required\":[\"child\"],\"properties\":{\"child\":");
             payload.Append("{\"child\":");
         }
+
         schema.Append(
             "{\"type\":\"integer\",\"confluent:rules\":[{\"name\":\"positive\",\"expr\":\"this > 0\"}]}");
         for (var index = 0; index < depth; index++)
         {
             schema.Append("}}]}");
         }
+
         payload.Append('1');
         payload.Append('}', depth);
         return (schema.ToString(), Encoding.UTF8.GetBytes(payload.ToString()));
@@ -1069,6 +1081,7 @@ public class JsonSchemaValidationBenchmarks
                 .Append(index)
                 .Append("\"}],\"allOf\":[");
         }
+
         schema.Append("{}");
         for (var index = 0; index < depth; index++)
         {
@@ -1083,8 +1096,10 @@ public class JsonSchemaValidationBenchmarks
             {
                 payload.Append(',');
             }
+
             payload.Append("\"member").Append(index).Append("\":").Append(index);
         }
+
         payload.Append(",\"items\":[");
         for (var index = 0; index < itemCount; index++)
         {
@@ -1092,8 +1107,10 @@ public class JsonSchemaValidationBenchmarks
             {
                 payload.Append(',');
             }
+
             payload.Append(index);
         }
+
         payload.Append("]}");
         return (schema.ToString(), Encoding.UTF8.GetBytes(payload.ToString()));
     }
@@ -1109,6 +1126,7 @@ public class JsonSchemaValidationBenchmarks
                 .Append(itemCount)
                 .Append("\"}],\"allOf\":[");
         }
+
         schema.Append("{}");
         for (var index = 0; index < depth; index++)
         {
@@ -1123,8 +1141,10 @@ public class JsonSchemaValidationBenchmarks
             {
                 payload.Append(',');
             }
+
             payload.Append(index);
         }
+
         payload.Append(']');
         return (schema.ToString(), Encoding.UTF8.GetBytes(payload.ToString()));
     }

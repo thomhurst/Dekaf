@@ -99,6 +99,7 @@ public class BatchCheckpointTests
             batch.MoveNext();
             await Assert.That(batch.Capture(out checkpoint)).IsTrue();
         }
+
         await Assert.That(batch.Capture(out _)).IsFalse();
         await Assert.That(checkpoint.Offset).IsEqualTo(11);
     }
@@ -137,6 +138,7 @@ public class BatchCheckpointTests
         foreach (var _ in batch)
         {
         }
+
         await Assert.That(batch.Count).IsEqualTo(0);
         await Assert.That(batch.TryGetNextOffset(out var checkpoint)).IsTrue();
         await Assert.That(checkpoint.Offset).IsEqualTo(11);
@@ -175,6 +177,7 @@ public class BatchCheckpointTests
                 sum += checkpoint.Offset;
             }
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(sum).IsEqualTo(1100);
         await Assert.That(allocated).IsEqualTo(0);
@@ -291,6 +294,7 @@ public class BatchCheckpointTests
                     return BatchIterationStatus.Stopped;
                 }
             }
+
             return BatchIterationStatus.Continue;
         });
         var batch = new CheckpointBatch(pending, raw, guard: guard);

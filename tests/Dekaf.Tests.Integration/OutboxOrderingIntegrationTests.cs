@@ -75,6 +75,7 @@ public sealed class OutboxOrderingIntegrationTests(KafkaTestContainer kafka) : K
             {
                 deduplicated.Add(rowId);
             }
+
             if (record.Offset + 1 == endOffset)
             {
                 break;

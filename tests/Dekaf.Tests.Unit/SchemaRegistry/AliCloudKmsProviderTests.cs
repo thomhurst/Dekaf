@@ -282,10 +282,12 @@ public sealed class AliCloudKmsProviderTests
             properties[AliCloudKmsProvider.AccessKeyIdProperty] = "id";
             properties[AliCloudKmsProvider.AccessKeySecretProperty] = "secret";
         }
+
         if (includeRole)
         {
             properties[AliCloudKmsProvider.RoleSessionExpirationProperty] = "899";
         }
+
         var factory = new RecordingFactory(_ => new XorClient());
         var provider = CreateProvider(factory);
 
@@ -510,6 +512,7 @@ public sealed class AliCloudKmsProviderTests
             {
                 throw new HttpRequestException("temporary failure");
             }
+
             return new XorClient();
         });
         var provider = CreateProvider(factory);
@@ -678,6 +681,7 @@ public sealed class AliCloudKmsProviderTests
             {
                 output[index] ^= 0xa5;
             }
+
             return output;
         }
     }

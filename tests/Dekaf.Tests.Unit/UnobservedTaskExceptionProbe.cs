@@ -58,10 +58,12 @@ internal sealed class UnobservedTaskExceptionProbe : IDisposable
         {
             return false;
         }
+
         if (ReferenceEquals(exception, target))
         {
             return true;
         }
+
         if (exception is AggregateException aggregate)
         {
             foreach (var inner in aggregate.InnerExceptions)

@@ -23,6 +23,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     return CreateFetchResponse(0, 200);
                 }
+
                 sent.TrySetResult();
                 await respond.Task;
                 return CreateFetchResponse(0, 100);
@@ -66,6 +67,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     return CreateFetchResponse(0, 200);
                 }
+
                 sent.TrySetResult();
                 await respond.Task;
                 return CreateFetchResponse(0, 100);
@@ -184,6 +186,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(async () => await pending.WaitAsync(TimeSpan.FromSeconds(10)))
                 .Throws<OperationCanceledException>();
         }
+
         await Assert.That(HasPendingAcknowledgements(fixture.Consumer)).IsFalse();
 
         bool waited;
@@ -199,6 +202,7 @@ public sealed partial class ShareConsumerRenewalTests
             // Disposal waits for the detached request, so never leave it parked.
             respond.TrySetResult();
         }
+
         await Assert.That(waited).IsTrue();
         await Assert.That(outcomes).HasSingleItem();
         await Assert.That(outcomes[0].Offsets).IsEquivalentTo([42L]);
@@ -218,6 +222,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     return CreateFetchResponse(0, 200);
                 }
+
                 sent.TrySetResult();
                 await respond.Task;
                 return CreateFetchResponse(1, 100);
@@ -249,6 +254,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             offsets.Add(record.Offset);
         }
+
         await Assert.That(offsets).IsEquivalentTo([200L]);
     }
 
@@ -266,6 +272,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     return;
                 }
+
                 waiting.TrySetResult();
                 await Task.Delay(Timeout.Infinite, token);
             },
@@ -316,6 +323,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     return CreateFetchResponse(0, 200);
                 }
+
                 sent.TrySetResult();
                 await respond.Task;
                 return CreateFetchResponse(0, 100);

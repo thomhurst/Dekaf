@@ -54,6 +54,7 @@ public sealed partial class KafkaConnectionTests
             var correlationId = BinaryPrimitives.ReadInt32BigEndian(frame.AsSpan(4, 4));
             await client.GetStream().WriteAsync(BuildApiVersionsV3ResponseFrame(correlationId), cancellationToken);
         }
+
         await Assert.That((await first).ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That((await second).ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(writes).IsEqualTo(2);

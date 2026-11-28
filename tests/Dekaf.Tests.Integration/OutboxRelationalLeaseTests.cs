@@ -157,6 +157,7 @@ public sealed class OutboxRelationalLeaseTests
             {
                 Affected = result;
             }
+
             return new(result);
         }
     }

@@ -262,6 +262,7 @@ public class RoutingSerdeBenchmarks
         {
             ((ISerializer<Event>)serializer).Serialize(Payload, ref _buffer, _context);
         }
+
         return _buffer.WrittenCount;
     }
 
@@ -560,6 +561,7 @@ public class HeaderRoutingLookupBenchmarks
         {
             headers[index] = new Header($"noise-{index}", Array.Empty<byte>());
         }
+
         headers[0] = routedHeader;
         return headers;
     }

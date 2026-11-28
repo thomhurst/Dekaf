@@ -437,6 +437,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             {
                 assignedPartitions.AddRange(partitions.Select(p => p.Partition));
             }
+
             return ValueTask.CompletedTask;
         }
 
@@ -448,6 +449,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             {
                 revokedPartitions.AddRange(partitions.Select(p => p.Partition));
             }
+
             return ValueTask.CompletedTask;
         }
 

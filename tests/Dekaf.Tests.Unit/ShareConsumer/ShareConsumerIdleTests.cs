@@ -155,6 +155,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 await fixture.Consumer.CloseAsync();
             }
+
             await Assert.That(await pending.WaitAsync(TimeSpan.FromSeconds(3))).IsFalse();
             await Assert.That(connection.SendCount).IsEqualTo(0);
         }

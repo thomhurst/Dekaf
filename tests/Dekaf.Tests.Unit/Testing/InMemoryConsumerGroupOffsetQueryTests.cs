@@ -111,6 +111,7 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
         {
             await transaction.AbortAsync();
         }
+
         var result = (await pending)["group"].Offsets[partition].Offset!.Value;
         await Assert.That(result.Offset).IsEqualTo(commit ? 19 : 7);
         await Assert.That(result.LeaderEpoch).IsEqualTo(commit ? 5 : 2);
@@ -197,6 +198,7 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
             var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
             await Assert.That(exception!.CancellationToken.IsCancellationRequested).IsTrue();
         }
+
         await transaction.AbortAsync();
         var next = admin.ListConsumerGroupOffsetsAsync(Query("group"), new() { RequireStable = true });
         await Assert.That(next.IsCompletedSuccessfully).IsTrue();

@@ -35,6 +35,7 @@ public class ShareBatchHeaderTraversalBenchmarks
             var header = new Header(key, index % 2 == 0 ? new byte[] { 37 } : null);
             HeaderProtocol.Write(in header, ref writer);
         }
+
         _headers = new ShareBatchHeaders(buffer.WrittenMemory, HeaderCount);
         var expected = HeaderCount * KeyLength + (HeaderCount + 1) / 2 * 37;
         if (Traverse() != expected)
@@ -55,6 +56,7 @@ public class ShareBatchHeaderTraversalBenchmarks
                 checksum += header.Value.Span[0];
             }
         }
+
         return checksum;
     }
 }

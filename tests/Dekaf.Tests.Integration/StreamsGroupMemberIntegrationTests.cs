@@ -521,6 +521,7 @@ public sealed class StreamsGroupMemberIntegrationTests(KafkaTestContainer kafka)
             {
                 _owned.Clear();
             }
+
             return ValueTask.CompletedTask;
         }
 

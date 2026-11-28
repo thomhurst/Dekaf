@@ -413,6 +413,7 @@ internal static class AotSmoke
         {
             invalidRejected = true;
         }
+
         Require(invalidRejected, "Protobuf inline validation NativeAOT smoke failed.");
     }
 
@@ -924,6 +925,7 @@ internal static class AotSmoke
             {
                 output[index] ^= 0xa5;
             }
+
             return output;
         }
     }
@@ -1077,6 +1079,7 @@ internal sealed class AotProtobufMessage : IMessage<AotProtobufMessage>, IBuffer
             optionsOutput.WriteTag(1088, WireFormat.WireType.LengthDelimited);
             optionsOutput.WriteBytes(ByteString.CopyFrom(metaStream.ToArray()));
         }
+
         return MessageOptions.Parser.ParseFrom(optionsStream.ToArray());
     }
 
@@ -1103,14 +1106,17 @@ internal sealed class AotProtobufMessage : IMessage<AotProtobufMessage>, IBuffer
         {
             size += 1 + CodedOutputStream.ComputeInt32Size(Id);
         }
+
         if (!string.IsNullOrEmpty(Name))
         {
             size += 1 + CodedOutputStream.ComputeStringSize(Name);
         }
+
         if (Value != 0)
         {
             size += 1 + 8;
         }
+
         return size;
     }
 
@@ -1145,10 +1151,12 @@ internal sealed class AotProtobufMessage : IMessage<AotProtobufMessage>, IBuffer
         {
             Id = message.Id;
         }
+
         if (!string.IsNullOrEmpty(message.Name))
         {
             Name = message.Name;
         }
+
         if (message.Value != 0)
         {
             Value = message.Value;

@@ -146,6 +146,7 @@ public class MemoryReleasedAtomicityTests
                     {
                         accumulator.ReleaseMemory(overestimatedBytes);
                     }
+
                     if (readyBatch is not null)
                     {
                         batches.Add((readyBatch, readyBatch.DataSize));

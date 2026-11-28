@@ -36,6 +36,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
             {
                 await beforeStoreCall(request);
             }
+
             return OutboxDynamoDbFault.None;
         });
         Options = options;
@@ -91,6 +92,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
         {
             _stores[relayId] = store = new DynamoDbOutboxStore(_storeClient, Options, HostClockOf(relayId));
         }
+
         return store;
     }
 
@@ -109,6 +111,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
         {
             _hostClocks[relayId] = clock = new HostClock(Clock);
         }
+
         return clock;
     }
 
@@ -166,6 +169,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
         {
             _holdings[relayId] = new Holding(owned, startedAt + LeaseDuration);
         }
+
         AssertSingleOwner();
         await AssertTableNamesAsync(relayId, owned);
         return owned;
@@ -209,6 +213,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
         {
             await AcquireAsync(relayId);
         }
+
         Clock.Advance(RenewInterval);
     }
 
@@ -220,6 +225,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
         {
             Store(relayId);
         }
+
         await Task.WhenAll(relayIds.Select(relayId => Task.Run(() => AcquireAsync(relayId))));
         Clock.Advance(RenewInterval);
     }
@@ -363,6 +369,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
         {
             _holdings.Remove(relayId);
         }
+
         _stores.Remove(relayId);
     }
 
@@ -400,12 +407,14 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
             {
                 continue;
             }
+
             foreach (var bucket in holding.Buckets)
             {
                 if (owners.TryGetValue(bucket, out var other))
                 {
                     Assert.Fail($"Bucket {bucket} is owned by both {other} and {relayId}.");
                 }
+
                 owners[bucket] = relayId;
             }
         }

@@ -61,6 +61,7 @@ internal sealed class ScriptedProduceResponses : IDisposable
         {
             guardCts.Cancel();
         }
+
         return guardCts.Token;
     }
 
@@ -149,6 +150,7 @@ public abstract class ScriptedProduceResponseFixture
         {
             guarded = scripted.Guard(guarded);
         }
+
         return guarded;
     }
 

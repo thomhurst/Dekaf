@@ -126,6 +126,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("items", new[] { 1, -1 });
@@ -172,6 +173,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("items", new[] { 1, -1 });
@@ -219,6 +221,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 28, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         child.Add("code", -1);
@@ -278,6 +281,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 30, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         child.Add("code", -1);
@@ -334,6 +338,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -419,6 +424,7 @@ public partial class AvroInlineRuleValidatorTests
             arrayValidator.Validate(arrayPayload, 17, failFast: false);
             mapValidator.Validate(mapPayload, 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -450,6 +456,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("labels", new Dictionary<string, string> { ["region"] = "eu" });
@@ -532,6 +539,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         child.Add("code", 8);
@@ -647,6 +655,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             manyValues.Add($"entry-{index}", invalidValue);
         }
+
         var manyPayload = Serialize(manyValues, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
@@ -698,6 +707,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -918,6 +928,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 38, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -965,6 +976,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 30, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         value.Add("code", -1);
@@ -1010,6 +1022,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 39, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1055,6 +1068,7 @@ public partial class AvroInlineRuleValidatorTests
             validator.Validate(leftPayload, 18, failFast: false);
             validator.Validate(rightPayload, 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1086,6 +1100,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 26, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1236,6 +1251,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 27, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         right.Add("a", 2);
@@ -1271,6 +1287,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 27, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1303,6 +1320,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 27, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("longs", new long[] { 1, 3 });
@@ -1339,6 +1357,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 27, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1371,6 +1390,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 27, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1432,6 +1452,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 27, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("payload", new byte[] { 0, 254 });
@@ -1478,6 +1499,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(equalPayload, 27, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Throws<ValidationRulesFailedException>(() =>
@@ -1519,6 +1541,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 27, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("right", TwoFloat);
@@ -1605,10 +1628,12 @@ public partial class AvroInlineRuleValidatorTests
         {
             left.Add(index.ToString(CultureInfo.InvariantCulture), index);
         }
+
         for (var index = 16; index >= 0; index--)
         {
             right.Add(index.ToString(CultureInfo.InvariantCulture), index);
         }
+
         var record = new GenericRecord(schema);
         record.Add("left", left);
         record.Add("right", right);
@@ -1621,6 +1646,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 31, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1666,12 +1692,14 @@ public partial class AvroInlineRuleValidatorTests
                 payload.Advance(1);
                 continue;
             }
+
             var child = payload.GetSpan(3);
             child[0] = 2;
             child[1] = 2;
             child[2] = (byte)'x';
             payload.Advance(3);
         }
+
         payload.GetSpan(AvroAggregateEqualityComparer.MaximumComparisonDepth)
             [..AvroAggregateEqualityComparer.MaximumComparisonDepth]
             .Clear();
@@ -1727,6 +1755,7 @@ public partial class AvroInlineRuleValidatorTests
                 payload[index * 2] = 0;
                 payload[index * 2 + 1] = index == nodeCount - 1 ? (byte)0 : (byte)2;
             }
+
             return payload;
         }
     }
@@ -2056,6 +2085,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 34, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("status", new GenericEnum(enumSchema, "CLOSED"));
@@ -2683,6 +2713,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 23, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -2965,6 +2996,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             _ = provider.Register(registrySchema, avroSchema);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -3002,6 +3034,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             failed = true;
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         return failed
             ? allocated

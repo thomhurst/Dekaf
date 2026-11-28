@@ -550,6 +550,7 @@ public sealed class ConsumerPauseResumeCacheTests
                 {
                     callerSource.Cancel();
                 }
+
                 if (internalCancellation)
                 {
                     consumeSource.Cancel();
@@ -1222,10 +1223,12 @@ public sealed class ConsumerPauseResumeCacheTests
         {
             fetchPositions[partition] = 0;
         }
+
         foreach (var fetch in fetches)
         {
             pendingFetches.Enqueue(fetch);
         }
+
         GetField("_pendingFetchDepth").SetValue(consumer, fetches.Length);
 
         return consumer;

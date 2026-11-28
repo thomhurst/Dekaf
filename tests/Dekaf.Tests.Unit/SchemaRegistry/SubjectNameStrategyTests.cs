@@ -524,6 +524,7 @@ public sealed class SubjectNameStrategyTests
             {
                 serializer.PrepareAsync(prepareRecords[i], context).GetAwaiter().GetResult();
             }
+
             minPrepareAllocated = Math.Min(
                 minPrepareAllocated,
                 GC.GetAllocatedBytesForCurrentThread() - prepareBefore);
@@ -534,6 +535,7 @@ public sealed class SubjectNameStrategyTests
                 buffer.ResetWrittenCount();
                 serializer.Serialize(stableRecord, ref buffer, context);
             }
+
             minStableAllocated = Math.Min(
                 minStableAllocated,
                 GC.GetAllocatedBytesForCurrentThread() - stableBefore);
@@ -544,6 +546,7 @@ public sealed class SubjectNameStrategyTests
                 buffer.ResetWrittenCount();
                 serializer.Serialize(equivalentRecords[i], ref buffer, context);
             }
+
             minEquivalentAllocated = Math.Min(
                 minEquivalentAllocated,
                 GC.GetAllocatedBytesForCurrentThread() - equivalentBefore);
@@ -628,6 +631,7 @@ public sealed class SubjectNameStrategyTests
             {
                 firstSchemaId = schemaId;
             }
+
             if (i == 9)
             {
                 overflowRecord = record;
@@ -956,6 +960,7 @@ public sealed class SubjectNameStrategyTests
                 {
                     span[i] = (byte)value[i];
                 }
+
                 writer.Advance(value.Length);
             },
             subject =>

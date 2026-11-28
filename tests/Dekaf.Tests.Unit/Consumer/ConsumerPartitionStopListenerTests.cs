@@ -150,6 +150,7 @@ public sealed class ConsumerPartitionStopListenerTests
             {
                 await close.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
+
             await consumer.DisposeAsync();
             try
             {

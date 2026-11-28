@@ -50,13 +50,16 @@ public class PartitionedCompletionReservationBenchmarks
             {
                 throw new InvalidOperationException("Unable to publish the reserved prefix.");
             }
+
             _lane.MarkProcessed(delivered);
         }
+
         _lane.EndBatch(batch, PublishedRecords);
         if (batch.Nodes is not null || _lane.GetCommitOffset()?.Offset != (PublishedRecords == 0 ? (long?)null : _offset + 1))
         {
             throw new InvalidOperationException("The completed prefix retained storage or lost progress.");
         }
+
         return _lane.GetCommitOffset();
     }
 }

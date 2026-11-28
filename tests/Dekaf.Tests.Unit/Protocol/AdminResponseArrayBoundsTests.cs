@@ -220,6 +220,7 @@ public sealed class AdminResponseArrayBoundsTests
                 {
                     writer.WriteInt8(0);
                 }
+
                 writer.WriteCompactString(string.Empty);
                 writer.WriteInt32(0);
                 break;
@@ -249,6 +250,7 @@ public sealed class AdminResponseArrayBoundsTests
                     writer.WriteInt32(0);
                     writer.WriteBoolean(false);
                 }
+
                 break;
             case ArrayTarget.ClientMetricsResources:
             case ArrayTarget.ConfigResources:
@@ -280,6 +282,7 @@ public sealed class AdminResponseArrayBoundsTests
             WriteString(ref writer, string.Empty, true);
             WriteString(ref writer, string.Empty, true);
         }
+
         writer.WriteInt64(0);
         writer.WriteInt64(0);
         writer.WriteInt64(0);

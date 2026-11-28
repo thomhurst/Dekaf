@@ -159,6 +159,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
                     });
                 });
         }
+
         connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new DescribeShareGroupOffsetsResponse { Groups = [Group("ok"), Group("denied", ErrorCode.GroupAuthorizationFailed)] }));
         var results = await admin.ListShareGroupOffsetsAsync(Specs("ok", "denied"));
@@ -244,6 +245,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         {
             await pending;
         }
+
         await Assert.That(entered.Task.IsCompleted).IsTrue();
         // Both endings fire only once discovery is suspended on the pending FindCoordinator.
         if (deadline)
@@ -256,6 +258,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
             cancellation.Cancel();
             await Assert.That(async () => await pending).Throws<OperationCanceledException>();
         }
+
         await connection.DidNotReceive().SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
     }
 
@@ -272,6 +275,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         {
             await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["g"] = new() { TopicPartitions = partitions } })).Throws<ArgumentException>();
         }
+
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(Specs("g"), cancellationToken: cancellation.Token)).Throws<OperationCanceledException>();
@@ -317,6 +321,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
                     failed = true;
                     return ValueTask.FromException<DescribeShareGroupOffsetsResponse>(new IOException("disconnected"));
                 }
+
                 return ValueTask.FromResult(new DescribeShareGroupOffsetsResponse { Groups = [Group(group)] });
             });
         var results = await admin.ListShareGroupOffsetsAsync(Specs("ok", "retry"));
@@ -386,6 +391,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         {
             versions.Add(new(ApiKey.DescribeShareGroupOffsets, 0, version));
         }
+
         connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(Arg.Any<ApiVersionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new ApiVersionsResponse { ErrorCode = ErrorCode.None, ApiKeys = versions }));
         connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -399,6 +405,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         {
             metadata.SetApiVersion(ApiKey.DescribeShareGroupOffsets, 0, version);
         }
+
         return (new AdminClient(new() { BootstrapServers = ["localhost:9092"], RetryBackoffMs = 1, RetryBackoffMaxMs = 1 }, pool, metadata, ownsResources: true), connection);
     }
 }

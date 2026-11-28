@@ -72,6 +72,7 @@ public class EfCoreOutboxStoreTests
         {
             rows[index] = NewRow(index % 4, "payload");
         }
+
         await db.InsertRowsAsync(rows);
         commands.Count = 0;
         var pending = await store.GetBucketsWithPendingAsync([0, 2, 2]);
@@ -127,6 +128,7 @@ public class EfCoreOutboxStoreTests
                 CreatedAtUtc = timestamp
             });
         }
+
         await context.SaveChangesAsync();
 
         var pending = await store.GetPendingMetricsAsync();
@@ -186,6 +188,7 @@ public class EfCoreOutboxStoreTests
         {
             await store.AcquireBucketLeasesAsync(Request("relay-b"));
         }
+
         await Assert.That(await ((IOutboxLeaseRenewalStore)store).RenewBucketLeasesAsync(request, owned)).IsFalse();
     }
 
@@ -446,6 +449,7 @@ public class EfCoreOutboxStoreTests
         {
             await Assert.That(await context.Set<OutboxLease>().CountAsync(lease => lease.Owner == "relay-a")).IsEqualTo(0);
         }
+
         await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(AllBuckets);
     }
 
@@ -501,6 +505,7 @@ public class EfCoreOutboxStoreTests
             {
                 Affected = result;
             }
+
             return new(result);
         }
 
@@ -745,6 +750,7 @@ public class EfCoreOutboxStoreTests
             {
                 await store.AcquireBucketLeasesAsync(Request(relay, bucketCount: 2));
             }
+
             db.Time.Advance(TimeSpan.FromSeconds(10));
         }
 
@@ -757,6 +763,7 @@ public class EfCoreOutboxStoreTests
             {
                 await Assert.That((await store.AcquireBucketLeasesAsync(Request(relay, bucketCount: 2))).Count).IsEqualTo(1);
             }
+
             db.Time.Advance(TimeSpan.FromSeconds(10));
         }
     }
@@ -839,6 +846,7 @@ public class EfCoreOutboxStoreTests
         {
             await store.AcquireBucketLeasesAsync(Request("relay-a"));
         }
+
         var pending = await store.GetBucketsWithPendingAsync([0, 1, 2]);
 
         var sorted = pending.Order().ToArray();
@@ -1116,6 +1124,7 @@ public class EfCoreOutboxStoreTests
             {
                 builder.AddInterceptors(interceptor);
             }
+
             _options = builder.Options;
             // A SaveChanges interceptor never fires during EnsureCreated (DDL only), so the
             // shared options are safe here.
@@ -1145,6 +1154,7 @@ public class EfCoreOutboxStoreTests
             {
                 context.AddOutboxMessage(row);
             }
+
             await context.SaveChangesAsync();
         }
 

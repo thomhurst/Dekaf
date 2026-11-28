@@ -1182,6 +1182,7 @@ public class RecordAccumulatorReadyTests
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                         PooledMemory.Null, PooledMemory.Null, null, 0, pool.Rent());
                 }
+
                 while (accumulator.TryDrainBatch(out var batch))
                 {
                     batch!.CompleteSend(baseOffset: drained++, timestamp: DateTimeOffset.UtcNow);

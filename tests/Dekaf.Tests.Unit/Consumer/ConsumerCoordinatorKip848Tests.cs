@@ -520,6 +520,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         {
             coordinator.EndForegroundPollActivity();
         }
+
         await coordinator.StopHeartbeatAsync();
 
         coordinator.RequestRejoin();
@@ -3991,6 +3992,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 {
                     fourthSent.TrySetResult(true);
                 }
+
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -4067,6 +4069,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 {
                     coordinator.RequestRejoin();
                 }
+
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -4136,6 +4139,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
                 {
                     thirdSent.TrySetResult(true);
                 }
+
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -4581,6 +4585,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             {
                 retried.TrySetResult(true);
             }
+
             return new ObjectDisposedException(nameof(ConnectionPool));
         });
 
@@ -4983,6 +4988,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         {
             await Assert.That(caught.GetType()).IsEqualTo(typeof(AuthorizationException));
         }
+
         await Assert.That(callCount).IsEqualTo(2);
     }
 

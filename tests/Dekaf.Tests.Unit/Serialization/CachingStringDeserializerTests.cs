@@ -68,6 +68,7 @@ public class CachingStringDeserializerTests
         {
             keys[i] = ToUtf8($"{prefix}-{i}");
         }
+
         return keys;
     }
 
@@ -209,6 +210,7 @@ public class CachingStringDeserializerTests
         {
             sut.Deserialize(ToUtf8($"cycle-unique-{i}"), context);
         }
+
         await Assert.That(sut.IsCacheEnabled).IsFalse();
 
         PromoteWithBoundedKeys(sut, context, keys);
@@ -259,6 +261,7 @@ public class CachingStringDeserializerTests
         {
             sut.Deserialize(keys[i], context);
         }
+
         for (var i = 0; i < 8; i++)
         {
             var data = ToUtf8($"cap-fill-{i}");
@@ -338,6 +341,7 @@ public class CachingStringDeserializerTests
         {
             sut.Deserialize(keys[i], context);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         // Each lookup allocates one short string (~40 B); sampling and the recent-hash
@@ -365,6 +369,7 @@ public class CachingStringDeserializerTests
                 {
                     throw new InvalidOperationException($"Expected '{key}' but got '{result}'");
                 }
+
                 return ValueTask.CompletedTask;
             });
 

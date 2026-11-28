@@ -55,6 +55,7 @@ public class OutboxPendingDiscoveryBenchmarks
             bucket.Value = index % 8;
             command.ExecuteNonQuery();
         }
+
         transaction.Commit();
         var pending = await Probe();
         if (pending.Count != (PendingRows == 0 ? 0 : 8))

@@ -47,10 +47,12 @@ public sealed class AdminClientDetailedClientQuotaTests
             {
                 return new() { Entries = [Entry(request.Entries[0]), Entry(request.Entries[1], rejection)] };
             }
+
             if (request.Entries.Count != 1 || request.Entries[0].Entity[1].EntityName != "")
             {
                 throw new InvalidOperationException("Confirmed success was replayed.");
             }
+
             return new() { Entries = [Entry(request.Entries[0])] };
         });
         var results = await admin.AlterClientQuotasDetailedAsync(Alterations());
@@ -75,19 +77,23 @@ public sealed class AdminClientDetailedClientQuotaTests
             {
                 return new() { Entries = [Entry(request.Entries[0]), Entry(request.Entries[1], ErrorCode.NotController)] };
             }
+
             if (failure == "timeout")
             {
                 return new() { Entries = [Entry(request.Entries[0], ErrorCode.RequestTimedOut, "uncertain")] };
             }
+
             if (failure == "malformed")
             {
                 throw new MalformedProtocolDataException("malformed frame");
             }
+
             if (failure == "cancel")
             {
                 cancellation.Cancel();
                 throw new OperationCanceledException(cancellation.Token);
             }
+
             throw new IOException("lost response");
         });
         var results = await admin.AlterClientQuotasDetailedAsync(Alterations(), cancellationToken: cancellation.Token);
@@ -126,6 +132,7 @@ public sealed class AdminClientDetailedClientQuotaTests
             {
                 throw new InvalidOperationException("Snapshot or validate-only flag changed.");
             }
+
             components[0] = ClientQuotaEntityComponent.User("changed");
             operations[0] = ClientQuotaOperation.RemoveValue("consumer_byte_rate");
             return new() { Entries = [Entry(request.Entries[0], ++calls == 1 ? ErrorCode.NotController : ErrorCode.None)] };
@@ -314,6 +321,7 @@ public sealed class AdminClientDetailedClientQuotaTests
         {
             manager.Metadata.Update(metadata);
         }
+
         manager.SetApiVersion(ApiKey.Metadata, 9, 13);
         manager.SetApiVersion(ApiKey.AlterClientQuotas, 0, 1);
         connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())

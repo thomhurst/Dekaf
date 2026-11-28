@@ -73,6 +73,7 @@ public sealed class TopologyResponseArrayBoundsTests
                 {
                     writer.WriteBoolean(false);
                 }
+
                 writer.WriteInt16((short)ErrorCode.None);
                 writer.WriteCompactNullableString(null);
                 break;
@@ -105,6 +106,7 @@ public sealed class TopologyResponseArrayBoundsTests
                 {
                     writer.WriteInt16((short)ErrorCode.None);
                 }
+
                 break;
             case ArrayTarget.AlterLogDirPartitionsLegacy:
             case ArrayTarget.DescribeLogDirPartitionsLegacy:
@@ -151,6 +153,7 @@ public sealed class TopologyResponseArrayBoundsTests
                 {
                     writer.WriteUnsignedVarInt(1);
                 }
+
                 break;
             case ArrayTarget.QuorumListeners:
                 writer.WriteInt32(0);
@@ -194,6 +197,7 @@ public sealed class TopologyResponseArrayBoundsTests
         {
             writer.WriteCompactNullableString(null);
         }
+
         writer.WriteInt32(0);
         writer.WriteInt32(0);
         writer.WriteInt64(0);
@@ -225,6 +229,7 @@ public sealed class TopologyResponseArrayBoundsTests
         {
             writer.WriteUnsignedVarInt(HostileElementCount + 1);
         }
+
         writer.WriteRawBytes(new byte[HostilePayloadLength]);
     }
 

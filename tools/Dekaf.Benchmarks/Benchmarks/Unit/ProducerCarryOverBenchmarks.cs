@@ -132,6 +132,7 @@ public class ProducerCarryOverBenchmarks
             {
                 dispatched++;
             }
+
             bucket.Dispatch = false;
             bucket.Count = 0;
         }

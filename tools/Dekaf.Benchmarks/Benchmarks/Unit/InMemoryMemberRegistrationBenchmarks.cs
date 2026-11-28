@@ -40,6 +40,7 @@ public class InMemoryMemberRegistrationBenchmarks
                 ? new ConsumerGroupMemberIdentity { GroupInstanceId = _instanceIds[index] }
                 : new ConsumerGroupMemberIdentity { MemberId = _memberIds[index] };
         }
+
         RegisterAndRemove();
     }
 
@@ -51,11 +52,13 @@ public class InMemoryMemberRegistrationBenchmarks
             _cluster.RegisterConsumerGroupMember("group", _memberIds[index], [], out _,
                 Static ? _instanceIds[index] : null);
         }
+
         var result = _cluster.RemoveConsumerGroupMembers("group", _identities);
         if (!result.Succeeded || result.Members.Count != Members)
         {
             throw new InvalidOperationException("The fixture must remove every registered member.");
         }
+
         return result.Members.Count;
     }
 }

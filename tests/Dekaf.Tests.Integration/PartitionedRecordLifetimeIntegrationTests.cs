@@ -97,6 +97,7 @@ public sealed class PartitionedRecordLifetimeIntegrationTests(KafkaTestContainer
                     Value = value
                 }, timeout.Token);
             }
+
             await turnover.Task.WaitAsync(timeout.Token);
             release.TrySetResult();
             await Task.WhenAny(verified.Task, run).WaitAsync(timeout.Token);
@@ -104,6 +105,7 @@ public sealed class PartitionedRecordLifetimeIntegrationTests(KafkaTestContainer
             {
                 await run;
             }
+
             await verified.Task.WaitAsync(timeout.Token);
         }
         finally

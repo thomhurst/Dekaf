@@ -49,6 +49,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 KeyMaterial = Convert.ToBase64String(new byte[algorithm == DekAlgorithm.Aes256Siv ? 64 : 32])
             });
         }
+
         var kekRegistrations = 0;
         client.BeforeRegisterKek = () => kekRegistrations++;
         var dekRegistrations = client.RegisterDekCallCount;

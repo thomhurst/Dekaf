@@ -55,6 +55,7 @@ internal static class SchemaIdRoutingSmoke
         {
             return;
         }
+
         throw new InvalidOperationException("Invalid or unregistered schema frame was accepted.");
     }
 

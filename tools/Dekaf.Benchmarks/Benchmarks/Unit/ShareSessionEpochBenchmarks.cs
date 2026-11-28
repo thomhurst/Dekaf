@@ -44,6 +44,7 @@ public class ShareSessionEpochBenchmarks
             {
                 open++;
             }
+
             _sessions.IncrementEpoch(brokerId);
         }
 
@@ -58,6 +59,7 @@ public class ShareSessionEpochBenchmarks
         {
             sum += _sessions.GetSessionEpoch(brokerId) & 1;
         }
+
         return sum;
     }
 }

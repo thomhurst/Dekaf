@@ -149,6 +149,7 @@ public sealed class InMemoryTransactionInitializationTests
         {
             await AssertProducerSendsRejectedAsync(producer, cluster);
         }
+
         await producer.InitTransactionsAsync();
         await AssertProducerSendsRejectedAsync(producer, cluster);
         await using (var transaction = producer.BeginTransaction())
@@ -156,11 +157,13 @@ public sealed class InMemoryTransactionInitializationTests
             await transaction.ProduceAsync("orders", "k", "committed");
             await transaction.CommitAsync();
         }
+
         await AssertProducerSendsRejectedAsync(producer, cluster);
         await using (var transaction = producer.BeginTransaction())
         {
             await transaction.AbortAsync();
         }
+
         await AssertProducerSendsRejectedAsync(producer, cluster);
     }
 
@@ -183,6 +186,7 @@ public sealed class InMemoryTransactionInitializationTests
         {
             barrier.Release();
         }
+
         await commit;
     }
 

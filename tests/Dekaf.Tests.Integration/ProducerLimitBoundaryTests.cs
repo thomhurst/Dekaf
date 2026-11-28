@@ -217,6 +217,7 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
             {
                 return new byte[payloadLength];
             }
+
             if (encodedSize > targetSize)
             {
                 break;

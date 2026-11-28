@@ -411,6 +411,7 @@ public sealed class InMemoryBoundedConsumerTests
         {
             results.Add(record);
         }
+
         return results;
     }
 
@@ -422,6 +423,7 @@ public sealed class InMemoryBoundedConsumerTests
         {
             values.Add(record.Value);
         }
+
         return values;
     }
 

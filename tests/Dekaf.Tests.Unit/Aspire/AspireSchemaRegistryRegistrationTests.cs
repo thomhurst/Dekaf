@@ -34,6 +34,7 @@ public class AspireSchemaRegistryRegistrationTests
         {
             builder.AddDekafSchemaRegistryClient("registry", clientFactory: Factory);
         }
+
         await using var provider = builder.Services.BuildServiceProvider();
         _ = keyed
             ? provider.GetRequiredKeyedService<ISchemaRegistryClient>("registry")

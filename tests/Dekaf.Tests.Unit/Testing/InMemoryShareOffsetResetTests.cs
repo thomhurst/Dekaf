@@ -367,6 +367,7 @@ public sealed class InMemoryShareOffsetResetTests
         {
             await Assert.That(records[0].Value).IsEqualTo("recent");
         }
+
         if (records.Count > 0)
         {
             await consumer.CommitAsync();
@@ -376,6 +377,7 @@ public sealed class InMemoryShareOffsetResetTests
             consumer.Acknowledge(records[0], AcknowledgeType.Renew);
             await consumer.CommitAsync();
         }
+
         await using var admin = new InMemoryAdminClient(cluster);
         var offsets = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["workers"] = new() });
         await Assert.That(offsets["workers"].Offsets.ContainsKey(new("jobs", 0))).IsTrue();

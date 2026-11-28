@@ -830,6 +830,7 @@ public sealed class ConnectionPoolTests
                 {
                     connections.Add(connection);
                 }
+
                 if (host == "host-a")
                 {
                     setupEntered.TrySetResult();
@@ -860,6 +861,7 @@ public sealed class ConnectionPoolTests
             {
                 stale = connections.Where(connection => connection.Host == "host-a").ToArray();
             }
+
             await Assert.That(stale).Count().IsGreaterThan(0);
             foreach (var connection in stale)
             {
@@ -2029,6 +2031,7 @@ public sealed class ConnectionPoolTests
                 {
                     scaledConnections[index] = connection;
                 }
+
                 return new ValueTask<IKafkaConnection>(connection);
             });
 
@@ -2750,6 +2753,7 @@ public sealed class ConnectionPoolTests
                 connect = pool.GetConnectionByIndexAsync(0, 1, CancellationToken.None).AsTask();
                 break;
         }
+
         await factoryEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         await pool.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -2820,6 +2824,7 @@ public sealed class ConnectionPoolTests
                 {
                     throw new InvalidOperationException("broker down");
                 }
+
                 return new ValueTask<IKafkaConnection>(CreateConnectedConnection(brokerId, host, port));
             },
             timeoutObserver: observedTimeouts.Add);
@@ -3062,10 +3067,12 @@ public sealed class ConnectionPoolTests
                     cancellation.Cancel();
                     await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
                 }
+
                 if (attempt == 2)
                 {
                     throw new InvalidOperationException("broker down");
                 }
+
                 return CreateConnectedConnection(brokerId, host, port);
             },
             timeoutObserver: observedTimeouts.Add);

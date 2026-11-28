@@ -66,12 +66,14 @@ public class ShareBatchScalingBenchmarks
                 }
             }
         }
+
         var retained = tracker.RetainedBatchCount;
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         if (tracker.RetainedBatchCount != 0)
         {
             throw new InvalidOperationException("Completed response storage was retained.");
         }
+
         return retained;
     }
 
@@ -85,6 +87,7 @@ public class ShareBatchScalingBenchmarks
         {
             batch.Acknowledge(record, AcknowledgeType.Renew);
         }
+
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         var completed = 0;
         while (tracker.GetReplays(16) is { } replays)
@@ -101,17 +104,20 @@ public class ShareBatchScalingBenchmarks
                             {
                                 throw new InvalidOperationException("Replay order or cardinality changed.");
                             }
+
                             replay.Acknowledge(record);
                         }
                     }
                 }
             }
         }
+
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         if (tracker.RetainedBatchCount != 0)
         {
             throw new InvalidOperationException("Completed replay storage was retained.");
         }
+
         return completed;
     }
 
@@ -125,6 +131,7 @@ public class ShareBatchScalingBenchmarks
         {
             throw new InvalidOperationException("The scaling fixture must parse synchronously.");
         }
+
         return parsed.GetAwaiter().GetResult();
     }
 
@@ -137,6 +144,7 @@ public class ShareBatchScalingBenchmarks
         {
             records[index] = new Record { OffsetDelta = index, IsKeyNull = true, Value = value.WrittenMemory };
         }
+
         var buffer = new ArrayBufferWriter<byte>();
         using var batch = new RecordBatch { Records = records };
         batch.Write(buffer);

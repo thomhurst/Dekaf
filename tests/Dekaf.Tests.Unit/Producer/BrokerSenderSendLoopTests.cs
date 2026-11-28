@@ -1725,6 +1725,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             {
                 await Assert.That(exception).IsTypeOf<AbortableTransactionException>();
             }
+
             var transactionException = (TransactionException)exception!;
             await Assert.That(transactionException.ErrorCode).IsEqualTo(errorCode);
             await Assert.That(transactionException.TransactionalId).IsEqualTo("test-transaction");
@@ -1803,6 +1804,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             {
                 await Assert.That(fatal.InnerException).IsTypeOf<AuthorizationException>();
             }
+
             await Assert.That(Volatile.Read(ref sendCount)).IsEqualTo(1);
         }
         finally
@@ -2019,6 +2021,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             {
                 accumulator.CloseTransactionalAppends();
             }
+
             return TransactionPartitionEnrollmentResult.Enrolled;
         }
 
@@ -2865,6 +2868,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                 {
                     twoPartitionsPending.TrySetResult();
                 }
+
                 return TransactionPartitionEnrollmentResult.Pending;
             }
 
@@ -3539,11 +3543,13 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                 {
                     batch1.Fail(failure);
                 }
+
                 if (!batch2Enqueued)
                 {
                     batch2.Fail(failure);
                 }
             }
+
             await sender.DisposeAsync();
             await deliveryCompletion.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await accumulator.DisposeAsync();
@@ -3918,6 +3924,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             {
                 response.TrySetResult(CreateSuccessResponse("test-topic", 0, baseOffset: 0));
             }
+
             await sender.DisposeAsync();
             await accumulator.DisposeAsync();
             await valueTaskSourcePool.DisposeAsync();
@@ -3946,6 +3953,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             {
                 Interlocked.Exchange(ref staleBatch!._returnedToPool, 1);
             }
+
             sendSignals[index].TrySetResult();
         });
         cancellationToken = GuardUnscriptedSends(cancellationToken);
@@ -4770,6 +4778,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             {
                 await sender.DisposeAsync();
             }
+
             await accumulator.DisposeAsync();
             await vtPool.DisposeAsync();
         }

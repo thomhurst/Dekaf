@@ -29,6 +29,7 @@ public sealed class InMemoryShareIsolationTests
             await transaction.ProduceAsync("orders", "key", "aborted");
             await transaction.AbortAsync();
         }
+
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
         await ordinaryProducer.ProduceAsync("orders", "key", "ordinary");
         EnableFaultPath(cluster, withFault);
@@ -146,6 +147,7 @@ public sealed class InMemoryShareIsolationTests
             var error = await Assert.ThrowsAsync<KafkaException>(() => MutateAsync(admin, detailed, incremental, "invalid"));
             await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
         }
+
         await AssertIsolationAsync(admin, Workers, "read_committed", isDefault: false);
     }
 
@@ -171,6 +173,7 @@ public sealed class InMemoryShareIsolationTests
                 {
                     configs.Add(resource, [ConfigAlter.Set(IsolationConfig, resource == Workers ? "invalid" : "read_committed")]);
                 }
+
                 await admin.IncrementalAlterConfigsAsync(configs);
             }
             else
@@ -180,6 +183,7 @@ public sealed class InMemoryShareIsolationTests
                 {
                     configs.Add(resource, [new() { Name = IsolationConfig, Value = resource == Workers ? "invalid" : "read_committed" }]);
                 }
+
                 await admin.AlterConfigsAsync(configs);
             }
         });
@@ -239,6 +243,7 @@ public sealed class InMemoryShareIsolationTests
         {
             await transaction.AbortAsync();
         }
+
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
         var ordinary = await ordinaryProducer.ProduceAsync("orders", "key", "ordinary");
         await using var consumer = new InMemoryShareConsumer<string, string>(cluster,
@@ -313,6 +318,7 @@ public sealed class InMemoryShareIsolationTests
         {
             return;
         }
+
         await using var admin = new InMemoryAdminClient(cluster);
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {

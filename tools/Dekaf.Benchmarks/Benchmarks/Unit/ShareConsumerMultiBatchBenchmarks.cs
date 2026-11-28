@@ -91,6 +91,7 @@ public class ShareConsumerMultiBatchBenchmarks
             {
                 throw new InvalidOperationException("Incomplete multi-batch poll.");
             }
+
             for (var index = 0; index < records.Count; index++)
             {
                 var record = records[index];
@@ -118,6 +119,7 @@ public class ShareConsumerMultiBatchBenchmarks
             {
                 checksum += record.Partition + record.Offset + record.Key + record.Value.Span[3];
             }
+
             return checksum;
         }
         finally
@@ -137,6 +139,7 @@ public class ShareConsumerMultiBatchBenchmarks
             {
                 checksum += record.Partition + record.Offset + record.Key + record.Value.Span[3];
             }
+
             return checksum;
         }
         finally
@@ -156,6 +159,7 @@ public class ShareConsumerMultiBatchBenchmarks
             {
                 throw new InvalidOperationException("The raw deserializer must not require preparation.");
             }
+
             return records;
         }
         finally

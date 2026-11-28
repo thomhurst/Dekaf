@@ -329,6 +329,7 @@ public sealed class OutboxDynamoDbTransportTests
                 cancelBeforeFailure?.Cancel();
                 return Task.FromException<T>(error);
             }
+
             return base.InvokeAsync<T>(executionContext);
         }
     }
@@ -380,16 +381,19 @@ public sealed class OutboxDynamoDbTransportTests
                                 contentLength = int.Parse(line.AsSpan("Content-Length:".Length), CultureInfo.InvariantCulture);
                             }
                         }
+
                         var body = new char[contentLength];
                         if (await reader.ReadBlockAsync(body, _stopping.Token) != body.Length)
                         {
                             throw new EndOfStreamException("Incomplete DynamoDB request.");
                         }
+
                         var requestCount = Interlocked.Increment(ref _requestCount);
                         if (_dropFirstResponse && requestCount == 1)
                         {
                             break;
                         }
+
                         await stream.WriteAsync(_response, _stopping.Token);
                         if (_truncateResponse)
                         {

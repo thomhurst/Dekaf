@@ -53,6 +53,7 @@ internal sealed class OutboxDynamoDbStoreFaults(
             {
                 _throttleBurstRemaining = throttleBurstLength;
             }
+
             if (_throttleBurstRemaining > 0)
             {
                 _throttleBurstRemaining--;
@@ -61,6 +62,7 @@ internal sealed class OutboxDynamoDbStoreFaults(
                 {
                     _throttledDeletes++;
                 }
+
                 return new(OutboxDynamoDbFault.Throttled);
             }
 

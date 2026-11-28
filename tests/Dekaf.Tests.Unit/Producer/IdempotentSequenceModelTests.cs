@@ -479,6 +479,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
                     {
                         (errorCode, baseOffset) = (ErrorCode.RequestTimedOut, -1L);
                     }
+
                     results.Add((batch.Topic, batch.Partition, errorCode, baseOffset));
                     Trace(requestNumber, fault, batch, $"broker={brokerResult} answered={errorCode}");
                 }

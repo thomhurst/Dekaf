@@ -68,10 +68,12 @@ public sealed class TelemetryReceiverKafkaContainer : KafkaContainerDefault
                     {
                         throw new InvalidDataException("Malformed telemetry receiver output.");
                     }
+
                     if (DecodeText(fields[2]) != clientId)
                     {
                         continue;
                     }
+
                     lastClientPayloadCount++;
                     var payload = new ReceivedTelemetry(Guid.Parse(fields[0]), bool.Parse(fields[1]),
                         DecodeText(fields[3]), Convert.FromBase64String(fields[4]));
@@ -80,6 +82,7 @@ public sealed class TelemetryReceiverKafkaContainer : KafkaContainerDefault
                         return payload;
                     }
                 }
+
                 await Task.Delay(100, timeout.Token);
             }
         }
@@ -103,12 +106,14 @@ public sealed class TelemetryReceiverKafkaContainer : KafkaContainerDefault
             {
                 throw new InvalidDataException("Malformed telemetry receiver output.");
             }
+
             if (DecodeText(fields[2]) == clientId)
             {
                 payloads.Add(new ReceivedTelemetry(Guid.Parse(fields[0]), bool.Parse(fields[1]),
                     DecodeText(fields[3]), Convert.FromBase64String(fields[4])));
             }
         }
+
         return payloads;
     }
 
@@ -137,10 +142,12 @@ public sealed class TelemetryReceiverKafkaContainer : KafkaContainerDefault
                 {
                     throw new InvalidOperationException($"Telemetry subscription probe failed: {last.ErrorCode}.");
                 }
+
                 if (last.PushIntervalMs == expectedPushIntervalMs && metrics.All(metric => last.RequestedMetrics.Contains(metric)))
                 {
                     return last;
                 }
+
                 await Task.Delay(100, timeout.Token);
             }
         }

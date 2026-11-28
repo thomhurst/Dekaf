@@ -124,6 +124,7 @@ public sealed class AliCloudSdkKmsClientTests
             {
                 ReleaseResponse.SetResult();
             }
+
             _server = ServeAsync(response, status);
         }
 
@@ -142,20 +143,24 @@ public sealed class AliCloudSdkKmsClientTests
                 {
                     contentLength = int.Parse(line[15..], System.Globalization.CultureInfo.InvariantCulture);
                 }
+
                 if (line.Equals("Expect: 100-continue", StringComparison.OrdinalIgnoreCase))
                 {
                     expectContinue = true;
                 }
             }
+
             if (expectContinue)
             {
                 await stream.WriteAsync("HTTP/1.1 100 Continue\r\n\r\n"u8.ToArray(), _stopping.Token);
             }
+
             var body = new char[contentLength];
             if (contentLength > 0)
             {
                 await reader.ReadBlockAsync(body.AsMemory(), _stopping.Token);
             }
+
             captured.Append(body);
             Request.TrySetResult(captured.ToString());
             await ReleaseResponse.Task.WaitAsync(_stopping.Token);

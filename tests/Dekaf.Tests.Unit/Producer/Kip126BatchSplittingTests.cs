@@ -169,6 +169,7 @@ public sealed class Kip126BatchSplittingTests
         {
             Append(trainedTopicBatch, i, completionSource: null, callback: null);
         }
+
         await Assert.That(trainedTopicBatch.Arena!.Capacity).IsGreaterThan(normalArenaCapacity);
 
         trainedTopicBatch.Complete();
@@ -215,6 +216,7 @@ public sealed class Kip126BatchSplittingTests
         {
             staleCallbacks[i] = (_, _) => staleCallbackCount++;
         }
+
         ProducerContainerPools.Callbacks.Return(staleCallbacks, clearArray: false);
 
         var options = new ProducerOptions
@@ -230,6 +232,7 @@ public sealed class Kip126BatchSplittingTests
         {
             Append(batch, i, completionSource: null, callback: null);
         }
+
         Append(batch, 100, completionSource: null, (metadata, _) => callbackMetadata = metadata);
 
         var ready = batch.Complete()!;
@@ -581,6 +584,7 @@ public sealed class Kip126BatchSplittingTests
         {
             await Assert.That(await AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, topic)).IsTrue();
         }
+
         await AccumulatorTestHelpers.SealAllAsync(accumulator);
 
         var readyNodes = await WaitForReadyNodeAsync(accumulator, metadataManager);

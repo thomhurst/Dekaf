@@ -34,6 +34,7 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
         {
             consumerBuilder.WithMaxPollRecords(2);
         }
+
         await using var consumer = await consumerBuilder.BuildAsync();
         consumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -82,6 +83,7 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
                             await Assert.That(() => consumer.Acknowledge(firstRecord, AcknowledgeType.Renew))
                                 .Throws<InvalidOperationException>();
                         }
+
                         await ValidateRecordAsync(next.Current, received);
                         consumer.Acknowledge(next.Current);
                     }
@@ -96,6 +98,7 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
                             await Assert.That(() => consumer.Acknowledge(firstRecord, AcknowledgeType.Renew))
                                 .Throws<InvalidOperationException>();
                         }
+
                         await ValidateRecordAsync(poll.Current, received);
                         consumer.Acknowledge(poll.Current);
                     }
@@ -114,6 +117,7 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
                 }
             }
         }
+
         await Assert.That(received.Count).IsEqualTo(messageCount);
         using var shutdown = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await consumer.CommitAsync(shutdown.Token);

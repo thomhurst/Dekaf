@@ -54,6 +54,7 @@ public sealed class PartitionLaneStopTests
                 releaseProcessor.TrySetResult();
                 await processorExited.Task.WaitAsync(deadline.Token);
             }
+
             if (cancelWait && policy == PartitionStopPolicy.Cancel)
             {
                 await stopCancellation.CancelAsync();
@@ -72,6 +73,7 @@ public sealed class PartitionLaneStopTests
             {
                 await stopping.WaitAsync(TimeSpan.FromSeconds(10));
             }
+
             await lane.StopAsync(PartitionStopPolicy.Cancel, TimeSpan.FromSeconds(10));
             await callbackExited.Task.WaitAsync(TimeSpan.FromSeconds(10));
             registration.Dispose();
@@ -99,6 +101,7 @@ public sealed class PartitionLaneStopTests
         {
             releaseCallback.Set();
         }
+
         await Assert.That(await stopping.WaitAsync(TimeSpan.FromSeconds(10))).IsNull();
     }
 
@@ -188,6 +191,7 @@ public sealed class PartitionLaneStopTests
             }
             catch (TimeoutException) when (running.IsFaulted) { }
             catch (OperationCanceledException) when (running.IsCanceled) { }
+
             await Task.WhenAll(exited[0].Task, exited[1].Task).WaitAsync(TimeSpan.FromSeconds(10));
         }
     }

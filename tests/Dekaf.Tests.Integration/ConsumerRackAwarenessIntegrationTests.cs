@@ -40,6 +40,7 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
                     });
                 }
             }
+
             await producer.FlushAsync(timeout.Token);
         }
 
@@ -72,6 +73,7 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
             {
                 throw new InvalidOperationException($"Partition {record.Partition}: got {record.Offset}, expected {expected}.");
             }
+
             nextOffsets[record.Partition]++;
             consumed++;
         }
@@ -84,6 +86,7 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
                 {
                     Verify(record);
                 }
+
                 if (consumed == partitions * recordsPerPartition)
                 {
                     break;
@@ -101,6 +104,7 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
                 }
             }
         }
+
         await Assert.That(nextOffsets.All(static offset => offset == recordsPerPartition)).IsTrue();
     }
 

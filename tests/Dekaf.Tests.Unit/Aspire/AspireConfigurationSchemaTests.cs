@@ -66,6 +66,7 @@ public class AspireConfigurationSchemaTests
         {
             directory = directory.Parent;
         }
+
         var path = Path.Combine(directory!.FullName, "src", package, "ConfigurationSchema.json");
         return JsonDocument.Parse(File.ReadAllText(path));
     }

@@ -27,6 +27,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     replayed.TrySetResult();
                 }
+
                 return ValueTask.CompletedTask;
             },
             new PartitionedProcessingOptions { Control = control, CommitPolicy = PartitionCommitPolicy.UserManaged },
@@ -267,6 +268,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     firstPass.TrySetResult();
                 }
+
                 return ValueTask.CompletedTask;
             },
             new PartitionedProcessingOptions { Control = control, CommitPolicy = PartitionCommitPolicy.CommitCompletedOnRevoke },
@@ -300,6 +302,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     firstPass.TrySetResult();
                 }
+
                 return ValueTask.CompletedTask;
             },
             new PartitionedProcessingOptions { Control = control, CommitPolicy = PartitionCommitPolicy.CommitCompletedOnRevoke },
@@ -423,6 +426,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     replayed.TrySetResult();
                 }
+
                 return ValueTask.CompletedTask;
             },
             new PartitionedProcessingOptions
@@ -520,6 +524,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     firstPass.TrySetResult();
                 }
+
                 return ValueTask.CompletedTask;
             },
             new PartitionedProcessingOptions { Control = control, CommitPolicy = PartitionCommitPolicy.UserManaged },

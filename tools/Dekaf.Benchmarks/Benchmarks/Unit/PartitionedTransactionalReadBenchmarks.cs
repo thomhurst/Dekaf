@@ -59,6 +59,7 @@ public class PartitionedTransactionalReadBenchmarks
             lane.TryReadMessage(out var message);
             lane.MarkProcessed(message);
         }
+
         lane.EndBatch(batch, Records);
         return lane.GetCommitOffset();
     }

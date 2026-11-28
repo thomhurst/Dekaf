@@ -40,6 +40,7 @@ internal sealed class ResourceTrendMonitor(
             {
                 CaptureSample();
             }
+
             _elapsed.Stop();
         }
     }

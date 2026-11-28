@@ -28,6 +28,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 {
                     return new ValueTask(releaseFirst.Task);
                 }
+
                 if (records[0].Offset == 1)
                 {
                     equalStarted.TrySetResult();
@@ -36,6 +37,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 {
                     differentStarted.TrySetResult();
                 }
+
                 return default;
             }, new KeyOrderedStorageTests.ModuloTenComparer());
         var processing = dispatcher.RunAsync(timeout.Token).AsTask();
@@ -49,6 +51,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             releaseFirst.TrySetResult();
             await processing.WaitAsync(timeout.Token);
         }
+
         await Assert.That(equalStarted.Task.IsCompletedSuccessfully).IsTrue();
         await Assert.That(dispatcher.LaneCount).IsEqualTo(0);
     }
@@ -96,6 +99,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset, keyOverride: 0))).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var handled = 0;
@@ -127,6 +131,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             releaseFirst.TrySetResult();
             await processing.WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         await Assert.That(handled).IsEqualTo(count);
         await Assert.That(largestBatch).IsEqualTo(expectedBatchSize);
         await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("dispatch", 0, count, count - 1));
@@ -141,6 +146,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset, keyOverride: 0))).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var handled = 0;
@@ -158,6 +164,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                         throw new InvalidOperationException("Storage growth lost or reordered a record.");
                     }
                 }
+
                 return first ? new ValueTask(releaseFirst.Task) : default;
             }, automaticCompletion: true);
         var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
@@ -170,6 +177,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             releaseFirst.TrySetResult();
             await processing.WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         await Assert.That(handled).IsEqualTo(count);
         await Assert.That(largestBatch).IsEqualTo(32);
         await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("dispatch", 0, count, count - 1));
@@ -204,6 +212,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(index))).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var first = new TaskCompletionSource();
         var failure = new InvalidOperationException("asynchronous handler failed");
@@ -218,10 +227,12 @@ public sealed class PartitionedDispatchCoordinatorTests
                 {
                     return new ValueTask(first.Task);
                 }
+
                 if (offset == 1)
                 {
                     first.SetException(failure);
                 }
+
                 return default;
             }, automaticCompletion: true);
 
@@ -245,6 +256,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             {
                 progress.Publish(offset, offset, offset);
             }
+
             Volatile.Write(ref finished, 1);
         });
         var reader = Task.Run(() =>
@@ -276,10 +288,12 @@ public sealed class PartitionedDispatchCoordinatorTests
             releases[index] = new(TaskCreationOptions.RunContinuationsAsynchronously);
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(index))).IsTrue();
         }
+
         for (var index = 0; index < started.Length; index++)
         {
             started[index] = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
 
         var handled = 0;
@@ -292,6 +306,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 {
                     started[handled / concurrency - 1].TrySetResult();
                 }
+
                 return new ValueTask(releases[offset].Task);
             }, automaticCompletion: true);
         var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
@@ -315,6 +330,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             {
                 release.TrySetResult();
             }
+
             await processing.WaitAsync(TimeSpan.FromSeconds(10));
         }
 
@@ -333,6 +349,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset))).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
 
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -374,6 +391,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset))).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
 
         var failFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -393,6 +411,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                     await failFirst.Task;
                     throw failure;
                 }
+
                 if (offset == 1)
                 {
                     using var registration = token.Register(() => secondCancelled.TrySetResult());
@@ -433,6 +452,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset))).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var handled = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
@@ -443,6 +463,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 {
                     throw new InvalidOperationException("A record was lost or reordered.");
                 }
+
                 return default;
             }, automaticCompletion: true);
 
@@ -476,6 +497,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 keys[offset], offset, null, 0, TimestampType.CreateTime, offset);
             await Assert.That(lane.TryEnqueueForTest(record)).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var first = new ObservedCompletion();
         var second = new ObservedCompletion();
@@ -500,6 +522,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                         {
                             keys[0].Failure = failure;
                         }
+
                         if (multipleFailures)
                         {
                             if (changeHash)
@@ -511,6 +534,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                                 keys[1].Failure = new InvalidOperationException("second key cleanup failed");
                             }
                         }
+
                         second.Complete();
                         first.Complete();
                         return default;
@@ -528,6 +552,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             await Assert.That(thrown).IsSameReferenceAs(failure);
         }
+
         await Assert.That(first.Observed).IsEqualTo(1);
         await Assert.That(second.Observed).IsEqualTo(1);
         await Assert.That(dispatcher.LaneCount).IsEqualTo(0);
@@ -544,6 +569,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset, keyOverride: offset % 4))).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         using var cancellation = new CancellationTokenSource();
         var first = new ObservedCompletion();
@@ -558,6 +584,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 {
                     completed.Add(record.Offset);
                 }
+
                 if (calls == 1)
                 {
                     return first.Task;
@@ -636,6 +663,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             await Assert.That(records.MoveNext()).IsTrue();
             await Assert.That(lane.TryEnqueueForTest(records.Current)).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var first = new ObservedCompletion();
         var second = new ObservedCompletion();
@@ -650,15 +678,18 @@ public sealed class PartitionedDispatchCoordinatorTests
                 {
                     return first.Task;
                 }
+
                 if (offset == 1)
                 {
                     return second.Task;
                 }
+
                 if (offset == 2)
                 {
                     keys[0].Value = keys[1].Value;
                     first.Complete();
                 }
+
                 return default;
             }, automaticCompletion: true);
         var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
@@ -670,6 +701,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             await Assert.That(memory.DisposeCount).IsEqualTo(1);
         }
+
         await Assert.That(handled).IsEquivalentTo(new long[] { 0, 1, 2 });
         await Assert.That(first.Observed).IsEqualTo(1);
         await Assert.That(second.Observed).IsEqualTo(1);
@@ -694,15 +726,18 @@ public sealed class PartitionedDispatchCoordinatorTests
                 {
                     return first.Task;
                 }
+
                 if (offset == 1)
                 {
                     return second.Task;
                 }
+
                 if (offset == 2)
                 {
                     comparer.AliasZeroToOne = true;
                     first.Complete();
                 }
+
                 return default;
             }, comparer, automaticCompletion: true);
         var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
@@ -714,6 +749,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             await Assert.That(memory.DisposeCount).IsEqualTo(1);
         }
+
         await Assert.That(handled).IsEquivalentTo(new long[] { 0, 1, 2 });
         await Assert.That(first.Observed).IsEqualTo(1);
         await Assert.That(second.Observed).IsEqualTo(1);
@@ -757,11 +793,13 @@ public sealed class PartitionedDispatchCoordinatorTests
             second.Complete();
             await processing.WaitAsync(cancellationToken);
         }
+
         await Assert.That(handled).IsEquivalentTo(new long[] { 0, 1, 2, 3, 4, 5, 6, 7 });
         foreach (var memory in storage)
         {
             await Assert.That(memory.DisposeCount).IsEqualTo(1);
         }
+
         await Assert.That(first.Observed).IsEqualTo(1);
         await Assert.That(second.Observed).IsEqualTo(1);
         await Assert.That(dispatcher.LaneCount).IsEqualTo(0);
@@ -787,6 +825,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             await Assert.That(records.MoveNext()).IsTrue();
             await Assert.That(lane.TryEnqueueForTest(records.Current)).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         return (lane, storage);
     }
@@ -839,6 +878,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             await Assert.That(records.MoveNext()).IsTrue();
             await Assert.That(lane.TryEnqueueForTest(records.Current)).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var workers = new[] { new ObservedCompletion(), new ObservedCompletion(), new ObservedCompletion() };
         var started = 0;
@@ -854,6 +894,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 {
                     storage[0].Bytes[^32] = storage[1].Bytes[^32];
                 }
+
                 return workers[offset].Task;
             }, automaticCompletion: true);
         var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
@@ -873,6 +914,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 worker.Complete();
             }
         }
+
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await processing.WaitAsync(TimeSpan.FromSeconds(5)));
         await Assert.That(thrown!.InnerException).IsTypeOf<ArgumentException>();
@@ -880,10 +922,12 @@ public sealed class PartitionedDispatchCoordinatorTests
         {
             await Assert.That(memory.DisposeCount).IsEqualTo(1);
         }
+
         foreach (var worker in workers)
         {
             await Assert.That(worker.Observed).IsEqualTo(1);
         }
+
         await Assert.That(dispatcher.LaneCount).IsEqualTo(0);
     }
 
@@ -957,6 +1001,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 _continuation = continuation;
                 _state = state;
             }
+
             throw failure;
         }
         internal void CompleteLate()

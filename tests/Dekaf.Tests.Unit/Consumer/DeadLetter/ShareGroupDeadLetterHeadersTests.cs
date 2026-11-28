@@ -113,6 +113,7 @@ public sealed class ShareGroupDeadLetterHeadersTests
         {
             sum += Read(headers);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(sum).IsEqualTo(1_000L * (3 + 9_000_000_000 + 5));

@@ -146,6 +146,7 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
             await samplerTask.ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
+
         try
         {
             await resourceMonitorTask.ConfigureAwait(false);

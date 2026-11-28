@@ -36,6 +36,7 @@ internal static class MarkdownReporter
                 {
                     continue;
                 }
+
                 sb.AppendLine($"### EF Outbox Idle - {result.Client}");
                 sb.AppendLine();
                 sb.AppendLine("| Elapsed | CPU (ms/s) | Allocation (B/s) | Empty probes | Published | Errors |");
@@ -45,6 +46,7 @@ internal static class MarkdownReporter
                 sb.AppendLine($"Active phase committed and consumed {outbox.UniqueConsumedMessages:N0} unique records; {outbox.DuplicatePublications:N0} additional at-least-once publications. Idle samples and runtime boundaries are retained in JSON.");
                 sb.AppendLine();
             }
+
             GenerateConnectionScaleTimeline(sb, groupResults, label);
             GenerateProducerRequestDiagnostics(sb, groupResults, label);
             GenerateProducerBudgetTimeline(sb, groupResults, label);
@@ -249,10 +251,12 @@ internal static class MarkdownReporter
                 $"{row.Event.BufferPressureDelta:N0}/{row.Event.SendLoopPressureDelta:N0} | " +
                 $"{row.Event.ObservationCount:N0} / {row.Event.ObservedDurationMs / 1000.0:F1}s | {throughput} |");
         }
+
         if (omittedRows > 0)
         {
             sb.AppendLine($"*{omittedRows:N0} scale event(s) omitted; rows sampled across the full timeline.*");
         }
+
         sb.AppendLine();
     }
 
@@ -342,10 +346,12 @@ internal static class MarkdownReporter
                 $"{row.Sample.CapacityProbeSuccessCount:N0}/{row.Sample.CapacityProbeFailureCount:N0} | " +
                 $"{row.Sample.AdmissionBlockCount:N0} | {throughput} |");
         }
+
         if (omittedRows > 0)
         {
             sb.AppendLine($"*{omittedRows:N0} budget sample(s) omitted; rows sampled across the full timeline.*");
         }
+
         sb.AppendLine();
 
         GenerateBudgetProbeTimeline(sb, results, label);
@@ -387,6 +393,7 @@ internal static class MarkdownReporter
         {
             sb.AppendLine($"*{omitted:N0} probe event(s) omitted; rows sampled across the full timeline.*");
         }
+
         sb.AppendLine();
     }
 
@@ -429,6 +436,7 @@ internal static class MarkdownReporter
             sb.AppendLine(
                 $"| {row.Result.Client} | {row.Budget.BrokerId} | {bucket} | {row.Count:N0} |");
         }
+
         sb.AppendLine();
     }
 
@@ -585,10 +593,12 @@ internal static class MarkdownReporter
         {
             return "connection transition";
         }
+
         if (gen2Delta > 0 || pauseDeltaMs >= 10)
         {
             return "GC pause";
         }
+
         if (throughputSample is not null &&
             throughputSample.MessagesPerSecond < clientMessagesPerSecond * 0.5)
         {
@@ -686,6 +696,7 @@ internal static class MarkdownReporter
         {
             sb.AppendLine($"- {client}: {sample}");
         }
+
         sb.AppendLine();
     }
 

@@ -1096,6 +1096,7 @@ public sealed class ShareGroupAdminMessageTests
             writer.WriteUnsignedVarInt(0);
             return;
         }
+
         writer.WriteCompactString(value);
     }
 }

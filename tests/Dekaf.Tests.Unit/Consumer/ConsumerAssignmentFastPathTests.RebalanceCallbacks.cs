@@ -164,6 +164,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             await harness.HeartbeatAsync();
         }
+
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         await Assert.That(assignedCalls).IsEqualTo(2);
@@ -249,6 +250,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             await harness.HeartbeatAsync();
         }
+
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         await Assert.That(assignedCalls).IsEqualTo(2);
@@ -665,6 +667,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 {
                     coordinator.BumpAssignmentVersionForTest();
                 }
+
                 return ValueTask.FromResult(CreateSuccessfulOffsetFetchResponse());
             });
 
@@ -861,6 +864,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             await consumer.EnsureAssignmentAsync(CancellationToken.None);
         }
+
         return new CallbackHarness(consumer, metadataManager, connection);
     }
 

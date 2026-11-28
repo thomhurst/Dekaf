@@ -79,6 +79,7 @@ public sealed class ProtobufInlineRuleValidatorTests
             proto3Validator.Validate(explicitEmptyWrapper, schemaId: 17, failFast: false);
             proto2Validator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -103,6 +104,7 @@ public sealed class ProtobufInlineRuleValidatorTests
             validator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 17, failFast: false);
             validator.Validate(populatedPayload, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -122,6 +124,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -143,6 +146,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -174,6 +178,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         rightPacked.Clear();
@@ -210,6 +215,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -229,6 +235,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         var nonDefault = new ArrayBufferWriter<byte>();
@@ -332,6 +339,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(valid, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         var exception = (await Assert.That(() =>
@@ -364,6 +372,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -483,6 +492,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(parsed.CreatedAt.Seconds).IsEqualTo(1_700_000_000);
@@ -586,6 +596,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(payload.WrittenCount).IsGreaterThan(0);
@@ -630,6 +641,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         var unequalPayload = CreateUnknownFieldEqualityPayload(reverseRepeatedValues: true);
@@ -661,6 +673,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         var unequalRight = new ArrayBufferWriter<byte>();
@@ -688,6 +701,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         var reorderedTags = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(
@@ -735,6 +749,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -757,6 +772,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -781,6 +797,7 @@ public sealed class ProtobufInlineRuleValidatorTests
             WriteVarint(nextRight, 1);
             right = nextRight.WrittenSpan.ToArray();
         }
+
         var payload = new ArrayBufferWriter<byte>();
         WriteLengthDelimited(payload, fieldNumber: 1, left);
         WriteLengthDelimited(payload, fieldNumber: 2, right);
@@ -818,10 +835,12 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             WriteVarint(payload, 99u << 3 | 3u);
         }
+
         for (var depth = 0; depth <= ProtobufInlineRuleValidator.MaximumValidationDepth; depth++)
         {
             WriteVarint(payload, 99u << 3 | 4u);
         }
+
         var validator = new ProtobufInlineRuleValidator(Proto2ValidationMessage.Descriptor);
 
         var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
@@ -869,6 +888,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(payload.WrittenCount).IsGreaterThan(0);
@@ -891,6 +911,7 @@ public sealed class ProtobufInlineRuleValidatorTests
             messageValidator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 17, failFast: false);
             groupValidator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -912,6 +933,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -942,6 +964,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -962,6 +985,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(parsed.Left.Count).IsEqualTo(1);
@@ -993,6 +1017,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 18, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(parsed.Left).IsEqualTo(parsed.Right);
@@ -1014,6 +1039,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload.WrittenMemory, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(parsed.Value).IsEqualTo(0);
@@ -1090,6 +1116,7 @@ public sealed class ProtobufInlineRuleValidatorTests
             WriteLengthDelimited(nested, fieldNumber: 2, child);
             child = nested.WrittenSpan.ToArray();
         }
+
         var envelope = new ArrayBufferWriter<byte>();
         WriteLengthDelimited(envelope, fieldNumber: 5, child);
         var validator = new ProtobufInlineRuleValidator(ValidationEnvelope.Descriptor);
@@ -1216,6 +1243,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload, schemaId: 17, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1242,6 +1270,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             validator.Validate(payload, schemaId: 19, subject: null, schema, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1266,6 +1295,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             executor.Validate(payload, schemaId: index % 2 == 0 ? 19 : 20, schema, failFast: false);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1837,6 +1867,7 @@ public sealed class ProtobufInlineRuleValidatorTests
         {
             WriteLengthDelimited(entry, fieldNumber: 2, values[index].Span);
         }
+
         return entry.WrittenSpan.ToArray();
     }
 

@@ -41,6 +41,7 @@ public sealed class InMemoryTopicMutationTests
                 await Assert.That(partition.ReplicaNodes).IsEquivalentTo([0]);
             }
         }
+
         await Assert.That(topic.NumPartitions).IsEqualTo(partitions);
         await Assert.That(topic.ReplicationFactor).IsEqualTo((short)replicas);
     }
@@ -139,6 +140,7 @@ public sealed class InMemoryTopicMutationTests
         {
             barrier.Release();
         }
+
         await pending.WaitAsync(TimeSpan.FromSeconds(10));
 
         await Assert.That(cluster.GetTopicPartitions("orders").Count).IsEqualTo(2);

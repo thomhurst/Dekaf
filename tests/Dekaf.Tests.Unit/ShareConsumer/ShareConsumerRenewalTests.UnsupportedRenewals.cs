@@ -111,6 +111,7 @@ public sealed partial class ShareConsumerRenewalTests
                 leaseEntered.TrySetResult();
                 await releaseLease.Task;
             }
+
             return connection;
         });
         PrepareForPoll(fixture.Consumer);
@@ -141,6 +142,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 throw new TimeoutException("The abandoned request never excluded its Renew.");
             }
+
             await Task.Delay(10);
         }
 

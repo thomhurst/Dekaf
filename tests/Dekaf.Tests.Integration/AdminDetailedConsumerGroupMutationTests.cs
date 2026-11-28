@@ -33,6 +33,7 @@ public class AdminDetailedConsumerGroupMutationTests(KafkaTestContainer kafka) :
             {
                 await Assert.That(missingResult.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
             }
+
             var offsets = await admin.ListConsumerGroupOffsetsAsync(group);
             await Assert.That(offsets[new(topic, 0)]).IsEqualTo(42);
         }

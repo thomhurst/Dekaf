@@ -37,11 +37,13 @@ internal static class ProducerWarmup
                     $"required={duration.TotalSeconds:F6}s, accepted={throughput.TotalMessages}, " +
                     $"errors={throughput.TotalErrors}, deliveryErrors={throughput.TotalDeliveryErrors}.");
             }
+
             AddSample(0, 0, throughput.RuntimeStart, drained: false);
             foreach (var sample in throughput.IntervalSamples)
             {
                 AddSample(sample.ElapsedSeconds, sample.AcceptedMessages, sample.Runtime, drained: false);
             }
+
             AddSample(throughput.ElapsedSeconds, throughput.TotalMessages, throughput.RuntimeEnd, drained: true);
             workloadSeconds += run.WorkloadSeconds;
             elapsedSeconds += throughput.ElapsedSeconds;
@@ -59,6 +61,7 @@ internal static class ProducerWarmup
                 });
             }
         }
+
         return new ProducerWarmupSnapshot
         {
             RequestedSeconds = seconds,

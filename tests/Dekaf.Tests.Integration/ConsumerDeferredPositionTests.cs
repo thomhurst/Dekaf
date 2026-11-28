@@ -65,6 +65,7 @@ public sealed class ConsumerDeferredPositionTests(KafkaTestContainer kafka) : Ka
             {
                 break;
             }
+
             await Task.Delay(25, lookupTimeout.Token);
         }
         while (true);
@@ -174,6 +175,7 @@ public sealed class ConsumerDeferredPositionTests(KafkaTestContainer kafka) : Ka
                             }]
                         });
                     }
+
                     Interlocked.Increment(ref owner._failedRequests);
                     return ValueTask.FromResult((TResponse)(object)new OffsetFetchResponse
                     {
@@ -186,6 +188,7 @@ public sealed class ConsumerDeferredPositionTests(KafkaTestContainer kafka) : Ka
                         }]
                     });
                 }
+
                 return connection.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
             }
 

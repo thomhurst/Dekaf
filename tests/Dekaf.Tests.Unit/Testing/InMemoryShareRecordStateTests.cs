@@ -23,6 +23,7 @@ public sealed class InMemoryShareRecordStateTests
                 cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.ShareConsume)).Release();
             }
         }
+
         await using var first = CreateConsumer(cluster);
         await using var second = CreateConsumer(cluster);
         var firstRecord = await first.PollAsync().FirstAsync();
@@ -76,6 +77,7 @@ public sealed class InMemoryShareRecordStateTests
             consumer.Acknowledge(record, AcknowledgeType.Release);
             await consumer.CommitAsync();
         }
+
         await Assert.That(await consumer.PollAsync().ToListAsync()).IsEmpty();
         await Assert.That(cluster.GetCommittedShareOffset("workers", new TopicPartition("shared", 0))).IsEqualTo(1);
     }
@@ -99,12 +101,14 @@ public sealed class InMemoryShareRecordStateTests
             var record = await first.PollAsync().FirstAsync();
             await Assert.That(record.DeliveryCount).IsEqualTo(1);
         }
+
         await using (var second = CreateConsumer(cluster))
         {
             var record = await second.PollAsync().FirstAsync();
             await Assert.That(record.DeliveryCount).IsEqualTo(2);
             // Close implicitly releases this unacknowledged delivery at the limit.
         }
+
         await using var third = CreateConsumer(cluster);
         await Assert.That(await third.PollAsync().ToListAsync()).IsEmpty();
         await Assert.That(cluster.GetCommittedShareOffset("workers", new TopicPartition("shared", 0))).IsEqualTo(1);
@@ -286,6 +290,7 @@ public sealed class InMemoryShareRecordStateTests
         {
             await LeaveAcknowledgementGap(cluster);
         }
+
         if (deleteById)
         {
             cluster.DeleteTopic(cluster.DescribeTopics(["shared"])["shared"].TopicId);
@@ -294,6 +299,7 @@ public sealed class InMemoryShareRecordStateTests
         {
             cluster.DeleteTopic("shared");
         }
+
         await ProduceRecords(cluster, 2);
         await using var replacement = CreateConsumer(cluster);
         var replayed = await replacement.PollAsync().ToListAsync();
@@ -329,6 +335,7 @@ public sealed class InMemoryShareRecordStateTests
         {
             cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareConsume)).Release();
         }
+
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
         var current = poll.Current;
         await Assert.That(current.Offset).IsEqualTo(stale.Offset);
@@ -339,6 +346,7 @@ public sealed class InMemoryShareRecordStateTests
         {
             cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareAcknowledge)).Release();
         }
+
         await consumer.CommitAsync();
 
         await Assert.That(cluster.ReadRecords("dead-letters")).IsEmpty();
@@ -405,6 +413,7 @@ public sealed class InMemoryShareRecordStateTests
                 completions.Add(new(record, AcknowledgeType.Accept));
             }
         }
+
         completions.Reverse();
         cluster.CompleteShareRecords("workers", "member", registration, completions.ToArray(), completions.Count);
         await Assert.That(cluster.GetCommittedShareOffset("workers", new("shared", 0))).IsEqualTo(3);

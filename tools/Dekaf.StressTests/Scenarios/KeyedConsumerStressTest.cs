@@ -36,6 +36,7 @@ internal sealed class KeyedConsumerStressTest : IStressTestScenario
         {
             partitions[p] = new(options.Topic, p);
         }
+
         consumer.Partitions.Assign(partitions);
         var ends = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, cancellationToken).ConfigureAwait(false);
         foreach (var end in ends)
@@ -85,6 +86,7 @@ internal sealed class KeyedConsumerStressTest : IStressTestScenario
                             {
                                 return CompleteAfterYieldAsync(pass, index, record.Value.Length);
                             }
+
                             pass.Complete(index, record.Value.Length);
                             return ValueTask.CompletedTask;
                         }, processing, stop.Token).ConfigureAwait(false);
@@ -94,6 +96,7 @@ internal sealed class KeyedConsumerStressTest : IStressTestScenario
                         // Only full completion is success; the 60-second deadline below
                         // fails a partial pass, including a dropped final queued record.
                     }
+
                     cancellationToken.ThrowIfCancellationRequested();
                     boundary = Stopwatch.GetTimestamp();
                     pass.ValidateComplete();
@@ -144,6 +147,7 @@ internal sealed class KeyedConsumerStressTest : IStressTestScenario
         {
             keys[i] = createKey(i);
         }
+
         var value = new byte[messageSize];
         for (var offset = 0; offset < recordsPerPartition; offset++)
         {
@@ -158,11 +162,13 @@ internal sealed class KeyedConsumerStressTest : IStressTestScenario
                     Value = value
                 }).ConfigureAwait(false);
             }
+
             if (offset % 1024 == 1023)
             {
                 await producer.FlushAsync().ConfigureAwait(false);
             }
         }
+
         await producer.FlushAsync().ConfigureAwait(false);
         Console.WriteLine($"Keyed replay seeded: {partitions} partitions, {recordsPerPartition} records/partition.");
     }

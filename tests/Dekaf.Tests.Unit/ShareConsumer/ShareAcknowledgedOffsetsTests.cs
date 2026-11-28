@@ -15,6 +15,7 @@ public sealed class ShareAcknowledgedOffsetsTests
         {
             expanded[index] = index % 2 == 0 ? (byte)255 : (byte)0;
         }
+
         var compact = new AcknowledgementBatchData(100, 132, [2]);
         var sparse = new AcknowledgementBatchData(200, 264, expanded);
         List<AcknowledgementBatchData> batches = compactFirst ? [compact, sparse] : [sparse, compact];
@@ -42,11 +43,13 @@ public sealed class ShareAcknowledgedOffsetsTests
         {
             indexed[index] = retainedCopy[index];
         }
+
         var count = 0;
         while (enumerator.MoveNext())
         {
             enumerated[count++] = enumerator.Current;
         }
+
         var remainsExhausted = !enumerator.MoveNext();
         offsets.CopyTo(copied);
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
@@ -77,6 +80,7 @@ public sealed class ShareAcknowledgedOffsetsTests
             await Assert.That(enumerator.MoveNext()).IsTrue();
             await Assert.That(enumerator.Current).IsEqualTo(offset);
         }
+
         await Assert.That(enumerator.MoveNext()).IsFalse();
         await Assert.That(enumerator.MoveNext()).IsFalse();
         var copied = new long[expected.Length];
@@ -106,6 +110,7 @@ public sealed class ShareAcknowledgedOffsetsTests
             await Assert.That(offset).IsEqualTo(expected[index]);
             await Assert.That(offsets[index]).IsEqualTo(expected[index++]);
         }
+
         await Assert.That(index).IsEqualTo(expected.Length);
     }
 
@@ -124,6 +129,7 @@ public sealed class ShareAcknowledgedOffsetsTests
             await Assert.That(offset).IsEqualTo(expected[index]);
             await Assert.That(offsets[index]).IsEqualTo(expected[index++]);
         }
+
         await Assert.That(index).IsEqualTo(expected.Length);
     }
 
@@ -142,6 +148,7 @@ public sealed class ShareAcknowledgedOffsetsTests
                 expectedSum += 10 + index;
             }
         }
+
         List<AcknowledgementBatchData> batches = [new(10, 73, types)];
         var destination = new long[64];
 
@@ -153,10 +160,12 @@ public sealed class ShareAcknowledgedOffsetsTests
         {
             sum += offsets[index];
         }
+
         foreach (var offset in offsets)
         {
             sum += offset;
         }
+
         offsets.CopyTo(destination);
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
@@ -190,9 +199,11 @@ public sealed class ShareAcknowledgedOffsetsTests
                 {
                     continue;
                 }
+
                 types[index] = dispositions[index % dispositions.Length];
                 expected.Add(firstOffset + index);
             }
+
             batches.Add(new AcknowledgementBatchData(firstOffset, firstOffset + length - 1, types));
             if (sparse)
             {
@@ -221,6 +232,7 @@ public sealed class ShareAcknowledgedOffsetsTests
                 enumerated[enumeratedCount++] = enumerator.Current;
             }
         }
+
         var exhausted = !enumerator.MoveNext();
         retainedCopy.CopyTo(copied);
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
@@ -284,6 +296,7 @@ public sealed class ShareAcknowledgedOffsetsTests
                         expected.Add(firstOffset + index);
                     }
                 }
+
                 batches.Add(new AcknowledgementBatchData(firstOffset, firstOffset + length - 1, types));
                 // Empty and gap-only batches must not change logical indices in subsequent batches.
                 batches.Add(new AcknowledgementBatchData(firstOffset + length, firstOffset + length - 1, []));
@@ -307,6 +320,7 @@ public sealed class ShareAcknowledgedOffsetsTests
                 descending[reverseIndex] = retainedCopy[reverseIndex];
                 shuffled[order[index]] = result.Offsets[order[index]];
             }
+
             await Assert.That(ascending.SequenceEqual(expected)).IsTrue();
             await Assert.That(descending.SequenceEqual(expected)).IsTrue();
             await Assert.That(shuffled.SequenceEqual(expected)).IsTrue();
@@ -321,6 +335,7 @@ public sealed class ShareAcknowledgedOffsetsTests
             {
                 enumerated.Add(offset);
             }
+
             await Assert.That(enumerated.SequenceEqual(expected)).IsTrue();
             await Assert.That(() => offsets[-1]).Throws<ArgumentOutOfRangeException>();
             await Assert.That(() => offsets[expected.Count]).Throws<ArgumentOutOfRangeException>();
@@ -349,6 +364,7 @@ public sealed class ShareAcknowledgedOffsetsTests
         {
             enumerated.Add(offset);
         }
+
         await Assert.That(enumerated).IsEquivalentTo(copy);
     }
 

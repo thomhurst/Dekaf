@@ -236,6 +236,7 @@ public sealed class ResponseFrameReaderTests
         {
             chunks.Add(frame[offset..Math.Min(offset + 100, frame.Length)]);
         }
+
         using var reader = CreateReader(out _, chunks.ToArray());
 
         var result = await reader.ReadFrameAsync();
@@ -560,6 +561,7 @@ internal static class ResponseFrameTestHelpers
         {
             frame[i] = (byte)(i % 251);
         }
+
         return frame;
     }
 }

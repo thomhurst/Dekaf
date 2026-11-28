@@ -539,6 +539,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         {
             await WaitForFinalBrokerCommitsAsync(groupId, oracle, cancellationToken);
         }
+
         await survivor.StopAsync();
 
         await AssertCompletedScenarioAsync(
@@ -749,6 +750,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         {
             await WaitForFinalBrokerCommitsAsync(groupId, oracle, cancellationToken);
         }
+
         await survivor.StopAsync();
 
         await Assert.That(oracle.UniqueCount).IsEqualTo(PartitionCount * MessagesPerPartition);
@@ -756,6 +758,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         {
             await Assert.That(oracle.DuplicateCount).IsLessThanOrEqualTo(MaxAutoCrashDuplicates);
         }
+
         var violations = oracle.Violations;
         await Assert.That(violations).IsEmpty()
             .Because(string.Join(Environment.NewLine, violations));
@@ -1388,6 +1391,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                     {
                         await Oracle.CommitIfNeededAsync(record, TryCommitAsync, StoppingToken);
                     }
+
                     IncrementObserved();
                 }
             }
@@ -1459,6 +1463,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                         {
                             PauseCurrentAssignment();
                         }
+
                         continue;
                     }
 

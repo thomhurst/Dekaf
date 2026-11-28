@@ -35,6 +35,7 @@ public sealed class ConsumerBackgroundLoopStartTests
                 {
                     seenTasks.TryAdd(task, 0);
                 }
+
                 if (ctsField.GetValue(consumer) is CancellationTokenSource cts)
                 {
                     seenCts.TryAdd(cts, 0);
@@ -77,6 +78,7 @@ public sealed class ConsumerBackgroundLoopStartTests
                 {
                     seenTasks.TryAdd(task, 0);
                 }
+
                 if (ctsField.GetValue(consumer) is CancellationTokenSource cts)
                 {
                     seenCts.TryAdd(cts, 0);

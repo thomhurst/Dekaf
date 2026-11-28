@@ -46,6 +46,7 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
         {
             await producer.ProduceAsync(topic, $"key-{index}", $"value-{index}", timeout.Token);
         }
+
         try
         {
             await state.Completed.Task.WaitAsync(timeout.Token);
@@ -56,6 +57,7 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
                 string.Join(",", state.Values.Keys) + "; tasks: " +
                 string.Join(",", workers.Select(worker => $"{worker.Processed}:{worker.ExecuteTask!.Status}:{worker.ExecuteTask.Exception}")), exception);
         }
+
         await host.StopAsync(timeout.Token);
         await Assert.That(workers.Length).IsEqualTo(2);
         await Assert.That(ReferenceEquals(workers[0].Consumer, workers[1].Consumer)).IsFalse();
@@ -78,6 +80,7 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
             await Assert.That(record.Value).IsEqualTo("sentinel");
             break;
         }
+
         await replacement.CommitAsync(timeout.Token);
     }
 
@@ -104,8 +107,10 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
             {
                 await Assert.That(async () => await interrupted.ExecuteTask!.WaitAsync(timeout.Token)).Throws<ProcessingException>();
             }
+
             await interrupted.StopAsync(timeout.Token);
         }
+
         await using var replacement = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).BuildAsync(timeout.Token);
@@ -122,6 +127,7 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
                 break;
             }
         }
+
         await replacement.CommitAsync(timeout.Token);
         await Assert.That(values).IsEquivalentTo(["value-0", "value-1", "value-2"]);
         await Assert.That(redelivered).IsTrue();
@@ -201,6 +207,7 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
                 .IsEqualTo(topic);
             break;
         }
+
         await service.StopAsync(timeout.Token);
         await service.ExecuteTask!.WaitAsync(timeout.Token);
     }
@@ -255,6 +262,7 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
             {
                 _bothWorkersEntered.TrySetResult();
             }
+
             await _bothWorkersEntered.Task.WaitAsync(token);
         }
         public readonly TaskCompletionSource Completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -286,6 +294,7 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
             {
                 await state.EnterWorkerAsync(cancellationToken);
             }
+
             state.Process(record.Value);
         }
     }
@@ -303,6 +312,7 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
             {
                 throw new ProcessingException();
             }
+
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }
         protected override ValueTask<MessageFailureDisposition> GetFailureDispositionAsync(

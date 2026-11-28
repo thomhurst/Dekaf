@@ -41,6 +41,7 @@ public class AppendWorkerAffinityTests
         {
             return false;
         }
+
         var pd = parameters[1]!;
         var currentBatch = pd.GetType().GetField("CurrentBatch")!.GetValue(pd);
         if (currentBatch is not null)
@@ -569,6 +570,7 @@ public class AppendWorkerAffinityTests
                         return false;
                     }
                 }
+
                 return true;
             },
             cancellationToken,

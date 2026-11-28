@@ -36,6 +36,7 @@ public sealed class AdminDetailedSecurityTests(AclKafkaContainer kafka)
                     await Assert.That(results.Single().Result.ErrorCode).IsEqualTo(ErrorCode.InvalidRequest);
                     return;
                 }
+
                 await Assert.That(results.Single().Result.IsSuccess).IsTrue();
             }
             else
@@ -47,6 +48,7 @@ public sealed class AdminDetailedSecurityTests(AclKafkaContainer kafka)
                     await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidRequest);
                     return;
                 }
+
                 await admin.CreateAclsAsync([binding], cancellationToken: timeout.Token);
             }
 

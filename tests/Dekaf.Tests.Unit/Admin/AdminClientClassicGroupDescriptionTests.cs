@@ -27,6 +27,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             writer.WriteString("empty-topic");
             writer.WriteInt32(0);
         }
+
         writer.WriteBytes([]);
         var bytes = buffer.WrittenSpan.ToArray();
         var parse = typeof(AdminClient).GetMethod("ParseMemberAssignment",
@@ -87,6 +88,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             {
                 throw failure;
             }
+
             secondStarted.SetResult();
             await releaseSecond.Task;
             secondFinished = true;
@@ -99,6 +101,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             {
                 await Complete(group);
             }
+
             return Coordinator(group, group == "first" ? 1 : 2);
         }
 
@@ -108,6 +111,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             {
                 await Complete(group);
             }
+
             return new() { Groups = [Group(group)] };
         }
     }
@@ -157,6 +161,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             {
                 bothStarted.TrySetResult();
             }
+
             await release.Task.WaitAsync(token);
         }
 
@@ -166,6 +171,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             {
                 await WaitForOtherRequest(token);
             }
+
             return Coordinator(group, group == "first" ? 1 : 2);
         }
 
@@ -175,6 +181,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             {
                 await WaitForOtherRequest(token);
             }
+
             return new() { Groups = [Group(group, group == "first" ? ErrorCode.None : ErrorCode.GroupAuthorizationFailed)] };
         }
     }
@@ -231,6 +238,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
         {
             await Assert.That(member.Assignment).IsNull();
         }
+
         await connection.DidNotReceive().SendAsync<ConsumerGroupDescribeRequest, ConsumerGroupDescribeResponse>(
             Arg.Any<ConsumerGroupDescribeRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
         await connection.Received(1).SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(
@@ -363,6 +371,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             {
                 yield return "group";
             }
+
             cancellation.Cancel();
         }
 
@@ -405,6 +414,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
                     Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(call => new ValueTask<DescribeGroupsResponse>(Wait<DescribeGroupsResponse>(call.Arg<CancellationToken>())));
         }
+
         using var cancellation = new CancellationTokenSource();
         var operation = admin.DescribeClassicGroupsAsync(["group"], new() { TimeoutMs = timeout ? 1000 : 30000 }, cancellation.Token).AsTask();
         if (timeout)
@@ -457,6 +467,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
                     return ValueTask.FromException<DescribeGroupsResponse>(new GroupException(ErrorCode.NotCoordinator, "moved"));
                 });
         }
+
         await Assert.That(async () => await admin.DescribeClassicGroupsAsync(["group"],
             cancellationToken: cancellation.Token)).Throws<OperationCanceledException>();
     }
@@ -520,6 +531,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
                 throw transport ? new IOException("connection failed")
                     : new GroupException(ErrorCode.GroupAuthorizationFailed, "denied");
             }
+
             throw new InvalidOperationException("Cancellation wait completed without cancellation.");
         }
     }
@@ -598,6 +610,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
         {
             cause = cause.InnerException;
         }
+
         await Assert.That(cause).IsTypeOf<IOException>();
         await connection.DidNotReceive().SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(
             Arg.Any<DescribeGroupsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
@@ -696,6 +709,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             writer.WriteString("invalid");
             writer.WriteInt32(-1);
         }
+
         writer.WriteBytes([]);
         var bytes = buffer.WrittenSpan.ToArray();
         Respond(connection, new DescribeGroupsResponseGroup
@@ -752,12 +766,14 @@ public sealed class AdminClientClassicGroupDescriptionTests
             writer.WriteString("t");
             writer.WriteInt32(0);
         }
+
         if (includePartition)
         {
             writer.WriteString("topic");
             writer.WriteInt32(1);
             writer.WriteInt32(2);
         }
+
         writer.WriteBytes([]);
         var bytes = buffer.WrittenSpan.ToArray();
         var parse = typeof(AdminClient).GetMethod("ParseMemberAssignment",
@@ -812,6 +828,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
         {
             await Assert.That(member.Assignment).IsNull();
         }
+
         await Assert.That(member.AssignmentData.ToArray()).IsEquivalentTo(bytes);
     }
 
@@ -850,6 +867,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
         {
             writer.WriteInt32(0);
         }
+
         writer.WriteBytes([]);
         await AssertAssignmentAsync(buffer.WrittenSpan.ToArray(), valid: false);
     }
@@ -887,6 +905,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             cancellation.Cancel();
             await Assert.That(async () => await operation).Throws<OperationCanceledException>();
         }
+
         await connection.Received(1).SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(
             Arg.Any<DescribeGroupsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
 
@@ -901,6 +920,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             {
                 throw new AuthenticationException("refresh denied after cancellation");
             }
+
             throw new InvalidOperationException("Cancellation wait completed without cancellation.");
         }
     }
@@ -973,6 +993,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
         {
             metadata.Metadata.Update(snapshot);
         }
+
         metadata.SetApiVersion(ApiKey.FindCoordinator, 4, 4);
         metadata.SetApiVersion(ApiKey.DescribeGroups, describeVersion, describeVersion);
         metadata.SetApiVersion(ApiKey.ConsumerGroupDescribe, 0, 1);

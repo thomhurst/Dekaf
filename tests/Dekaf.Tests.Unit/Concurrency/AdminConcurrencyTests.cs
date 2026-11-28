@@ -176,6 +176,7 @@ public class AdminConcurrencyTests
                     {
                         errors.Add($"Iteration {i}: Topic has empty name");
                     }
+
                     if (topic.Partitions is null)
                     {
                         errors.Add($"Iteration {i}: Topic has null partitions");

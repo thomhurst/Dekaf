@@ -28,12 +28,14 @@ public sealed class OutboxNotificationTransportTests
             buffer.Notify(buckets);
             buffer.ReadAsync(output, default).GetAwaiter().GetResult();
         }
+
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var index = 0; index < 1000; index++)
         {
             buffer.Notify(buckets);
             buffer.ReadAsync(output, default).GetAwaiter().GetResult();
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(allocated).IsEqualTo(0);
         buffer.Notify(buckets);
@@ -60,11 +62,13 @@ public sealed class OutboxNotificationTransportTests
         {
             buffer.Notify(buckets);
         }
+
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var index = 0; index < 1000; index++)
         {
             buffer.Notify(buckets);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(await buffer.ReadAsync(output, default)).IsEqualTo(1);
@@ -172,6 +176,7 @@ public sealed class OutboxNotificationTransportTests
             await sender.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(30));
             await receiver.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(30));
         }
+
         await Assert.That(ownerTransport.Sent.Reader.TryRead(out _)).IsFalse();
         await Assert.That(writerTransport.Stopped).IsTrue();
         await Assert.That(ownerTransport.Stopped).IsTrue();
@@ -193,12 +198,14 @@ public sealed class OutboxNotificationTransportTests
             {
                 notifier.NotifyCommitted(index % 2);
             }
+
             await Assert.That(transport.SendCalls).IsEqualTo(1);
         }
         finally
         {
             await service.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(30));
         }
+
         await Assert.That(transport.SendCancelled).IsTrue();
     }
 
@@ -265,6 +272,7 @@ public sealed class OutboxNotificationTransportTests
         {
             buffer.Notify(index % 130);
         }
+
         var buckets = new int[130];
         await Assert.That(await buffer.ReadAsync(buckets, default)).IsEqualTo(130);
         buffer.Notify(-1);
@@ -304,10 +312,12 @@ public sealed class OutboxNotificationTransportTests
             {
                 throw new InvalidOperationException("transport unavailable");
             }
+
             if (!BlockSend)
             {
                 return;
             }
+
             try
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
@@ -325,6 +335,7 @@ public sealed class OutboxNotificationTransportTests
             {
                 throw new InvalidOperationException("subscription unavailable");
             }
+
             Listener.TrySetResult(notifyCommitted);
             try
             {

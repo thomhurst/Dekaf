@@ -75,6 +75,7 @@ public partial class AvroInlineRuleValidatorTests
             await Assert.That(violation.Violations[0].Rule.Name).IsEqualTo("wide-positive");
             await Assert.That(violation.Violations[0].FieldPath).IsEqualTo("$.child.items[2]");
         }
+
         await Assert.That(subsequentFailure.Violations).HasSingleItem();
         await Assert.That(subsequentFailure.Violations[0].Rule.Name).IsEqualTo("wide-positive");
         await Assert.That(subsequentFailure.Violations[0].FieldPath).IsEqualTo("$.child.items[2]");
@@ -136,6 +137,7 @@ public partial class AvroInlineRuleValidatorTests
             first.Validator.Validate(first.Valid, 42, failFast: false);
             second.Validator.Validate(second.Valid, 42, failFast: false);
         }
+
         return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
@@ -147,6 +149,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             validator.Validate(payload, 42, failFast);
         }
+
         return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
@@ -215,6 +218,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             items[index] = itemCount * 10 + index;
         }
+
         var child = new GenericRecord(childSchema);
         child.Add("value", itemCount);
         child.Add("items", items);
@@ -224,6 +228,7 @@ public partial class AvroInlineRuleValidatorTests
         {
             record.Add(schema.Fields[index + 1].Name, index + 10);
         }
+
         record.Add("child", child);
         var valid = Serialize(record, schema);
         items[^1] = -1;

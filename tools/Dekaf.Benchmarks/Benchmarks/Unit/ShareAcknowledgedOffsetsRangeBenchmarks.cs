@@ -30,6 +30,7 @@ public class ShareAcknowledgedOffsetsRangeBenchmarks
         {
             expected.Add(10 + index);
         }
+
         if (Mixed)
         {
             _batches.Add(new(2000, 2000 + RecordCount - 1, [(byte)AcknowledgeType.Gap]));
@@ -39,6 +40,7 @@ public class ShareAcknowledgedOffsetsRangeBenchmarks
                 types[index] = (byte)AcknowledgeType.Accept;
                 expected.Add(4000 + index);
             }
+
             _batches.Add(new(4000, 4000 + RecordCount - 1, types));
         }
 
@@ -48,6 +50,7 @@ public class ShareAcknowledgedOffsetsRangeBenchmarks
         {
             throw new InvalidOperationException("Compact ranges must count logical offsets.");
         }
+
         offsets.CopyTo(_destination);
         var enumerator = offsets.GetEnumerator();
         for (var index = 0; index < expected.Count; index++)
@@ -58,6 +61,7 @@ public class ShareAcknowledgedOffsetsRangeBenchmarks
                 throw new InvalidOperationException("Every access path must preserve compact and sparse offsets.");
             }
         }
+
         if (enumerator.MoveNext() || enumerator.MoveNext())
         {
             throw new InvalidOperationException("The enumerator must remain exhausted.");
@@ -73,6 +77,7 @@ public class ShareAcknowledgedOffsetsRangeBenchmarks
         {
             sum += offsets[index];
         }
+
         return sum;
     }
 
@@ -85,6 +90,7 @@ public class ShareAcknowledgedOffsetsRangeBenchmarks
         {
             sum += offset;
         }
+
         return sum;
     }
 

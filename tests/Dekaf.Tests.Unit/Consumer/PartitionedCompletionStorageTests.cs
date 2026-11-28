@@ -22,6 +22,7 @@ public class PartitionedCompletionStorageTests
             {
                 await Assert.That(IsAlive(references[index])).IsFalse();
             }
+
             await Assert.That(IsAlive(references[^2])).IsTrue();
             await Assert.That(IsAlive(references[^1])).IsTrue();
             var identity = GetCompletionIdentity(lane);
@@ -32,6 +33,7 @@ public class PartitionedCompletionStorageTests
             {
                 await Assert.That(handle.IsAllocated).IsFalse();
             }
+
             await Assert.That(lane.GetCommitOffset()).IsNull();
             GC.KeepAlive(lane);
         }
@@ -40,6 +42,7 @@ public class PartitionedCompletionStorageTests
             lane.Start(static (_, _) => default);
             await lane.StopAsync(PartitionStopPolicy.Drain, TimeSpan.FromSeconds(10));
         }
+
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
@@ -62,12 +65,14 @@ public class PartitionedCompletionStorageTests
             GC.Collect();
             lane.EnableAutomaticCompletion();
         }
+
         GC.WaitForPendingFinalizers();
         GC.Collect();
         foreach (var reference in references)
         {
             await Assert.That(IsAlive(reference)).IsFalse();
         }
+
         await Assert.That(identity.IsRetired).IsTrue();
         await Assert.That(typeof(CompletedOffsetRanges)
             .GetField("_weakReservations", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(identity)).IsNull();
@@ -162,6 +167,7 @@ public class PartitionedCompletionStorageTests
             _ = Deliver(lane, batch, 14 + index * 2L);
             lane.EndBatch(batch, 1);
         }
+
         return (first, peer);
     }
 
@@ -177,10 +183,12 @@ public class PartitionedCompletionStorageTests
             {
                 lane.MarkProcessed(records[0]);
             }
+
             var batch = batches[index] = lane.CreateCompletionBatch(1)!;
             records[index] = Deliver(lane, batch, 10 + index * 2L);
             lane.EndBatch(batch, 1);
         }
+
         lane.MarkProcessed(records[3]);
         lane.MarkProcessed(records[2]);
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(11);
@@ -190,6 +198,7 @@ public class PartitionedCompletionStorageTests
         {
             await Assert.That(batch.Nodes).IsNull();
         }
+
         lane.EnableAutomaticCompletion();
     }
 
@@ -204,6 +213,7 @@ public class PartitionedCompletionStorageTests
             lane.EndBatch(batch, 1);
             references[index] = new WeakReference<object>(record.ProcessingBatch!);
         }
+
         return references;
     }
 
@@ -267,6 +277,7 @@ public class PartitionedCompletionStorageTests
                         dispatched.TrySetResult();
                         return;
                     }
+
                     await release.Task;
                     throw failure;
                 });
@@ -283,6 +294,7 @@ public class PartitionedCompletionStorageTests
             var stopped = await lane.StopAsync(PartitionStopPolicy.Drain, TimeSpan.FromSeconds(10));
             await Assert.That(stopped).IsSameReferenceAs(failure);
         }
+
         await Assert.That(batch.Nodes).IsNull();
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(11);
     }
@@ -305,14 +317,17 @@ public class PartitionedCompletionStorageTests
         {
             lane.MarkProcessed(records[index]);
         }
+
         for (var index = 0; index < records.Length; index += 2)
         {
             lane.MarkProcessed(records[index]);
         }
+
         foreach (var batch in batches)
         {
             await Assert.That(batch.Nodes).IsNull();
         }
+
         var expectedOffset = records[^1].Offset + 1;
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(expectedOffset);
         lane.Start(static (_, _) => default);
@@ -363,6 +378,7 @@ public class PartitionedCompletionStorageTests
         {
             release.TrySetResult();
         }
+
         var stopped = await lane.StopAsync(
             exit == "cancel" ? PartitionStopPolicy.Cancel : PartitionStopPolicy.Drain,
             TimeSpan.FromSeconds(10));
@@ -383,6 +399,7 @@ public class PartitionedCompletionStorageTests
             await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(11);
             lane.EndBatch(laterBatch, 2);
         }
+
         await Assert.That(laterBatch.Nodes).IsNull();
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(11);
         // A retained copy must not read recycled storage or resurrect progress after exit.
@@ -407,11 +424,13 @@ public class PartitionedCompletionStorageTests
                 "key", "value", null, 0, TimestampType.CreateTime, 1);
             await Assert.That(lane.TryEnqueue(message, batch)).IsTrue();
         }
+
         await Assert.That(lane.TryEnqueue(ConsumeResult<string, string>.CreatePartitionEof("completion", 0, 73), batch)).IsTrue();
         if (!publishing)
         {
             lane.EndBatch(batch, 32);
         }
+
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var failure = new InvalidOperationException("Expected processor failure");
@@ -429,6 +448,7 @@ public class PartitionedCompletionStorageTests
         {
             release.TrySetResult();
         }
+
         var stopped = await lane.StopAsync(
             exit == "cancel" ? PartitionStopPolicy.Cancel : PartitionStopPolicy.Drain,
             TimeSpan.FromSeconds(10));
@@ -440,6 +460,7 @@ public class PartitionedCompletionStorageTests
         {
             await Assert.That(stopped).IsNull();
         }
+
         await Assert.That(lane.TryReadMessage(out _)).IsFalse();
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(11);
         if (publishing)
@@ -447,6 +468,7 @@ public class PartitionedCompletionStorageTests
             await Assert.That(batch.Nodes).IsNotNull();
             lane.EndBatch(batch, 32);
         }
+
         await Assert.That(batch.Nodes).IsNull();
     }
 
@@ -481,6 +503,7 @@ public class PartitionedCompletionStorageTests
             release.TrySetResult();
             await lane.StopAsync(PartitionStopPolicy.Drain, TimeSpan.FromSeconds(10));
         }
+
         await Assert.That(batch.Nodes).IsNull();
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(11);
     }
@@ -509,6 +532,7 @@ public class PartitionedCompletionStorageTests
         {
             records[index] = Deliver(lane, batch, 10 + index * 2L);
         }
+
         var initializedAfterPublication = CountInitializedNodes(slab);
         lane.EndBatch(batch, published);
 
@@ -517,11 +541,13 @@ public class PartitionedCompletionStorageTests
         {
             lane.MarkProcessed(records[index]);
         }
+
         var lastEvenIndex = (published - 1) & ~1;
         for (var index = 0; index < lastEvenIndex; index += 2)
         {
             lane.MarkProcessed(records[index]);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         // Final completion returns the slab to ArrayPool, whose per-core cold
         // bookkeeping may allocate after thread migration. Measure the reserved
@@ -541,6 +567,7 @@ public class PartitionedCompletionStorageTests
         {
             lane.MarkProcessed(Deliver(lane, next, 10 + (published + index) * 2L));
         }
+
         lane.EndBatch(next, nextPublished);
         var preservedNode = ReferenceEquals(firstNode, slab[0]);
         var initializedAfterReuse = CountInitializedNodes(slab);
@@ -598,14 +625,17 @@ public class PartitionedCompletionStorageTests
             {
                 await lane.WaitToReadMessageAsync(timeout.Token);
             }
+
             ConsumeResult<string, string> second;
             while (!lane.TryReadMessage(out second))
             {
                 await lane.WaitToReadMessageAsync(timeout.Token);
             }
+
             lane.MarkProcessed(second);
             lane.MarkProcessed(first);
         }
+
         await writer.WaitAsync(timeout.Token);
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(10 + (count - 1) * 2L + 1);
         await Assert.That(batch.Nodes).IsNull();
@@ -621,6 +651,7 @@ public class PartitionedCompletionStorageTests
                 count++;
             }
         }
+
         return count;
     }
 
@@ -639,6 +670,7 @@ public class PartitionedCompletionStorageTests
         {
             records[index] = Deliver(lane, batch, 10 + index * offsetStep);
         }
+
         lane.EndBatch(batch, count);
 
         // Background GC can charge unused allocation-context space to this thread's
@@ -648,6 +680,7 @@ public class PartitionedCompletionStorageTests
         {
             throw new InvalidOperationException("Unable to isolate the allocation measurement from GC.");
         }
+
         long allocated;
         try
         {
@@ -656,6 +689,7 @@ public class PartitionedCompletionStorageTests
             {
                 lane.MarkProcessed(records[index]);
             }
+
             allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         }
         finally
@@ -669,6 +703,7 @@ public class PartitionedCompletionStorageTests
         {
             lane.MarkProcessed(records[index]);
         }
+
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(records[^1].Offset + 1);
         await Assert.That(batch.Nodes).IsNull();
     }
@@ -695,18 +730,21 @@ public class PartitionedCompletionStorageTests
         {
             lane.MarkProcessed(Deliver(lane, batch, (index + 1) * 4_294_967_296L));
         }
+
         for (var index = 0; index < 32; index++)
         {
             var message = new ConsumeResult<string, string>("completion", 0,
                 (completedPrefix + index + 1) * 4_294_967_296L, "key", "value", null, 0, TimestampType.CreateTime, 1);
             await Assert.That(lane.TryEnqueue(message, batch)).IsTrue();
         }
+
         var last = new ConsumeResult<string, string>("completion", 0,
             (completedPrefix + 33) * 4_294_967_296L, "key", "value", null, 0, TimestampType.CreateTime, 1);
         for (var attempt = 0; attempt < 100; attempt++)
         {
             await Assert.That(lane.TryEnqueue(last, batch)).IsFalse();
         }
+
         await Assert.That(lane.TryReadMessage(out var first)).IsTrue();
         await Assert.That(lane.TryEnqueue(last, batch)).IsTrue();
         lane.EndBatch(batch, completedPrefix + 33);
@@ -714,6 +752,7 @@ public class PartitionedCompletionStorageTests
         {
             lane.MarkProcessed(record);
         }
+
         await Assert.That(lane.GetCommitOffset()?.Offset)
             .IsEqualTo(completedPrefix == 0 ? (long?)null : completedPrefix * 4_294_967_296L + 1);
         lane.MarkProcessed(first);
@@ -751,6 +790,7 @@ public class PartitionedCompletionStorageTests
                 offset += 2;
                 lane.MarkProcessed(Deliver(lane, batch, offset));
             }
+
             lane.EndBatch(batch, 16);
             if (index == 0)
             {
@@ -761,6 +801,7 @@ public class PartitionedCompletionStorageTests
                 await Assert.That(batch.Nodes).IsNull();
             }
         }
+
         await Assert.That(lane.GetCommitOffset()).IsNull();
         lane.MarkProcessed(first);
         await Assert.That(firstBatch.Nodes).IsNull();
@@ -842,6 +883,7 @@ public class PartitionedCompletionStorageTests
         {
             throw new InvalidOperationException("Unable to publish the test record.");
         }
+
         return delivered;
     }
 }

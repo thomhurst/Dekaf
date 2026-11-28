@@ -119,6 +119,7 @@ public class ProducerFireHotPathBenchmarks
                 Value = _value
             };
         }
+
         _drainerCts = new CancellationTokenSource();
         _drainerThread = new Thread(() => DrainLoop(_drainerCts.Token))
         {

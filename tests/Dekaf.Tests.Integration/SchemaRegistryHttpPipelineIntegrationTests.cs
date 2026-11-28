@@ -113,11 +113,13 @@ public sealed class SchemaRegistryHttpPipelineIntegrationTests(KafkaWithSchemaRe
                         contentLength = int.Parse(line.AsSpan("Content-Length:".Length), System.Globalization.CultureInfo.InvariantCulture);
                     }
                 }
+
                 var body = new char[contentLength];
                 if (await reader.ReadBlockAsync(body.AsMemory(), _stopping.Token) != contentLength)
                 {
                     throw new EndOfStreamException("Incomplete token request body.");
                 }
+
                 var count = Interlocked.Increment(ref _requestCount);
                 var json = $"{{\"access_token\":\"token-{count}\",\"expires_in\":120}}";
                 var response = Encoding.ASCII.GetBytes(

@@ -50,6 +50,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
                 {
                     bumpRequests.Add(expectedEpoch);
                 }
+
                 throw new InvalidOperationException("injected epoch bump failure");
             },
             getProducerState: () => state);
@@ -72,6 +73,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 observedBumpRequests = bumpRequests.ToArray();
             }
+
             await Assert.That(observedBumpRequests).IsEquivalentTo([(short)5]);
             await Assert.That(GetEpochBumpRequestedForEpoch(sender)).IsEqualTo(-1);
         }
@@ -110,6 +112,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
                 {
                     bumpRequests.Add(expectedEpoch);
                 }
+
                 return new ValueTask<ProducerIdAndEpoch>(Volatile.Read(ref state));
             },
             getProducerState: () => Volatile.Read(ref state));
@@ -138,6 +141,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 observedBumpRequests = bumpRequests.ToArray();
             }
+
             await Assert.That(observedBumpRequests).IsEquivalentTo([(short)5]);
 
             (long ProducerId, short ProducerEpoch, int BaseSequence)[] secondStamps;
@@ -145,6 +149,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 secondStamps = connection.CapturedProduceRequests[1].ProducerStamps.ToArray();
             }
+
             await Assert.That(secondStamps).IsEquivalentTo([(1234L, (short)6, 0)]);
             await Assert.That(GetEpochBumpRequestedForEpoch(sender)).IsEqualTo(-1);
         }
@@ -377,6 +382,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 observedBumpRequests = bumpRequests.ToArray();
             }
+
             await Assert.That(observedBumpRequests).IsEquivalentTo([(short)5]);
 
             (long ProducerId, short ProducerEpoch, int BaseSequence)[] retryStamps, partition1Stamps;
@@ -455,6 +461,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 retryTopics = connection.CapturedProduceRequests[2].Topics.ToArray();
             }
+
             await Assert.That(retryTopics).IsEquivalentTo([(Topic, Guid.Empty, 0)]);
             await Assert.That(Volatile.Read(ref connection.SendPipelinedAfterWriteCalls)).IsEqualTo(3);
 
@@ -472,6 +479,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 observedBumpRequests = bumpRequests.ToArray();
             }
+
             await Assert.That(observedBumpRequests).IsEquivalentTo([(short)5]);
 
             (long ProducerId, short ProducerEpoch, int BaseSequence)[] firstStamps, retryStamps, secondStamps;
@@ -558,6 +566,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 ambiguousRetryStamps = connection.CapturedProduceRequests[3].ProducerStamps.ToArray();
             }
+
             await Assert.That(ambiguousRetryStamps).IsEquivalentTo([(1234L, (short)5, 20)]);
             await Assert.That(Volatile.Read(ref connection.SendPipelinedAfterWriteCalls)).IsEqualTo(4);
 
@@ -573,6 +582,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 freshStamps = connection.CapturedProduceRequests[4].ProducerStamps.ToArray();
             }
+
             await Assert.That(freshStamps).IsEquivalentTo([(1234L, (short)6, 0)]);
 
             short[] observedBumpRequests;
@@ -580,6 +590,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 observedBumpRequests = bumpRequests.ToArray();
             }
+
             await Assert.That(observedBumpRequests).IsEquivalentTo([(short)5]);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -692,6 +703,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 observedBumpRequests = bumpRequests.ToArray();
             }
+
             await Assert.That(observedBumpRequests).IsEquivalentTo([(short)5]);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1047,6 +1059,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 observed = claimsBetweenSteps.ToArray();
             }
+
             await Assert.That(observed.Length).IsEqualTo(1);
             await Assert.That(observed[0]).IsNull();
             await Assert.That(StampsOf(connection, request: 1)).IsEquivalentTo([(1, 2, 1234L, (short)6, 4)]);
@@ -1215,6 +1228,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 retryTopics = connection.CapturedProduceRequests[2].Topics.ToArray();
             }
+
             await Assert.That(retryTopics).IsEquivalentTo([(Topic, Guid.Empty, 0)]);
             await Assert.That(Volatile.Read(ref connection.SendPipelinedAfterWriteCalls)).IsEqualTo(3);
 
@@ -1405,6 +1419,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 await Task.Delay(1, cancellationToken);
             }
+
             responses[1].SetResult(CreateErrorResponse(Topic, 0, ErrorCode.NotLeaderOrFollower));
             await Assert.That(async () => await expiredDelivery.WaitAsync(cancellationToken))
                 .ThrowsExactly<Dekaf.Errors.KafkaTimeoutException>();
@@ -1522,6 +1537,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 bumps = bumpRequests.Count;
             }
+
             await Assert.That(bumps).IsEqualTo(0);
             await Assert.That(GetEpochBumpRequestedForEpoch(sender)).IsEqualTo(-1);
             await Assert.That(Volatile.Read(ref transactionFailures)).IsEqualTo(0);
@@ -1670,6 +1686,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 firstBump = bumpRequests[0];
             }
+
             await Assert.That(firstBump).IsEqualTo((short)5);
         }
         finally
@@ -1679,12 +1696,14 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 response.TrySetResult(CreateSuccessResponse(Topic, 0, baseOffset: 0));
             }
+
             await sender.DisposeAsync();
             // The test checks only the bump; disposal can fail the recovered deliveries.
             foreach (var delivery in deliveries)
             {
                 TaskFaultObserver.ObserveFault(delivery);
             }
+
             await accumulator.DisposeAsync();
             await valueTaskSourcePool.DisposeAsync();
         }
@@ -1779,6 +1798,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 allSucceeded = acknowledgements.All(static exception => exception is null);
             }
+
             await Assert.That(allSucceeded).IsTrue();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1847,6 +1867,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             {
                 bumpRequests.Add(expectedEpoch);
             }
+
             var bumped = new ProducerIdAndEpoch(1234, (short)(expectedEpoch + 1));
             accumulator.PublishProducerState(bumped);
             state.Write(bumped);

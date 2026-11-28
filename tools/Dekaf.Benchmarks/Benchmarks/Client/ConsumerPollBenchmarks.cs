@@ -106,6 +106,7 @@ public class ConsumerPollBenchmarks
                 Value = value
             }, deliveryTracker.Handler);
         }
+
         var undeliveredMessages = _confluentProducer.Flush(SeedFlushTimeout);
         deliveryTracker.EnsureComplete(totalMessages, undeliveredMessages);
     }

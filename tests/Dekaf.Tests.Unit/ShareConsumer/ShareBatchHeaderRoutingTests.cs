@@ -80,6 +80,7 @@ public sealed class ShareBatchHeaderRoutingTests
             router = new HeaderRoutingDeserializer<int>(name, Serializers.Int32,
                 new HeaderDeserializerRoute<int>("selected"u8.ToArray(), router));
         }
+
         var keys = new ShareBatchHeaderKeys(RecordHeaderRoutingPlan.Create(Serializers.Int32, router)!);
 
         foreach (var name in names)
@@ -173,6 +174,7 @@ public sealed class ShareBatchHeaderRoutingTests
             await Assert.That(Encoding.UTF8.GetString(headers.Current.KeyUtf8.Span)).IsEqualTo(name);
             count++;
         }
+
         await Assert.That(count).IsEqualTo(3);
     }
 
@@ -189,11 +191,13 @@ public sealed class ShareBatchHeaderRoutingTests
             router = new HeaderRoutingDeserializer<int>(names[index], new ConstantDeserializer(-1),
                 new HeaderDeserializerRoute<int>("selected"u8.ToArray(), router));
         }
+
         var headers = new Header[count];
         for (var index = 0; index < count; index++)
         {
             headers[index] = new Header(names[index], "selected"u8.ToArray());
         }
+
         using var source = new RecordBatch
         {
             Records = [new Record { IsKeyNull = true, Value = new byte[4], Headers = headers, HeaderCount = count }]
@@ -250,6 +254,7 @@ public sealed class ShareBatchHeaderRoutingTests
                 HeaderCount = headers.Length
             };
         }
+
         using var source = new RecordBatch { Records = records };
         var output = new ArrayBufferWriter<byte>();
         source.Write(output);
@@ -266,6 +271,7 @@ public sealed class ShareBatchHeaderRoutingTests
         {
             throw new InvalidOperationException("The prepared parser must complete synchronously.");
         }
+
         using var batch = operation.GetAwaiter().GetResult();
         foreach (var record in batch)
         {

@@ -284,6 +284,7 @@ public sealed class SchemaRegistryJsonAotTests
         {
             SerializeNext(i);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);

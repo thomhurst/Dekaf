@@ -635,6 +635,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
             {
                 _allAssignedPartitions.Add(partition);
             }
+
             return ValueTask.CompletedTask;
         }
 

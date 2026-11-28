@@ -251,6 +251,7 @@ public sealed class ConsumeBatchSkipTests
         {
             snapshotActive.SetValue(consumer, 1);
         }
+
         try
         {
             // Stop after a fixed number of re-offers instead of a wall-clock window, so a
@@ -273,6 +274,7 @@ public sealed class ConsumeBatchSkipTests
             catch (OperationCanceledException)
             {
             }
+
             stopwatch.Stop();
 
             // The held batch is re-offered after a bounded poll wait (50 ms here), never in a
@@ -403,12 +405,14 @@ public sealed class ConsumeBatchSkipTests
         {
             fetches[i] = CreatePendingFetch(new TopicPartition(Topic, i), 100L * i, 1);
         }
+
         await using var consumer = CreateConsumer(fetches);
         var eofEvents = GetEofEvents(consumer);
         for (var i = 0; i < partitionCount; i++)
         {
             eofEvents.Enqueue((new TopicPartition(Topic, i), 100L * i + 1));
         }
+
         await using var batches = Open(consumer, raw);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -511,12 +515,14 @@ public sealed class ConsumeBatchSkipTests
         {
             fetches[i] = CreatePendingFetch(new TopicPartition(Topic, i), 100L * i, 1);
         }
+
         await using var consumer = CreateConsumer(fetches);
         var eofEvents = GetEofEvents(consumer);
         for (var i = 0; i < partitionCount; i++)
         {
             eofEvents.Enqueue((new TopicPartition(Topic, i), 100L * i + 1));
         }
+
         await using var batches = Open(consumer, raw);
 
         var dataOrder = new List<int>();
@@ -579,6 +585,7 @@ public sealed class ConsumeBatchSkipTests
         {
             fetches[i] = CreatePendingFetch(new TopicPartition(Topic, i), 10, 1);
         }
+
         await using var consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null, enablePartitionEof: true, fetches);
         GetPendingFetches(consumer).Clear();
@@ -612,6 +619,7 @@ public sealed class ConsumeBatchSkipTests
         {
             _ = consumer.HandleEmptyFetchResponse(new TopicPartition(Topic, i), null, visibleEndOffset: 12, epoch);
         }
+
         await Assert.That(eofEvents.Count).IsEqualTo(2 * partitionCount);
 
         using var cts = new CancellationTokenSource();
@@ -686,12 +694,14 @@ public sealed class ConsumeBatchSkipTests
         {
             fetches.Add(CreatePendingFetch(new TopicPartition(Topic, i), 100L * i + 1, 1));
         }
+
         await using var consumer = CreateConsumer(500, null, prefetch, unknownPosition: null, [.. fetches]);
         var fetchPositions = GetDictionary(consumer, "_fetchPositions");
         for (var i = 0; i < partitionCount; i++)
         {
             fetchPositions[new TopicPartition(Topic, i)] = 100L * i + 2;
         }
+
         var epochBefore = GetFetchBufferEpoch(consumer);
         using var cts = new CancellationTokenSource();
         await using var batches = Open(consumer, raw, cts.Token);
@@ -1212,6 +1222,7 @@ public sealed class ConsumeBatchSkipTests
                     {
                         cts.CancelAfter(TimeSpan.FromMilliseconds(300));
                     }
+
                     try
                     {
                         if (await batches.MoveNextAsync() && batches.Current.IsEof)
@@ -1263,6 +1274,7 @@ public sealed class ConsumeBatchSkipTests
                         {
                             break;
                         }
+
                         if (result.Value.IsPartitionEof)
                         {
                             eofOffset = result.Value.Offset;
@@ -1286,6 +1298,7 @@ public sealed class ConsumeBatchSkipTests
         {
             await Assert.That(eofOffset).IsNull();
         }
+
         await Assert.That(GetEofEvents(consumer)).IsEmpty();
     }
 
@@ -1447,13 +1460,16 @@ public sealed class ConsumeBatchSkipTests
             {
                 positions.TryAdd(fetch.TopicPartition, start);
             }
+
             pendingFetches.Enqueue(fetch);
         }
+
         GetField("_pendingFetchDepth").SetValue(consumer, fetches.Length);
         if (prefetch)
         {
             GetField("_prefetchTask").SetValue(consumer, Task.CompletedTask);
         }
+
         return consumer;
     }
 

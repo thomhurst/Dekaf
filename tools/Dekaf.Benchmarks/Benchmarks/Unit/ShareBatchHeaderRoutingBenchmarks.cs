@@ -47,6 +47,7 @@ public class ShareBatchHeaderRoutingBenchmarks
         {
             FillHeaderCache();
         }
+
         var name = new string('r', KeyLength);
         // The default out-of-process toolchain gives each case its own static cache.
         // Verify the measured names too, so incompatible execution fails explicitly.
@@ -67,6 +68,7 @@ public class ShareBatchHeaderRoutingBenchmarks
                 VerifyHeaderCache(FullCache ? $"uncached-{index}" : "unrelated", cached: !FullCache);
             }
         }
+
         var router = new HeaderRoutingDeserializer<int>(name, Serializers.Int32,
             new HeaderDeserializerRoute<int>("selected"u8.ToArray(), Serializers.Int32));
         _consumer = new KafkaShareConsumer<int, int>(
@@ -87,6 +89,7 @@ public class ShareBatchHeaderRoutingBenchmarks
                 HeaderCount = headers.Length
             };
         }
+
         using var source = new RecordBatch { Records = records };
         var output = new ArrayBufferWriter<byte>();
         source.Write(output);
@@ -106,6 +109,7 @@ public class ShareBatchHeaderRoutingBenchmarks
         {
             _ = ReadHeader($"cache-fill-{index}");
         }
+
         var first = ReadHeader("verify-full-cache");
         var second = ReadHeader("verify-full-cache");
         if (ReferenceEquals(first.Key, second.Key))
@@ -145,6 +149,7 @@ public class ShareBatchHeaderRoutingBenchmarks
         {
             count += record.Value + 1;
         }
+
         return count;
     }
 

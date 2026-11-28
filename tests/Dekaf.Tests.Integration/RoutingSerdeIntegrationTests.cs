@@ -168,6 +168,7 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
         {
             record.Add("category", category);
         }
+
         return record;
     }
 

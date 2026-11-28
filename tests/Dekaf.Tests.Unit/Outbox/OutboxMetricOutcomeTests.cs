@@ -71,6 +71,7 @@ public partial class OutboxMetricTests
                     cancellation.Cancel();
                     throw new OperationCanceledException(cancellation.Token);
                 }
+
                 throw new InvalidOperationException("publish failed");
             }
         };
@@ -84,6 +85,7 @@ public partial class OutboxMetricTests
         {
             await Assert.That(async () => await cycle(cancellation.Token)).Throws<InvalidOperationException>();
         }
+
         await Assert.That(capture.Counter("dekaf.outbox.publish.failures")).IsEqualTo(shutdown ? 0 : 1);
         await Assert.That(capture.Samples("dekaf.outbox.publish.duration")).IsEqualTo(1);
         await Assert.That(capture.Samples("dekaf.outbox.cycle.duration")).IsEqualTo(1);
@@ -198,6 +200,7 @@ public partial class OutboxMetricTests
             completion.SetResult(new OutboxPublishResult(2, null));
             await cycle;
         }
+
         await Assert.That(store.Rows.Count).IsEqualTo(fails ? 2 : 0);
         await Assert.That(capture.Counter("dekaf.outbox.publish.acknowledged")).IsEqualTo(fails ? 0 : 2);
         await Assert.That(capture.Counter("dekaf.outbox.publish.failures")).IsEqualTo(fails ? 1 : 0);
@@ -305,6 +308,7 @@ public partial class OutboxMetricTests
             store.Release.TrySetResult(true);
             await cycle.WaitAsync(TimeSpan.FromSeconds(5));
         }
+
         await Assert.That(store.Rows.Count).IsEqualTo(0);
         await Assert.That(capture.Samples("dekaf.outbox.publish.duration")).IsEqualTo(1);
     }
@@ -456,6 +460,7 @@ public partial class OutboxMetricTests
                 DeleteFailures--;
                 throw new InvalidOperationException("delete failed");
             }
+
             Rows = Rows.Skip(messages.Count).ToArray();
             Marked.TrySetResult();
             return default;
@@ -546,10 +551,12 @@ public partial class OutboxMetricTests
                 {
                     return;
                 }
+
                 if (ThrowOnMeasurement)
                 {
                     throw new InvalidOperationException("listener failed");
                 }
+
                 if (instrument.IsObservable)
                 {
                     _gauges[instrument.Name] = value;
@@ -566,10 +573,12 @@ public partial class OutboxMetricTests
                 {
                     return;
                 }
+
                 if (ThrowOnMeasurement)
                 {
                     throw new InvalidOperationException("listener failed");
                 }
+
                 if (instrument.IsObservable)
                 {
                     _gauges[instrument.Name] = value;
@@ -589,6 +598,7 @@ public partial class OutboxMetricTests
             {
                 return false;
             }
+
             UnexpectedTags |= tags.Length != 1 || tags[0].Key != "outbox.name";
             return true;
         }

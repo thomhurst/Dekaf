@@ -54,6 +54,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             metrics.Disable();
         }
+
         using var requestCancellation = new CancellationTokenSource();
         var request = InvokeTelemetryRequest(fixture.Consumer, kind, requestCancellation.Token);
         var canceled = false;
@@ -65,6 +66,7 @@ public sealed partial class ShareConsumerRenewalTests
                 EnableShareTelemetry(fixture.Consumer);
                 releaseLease.TrySetResult();
             }
+
             await gate.Entered.Task.WaitAsync(cancellationToken);
             await Assert.That(gate.ObservedToken).IsEqualTo(requestCancellation.Token);
             await requestCancellation.CancelAsync();
@@ -89,6 +91,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             await Assert.That(canceled).IsTrue();
         }
+
         var fetches = kind == TelemetryRequestKind.StandaloneAcknowledgements ? 0d : 1d;
         var acknowledgements = kind is TelemetryRequestKind.InlineAcknowledgements
             or TelemetryRequestKind.StandaloneAcknowledgements ? 2d : 0d;
@@ -152,6 +155,7 @@ public sealed partial class ShareConsumerRenewalTests
             gate.Release();
             await commit.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
+
         await Assert.That(failures.Count).IsEqualTo(1);
         await Assert.That(failures[0] is OperationCanceledException).IsTrue();
         await Assert.That(ShareMetricValue(metrics, "acknowledgements.send.total")).IsEqualTo(afterWrite ? 1d : 0d);
@@ -168,6 +172,7 @@ public sealed partial class ShareConsumerRenewalTests
             acknowledgements.Add(partition,
                 [new AcknowledgementBatchData(42, 44, [(byte)AcknowledgeType.Accept, (byte)AcknowledgeType.Gap, (byte)AcknowledgeType.Release])]);
         }
+
         return kind switch
         {
             TelemetryRequestKind.StandaloneAcknowledgements => (Task)InvokePrivate(
@@ -205,6 +210,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 return;
             }
+
             ObservedToken = token;
             Entered.TrySetResult();
             await _release.Task.WaitAsync(token);

@@ -37,12 +37,14 @@ public class ConsumerGroupAssignmentBenchmarks
             writer.WriteString("t");
             writer.WriteInt32(0);
         }
+
         if (IncludePartition)
         {
             writer.WriteString("topic");
             writer.WriteInt32(1);
             writer.WriteInt32(2);
         }
+
         writer.WriteBytes([]);
         _assignment = buffer.WrittenSpan.ToArray();
         _parse = typeof(AdminClient).GetMethod("ParseMemberAssignment",

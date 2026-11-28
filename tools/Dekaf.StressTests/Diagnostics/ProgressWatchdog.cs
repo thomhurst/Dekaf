@@ -383,6 +383,7 @@ internal sealed class ProgressWatchdog : IDisposable
         {
             body.AppendLine().AppendLine("dotnet-stack stderr:").Append(standardError.Result);
         }
+
         if (!exited)
         {
             body.AppendLine().AppendLine($"dotnet-stack timed out after {StackCaptureTimeout}.");
@@ -571,6 +572,7 @@ internal sealed class ProgressWatchdog : IDisposable
         {
             builder.Append(invalid.Contains(character) || char.IsWhiteSpace(character) ? '-' : char.ToLowerInvariant(character));
         }
+
         return builder.ToString();
     }
 

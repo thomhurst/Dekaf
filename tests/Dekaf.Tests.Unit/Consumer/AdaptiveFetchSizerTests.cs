@@ -372,6 +372,7 @@ public class AdaptiveFetchSizerTests
         {
             sizer.EvaluateAndAdjust(0.3);
         }
+
         await Assert.That(sizer.CurrentPartitionFetchBytes).IsEqualTo(1_000_000);
 
         // 5th signal triggers growth

@@ -34,6 +34,7 @@ public sealed class ProducerStateGaugeTests
                     clientId = tag.Value as string;
                 }
             }
+
             samples.Add(new GaugeSample(measurement, clientId));
         });
         listener.Start();

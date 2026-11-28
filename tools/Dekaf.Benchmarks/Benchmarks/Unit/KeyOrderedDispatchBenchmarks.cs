@@ -75,6 +75,7 @@ public class KeyOrderedDispatchBenchmarks
         {
             EnqueueNext();
         }
+
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
             new PartitionProcessorContext<int, int>(_lane), BatchSize, 2, Capacity,
             _handler, keyComparer: KeyComparer, automaticCompletion: true);
@@ -85,10 +86,12 @@ public class KeyOrderedDispatchBenchmarks
         {
             throw new InvalidOperationException("Dispatch lost records or committed incomplete progress.");
         }
+
         if (Pattern == KeyPattern.PendingPairs && _largestBatch != BatchSize)
         {
             throw new InvalidOperationException("Paired handlers did not exercise the configured batch size.");
         }
+
         return _handled;
     }
 
@@ -104,12 +107,14 @@ public class KeyOrderedDispatchBenchmarks
             {
                 throw new InvalidOperationException("Dispatch mixed keys, reordered records or changed the handler thread.");
             }
+
             _lastByKey[key] = record.Offset;
             _handled++;
             if (_written < RecordCount)
             {
                 EnqueueNext();
             }
+
             if (_handled == RecordCount)
             {
                 var stopped = _lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan, CancellationToken.None);
@@ -124,10 +129,12 @@ public class KeyOrderedDispatchBenchmarks
         {
             return default;
         }
+
         if (key == 0)
         {
             return _handlerGate.Wait(records.Count);
         }
+
         _handlerGate.Complete(records.Count);
         return default;
     }
@@ -185,6 +192,7 @@ public class KeyOrderedDispatchBenchmarks
                 _credits -= count;
                 return default;
             }
+
             _source.Reset();
             _needed = count;
             Volatile.Write(ref _waiting, 1);
@@ -198,6 +206,7 @@ public class KeyOrderedDispatchBenchmarks
             {
                 return;
             }
+
             _credits -= _needed;
             if (Interlocked.CompareExchange(ref _waiting, 0, 1) == 1)
             {

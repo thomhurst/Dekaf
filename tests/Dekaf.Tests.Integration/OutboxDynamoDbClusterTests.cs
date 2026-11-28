@@ -62,6 +62,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         {
             running.Add(await cluster.StartPodAsync(name));
         }
+
         await cluster.WaitForFairSplitAsync(Patience);
 
         using var stopWriters = new CancellationTokenSource();
@@ -106,6 +107,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         {
             added.Add(await cluster.StartPodAsync(name));
         }
+
         await cluster.WaitForFairSplitAsync(Patience);
         await Assert.That((await cluster.ReadOwnersAsync()).Values.Distinct().Count()).IsEqualTo(8);
 
@@ -132,6 +134,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         {
             pods[name] = await cluster.StartPodAsync(name);
         }
+
         await cluster.WaitForFairSplitAsync(Patience);
 
         using var stopWriters = new CancellationTokenSource();
@@ -174,6 +177,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         {
             pods[name] = await cluster.StartPodAsync(name);
         }
+
         await cluster.WaitForFairSplitAsync(Patience);
         var owners = (await cluster.ReadOwnersAsync()).Values.Distinct().ToArray();
         await Assert.That(owners.Length).IsEqualTo(4);
@@ -282,6 +286,7 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
             {
                 Assert.Fail("The condition was not met in time.");
             }
+
             await Task.Delay(50);
         }
     }

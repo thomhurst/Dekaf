@@ -176,6 +176,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
                 Value = $"batch-value-{i}"
             }, CancellationToken.None).AsTask();
         }
+
         await Task.WhenAll(produces);
 
         await using var consumer = await CreateConsumerAsync<string, string>(

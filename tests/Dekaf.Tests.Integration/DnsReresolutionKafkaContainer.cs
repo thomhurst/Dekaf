@@ -135,10 +135,12 @@ public sealed class DnsReresolutionKafkaContainer : IAsyncInitializer, IAsyncDis
         {
             await _primaryRelay.DisposeAsync().ConfigureAwait(false);
         }
+
         if (_secondaryRelay is not null)
         {
             await _secondaryRelay.DisposeAsync().ConfigureAwait(false);
         }
+
         _primaryRelay = null;
         _secondaryRelay = null;
     }
@@ -213,6 +215,7 @@ public sealed class DnsReresolutionKafkaContainer : IAsyncInitializer, IAsyncDis
             {
                 await Task.WhenAll(_connections.Values).ConfigureAwait(false);
             }
+
             _stopping.Dispose();
         }
 

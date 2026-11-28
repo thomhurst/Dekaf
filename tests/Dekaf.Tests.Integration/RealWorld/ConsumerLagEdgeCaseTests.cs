@@ -205,6 +205,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             {
                 await consumer.CommitAsync();
             }
+
             if (count >= 15)
             {
                 break;
@@ -289,6 +290,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
                 Partition = 0
             }, CancellationToken.None);
         }
+
         for (var i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -299,6 +301,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
                 Partition = 1
             }, CancellationToken.None);
         }
+
         for (var i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>

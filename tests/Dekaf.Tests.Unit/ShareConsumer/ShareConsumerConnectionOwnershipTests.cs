@@ -502,6 +502,7 @@ public sealed class ShareConsumerConnectionOwnershipTests
             {
                 OnMetadataRequest?.Invoke();
             }
+
             IKafkaResponse response = request switch
             {
                 ShareGroupHeartbeatRequest => new ShareGroupHeartbeatResponse

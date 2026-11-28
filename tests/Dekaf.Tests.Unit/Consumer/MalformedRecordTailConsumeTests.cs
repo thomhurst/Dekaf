@@ -82,6 +82,7 @@ public sealed class MalformedRecordTailConsumeTests
                     delivered.Add(result.Offset);
                     break;
                 }
+
                 break;
             case ConsumeApi.Batch:
                 await foreach (var batch in consumer.ConsumeBatchAsync(cts.Token))
@@ -90,8 +91,10 @@ public sealed class MalformedRecordTailConsumeTests
                     {
                         delivered.Add(result.Offset);
                     }
+
                     break;
                 }
+
                 break;
             case ConsumeApi.RawBatch:
                 await foreach (var batch in consumer.ConsumeRawBatchAsync(cts.Token))
@@ -100,8 +103,10 @@ public sealed class MalformedRecordTailConsumeTests
                     {
                         delivered.Add(result.Offset);
                     }
+
                     break;
                 }
+
                 break;
         }
     }

@@ -177,6 +177,7 @@ public sealed class DynamoDbOutboxStoreTests
             {
                 calls.Add(call.Arg<PutItemRequest>().Item.ContainsKey("StoppedAtUtc") ? "stopped" : "heartbeat");
             }
+
             return new PutItemResponse();
         });
         client.UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>())
@@ -186,6 +187,7 @@ public sealed class DynamoDbOutboxStoreTests
                 {
                     calls.Add("lease");
                 }
+
                 throw new ProvisionedThroughputExceededException("Throttled");
             });
         var store = new DynamoDbOutboxStore(client, Options, new FixedClock());
@@ -212,6 +214,7 @@ public sealed class DynamoDbOutboxStoreTests
             {
                 Interlocked.Increment(ref stopped);
             }
+
             return new PutItemResponse();
         });
         // The host's shutdown deadline fires while the leases are being handed back.
@@ -522,6 +525,7 @@ public sealed class DynamoDbOutboxStoreTests
             {
                 return new QueryResponse { Items = [.. Enumerable.Range(0, 40).Select(index => Message(1 + (index * 2)))] };
             }
+
             probes++;
             return new QueryResponse { Count = 0 };
         });

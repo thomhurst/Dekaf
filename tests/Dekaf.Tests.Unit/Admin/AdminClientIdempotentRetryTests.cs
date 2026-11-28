@@ -956,6 +956,7 @@ public sealed class AdminClientIdempotentRetryTests
                 {
                     outage.Start();
                 }
+
                 if (outage.Elapsed >= TimeSpan.FromMilliseconds(800))
                 {
                     return ValueTask.FromResult(quorum);
@@ -1510,6 +1511,7 @@ public sealed class AdminClientIdempotentRetryTests
                 {
                     requests.Add(names);
                 }
+
                 var first = requests.Count == 1;
                 return ValueTask.FromResult(new CreateTopicsResponse
                 {
@@ -1962,10 +1964,12 @@ public sealed class AdminClientIdempotentRetryTests
             {
                 return (ValueTask<TResponse>)(object)handler(requestWriteStarted, cancellationToken);
             }
+
             if (request is ExpireDelegationTokenRequest && ExpireDelegationTokenHandler is { } expire)
             {
                 return (ValueTask<TResponse>)(object)expire(requestWriteStarted, cancellationToken);
             }
+
             if (request is DeleteGroupsRequest deleteGroups && DeleteGroupsHandler is { } deleteGroupsHandler)
             {
                 return (ValueTask<TResponse>)(object)deleteGroupsHandler(deleteGroups, requestWriteStarted, cancellationToken);

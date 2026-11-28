@@ -51,6 +51,7 @@ public class ConsumerSubscribedEnsureAssignmentBenchmarks
             {
                 throw new InvalidOperationException("The steady assignment check did not complete synchronously.");
             }
+
             pending.GetAwaiter().GetResult();
         }
     }

@@ -60,6 +60,7 @@ internal static class StressTestHelpers
         {
             Console.WriteLine($"  Running {scenario.Client} {scenario.Name} stress test for {options.DurationMinutes} minutes...");
         }
+
         LogResourceUsage("Initial");
         tracker.Start();
         var stop = ProducerWorkload.StopIngressAsync(cts, duration, TimeProvider.System);
@@ -94,14 +95,17 @@ internal static class StressTestHelpers
                 await Task.WhenAll(sampler, resources, diagnosticSampler).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (observations.IsCancellationRequested) { }
+
             tracker.Stop();
             gcStats.Capture();
         }
+
         token.ThrowIfCancellationRequested();
         if (captureConsumerDiagnostics is not null)
         {
             diagnostics?.TryTakeSample(captureConsumerDiagnostics);
         }
+
         Console.WriteLine($"  Completed: {tracker.MessageCount:N0} messages, {tracker.GetAverageMessagesPerSecond():N0} msg/sec");
         LogResourceUsage("Final");
         return (new StressTestResult
@@ -178,6 +182,7 @@ internal static class StressTestHelpers
         {
             keys[i] = $"key-{i}";
         }
+
         return keys;
     }
 
@@ -217,6 +222,7 @@ internal static class StressTestHelpers
                 .ConfigureAwait(false);
             endOffsets[p] = watermarks.High;
         }
+
         return endOffsets;
     }
 

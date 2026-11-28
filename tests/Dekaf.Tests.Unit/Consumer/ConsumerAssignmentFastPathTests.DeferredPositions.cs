@@ -145,6 +145,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 {
                     return ValueTask.FromException<OffsetFetchResponse>(new IOException("Connection reset during offset fetch"));
                 }
+
                 return ValueTask.FromResult(failing
                     ? new OffsetFetchResponse { ErrorCode = errorCode }
                     : CreateOffsetFetchResponseWithUnstablePartition1());

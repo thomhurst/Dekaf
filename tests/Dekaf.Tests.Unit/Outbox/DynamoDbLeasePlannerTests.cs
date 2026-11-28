@@ -269,6 +269,7 @@ public sealed class DynamoDbLeasePlannerTests
                         {
                             leases[bucket] = default;
                         }
+
                         foreach (var bucket in plan.Claim)
                         {
                             leases[bucket] = new DynamoDbLeaseState(relay, Expired: false);

@@ -66,6 +66,7 @@ public class ProducerActivityDisabledBenchmarks
             };
             ActivitySource.AddActivityListener(_listener);
         }
+
         if (StoredContext)
         {
             DekafDiagnostics.SendParentContext.Value = ActivityContext.Parse(_storedParent.GetValueAsString()!, "vendor=value");
@@ -90,6 +91,7 @@ public class ProducerActivityDisabledBenchmarks
             headers.Add(_storedParent);
             headers.Add(_storedState);
         }
+
         var activity = _startPublishActivity(_message, out _);
         activity?.Dispose();
         return activity;

@@ -192,14 +192,17 @@ public class ProducerPoolMemoryBoundTests
                     {
                         violations.Add($"{label}: outside [{RecordAccumulator.MinimumPoolSize}, {BatchArena.MaxPoolSizeCap}]");
                     }
+
                     if (poolSize > memoryBound)
                     {
                         violations.Add($"{label}: above memory bound {memoryBound}");
                     }
+
                     if ((long)poolSize * arena > retainedBudget)
                     {
                         violations.Add($"{label}: retains {(long)poolSize * arena} bytes over budget {retainedBudget}");
                     }
+
                     if (RecordAccumulator.ComputeRetainedArenaBytes(options, available) != retainedBudget)
                     {
                         violations.Add($"{label}: byte budget {RecordAccumulator.ComputeRetainedArenaBytes(options, available)} != {retainedBudget}");
@@ -233,6 +236,7 @@ public class ProducerPoolMemoryBoundTests
                     {
                         violations.Add($"buffer={buffer} batch={batchSize} available={available}: {poolSize} < {previous}");
                     }
+
                     previous = poolSize;
                 }
             }
@@ -485,6 +489,7 @@ public class ProducerPoolMemoryBoundTests
                 {
                     throw new InvalidOperationException("Effective limit fell below a live request.");
                 }
+
                 limits.Unregister(registration);
             }
         }, cancellationToken)));
@@ -927,6 +932,7 @@ public class ProducerPoolMemoryBoundTests
         {
             FillCompleteAndReturn(pool, readyPool, batch);
         }
+
         var pooledBefore = pool.ApproximateCount;
 
         pool.SetRetentionLimit(2);
@@ -1077,6 +1083,7 @@ public class ProducerPoolMemoryBoundTests
         {
             FillCompleteAndReturn(pool, readyPool, batch);
         }
+
         var afterReturns = pool.RetainedCount;
 
         var rented = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
@@ -1246,6 +1253,7 @@ public class ProducerPoolMemoryBoundTests
         {
             queue.EnqueueOrReturn(ProducerContainerPools.CompletionSources.Rent(16));
         }
+
         var afterRefill = queue.RetainedCount;
         var dequeued = queue.TryDequeue(out _);
 
@@ -1289,6 +1297,7 @@ public class ProducerPoolMemoryBoundTests
                 {
                     ProducerContainerPools.CompletionSources.Return(array, clearArray: false);
                 }
+
                 if (random.Next(64) == 0)
                 {
                     queue.SetRetentionLimit(random.Next(1, 17));
@@ -1624,6 +1633,7 @@ public class ProducerPoolMemoryBoundTests
                    {
                        created.Add(RentFillAndReturn(pool, readyPool));
                    }
+
                    return new WeakReference(null);
                }))
         {
@@ -1812,6 +1822,7 @@ public class ProducerPoolMemoryBoundTests
             {
                 thread.Start();
             }
+
             return threads;
         }
 
@@ -1831,6 +1842,7 @@ public class ProducerPoolMemoryBoundTests
             {
                 thread.Join();
             }
+
             _returned.Dispose();
             _release.Dispose();
         }

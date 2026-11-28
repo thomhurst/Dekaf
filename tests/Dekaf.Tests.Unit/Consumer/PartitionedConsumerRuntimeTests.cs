@@ -175,6 +175,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             await StopRuntimeAsync(cancellation, running);
         }
+
         await Assert.That(processed).IsEqualTo(count);
         await Assert.That(largestReservation).IsLessThanOrEqualTo(1024);
         await Assert.That(consumer.CommitCalls.Single().Single().Offset).IsEqualTo((count - 1) * 2L + 1);
@@ -1803,6 +1804,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             {
                 completed.TrySetResult();
             }
+
             return ValueTask.CompletedTask;
         }, new PartitionedProcessingOptions
         {
@@ -1820,11 +1822,13 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             await StopRuntimeAsync(cancellation, running);
         }
+
         await Assert.That(retained.Count).IsEqualTo(3);
         for (var index = 0; index < retained.Count; index++)
         {
             await Assert.That(retained[index][0].Offset).IsEqualTo((long)index);
         }
+
         await Assert.That(ReferenceEquals(retained[0], retained[1])).IsFalse();
     }
 
@@ -2855,6 +2859,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     _assignment.Add(partition);
                 }
+
                 foreach (var result in results)
                 {
                     _records.Enqueue(result);
@@ -2992,6 +2997,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     _records.Enqueue(result);
                 }
+
                 for (var i = 0; i < queued; i++)
                 {
                     _records.Enqueue(_records.Dequeue());

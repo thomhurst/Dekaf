@@ -42,6 +42,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             fixture.Consumer.Acknowledge(first, AcknowledgeType.Renew);
         }
+
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
         var previous = poll.Current;
         await Assert.That(previous.Offset).IsEqualTo(43L);
@@ -53,6 +54,7 @@ public sealed partial class ShareConsumerRenewalTests
             first.AttachBatchOwner(owner);
             previous.AttachBatchOwner(owner);
         }
+
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
         if (renewedSibling)
         {
@@ -61,6 +63,7 @@ public sealed partial class ShareConsumerRenewalTests
             fixture.Consumer.Acknowledge(first, AcknowledgeType.Renew);
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
         }
+
         await Assert.That(poll.Current.Offset).IsEqualTo(44L);
         await Assert.That(Encoding.UTF8.GetString(poll.Current.Headers[0].Value.Span)).IsEqualTo("header");
         await Assert.That(() => fixture.Consumer.Acknowledge(previous, AcknowledgeType.Renew))
@@ -105,6 +108,7 @@ public sealed partial class ShareConsumerRenewalTests
                 previous.AttachBatchOwner(owner);
             }
         }
+
         await using var next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
         for (var offset = 43L; offset < 42 + recordCount; offset++)
         {
@@ -115,6 +119,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(() => fixture.Consumer.Acknowledge(previous, AcknowledgeType.Renew))
                 .Throws<InvalidOperationException>();
         }
+
         fixture.Consumer.Acknowledge(next.Current, AcknowledgeType.Renew);
         await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(1);
     }
@@ -145,6 +150,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(poll.Current.Offset).IsEqualTo(42L + index);
             await Assert.That(deserializer.Calls).IsEqualTo(2);
         }
+
         if (failOutsideWindow)
         {
             await Assert.That(async () => await poll.MoveNextAsync()).Throws<FormatException>();
@@ -165,6 +171,7 @@ public sealed partial class ShareConsumerRenewalTests
                 await Assert.That(deserializer.Calls).IsEqualTo(index < 4 ? 4 : 5);
             }
         }
+
         await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(1);
     }
 
@@ -228,6 +235,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(raw.TryGetRawRecord(new("topic", 0, 42), out _, out _)).IsFalse();
             await Assert.That(frame.Disposed).IsFalse();
         }
+
         await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(1);
     }
 
@@ -253,6 +261,7 @@ public sealed partial class ShareConsumerRenewalTests
             };
             batch.Write(buffer);
         }
+
         var response = new ShareFetchResponse
         {
             ErrorCode = ErrorCode.None,
@@ -301,6 +310,7 @@ public sealed partial class ShareConsumerRenewalTests
                 break;
             }
         }
+
         await Assert.That(count).IsEqualTo(6);
         await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(1);
         await Assert.That(frame.Disposed).IsTrue();
@@ -323,6 +333,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
             await Assert.That(poll.Current.Offset).IsEqualTo(100);
         }
+
         PrepareForPoll(fixture.Consumer, new TopicPartition("topic", 1));
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var offsets = new List<long>();
@@ -334,6 +345,7 @@ public sealed partial class ShareConsumerRenewalTests
                 break;
             }
         }
+
         await Assert.That(offsets).IsEquivalentTo([200L, 201L, 202L]);
         await Assert.That(first.ShareFetchRequests.Count).IsEqualTo(1);
         await Assert.That(second.ShareFetchRequests.Count).IsEqualTo(1);
@@ -407,6 +419,7 @@ public sealed partial class ShareConsumerRenewalTests
                 }
             }
         }
+
         await Assert.That(offsets).IsEquivalentTo([100L, 101L, 102L, 200L, 201L, 202L]);
         await Assert.That(first.ShareFetchRequests.Count).IsEqualTo(1);
         await Assert.That(second.ShareFetchRequests.Count).IsEqualTo(1);
@@ -437,6 +450,7 @@ public sealed partial class ShareConsumerRenewalTests
                 await Assert.That(batch.AcknowledgeTypes).IsEquivalentTo([(byte)AcknowledgeType.Accept]);
             }
         }
+
         await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(1);
         await Assert.That(connection.ShareAcknowledgeRequests.Count).IsEqualTo(4);
         var pending = FlushPendingAcknowledgements(fixture.Consumer)[new("topic", 0)];
@@ -463,6 +477,7 @@ public sealed partial class ShareConsumerRenewalTests
             stop.Cancel();
             await Assert.That(async () => await pending).Throws<OperationCanceledException>();
         }
+
         await Assert.That(frame.Disposed).IsFalse();
         preparer.Release.SetResult();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -475,6 +490,7 @@ public sealed partial class ShareConsumerRenewalTests
                 break;
             }
         }
+
         await Assert.That(offsets).IsEquivalentTo([42L, 43L, 44L, 45L, 46L]);
         await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(1);
         await Assert.That(frame.Disposed).IsTrue();
@@ -496,6 +512,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
             fixture.Consumer.Acknowledge(poll.Current, AcknowledgeType.Accept);
         }
+
         fixture.Consumer.Subscribe("topic", "additional-topic");
         var pending = FlushPendingAcknowledgements(fixture.Consumer);
         var firstPartition = pending[new("topic", 0)];
@@ -538,6 +555,7 @@ public sealed partial class ShareConsumerRenewalTests
                 await fixture.Consumer.CommitAsync(stop.Token);
             }
         }
+
         await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(1);
     }
 
@@ -563,6 +581,7 @@ public sealed partial class ShareConsumerRenewalTests
                 await Assert.That(await poll.MoveNextAsync()).IsTrue();
                 await Assert.That(poll.Current.Offset).IsEqualTo(offset);
             }
+
             var pending = poll.MoveNextAsync().AsTask();
             await preparer.Entered.Task.WaitAsync(stop.Token);
             stop.Cancel();
@@ -572,6 +591,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(raw.TryGetRawRecord(new("topic", 0, 44), out _, out _)).IsFalse();
             await Assert.That(frame.Disposed).IsFalse();
         }
+
         preparer.Ready = true;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await using var retry = fixture.Consumer.PollAsync(timeout.Token).GetAsyncEnumerator();
@@ -581,6 +601,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(retry.Current.Offset).IsEqualTo(offset);
             await Assert.That(retry.Current.Value).IsEqualTo("new-value");
         }
+
         await Assert.That(preparer.DeserializedCount).IsEqualTo(6);
         await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(1);
         await Assert.That(frame.Disposed).IsTrue();
@@ -599,6 +620,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 throw new FormatException("Record outside the first poll window failed deserialization.");
             }
+
             return Serializers.String.Deserialize(data, context);
         }
     }
@@ -647,6 +669,7 @@ public sealed partial class ShareConsumerRenewalTests
                 value = default!;
                 return false;
             }
+
             value = Deserialize(data, context);
             return true;
         }

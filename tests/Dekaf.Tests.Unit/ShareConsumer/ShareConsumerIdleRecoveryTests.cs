@@ -111,11 +111,13 @@ public sealed partial class ShareConsumerRenewalTests
                 default:
                     throw new ArgumentOutOfRangeException(nameof(action));
             }
+
             await Assert.That(await pending.WaitAsync(TimeSpan.FromSeconds(3))).IsEqualTo(action == "reassign");
             if (delayedMetadata)
             {
                 await Assert.That(stopped.Task.IsCompletedSuccessfully).IsTrue();
             }
+
             if (action == "reassign")
             {
                 if (batch)

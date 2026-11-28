@@ -90,17 +90,20 @@ public class PartitionedDispatchBenchmarks
         {
             throw new InvalidOperationException("The suspended dispatch did not resume inline.");
         }
+
         await processing.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
         if (SuspendFirstHandler && !suspended)
         {
             throw new InvalidOperationException("The first handler did not suspend dispatch.");
         }
+
         var checkpoint = lane.GetCommitOffset();
         if (_handled != RecordCount || checkpoint is not { Offset: RecordCount, LeaderEpoch: 7 }
             || lane.TryReadMessage(out _))
         {
             throw new InvalidOperationException("Dispatch lost records or produced an incorrect checkpoint.");
         }
+
         return checkpoint.Value.Offset;
     }
 
@@ -120,6 +123,7 @@ public class PartitionedDispatchBenchmarks
         {
             Observe(records[index]);
         }
+
         return first && _release is not null ? new ValueTask(_release.Task) : default;
     }
 
@@ -130,6 +134,7 @@ public class PartitionedDispatchBenchmarks
         {
             throw new InvalidOperationException("A record was duplicated or its key was processed out of order.");
         }
+
         _seen[offset] = true;
         _lastByKey[record.Key] = record.Offset;
         _handled++;
@@ -175,6 +180,7 @@ public class PartitionedOffsetTrackingBenchmarks
         {
             lane.MarkProcessed(record);
         }
+
         return CheckCheckpoint(lane);
     }
 
@@ -189,6 +195,7 @@ public class PartitionedOffsetTrackingBenchmarks
         {
             lane.MarkProcessed(_delivered[index]);
         }
+
         return CheckCheckpoint(lane);
     }
 
@@ -206,6 +213,7 @@ public class PartitionedOffsetTrackingBenchmarks
                 throw new InvalidOperationException("Missing published record.");
             }
         }
+
         return lane;
     }
 
@@ -216,6 +224,7 @@ public class PartitionedOffsetTrackingBenchmarks
         {
             throw new InvalidOperationException("Completion tracking produced an incorrect checkpoint.");
         }
+
         return checkpoint.Value.Offset;
     }
 }
@@ -245,6 +254,7 @@ internal static class PartitionedBenchmarkInput
                 {
                     throw new InvalidOperationException("The bounded input did not fit in the partition queue.");
                 }
+
                 published++;
             }
         }
@@ -265,6 +275,7 @@ internal static class PartitionedBenchmarkInput
                 key, false, key, false, null, 0, TimestampType.CreateTime, 7,
                 Serializers.Int32, Serializers.Int32);
         }
+
         return records;
     }
 }

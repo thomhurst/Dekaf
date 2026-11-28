@@ -44,6 +44,7 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
                 preparer.Release.TrySetResult();
                 delivered = await pending.WaitAsync(timeout.Token);
             }
+
             await Assert.That(delivered).IsFalse();
         }
 
@@ -60,6 +61,7 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
                 break;
             }
         }
+
         string?[] expected = ["value-0", "value-1"];
         await Assert.That(values).IsEquivalentTo(expected);
         await second.CommitAsync(timeout.Token);
@@ -131,10 +133,12 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
                 {
                     first.Acknowledge(record);
                 }
+
                 if (processingThrows)
                 {
                     throw new ProcessingException();
                 }
+
                 break;
             }
         }

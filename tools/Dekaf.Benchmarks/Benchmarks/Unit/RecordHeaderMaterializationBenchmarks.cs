@@ -34,6 +34,7 @@ public class RecordHeaderMaterializationBenchmarks
         {
             headers[index] = new Header($"header-{index}", Data);
         }
+
         _pooledHeaders = headers;
         _headerLookup = new RecordHeaderRoutingLookup(
             plan,

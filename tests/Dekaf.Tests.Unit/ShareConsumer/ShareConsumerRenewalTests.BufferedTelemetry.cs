@@ -53,6 +53,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(await first.MoveNextAsync()).IsTrue();
             await Assert.That(first.Current.Offset).IsEqualTo(43L);
         }
+
         await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(2d);
 
         using var cancellation = new CancellationTokenSource();
@@ -63,6 +64,7 @@ public sealed partial class ShareConsumerRenewalTests
             cancellation.Cancel();
             await Assert.That(async () => await pending).Throws<OperationCanceledException>();
         }
+
         await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(2d);
 
         preparer.Block = false;
@@ -73,6 +75,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(await retry.MoveNextAsync()).IsTrue();
             await Assert.That(retry.Current.Offset).IsEqualTo(45L);
         }
+
         await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(4d);
         await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo(64d);
         await Assert.That(ShareMetricValue(metrics, "records.per.request.max")).IsEqualTo(4d);
@@ -106,6 +109,7 @@ public sealed partial class ShareConsumerRenewalTests
                 value = string.Empty;
                 return false;
             }
+
             value = Deserialize(data, context);
             return true;
         }

@@ -41,6 +41,7 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
                  ConfigAlter.Set("interval.ms", IntervalMilliseconds.ToString()),
                  ConfigAlter.Set("match", $"client_id={client}")]);
         }
+
         await admin.IncrementalAlterConfigsAsync(configs, cancellationToken: cancellationToken).ConfigureAwait(false);
         // Acknowledging the config write does not prove the broker has applied it.
         var address = BootstrapServerList.Parse(bootstrapServers);
@@ -59,11 +60,13 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
                 {
                     throw new InvalidOperationException($"Telemetry subscription probe failed: {subscription.ErrorCode}.");
                 }
+
                 if (subscription.PushIntervalMs == IntervalMilliseconds
                     && RequestedMetrics.All(subscription.RequestedMetrics.Contains))
                 {
                     break;
                 }
+
                 await Task.Delay(100, timeout.Token).ConfigureAwait(false);
             }
         }
@@ -107,6 +110,7 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
             {
                 return snapshot;
             }
+
             await Task.Delay(100, timeout.Token).ConfigureAwait(false);
         }
     }
@@ -118,16 +122,19 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
         {
             throw new InvalidDataException("Telemetry requires two distinct nonempty worker identities.");
         }
+
         var rows = raw.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         if (rows.Length > MaximumPayloads)
         {
             throw new InvalidDataException("Telemetry receiver exceeded its history bound.");
         }
+
         var observations = new ShareTelemetryWorkerSnapshot[clients.Length];
         for (var i = 0; i < clients.Length; i++)
         {
             observations[i] = new() { ClientId = clients[i], ClientInstanceId = identities[i] };
         }
+
         foreach (var row in rows)
         {
             var fields = row.Split('\t');
@@ -135,25 +142,30 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
             {
                 throw new InvalidDataException("Malformed telemetry receiver row.");
             }
+
             var client = Encoding.UTF8.GetString(Convert.FromBase64String(fields[2]));
             var worker = Array.IndexOf(clients, client);
             if (worker < 0)
             {
                 throw new InvalidDataException("Unexpected client exported telemetry.");
             }
+
             if (Guid.Parse(fields[0]) != identities[worker])
             {
                 throw new InvalidDataException("Telemetry client identity changed.");
             }
+
             if (Encoding.UTF8.GetString(Convert.FromBase64String(fields[3])) != "OTLP")
             {
                 throw new InvalidDataException("Unexpected telemetry content type.");
             }
+
             var bytes = Convert.FromBase64String(fields[4]);
             if (bytes.Length == 0 || bytes.Length > MaximumPayloadBytes)
             {
                 throw new InvalidDataException("Invalid telemetry payload size.");
             }
+
             var metrics = MetricsData.Parser.ParseFrom(bytes).ResourceMetrics.SelectMany(resource => resource.ScopeMetrics)
                 .SelectMany(scope => scope.Metrics).ToArray();
             var observation = observations[worker];
@@ -163,11 +175,13 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
             {
                 throw new InvalidDataException("Subscribed application gauge is missing or incorrect.");
             }
+
             if (metrics.Any(metric => metric.Name == AcknowledgementErrorsMetric
                 && (metric.Sum is null || metric.Sum.DataPoints.Any(point => Value(point) != 0))))
             {
                 throw new InvalidDataException("Broker received acknowledgement error telemetry.");
             }
+
             observation.PayloadBytes += bytes.Length;
             if (terminating)
             {
@@ -175,6 +189,7 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
                 {
                     throw new InvalidDataException("Worker exported terminating telemetry more than once.");
                 }
+
                 if (!metrics.Any(metric => metric.Name == FetchMetric && metric.Sum is not null))
                 {
                     throw new InvalidDataException("Terminating export omitted fetch accounting.");
@@ -188,12 +203,14 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
                 observation.PositiveAcknowledgements |= PositiveSum(metrics, AcknowledgementsMetric);
             }
         }
+
         if (observations.Any(worker => worker.PeriodicPayloads == 0 || !worker.PositiveFetch
             || !worker.PositiveRecords || !worker.PositiveAcknowledgements
             || requireTerminating && worker.TerminatingPayloads != 1))
         {
             return null;
         }
+
         return new ShareTelemetrySnapshot { Workers = observations, RetainedPayloads = rows.Length };
     }
 

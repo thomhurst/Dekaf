@@ -29,6 +29,7 @@ public sealed class ShareRecordBufferPoolTests
         {
             source.Write(bytes, compression);
         }
+
         using var pool = new ShareRecordBufferPool(1024 * 1024);
         var reader = new KafkaProtocolReader(bytes.WrittenMemory);
         var batch = RecordBatch.ReadForShareConsumer(ref reader, null, pool);
@@ -47,6 +48,7 @@ public sealed class ShareRecordBufferPoolTests
         {
             owner.Release();
         }
+
         await Assert.That(pool.RetainedBytes).IsEqualTo(0);
     }
 
@@ -110,20 +112,24 @@ public sealed class ShareRecordBufferPoolTests
             {
                 arrays[index] = pool.Rent(16);
             }
+
             foreach (var array in arrays)
             {
                 pool.Return(array);
             }
         }
+
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var index = 0; index < arrays.Length; index++)
         {
             arrays[index] = pool.Rent(16);
         }
+
         foreach (var array in arrays)
         {
             pool.Return(array);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(allocated).IsEqualTo(0L);
         await Assert.That(pool.RetainedBytes).IsEqualTo(1024 * 16);

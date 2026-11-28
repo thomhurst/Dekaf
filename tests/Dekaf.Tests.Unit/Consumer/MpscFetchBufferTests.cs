@@ -886,6 +886,7 @@ public class MpscFetchBufferTests
                     GcSafeSpin.Pause(100);
                 }
             }
+
             buffer.Complete();
         });
 
@@ -907,6 +908,7 @@ public class MpscFetchBufferTests
                         consumed.Add(remaining.PartitionIndex);
                         remaining.Dispose();
                     }
+
                     break;
                 }
                 else
@@ -1049,6 +1051,7 @@ public class MpscFetchBufferTests
             {
                 ExceptionDispatchInfo.Capture(firstWriteFailure).Throw();
             }
+
             if (secondWriteFailure is not null)
             {
                 ExceptionDispatchInfo.Capture(secondWriteFailure).Throw();
@@ -1134,6 +1137,7 @@ public class MpscFetchBufferTests
             buffer.TryRead(out _);
             item.Dispose();
         }
+
         extra.Dispose();
     }
 

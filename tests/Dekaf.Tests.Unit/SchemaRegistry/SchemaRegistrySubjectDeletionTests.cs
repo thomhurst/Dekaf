@@ -39,6 +39,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
             await client.RegisterSchemaAsync("events", schema, normalize: false);
             await client.RegisterSchemaAsync("events", schema, normalize: true);
         }
+
         var sharedId = await client.RegisterSchemaAsync("events-other", StringSchema);
         await client.GetSchemaAsync(sharedId, "events");
         await client.GetSchemaAsync(sharedId, "events", "serialized");
@@ -60,6 +61,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
             await client.RegisterSchemaAsync("events", schema, normalize: false);
             await client.RegisterSchemaAsync("events", schema, normalize: true);
         }
+
         await Assert.That(registry.Registrations("events")).IsEqualTo(8);
     }
 
@@ -105,6 +107,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
         {
             paused.Release.TrySetResult();
         }
+
         await pending;
 
         await Assert.That(client.CachedSchemaBySubjectAndIdCount).IsEqualTo(0);
@@ -141,6 +144,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
         {
             paused.Release.TrySetResult();
         }
+
         await pending;
 
         await client.RegisterSchemaAsync(requestSubject, StringSchema);
@@ -164,6 +168,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
         {
             paused.Release.TrySetResult();
         }
+
         await oldRequest;
 
         await Assert.That(client.CachedSchemaIdCount).IsEqualTo(1);
@@ -210,6 +215,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
             await client.RegisterSchemaAsync(subject, StringSchema);
             await client.DeleteSubjectAsync(subject);
         }
+
         await Assert.That(client.ActiveSubjectCacheRequestCount).IsEqualTo(0);
         await Assert.That(client.CachedSchemaIdCount).IsEqualTo(0);
     }
@@ -318,10 +324,12 @@ public sealed class SchemaRegistrySubjectDeletionTests
                 {
                     _ids.Add(schema, id = _ids.Count + 1);
                 }
+
                 if (!_subjects.TryGetValue(subject, out var schemas))
                 {
                     _subjects.Add(subject, schemas = new(StringComparer.Ordinal));
                 }
+
                 schemas[schema] = id;
                 return id;
             }
@@ -361,6 +369,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
                 using var document = JsonDocument.Parse(await request.Content.ReadAsStringAsync(cancellationToken));
                 schema = document.RootElement.GetProperty("schema").GetString();
             }
+
             var parts = request.RequestUri!.AbsolutePath.Trim('/').Split('/');
             var subject = parts[0] == "subjects" ? Uri.UnescapeDataString(parts[1]) : QuerySubject(request.RequestUri);
             HttpResponseMessage response;
@@ -374,6 +383,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
                     _nextPause = null;
                 }
             }
+
             if (pause is not null)
             {
                 pause.Entered.TrySetResult();
@@ -387,6 +397,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
                     throw;
                 }
             }
+
             return response;
         }
 
@@ -398,26 +409,32 @@ public sealed class SchemaRegistrySubjectDeletionTests
                 {
                     return Json(new { error_code = 40301, message = "denied" }, HttpStatusCode.Forbidden);
                 }
+
                 if (!_subjects.Remove(subject))
                 {
                     return Missing();
                 }
+
                 if (MalformedDeletionResponse)
                 {
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{") };
                 }
+
                 return Json(DeletedVersions);
             }
+
             if (method == HttpMethod.Post && parts.Length == 3)
             {
                 _registrations[subject] = _registrations.GetValueOrDefault(subject) + 1;
                 var id = Seed(subject, schema!);
                 return Json(new { id, guid = SchemaGuid(id).ToString("D") });
             }
+
             if (!_subjects.TryGetValue(subject, out var schemas))
             {
                 return Missing();
             }
+
             if (parts[0] == "schemas")
             {
                 var id = int.Parse(parts[2]);
@@ -428,13 +445,16 @@ public sealed class SchemaRegistrySubjectDeletionTests
                         return SchemaResponse(subject, pair.Key, id);
                     }
                 }
+
                 return Missing();
             }
+
             if (schema is null)
             {
                 var first = schemas.First();
                 return SchemaResponse(subject, first.Key, first.Value);
             }
+
             return schemas.TryGetValue(schema, out var schemaId) ? SchemaResponse(subject, schema, schemaId) : Missing();
         }
 
@@ -447,6 +467,7 @@ public sealed class SchemaRegistrySubjectDeletionTests
                     return Uri.UnescapeDataString(part[8..]);
                 }
             }
+
             throw new InvalidOperationException("Expected subject-qualified lookup");
         }
 

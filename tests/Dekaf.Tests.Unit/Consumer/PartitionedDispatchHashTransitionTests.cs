@@ -33,6 +33,7 @@ public class PartitionedDispatchHashTransitionTests
                 Serializers.RawBytes, Serializers.Int32);
             await Assert.That(input.TryEnqueueForTest(record)).IsTrue();
         }
+
         await input.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         // The first colliding key reaches the dispatcher after unrelated lanes exist.
         // Observe the transition itself without counting their initial lookup work.
@@ -66,6 +67,7 @@ public class PartitionedDispatchHashTransitionTests
             release.TrySetResult();
             await running.WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         await Assert.That(processed).IsEqualTo(count);
         await Assert.That(dispatcher.LaneCount).IsEqualTo(0);
     }
@@ -107,11 +109,13 @@ public class PartitionedDispatchHashTransitionTests
                 bytes[^32] = (byte)offset;
                 key = bytes;
             }
+
             var record = new ConsumeResult<ReadOnlyMemory<byte>, int>("dispatch", 0, offset,
                 key, offset == 0 && heldKeySize < 0, new byte[sizeof(int)], false, null, 0,
                 TimestampType.CreateTime, null, Serializers.RawBytes, Serializers.Int32);
             await Assert.That(input.TryEnqueueForTest(record)).IsTrue();
         }
+
         await input.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         probe.Reads = 0;
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -179,12 +183,14 @@ public class PartitionedDispatchHashTransitionTests
             {
                 BinaryPrimitives.WriteInt32LittleEndian(key.AsSpan(identity < 2 ? 1020 : 992), identity + 1);
             }
+
             var value = new byte[sizeof(int)];
             var record = new ConsumeResult<TKey, int>("dispatch", 0, offset,
                 key, isNull, value, false, null, 0, TimestampType.CreateTime, null,
                 deserializer, Serializers.Int32);
             await Assert.That(input.TryEnqueueForTest(record)).IsTrue();
         }
+
         await input.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var active = new int[keyCount];
@@ -199,12 +205,14 @@ public class PartitionedDispatchHashTransitionTests
                 {
                     throw new InvalidOperationException("Equal keys overlapped or arrived out of order.");
                 }
+
                 try
                 {
                     if (record.Offset < 2)
                     {
                         await release.Task;
                     }
+
                     completed[identity]++;
                 }
                 finally
@@ -224,10 +232,12 @@ public class PartitionedDispatchHashTransitionTests
             release.TrySetResult();
             await running.WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         foreach (var count in completed)
         {
             await Assert.That(count).IsEqualTo(2);
         }
+
         await Assert.That(dispatcher.LaneCount).IsEqualTo(0);
         await Assert.That(input.GetCommitOffset()?.Offset).IsEqualTo(recordCount);
     }

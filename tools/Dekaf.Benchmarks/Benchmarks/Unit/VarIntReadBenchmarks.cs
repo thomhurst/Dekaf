@@ -31,6 +31,7 @@ public class VarIntReadBenchmarks
             // ZigZag maps values near MinValue to the widest encodings (5 and 10 bytes).
             writer.WriteVarInt(int.MinValue + i);
         }
+
         _varIntData = buffer.WrittenSpan.ToArray();
 
         buffer.Clear();
@@ -39,6 +40,7 @@ public class VarIntReadBenchmarks
         {
             writer.WriteVarLong(long.MinValue + i);
         }
+
         _varLongData = buffer.WrittenSpan.ToArray();
 
         _segmentedVarIntData = CreateTwoSegmentSequence(_varIntData);
@@ -80,6 +82,7 @@ public class VarIntReadBenchmarks
         {
             sum += reader.ReadVarInt();
         }
+
         return sum;
     }
 
@@ -90,6 +93,7 @@ public class VarIntReadBenchmarks
         {
             sum += reader.ReadVarLong();
         }
+
         return sum;
     }
 

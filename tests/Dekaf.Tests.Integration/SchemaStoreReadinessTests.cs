@@ -39,6 +39,7 @@ public sealed class SchemaStoreReadinessTests
                 {
                     break;
                 }
+
                 await Task.Delay(50, requestDeadline.Token);
             }
 

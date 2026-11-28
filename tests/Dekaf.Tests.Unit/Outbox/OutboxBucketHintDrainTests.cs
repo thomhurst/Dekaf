@@ -43,6 +43,7 @@ public sealed class OutboxBucketHintDrainTests
                 complete &= seen == 7 && (unknown || followingUnknown);
                 barrier.SignalAndWait(timeout.Token);
             }
+
             return complete;
         }, timeout.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         await Task.WhenAll(writer, reader);
@@ -61,6 +62,7 @@ public sealed class OutboxBucketHintDrainTests
                     _ => 0
                 };
             }
+
             return mask;
         }
     }
@@ -75,6 +77,7 @@ public sealed class OutboxBucketHintDrainTests
             await Assert.That(notifier.DrainHints(output, out var emptyUnknown)).IsEqualTo(0);
             await Assert.That(emptyUnknown).IsFalse();
         }
+
         notifier.NotifyCommitted(1000000);
         await Assert.That(notifier.DrainHints(output, out var unknown)).IsEqualTo(1);
         await Assert.That(output[0]).IsEqualTo(1000000);
@@ -114,6 +117,7 @@ public sealed class OutboxBucketHintDrainTests
             fixture.Time.Advance(TimeSpan.FromMilliseconds(200));
             await fixture.Cycle();
         }
+
         await Assert.That(fixture.Store.Probes).IsEqualTo(2);
         await Assert.That(fixture.Store.Rows[1]).IsEmpty();
     }

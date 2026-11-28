@@ -29,6 +29,7 @@ public sealed class AwsContainerCredentialsIntegrationTests
             {
                 Environment.SetEnvironmentVariable(name, null);
             }
+
             Environment.SetEnvironmentVariable("AWS_PROFILE", "dekaf-test-missing-" + Guid.NewGuid().ToString("N"));
             Environment.SetEnvironmentVariable("AWS_EC2_METADATA_DISABLED", "true");
             Environment.SetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN", "container-token");

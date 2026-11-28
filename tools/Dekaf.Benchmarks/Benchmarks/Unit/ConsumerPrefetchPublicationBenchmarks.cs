@@ -84,6 +84,7 @@ public class ConsumerPrefetchPublicationBenchmarks
         {
             throw new InvalidOperationException("The empty prefetch buffer must accept both responses synchronously.");
         }
+
         write.GetAwaiter().GetResult();
         var count = 0;
         while (_buffer.TryRead(out var pending))
@@ -93,8 +94,10 @@ public class ConsumerPrefetchPublicationBenchmarks
             {
                 count++;
             }
+
             pending.Dispose();
         }
+
         return count;
     }
 

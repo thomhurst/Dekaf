@@ -289,6 +289,7 @@ public class KafkaConnectionCapabilitiesTests
                 3,
                 13);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         GC.KeepAlive(versionSum);

@@ -373,6 +373,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
                 }, CancellationToken.None);
                 results.Add(metadata);
             }
+
             allMetadata[taskId] = results;
         }).ToArray();
 

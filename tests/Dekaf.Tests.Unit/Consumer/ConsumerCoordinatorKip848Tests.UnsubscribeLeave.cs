@@ -196,6 +196,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 {
                     calls.Add("assigned");
                 }
+
                 return ValueTask.CompletedTask;
             });
         listener.OnPartitionsRevokedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
@@ -205,6 +206,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 {
                     calls.Add("revoked");
                 }
+
                 return ValueTask.CompletedTask;
             });
         script.Respond = (_, request) => RespondRecordingLeave(calls, request, CreateAssignment(TestTopicId, 0));
@@ -267,6 +269,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             calls.Add("leave");
         }
+
         return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
         {
             ErrorCode = Dekaf.Protocol.ErrorCode.None,

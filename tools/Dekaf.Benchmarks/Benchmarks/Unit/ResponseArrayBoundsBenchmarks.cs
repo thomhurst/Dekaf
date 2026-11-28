@@ -22,6 +22,7 @@ public class ResponseArrayBoundsBenchmarks
         {
             writer.WriteInt32(i);
         }
+
         _payload = buffer.WrittenMemory;
 
         buffer = new ArrayBufferWriter<byte>();
@@ -39,6 +40,7 @@ public class ResponseArrayBoundsBenchmarks
             writer.WriteInt32(0);
             writer.WriteEmptyTaggedFields();
         }
+
         writer.WriteEmptyTaggedFields();
         _describeGroupsPayload = buffer.WrittenMemory;
 
@@ -59,6 +61,7 @@ public class ResponseArrayBoundsBenchmarks
             writer.WriteInt32(0);
             writer.WriteEmptyTaggedFields();
         }
+
         writer.WriteEmptyTaggedFields();
         _consumerGroupDescribePayload = buffer.WrittenMemory;
     }

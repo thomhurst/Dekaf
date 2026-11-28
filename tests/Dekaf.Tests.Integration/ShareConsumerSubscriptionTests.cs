@@ -42,6 +42,7 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
                 Value = [(byte)index]
             });
         }
+
         await producer.FlushAsync(timeout.Token);
         await using var consumer = await Kafka.CreateShareConsumer<int, ReadOnlyMemory<byte>>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
@@ -57,6 +58,7 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
             received.Add(first.Key);
             consumer.Acknowledge(first);
         }
+
         consumer.Subscribe(topic, additional);
         await foreach (var record in consumer.PollAsync(timeout.Token))
         {
@@ -69,6 +71,7 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
                 break;
             }
         }
+
         await Assert.That(received.Count).IsEqualTo(128);
         await consumer.CommitAsync(timeout.Token);
         await consumer.CloseAsync(timeout.Token);
@@ -118,8 +121,10 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
                 await Assert.That(records.Current.Topic).IsEqualTo(topic);
                 consumer.Acknowledge(records.Current);
             }
+
             await consumer.CommitAsync(timeout.Token);
         }
+
         await Assert.That(consumer.Assignment.All(partition => partition.Topic == second)).IsTrue();
         await consumer.CloseAsync(timeout.Token);
     }

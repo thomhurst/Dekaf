@@ -50,6 +50,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
             }, CancellationToken.None);
             results.Add(metadata);
         }
+
         LogPhase("produce done", sw);
 
         // Assert - all should go to same partition
@@ -91,6 +92,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
             }, CancellationToken.None);
             results.Add(metadata);
         }
+
         LogPhase("produce done", sw);
 
         // Assert - should distribute across multiple partitions
@@ -128,6 +130,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
                 Partition = p
             }, CancellationToken.None);
         }
+
         LogPhase("produce done", sw);
 
         // Act - manually assign only partition 1
@@ -189,6 +192,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
                 Partition = p
             }, CancellationToken.None);
         }
+
         LogPhase("produce done", sw);
 
         // Act - assign partitions 0 and 2 only
@@ -263,6 +267,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
                 }, CancellationToken.None);
             }
         }
+
         LogPhase("produce done (9 messages)", sw);
 
         // Act - subscribe (not manual assign)
@@ -295,6 +300,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
                 break;
             }
         }
+
         LogPhase("consume done", sw);
 
         // Assert - should have received messages from all 3 partitions
@@ -402,6 +408,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
                 Partition = 1
             }, CancellationToken.None);
         }
+
         LogPhase("produce done (10 messages)", sw);
 
         // Act - assign both but seek partition 0 to offset 3
@@ -432,6 +439,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
                 }
             }
         }
+
         LogPhase("consume done", sw);
 
         // Assert - partition 0 should start from offset 4 (after warmup + 3 actual)
@@ -474,6 +482,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
                 Partition = p
             }, CancellationToken.None);
         }
+
         LogPhase("produce done (10 messages)", sw);
 
         // Act — use manual Assign (not Subscribe) to skip consumer group rebalance.
@@ -502,11 +511,13 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
             {
                 seenPartitions.Add(msg.Partition);
             }
+
             if (seenPartitions.Count >= 10)
             {
                 break;
             }
         }
+
         LogPhase("consume done", sw);
 
         // Assert - should get messages from all 10 partitions (filter out warmup)
@@ -558,6 +569,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
                 await Assert.That(metadata.Partition).IsEqualTo(expectedPartition);
             }
         }
+
         LogPhase("produce done (5 messages)", sw);
 
         // Act - consume
@@ -582,6 +594,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
                 break;
             }
         }
+
         LogPhase("consume done", sw);
 
         // Assert - all consistent-key messages should be from same partition
@@ -592,6 +605,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
             await Assert.That(msg.Partition).IsEqualTo(expectedPartition);
             await Assert.That(msg.Key).IsEqualTo("consistent-key");
         }
+
         LogPhase("test complete (disposal next)", sw);
     }
 }

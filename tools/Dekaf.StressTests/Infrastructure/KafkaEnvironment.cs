@@ -176,6 +176,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                 {
                     parameters.HostConfig.CpusetCpus = BrokerCpuset;
                 }
+
                 if (!string.IsNullOrEmpty(BrokerTmpfsSize))
                 {
                     // mode=1777: Kafka images run as a non-root user, which cannot
@@ -206,14 +207,17 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         {
             throw new ArgumentException("Follower recovery requires three brokers.", nameof(brokerCount));
         }
+
         if (enableTelemetryReceiver && (!enableShareGroups || brokerCount != 1))
         {
             throw new ArgumentException("Telemetry stress requires one managed share broker.");
         }
+
         if (enableShareGroups && brokerCount != 1)
         {
             throw new ArgumentException("The hosted-share lane requires one broker.", nameof(brokerCount));
         }
+
         var externalBootstrap = Environment.GetEnvironmentVariable("KAFKA_BOOTSTRAP_SERVERS");
         if (!string.IsNullOrEmpty(externalBootstrap))
         {
@@ -221,10 +225,12 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
             {
                 throw new InvalidOperationException("Follower recovery requires a harness-owned rack-aware cluster.");
             }
+
             if (enableTelemetryReceiver)
             {
                 throw new ArgumentException("Telemetry stress requires its managed receiver broker; unset KAFKA_BOOTSTRAP_SERVERS.");
             }
+
             Console.WriteLine($"Using external Kafka at {externalBootstrap}");
             return new KafkaEnvironment(externalBootstrap, null);
         }
@@ -253,6 +259,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
                 await image.CreateAsync(deadline.Token).ConfigureAwait(false);
             }
+
             var builder = new KafkaBuilder(image?.FullName ?? KafkaImage);
             if (enableTelemetryReceiver)
             {
@@ -261,6 +268,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                     .WithEnvironment("DEKAF_TELEMETRY_MAX_PAYLOADS", ShareTelemetryObserver.MaximumPayloads.ToString())
                     .WithEnvironment("DEKAF_TELEMETRY_MAX_BYTES", ShareTelemetryObserver.MaximumPayloadBytes.ToString());
             }
+
             builder = SingleBrokerConsensusProtocol switch
             {
                 ConsensusProtocol.KRaft => builder.WithKRaft(),
@@ -330,6 +338,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                     await image.DisposeAsync().ConfigureAwait(false);
                 }
             }
+
             throw;
         }
     }
@@ -502,6 +511,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         {
             assignments.Add(p, [1, 2]);
         }
+
         await admin.CreateTopicsAsync([new NewTopic
         {
             Name = topic,
@@ -520,6 +530,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
             {
                 return;
             }
+
             await Task.Delay(250, timeout.Token).ConfigureAwait(false);
         }
     }

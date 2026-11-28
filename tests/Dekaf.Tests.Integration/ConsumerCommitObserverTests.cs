@@ -190,6 +190,7 @@ public class ConsumerCommitObserverTests(KafkaTestContainer kafka) : KafkaIntegr
                 {
                     return observed;
                 }
+
                 await _signal.WaitAsync(cts.Token).ConfigureAwait(false);
             }
         }

@@ -70,6 +70,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             await Task.Delay(1, timeout.Token).ConfigureAwait(false);
         }
+
         await StopRuntimeAsync(stop, runTask.WaitAsync(timeout.Token)).ConfigureAwait(false);
 
         await Assert.That(transactions.AbortedCount).IsEqualTo(0);
@@ -96,6 +97,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     await Task.Delay(1, cancellationToken).ConfigureAwait(false);
                 }
+
                 transactions.Produce(message.Partition, message.Offset);
             },
             TransactionalOptions(
@@ -122,6 +124,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 await transactions.WaitForCommitAsync(partition, end, cts.Token).ConfigureAwait(false);
             }
         }
+
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
         await Assert.That(transactions.CommittedCount).IsGreaterThan(1);
@@ -239,6 +242,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     processedLost.TrySetResult();
                 }
+
                 return ValueTask.CompletedTask;
             },
             TransactionalOptions(transactions, TimeSpan.FromMinutes(5)),
@@ -277,6 +281,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     firstPass.TrySetResult();
                 }
+
                 return ValueTask.CompletedTask;
             },
             new PartitionedProcessingOptions
@@ -322,6 +327,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     firstPass.TrySetResult();
                 }
+
                 return ValueTask.CompletedTask;
             },
             TransactionalOptions(transactions, TimeSpan.FromMinutes(5), control: control),
@@ -646,6 +652,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     throw new InvalidOperationException("No transaction is open.");
                 }
+
                 transaction.Produced.Add((partition, offset));
             }
         }
@@ -704,6 +711,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     {
                         return committed;
                     }
+
                     changed = _changed.Task;
                 }
 
@@ -722,6 +730,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     {
                         return;
                     }
+
                     changed = _changed.Task;
                 }
 
@@ -737,6 +746,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     throw new InvalidOperationException("A transaction is already open.");
                 }
+
                 _current = new FakeTransaction(this);
                 _all.Add(_current);
                 return _current;
@@ -752,6 +762,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     throw new InvalidOperationException("The transaction already ended.");
                 }
+
                 if (commit && CommitFailures.TryDequeue(out var failure))
                 {
                     throw failure;
@@ -767,6 +778,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     transaction.Aborted = true;
                 }
+
                 changed = _changed;
                 _changed = NewCompletionSource();
             }
@@ -812,6 +824,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
                 }
+
                 owner.Complete(this, commit: true, offsets, consumerGroupMetadata);
             }
 
@@ -821,6 +834,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
                 }
+
                 owner.Complete(this, commit: false, offsets: null, metadata: null);
             }
         }

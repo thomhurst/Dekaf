@@ -44,6 +44,7 @@ public class ConsumerBatchCheckpointBenchmarks
         {
             _records[0][i] = new Record { OffsetDelta = i, IsKeyNull = true, Value = new byte[16] };
         }
+
         _consumer = new KafkaConsumer<Ignore, ReadOnlyMemory<byte>>(new ConsumerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -72,19 +73,23 @@ public class ConsumerBatchCheckpointBenchmarks
             {
                 next = record.Offset + 1;
             }
+
             if (Capture && _typedCapture is { } capture)
             {
                 if (!capture(batch, out var checkpoint))
                 {
                     throw new InvalidOperationException("A fully traversed window must provide a checkpoint.");
                 }
+
                 next = checkpoint.Offset;
             }
+
             if (next == RecordCount)
             {
                 break;
             }
         }
+
         return next;
     }
 
@@ -99,19 +104,23 @@ public class ConsumerBatchCheckpointBenchmarks
             {
                 next = record.Offset + 1;
             }
+
             if (Capture && _rawCapture is { } capture)
             {
                 if (!capture(batch, out var checkpoint))
                 {
                     throw new InvalidOperationException("A fully traversed window must provide a checkpoint.");
                 }
+
                 next = checkpoint.Offset;
             }
+
             if (next == RecordCount)
             {
                 break;
             }
         }
+
         return next;
     }
 

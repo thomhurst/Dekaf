@@ -47,6 +47,7 @@ public class InMemoryDeliveryCallbackBenchmarks
         {
             throw error;
         }
+
         _lastOffset = metadata.Offset;
     }
 

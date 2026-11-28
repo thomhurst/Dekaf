@@ -588,6 +588,7 @@ public class RackAwareKafkaContainer : IAsyncInitializer, IAsyncDisposable
             environment["KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR"] = "2";
             environment["KAFKA_SHARE_COORDINATOR_STATE_TOPIC_NUM_PARTITIONS"] = "3";
         }
+
         return environment;
     }
 

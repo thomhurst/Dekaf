@@ -128,6 +128,7 @@ public sealed class IdempotentInitializationTimeoutCauseIntegrationTests
                     {
                         _sockets.Add(socket);
                     }
+
                     connections.Add(ServeAsync(socket));
                 }
             }
@@ -240,6 +241,7 @@ public sealed class IdempotentInitializationTimeoutCauseIntegrationTests
             {
                 writer.WriteEmptyTaggedFields();
             }
+
             writeBody(ref writer);
 
             var frame = new byte[sizeof(int) + body.WrittenCount];

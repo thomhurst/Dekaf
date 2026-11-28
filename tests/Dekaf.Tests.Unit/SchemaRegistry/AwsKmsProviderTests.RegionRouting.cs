@@ -35,6 +35,7 @@ public partial class AwsKmsProviderTests
             await Assert.That(request.Authorization).Contains("Credential=test-access-key/");
             await Assert.That(request.Body).Contains(keyId.Replace(AwsKmsProvider.KeyUriPrefix, "", StringComparison.Ordinal));
         }
+
         await Assert.That(config.RegionEndpoint).IsEqualTo(RegionEndpoint.USEast1);
     }
 
@@ -54,6 +55,7 @@ public partial class AwsKmsProviderTests
         {
             await Assert.That(request.Host).IsEqualTo("localstack.example");
         }
+
         await Assert.That(transport.Configurations.Count).IsEqualTo(1);
     }
 
@@ -99,6 +101,7 @@ public partial class AwsKmsProviderTests
         {
             await Assert.That(request.Host).IsEqualTo("kms.us-east-1.amazonaws.com");
         }
+
         await Assert.That(transport.Configurations.Count).IsEqualTo(1);
     }
 
@@ -113,6 +116,7 @@ public partial class AwsKmsProviderTests
             await provider.WrapKeyAsync(new byte[] { 1 },
                 CreateKeyReference($"arn:aws:kms:us-test-{index}:123456789012:key/1234"));
         }
+
         await provider.UnwrapKeyAsync(new byte[] { 4 },
             CreateKeyReference("arn:aws:kms:us-test-1:123456789012:key/1234"));
         await provider.UnwrapKeyAsync(new byte[] { 4 },
@@ -286,6 +290,7 @@ public partial class AwsKmsProviderTests
                 {
                     Interlocked.Increment(ref _disposeCount);
                 }
+
                 base.Dispose(disposing);
             }
 
@@ -297,6 +302,7 @@ public partial class AwsKmsProviderTests
                 {
                     return await owner.RespondAsync(cancellationToken);
                 }
+
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent("{\"CiphertextBlob\":\"BAUG\",\"Plaintext\":\"AQID\"}", Encoding.UTF8, "application/x-amz-json-1.1")

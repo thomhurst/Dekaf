@@ -43,10 +43,12 @@ public sealed class AdminClientDetailedMutationTests
             {
                 return [("good", ErrorCode.None, null), ("bad", rejection, "rejected")];
             }
+
             if (names.Length != 1 || names[0] != "bad")
             {
                 throw new InvalidOperationException("Confirmed mutation was replayed.");
             }
+
             return [("bad", ErrorCode.None, null)];
         });
         var results = await Invoke(admin, operation);
@@ -73,6 +75,7 @@ public sealed class AdminClientDetailedMutationTests
             {
                 throw new IOException("response lost");
             }
+
             return [("good", ErrorCode.RequestTimedOut, "unknown"), ("bad", ErrorCode.RequestTimedOut, "unknown")];
         });
         var results = await Invoke(admin, operation);
@@ -120,10 +123,12 @@ public sealed class AdminClientDetailedMutationTests
             {
                 return [("good", ErrorCode.None, null), ("bad", ErrorCode.NotController, "moved")];
             }
+
             if (duringRetry && (names.Length != 1 || names[0] != "bad"))
             {
                 throw new InvalidOperationException("Confirmed mutation was replayed.");
             }
+
             throw failure;
         });
 
@@ -237,6 +242,7 @@ public sealed class AdminClientDetailedMutationTests
         {
             await unavailable.DisposeAsync();
         }
+
         var calls = 0;
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(Arg.Any<CreateTopicsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ++calls == 1
@@ -330,6 +336,7 @@ public sealed class AdminClientDetailedMutationTests
             await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
             await Assert.That(result.Exception).IsSameReferenceAs(failure);
         }
+
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
     }
 
@@ -402,6 +409,7 @@ public sealed class AdminClientDetailedMutationTests
         {
             cancellation.Cancel();
         }
+
         var results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(results["good"].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         if (timeout)
@@ -490,11 +498,13 @@ public sealed class AdminClientDetailedMutationTests
                             }]
                         });
                 }
+
                 var partitions = call.Arg<AlterPartitionReassignmentsRequest>().Topics[0].Partitions;
                 if (partitions.Count != (topLevel ? 2 : 1) || (!topLevel && partitions[0].PartitionIndex != 1))
                 {
                     throw new InvalidOperationException("Incorrect unresolved reassignment batch.");
                 }
+
                 return ValueTask.FromResult(new AlterPartitionReassignmentsResponse
                 {
                     Responses = [new()
@@ -538,6 +548,7 @@ public sealed class AdminClientDetailedMutationTests
                 {
                     throw new InvalidOperationException("Topic IDs need v6.");
                 }
+
                 return ValueTask.FromResult(new DeleteTopicsResponse
                 {
                     Responses = [new() { Name = string.Empty, TopicId = second }, new() { Name = string.Empty, TopicId = Guid.Empty, ErrorCode = ErrorCode.None }]

@@ -57,6 +57,7 @@ public sealed class ShareConsumerSubscriptionTests
             await fixture.Heartbeat();
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException) { }
+
         fixture.Response = _ => new(Fixture.Success());
         await fixture.Heartbeat();
         await Assert.That(fixture.Requests[^1].SubscribedTopicNames).IsEquivalentTo(SecondTopics);
@@ -91,6 +92,7 @@ public sealed class ShareConsumerSubscriptionTests
         {
             fixture.MarkCoordinatorUnknown();
         }
+
         fixture.Consumer.Unsubscribe();
         await fixture.WaitForPendingRelease();
         await Assert.That(fixture.Requests[^1].MemberEpoch).IsEqualTo(-1);
@@ -198,6 +200,7 @@ public sealed class ShareConsumerSubscriptionTests
             {
                 return new(joined.Task);
             }
+
             if (request.SubscribedTopicNames is { Count: 0 })
             {
                 if (failFirstPublication && !failed)
@@ -205,8 +208,10 @@ public sealed class ShareConsumerSubscriptionTests
                     failed = true;
                     return ValueTask.FromException<ShareGroupHeartbeatResponse>(new KafkaException(ErrorCode.NetworkException, "publication failed"));
                 }
+
                 published.TrySetResult(request);
             }
+
             return new(Fixture.Success());
         };
         var activation = fixture.Coordinator.EnsureActiveGroupAsync(CancellationToken.None);

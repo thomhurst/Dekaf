@@ -52,6 +52,7 @@ public sealed partial class ConsumerDirtyCommitTests
         {
             consumer.StoreOffset(new TopicPartitionOffset("topic-a", 1, 3));
         }
+
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
 
         await CommitByAsync(consumer, commit);
@@ -880,6 +881,7 @@ public sealed partial class ConsumerDirtyCommitTests
                 {
                     committed.AddRange(GetCommittedOffsets(request));
                 }
+
                 return ValueTask.FromResult(CreateResponse(request, ErrorCode.None));
             });
 
@@ -1221,6 +1223,7 @@ public sealed partial class ConsumerDirtyCommitTests
             {
                 await consumer.CommitAsync([new TopicPartitionOffset("topic-a", 0, cycle)], CancellationToken.None);
             }
+
             RevokeLikeAssignmentSync(consumer, OwnedP0);
         }
 
@@ -1524,6 +1527,7 @@ public sealed partial class ConsumerDirtyCommitTests
         {
             assignment.Add(partition);
         }
+
         PublishAssignment(consumer);
     }
 

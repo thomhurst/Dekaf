@@ -71,6 +71,7 @@ public sealed class ConsumerBatchedOffsetResetTests(KafkaTestContainer kafka) : 
         {
             builder.WithAutoOffsetReset(AutoOffsetReset.Earliest);
         }
+
         await using var consumer = await builder.BuildAsync(cancellation.Token);
         if (manualAssignment)
         {
@@ -96,6 +97,7 @@ public sealed class ConsumerBatchedOffsetResetTests(KafkaTestContainer kafka) : 
                 await Assert.That(result.Value.Value).IsEqualTo($"partition-{result.Value.Partition}");
                 await Assert.That(received.Add(result.Value.Partition)).IsTrue();
             }
+
             await Assert.That(received.Count).IsEqualTo(partitions.Length);
         }
     }

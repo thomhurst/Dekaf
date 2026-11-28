@@ -17,6 +17,7 @@ public static class BenchmarkData
         {
             keys[i] = $"key-{i}";
         }
+
         return keys;
     }
 }

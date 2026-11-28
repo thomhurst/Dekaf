@@ -82,6 +82,7 @@ public sealed class InMemorySerdePreparationTests
         {
             await producer.InitTransactionsAsync();
         }
+
         await using var transaction = transactional ? producer.BeginTransaction() : null;
         var pending = transactional
             ? transaction!.ProduceAsync("prepared", "key", "value", cancellation.Token).AsTask()
@@ -143,6 +144,7 @@ public sealed class InMemorySerdePreparationTests
                 await Assert.That(result.Value).IsEqualTo("value");
                 count++;
             }
+
             await Assert.That(count).IsEqualTo(2);
         }
         else
@@ -193,6 +195,7 @@ public sealed class InMemorySerdePreparationTests
                 await Assert.That(async () => await pending).Throws<OperationCanceledException>();
                 await Assert.That(deserializer.LastCancellationToken).IsEqualTo(cancellation.Token);
             }
+
             await using var retry = consumer.PollAsync().GetAsyncEnumerator();
             await Assert.That(await retry.MoveNextAsync()).IsTrue();
             await Assert.That(retry.Current.Offset).IsEqualTo(0);
@@ -237,6 +240,7 @@ public sealed class InMemorySerdePreparationTests
             var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
             await Assert.That(result!.Value.Key).IsNull();
         }
+
         await Assert.That(key.PrepareCalls).IsEqualTo(0);
         await Assert.That(value.PrepareCalls).IsEqualTo(1);
         await Assert.That(value.LastContext.IsNull).IsTrue();
@@ -330,6 +334,7 @@ public sealed class InMemorySerdePreparationTests
                     await Assert.That(await records.MoveNextAsync()).IsTrue();
                 }
             }
+
             await Assert.That(deserializer.PrepareCalls).IsEqualTo(2);
             if (requiredPreparations > 2)
             {
@@ -352,6 +357,7 @@ public sealed class InMemorySerdePreparationTests
             {
                 await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))).IsNotNull();
             }
+
             await Assert.That(deserializer.PrepareCalls).IsEqualTo(2);
             if (requiredPreparations > 2)
             {
@@ -424,6 +430,7 @@ public sealed class InMemorySerdePreparationTests
             {
                 await Release.Task;
             }
+
             _prepared = true;
         }
 
@@ -435,6 +442,7 @@ public sealed class InMemorySerdePreparationTests
             {
                 throw new InvalidOperationException("Serialize ran before preparation.");
             }
+
             SerializeCalls++;
             Serializers.String.Serialize(value, ref destination, context);
         }
@@ -471,6 +479,7 @@ public sealed class InMemorySerdePreparationTests
             {
                 throw new InvalidOperationException("Exact admission required.");
             }
+
             Serializers.String.Serialize(value, ref destination, context);
         }
 
@@ -483,6 +492,7 @@ public sealed class InMemorySerdePreparationTests
             {
                 throw new InvalidOperationException("Wrong admission.");
             }
+
             PreparedSerializeCalls++;
             Serializers.String.Serialize(value, ref destination, context);
         }
@@ -542,6 +552,7 @@ public sealed class InMemorySerdePreparationTests
             {
                 await Release.Task;
             }
+
             _prepared = PrepareCalls >= RequiredPreparations;
         }
 

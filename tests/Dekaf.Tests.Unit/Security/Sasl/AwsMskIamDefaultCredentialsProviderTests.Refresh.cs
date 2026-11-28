@@ -259,6 +259,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
                 await Assert.That(request.Headers.GetValues("X-aws-ec2-metadata-token-ttl-seconds").Single()).IsEqualTo("21600");
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("imds-token") };
             }
+
             await Assert.That(request.Method).IsEqualTo(HttpMethod.Get);
             await Assert.That(request.Headers.GetValues("X-aws-ec2-metadata-token").Single()).IsEqualTo("imds-token");
             await Assert.That(request.RequestUri.AbsolutePath).IsEqualTo(index == 1
@@ -289,6 +290,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             {
                 return CredentialResponse(DateTimeOffset.UtcNow.AddMinutes(1));
             }
+
             refreshEntered.SetResult();
             await releaseRefresh.Task.WaitAsync(token);
             return CredentialResponse(DateTimeOffset.UtcNow.AddHours(1), "refreshed");
@@ -310,11 +312,13 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         {
             releaseRefresh.TrySetResult();
         }
+
         var refreshed = await refresh;
         foreach (var credentials in await Task.WhenAll(waiters))
         {
             await Assert.That(credentials).IsSameReferenceAs(refreshed);
         }
+
         await Assert.That(refreshed.AccessKeyId).IsEqualTo("refreshed");
         await Assert.That(await provider.GetCredentialsAsync()).IsSameReferenceAs(refreshed);
         await Assert.That(calls).IsEqualTo(2);
@@ -334,6 +338,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
                 entered.SetResult();
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
             }
+
             return CredentialResponse(DateTimeOffset.UtcNow.AddHours(1));
         }));
         var provider = new AwsMskIamDefaultCredentialsProvider(http);
@@ -479,6 +484,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             {
                 Environment.SetEnvironmentVariable(name, null);
             }
+
             Environment.SetEnvironmentVariable("AWS_PROFILE", "dekaf-test-missing-" + Guid.NewGuid().ToString("N"));
             Environment.SetEnvironmentVariable("AWS_SHARED_CREDENTIALS_FILE", WriteFile(string.Empty));
             Environment.SetEnvironmentVariable("AWS_CONFIG_FILE", WriteFile(string.Empty));

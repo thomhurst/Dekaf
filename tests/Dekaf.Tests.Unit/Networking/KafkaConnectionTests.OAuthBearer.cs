@@ -42,6 +42,7 @@ public sealed partial class KafkaConnectionTests
             await Assert.That(handler.DisposeCount).IsEqualTo(0);
             authenticator = next;
         }
+
         await Assert.That(handler.RequestCount).IsEqualTo(1);
 
         await connection.DisposeAsync();
@@ -81,6 +82,7 @@ public sealed partial class KafkaConnectionTests
             await Assert.That(token.TokenValue).IsEqualTo(useStaticToken ? "static-token" : "endpoint-token");
             await Assert.That(GetConnectionOwnedOAuthProvider(connection)).IsNull();
         }
+
         await Assert.That(handler.RequestCount).IsEqualTo(useStaticToken ? 0 : 3);
 
         await connection.DisposeAsync();
@@ -140,6 +142,7 @@ public sealed partial class KafkaConnectionTests
             {
                 DisposeCount++;
             }
+
             base.Dispose(disposing);
         }
     }

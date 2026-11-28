@@ -1141,6 +1141,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         {
             builder.WithGroupInstanceId(instanceId);
         }
+
         await using var consumer = await builder.BuildAsync();
         consumer.Subscribe(topic);
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), deadline.Token)).IsNotNull();
@@ -1218,6 +1219,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             {
                 lastException = ex;
             }
+
             await Task.Delay(1000).ConfigureAwait(false);
         }
 
@@ -1278,6 +1280,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             await Assert.That(features.SupportedFeatures).ContainsKey("metadata.version");
             await Assert.That(features.FinalizedFeaturesEpoch).IsGreaterThanOrEqualTo(0);
         }
+
         await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = int.MaxValue }));
     }

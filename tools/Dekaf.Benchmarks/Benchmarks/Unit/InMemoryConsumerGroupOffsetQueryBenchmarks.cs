@@ -33,6 +33,7 @@ public class InMemoryConsumerGroupOffsetQueryBenchmarks
         {
             _offsets[i] = new("orders", i, 42, 3) { Metadata = "checkpoint" };
         }
+
         _admin.AlterConsumerGroupOffsetsAsync("group", _offsets).GetAwaiter().GetResult();
         _streams = new() { ["group"] = new() };
         _rich = new() { ["group"] = new() };

@@ -47,6 +47,7 @@ public class PartitionedOffsetCompletionBenchmarks
             _lane.TryReadMessage(out var message);
             _lane.MarkProcessed(message);
         }
+
         _lane.EndBatch(batch, Records);
         return _lane.GetCommitOffset();
     }
@@ -60,11 +61,13 @@ public class PartitionedOffsetCompletionBenchmarks
             _lane.TryEnqueue(CreateRecord(), batch);
             _lane.TryReadMessage(out _batch[index]);
         }
+
         _lane.EndBatch(batch, Records);
         for (var index = _batch.Length - 1; index >= 0; index--)
         {
             _lane.MarkProcessed(_batch[index]);
         }
+
         return _lane.GetCommitOffset();
     }
 

@@ -27,10 +27,12 @@ internal sealed class OutboxStressTest : IStressTestScenario
         {
             throw new ArgumentException("The outbox workload requires one broker, one connection and no compression.", nameof(options));
         }
+
         if (!options.EnableProducerDeliveryDiagnostics)
         {
             throw new ArgumentException("The outbox workload requires --producer-delivery-diagnostics.", nameof(options));
         }
+
         var directory = Path.GetFullPath(options.OutputDirectory);
         Directory.CreateDirectory(directory);
         var database = Path.Combine(directory, $"outbox-{Guid.NewGuid():N}.db");
@@ -87,6 +89,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
             await context.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);
             await context.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", cancellationToken).ConfigureAwait(false);
         }
+
         await relay.StartAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -115,6 +118,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
             {
                 assignments[p] = new TopicPartitionOffset(options.Topic, p, 0);
             }
+
             consumer.IncrementalAssign(assignments);
             using var readerLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var reader = ReadAsync(consumer, state, readerLifetime.Token);
@@ -125,6 +129,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
                 {
                     keys[i] = $"outbox-key-{i}";
                 }
+
                 var measured = new ThroughputTracker();
                 Console.WriteLine($"  Warming up Dekaf outbox: {options.ProducerWarmupSeconds}s of committed writes and complete drain.");
                 measured.Warmup = await ProducerWarmup.RunAsync(options.ProducerWarmupSeconds,
@@ -182,6 +187,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
                                 await Task.Delay(1, token).ConfigureAwait(false);
                                 continue;
                             }
+
                             await using var context = await factory.CreateDbContextAsync(token).ConfigureAwait(false);
                             var count = 0;
                             do
@@ -194,6 +200,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
                             await context.SaveChangesAsync(token).ConfigureAwait(false);
                             state.RecordCommitted(count);
                         }
+
                         workloadSeconds = tracker.Elapsed.TotalSeconds;
                         using var drain = CancellationTokenSource.CreateLinkedTokenSource(token);
                         drain.CancelAfter(StressTestHelpers.OperationTimeout);
@@ -203,6 +210,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
                             state.ThrowIfFailed();
                             await Task.Delay(1, drain.Token).ConfigureAwait(false);
                         }
+
                         await producer.FlushAsync(drain.Token).ConfigureAwait(false);
                         var ends = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, drain.Token).ConfigureAwait(false);
                         while (!state.HasReadThrough(ends))
@@ -210,10 +218,12 @@ internal sealed class OutboxStressTest : IStressTestScenario
                             state.ThrowIfFailed();
                             await Task.Delay(1, drain.Token).ConfigureAwait(false);
                         }
+
                         if (ends.Sum() != state.Completed + state.Duplicates)
                         {
                             throw new InvalidOperationException("Kafka offsets do not match unique and duplicate outbox deliveries.");
                         }
+
                         state.ThrowIfFailed();
                     }
                     finally
@@ -225,6 +235,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
                         tracker.Stop();
                         gc.Capture();
                     }
+
                     token.ThrowIfCancellationRequested();
                     return new ProducerWorkloadResult(workloadSeconds, tracker.GetSnapshot(), gc.ToSnapshot());
                 }
@@ -243,6 +254,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
             {
                 await execution.WaitAsync(shutdown.Token).ConfigureAwait(false);
             }
+
             state.ThrowIfFailed();
         }
     }
@@ -273,6 +285,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
         }
+
         if (await PendingCountAsync(factory, cancellationToken).ConfigureAwait(false) != 0)
         {
             throw new InvalidOperationException("The rolled-back outbox row remains in the database.");

@@ -382,6 +382,7 @@ public sealed class ConsumeAsyncRecoveryTests
         {
             goodRecords[i] = CreateRecord(i, $"key-{i}", $"value-{i}");
         }
+
         var batch = new RecordBatch
         {
             BaseOffset = baseOffset,
@@ -938,6 +939,7 @@ public sealed class ConsumeAsyncRecoveryTests
                     await foreach (var _ in consumer.ConsumeAsync())
                     {
                     }
+
                     break;
                 case EagerParseConsumeMode.ConsumeOne:
                     var method = typeof(KafkaConsumer<string, string>)
@@ -957,11 +959,13 @@ public sealed class ConsumeAsyncRecoveryTests
                     await foreach (var _ in consumer.ConsumeBatchAsync())
                     {
                     }
+
                     break;
                 case EagerParseConsumeMode.ConsumeRawBatchAsync:
                     await foreach (var _ in consumer.ConsumeRawBatchAsync())
                     {
                     }
+
                     break;
             }
         }
@@ -1110,6 +1114,7 @@ public sealed class ConsumeAsyncRecoveryTests
                 {
                     throw new ArgumentOutOfRangeException(nameof(index), $"Simulated truncated record at index {index}");
                 }
+
                 return _goodRecords[index];
             }
         }

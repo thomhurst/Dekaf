@@ -210,6 +210,7 @@ public sealed class InMemoryMemberRemovalTests
                 cluster.UnregisterShareGroupMember("group", "member", registration);
             }
         }
+
         await using var admin = new InMemoryAdminClient(cluster);
         var exception = await Assert.That(async () =>
         {

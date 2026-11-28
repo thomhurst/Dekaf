@@ -78,6 +78,7 @@ public class AdminDetailedMutationBenchmarks
         {
             throw new InvalidOperationException("Incorrect mutation count.");
         }
+
         if (_operation == "mixed")
         {
             var results = await _admin.CreateTopicsDetailedAsync(_topics);
@@ -129,6 +130,7 @@ public class AdminDetailedMutationBenchmarks
                 throw new InvalidOperationException("Unexpected mutation outcome.");
             }
         }
+
         var expectedSuccesses = _operation == "unregistered" ? 0
             : count - (_operation is "mixed" or "wrapped" or "disconnected" or "disposed" ? 1 : 0);
         if (successes != expectedSuccesses)
@@ -241,10 +243,12 @@ public class AdminDetailedMutationBenchmarks
                     _ => new InvalidOperationException("Unknown failure fixture.")
                 };
             }
+
             if (!RetryNext)
             {
                 return count == create.Topics.Count ? create : retried;
             }
+
             RetryNext = false;
             return retry;
         }
@@ -255,14 +259,17 @@ public class AdminDetailedMutationBenchmarks
             {
                 return reassign;
             }
+
             if (ReassignCalls == 1)
             {
                 return _partialReassignment;
             }
+
             if (count != 1)
             {
                 throw new InvalidOperationException("Confirmed reassignment was replayed.");
             }
+
             return ReassignCalls == 2 ? _rejectedReassignment : _retriedReassignment;
         }
         public ValueTask ConnectAsync(CancellationToken token = default)

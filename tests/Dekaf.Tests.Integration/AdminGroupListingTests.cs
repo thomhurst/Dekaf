@@ -76,6 +76,7 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
             joined = await connection.SendAsync<TestJoinGroupRequest, TestJoinGroupResponse>(
                 new(prefix + "connect", joined.MemberId), 5, timeout.Token);
         }
+
         await Assert.That(joined.ErrorCode).IsEqualTo(ErrorCode.None);
         try
         {
@@ -187,6 +188,7 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
                 _ = reader.ReadString();
                 _ = reader.ReadBytes();
             }
+
             return new TestJoinGroupResponse { ErrorCode = error, MemberId = memberId };
         }
     }
@@ -241,6 +243,7 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
                     error = memberError;
                 }
             }
+
             return new TestLeaveGroupResponse { ErrorCode = error };
         }
     }

@@ -26,6 +26,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                 {
                     throw new KafkaException(ErrorCode.GroupAuthorizationFailed, "discovery denied");
                 }
+
                 return ValueTask.FromResult(Coordinator(request, 1));
             });
         Setup(connection, "groups", groups =>
@@ -98,10 +99,12 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                 {
                     throw new InvalidOperationException("The request must contain only the mapped topic.");
                 }
+
                 if (loseResponse)
                 {
                     throw new IOException("response lost");
                 }
+
                 return ValueTask.FromResult(new OffsetCommitResponse
                 {
                     Topics = [new() { TopicId = goodId, Partitions = [new() { PartitionIndex = 0, ErrorCode = ErrorCode.None }] }]
@@ -171,6 +174,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                 {
                     throw new KafkaException(ErrorCode.GroupAuthorizationFailed, "discovery denied");
                 }
+
                 return ValueTask.FromResult(Coordinator(request, request.Key == "good" ? 1 : 2));
             });
         Setup(connection, "groups", groups =>
@@ -180,10 +184,12 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                 goodSends++;
                 return [("good", ErrorCode.None)];
             }
+
             if (++badSends == 1)
             {
                 return [("bad", ErrorCode.NotCoordinator)];
             }
+
             throw new IOException("lost response on retry");
         });
         var results = await Invoke(admin, "groups");
@@ -208,6 +214,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             {
                 throw new InvalidOperationException("Expected one coordinator batch.");
             }
+
             cancellation.Cancel();
             throw new OperationCanceledException(cancellation.Token);
         });
@@ -259,6 +266,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                 goodCalls++;
                 return (name, ErrorCode.None);
             }
+
             return (name, ++badCalls == 1 ? error : ErrorCode.None);
         }).ToArray());
         var results = await Invoke(admin, operation);
@@ -287,6 +295,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             {
                 throw new IOException("lost response");
             }
+
             return names.Select(static name => (name, ErrorCode.RequestTimedOut)).ToArray();
         });
         var results = await Invoke(admin, operation);
@@ -327,6 +336,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             {
                 cancellation.Cancel();
             }
+
             return names.Select(name => (name, name == "good" ? ErrorCode.None : ErrorCode.NotCoordinator)).ToArray();
         });
         var results = await Invoke(admin, operation, cancellationToken: cancellation.Token);
@@ -349,6 +359,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
             await Assert.That(result.Exception).IsTypeOf<KafkaTimeoutException>();
         }
+
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
     }
 
@@ -365,6 +376,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         {
             UseSeparateGroupCoordinators(connection);
         }
+
         Setup(connection, operation, _ =>
         {
             cancellation.Cancel();
@@ -442,6 +454,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Invoke(admin, operation, -1).AsTask());
             await Assert.ThrowsAsync<OperationCanceledException>(() => Invoke(admin, operation, cancellationToken: new(true)).AsTask());
         }
+
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
         IAdminClient unsupported = Substitute.For<IAdminClient>();
         await Assert.ThrowsAsync<NotSupportedException>(() => unsupported.DeleteConsumerGroupsDetailedAsync([]).AsTask());
@@ -484,10 +497,12 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                 {
                     throw new InvalidOperationException("Request did not capture the requested topic IDs.");
                 }
+
                 if (stale)
                 {
                     manager!.Metadata.Update(Metadata(Guid.NewGuid()));
                 }
+
                 var topics = new List<OffsetCommitResponseTopic>
                 {
                     new() { TopicId = badId, Partitions = [new() { PartitionIndex = 0, ErrorCode = ErrorCode.None }] },
@@ -498,6 +513,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
                 {
                     topics.Add(topics[1]);
                 }
+
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = topics });
             });
         var results = await Invoke(admin, "alter");
@@ -538,6 +554,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         {
             offsets.Add(new("healthy", 0, 30));
         }
+
         offsets.Add(new("second", 0, 40));
         offsets.Add(new("third", 0, 50));
         var results = await admin.AlterConsumerGroupOffsetsDetailedAsync("group", offsets);
@@ -547,6 +564,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
             await Assert.That(results[new(offset.Topic, offset.Partition)].Outcome).IsEqualTo(
                 offset.Topic == "healthy" ? AdminMutationOutcome.Succeeded : AdminMutationOutcome.NotAttempted);
         }
+
         await Assert.That(requests.Count).IsEqualTo(onlyAmbiguous ? 0 : 1);
         if (!onlyAmbiguous)
         {
@@ -592,6 +610,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         {
             await Assert.That(results[new("duplicate", partition)].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         }
+
         await Assert.That(sends).IsEqualTo(1);
     }
 
@@ -709,6 +728,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         {
             manager.SetApiVersion(key, 0, key == ApiKey.OffsetCommit ? offsetCommitVersion : (short)99);
         }
+
         configure?.Invoke(manager);
         var result = (Admin: new AdminClient(new() { BootstrapServers = ["localhost:9092"], RetryBackoffMs = 1, RetryBackoffMaxMs = 1 }, pool, manager), Connection: connection);
         connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -789,6 +809,7 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         {
             return await admin.DeleteConsumerGroupsDetailedAsync(["good", "bad"], new() { TimeoutMs = timeoutMs }, cancellationToken);
         }
+
         var results = operation == "alter"
             ? await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("good", 0, 12), new("bad", 0, 24)], new() { TimeoutMs = timeoutMs }, cancellationToken)
             : await admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [new("good", 0), new("bad", 0)], new() { TimeoutMs = timeoutMs }, cancellationToken);

@@ -32,8 +32,10 @@ public sealed class GssapiAuthenticationIntegrationTests
             {
                 await realm.RunPackageClientAsync(packageClient, kafka.BootstrapServers, cancellationToken);
             }
+
             return;
         }
+
         var topic = $"kerberos-{Guid.NewGuid():N}";
         await using var admin = new AdminClientBuilder().WithBootstrapServers(bootstrapServers)
             .WithGssapi(new GssapiConfig()).Build();
@@ -175,6 +177,7 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
         {
             info.ArgumentList.Add(Environment.GetCommandLineArgs()[0]);
         }
+
         info.ArgumentList.Add("--treenode-filter");
         info.ArgumentList.Add("/*/*/GssapiAuthenticationIntegrationTests/*");
         info.ArgumentList.Add("--results-directory");
@@ -205,6 +208,7 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
         {
             info.ArgumentList.Add(argument);
         }
+
         info.Environment["KRB5_CONFIG"] = Configuration;
         info.Environment["KRB5_KDC_PROFILE"] = KdcProfile;
         return info;
@@ -232,6 +236,7 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
                 await process.WaitForExitAsync(CancellationToken.None);
             }
         }
+
         var output = await stdout;
         var error = await stderr;
         if (process.ExitCode != 0)
@@ -248,11 +253,13 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
             {
                 _kdc.Kill(entireProcessTree: true);
             }
+
             await _kdc.WaitForExitAsync();
             Console.WriteLine(await _kdcOutput!);
             Console.WriteLine(await _kdcError!);
             _kdc.Dispose();
         }
+
         _directory.Delete(recursive: true);
     }
 }

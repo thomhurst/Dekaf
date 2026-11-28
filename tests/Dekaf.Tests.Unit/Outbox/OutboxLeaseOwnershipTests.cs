@@ -338,6 +338,7 @@ public sealed class OutboxLeaseOwnershipTests
             {
                 return;
             }
+
             Entered.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }
@@ -457,6 +458,7 @@ public sealed class OutboxLeaseOwnershipTests
             {
                 return new ValueTask(new TaskCompletionSource().Task);
             }
+
             return ReleaseThrows
                 ? ValueTask.FromException(new InvalidOperationException("release failed"))
                 : ValueTask.CompletedTask;
@@ -476,10 +478,12 @@ public sealed class OutboxLeaseOwnershipTests
             {
                 SecondProbe.TrySetResult();
             }
+
             if (FailFirstPendingProbe && probe == 1)
             {
                 return ValueTask.FromException<IReadOnlyList<int>>(new InvalidOperationException("probe failed"));
             }
+
             return ValueTask.FromResult<IReadOnlyList<int>>(HasPending ? [1] : []);
         }
 

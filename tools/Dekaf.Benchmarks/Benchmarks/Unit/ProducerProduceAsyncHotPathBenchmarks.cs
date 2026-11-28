@@ -77,6 +77,7 @@ public class ProducerProduceAsyncHotPathBenchmarks
         {
             _producer._transactionState = TransactionState.InTransaction;
         }
+
         _accumulator = _producer.RecordAccumulator;
 
         var value = new string('x', 100);

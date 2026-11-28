@@ -52,6 +52,7 @@ internal sealed class ReassignmentSequenceOracle
             throw new InvalidOperationException(
                 $"Broker offset gap for {topic}-{partition}: expected {expectedOffset}, actual {offset}.");
         }
+
         _nextBrokerOffsets[partition] = expectedOffset + 1;
 
         var sequence = ParseSequence(topic, partition, key, value);
@@ -75,6 +76,7 @@ internal sealed class ReassignmentSequenceOracle
                     $"Unexpected logical sequence for {topic}-{partition}@{offset}: " +
                     $"expected {expectedSequence}, actual {sequence}.");
             }
+
             _nextLogicalSequences[partition] = expectedSequence + 1;
         }
 

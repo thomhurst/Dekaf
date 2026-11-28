@@ -28,6 +28,7 @@ public class OutboxNotificationBenchmarks
         {
             throw new InvalidOperationException("A notification before waiting must complete synchronously.");
         }
+
         ready.GetAwaiter().GetResult();
     }
 

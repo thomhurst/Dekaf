@@ -260,6 +260,7 @@ public sealed class InMemoryConsumerBatchTests
             foreach (var _ in batch)
             {
             }
+
             break;
         }
 
@@ -367,6 +368,7 @@ public sealed class InMemoryConsumerBatchTests
         {
             await ProduceAsync(producer, 0, "before");
         }
+
         await using (var transactional = new InMemoryProducer<string, string>(
                          cluster,
                          new InMemoryProducerOptions { TransactionalId = "tx" }))
@@ -382,6 +384,7 @@ public sealed class InMemoryConsumerBatchTests
             });
             await transaction.AbortAsync();
         }
+
         await using (var producer = new InMemoryProducer<string, string>(cluster))
         {
             await ProduceAsync(producer, 0, "after");
@@ -447,10 +450,12 @@ public sealed class InMemoryConsumerBatchTests
         {
             await ProduceAsync(producer, 0, $"p0-{i}");
         }
+
         for (var i = 0; i < partition1; i++)
         {
             await ProduceAsync(producer, 1, $"p1-{i}");
         }
+
         return cluster;
     }
 
@@ -495,6 +500,7 @@ public sealed class InMemoryConsumerBatchTests
         {
             projected.Add(select(record));
         }
+
         return projected;
     }
 }

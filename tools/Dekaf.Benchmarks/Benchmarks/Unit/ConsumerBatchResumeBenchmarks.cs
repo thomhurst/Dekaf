@@ -40,6 +40,7 @@ public class ConsumerBatchResumeBenchmarks
         {
             _records[0][i] = new Record { OffsetDelta = i, IsKeyNull = true, Value = new byte[16] };
         }
+
         _consumer = new KafkaConsumer<Ignore, ReadOnlyMemory<byte>>(new ConsumerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -82,13 +83,16 @@ public class ConsumerBatchResumeBenchmarks
                 {
                     throw new InvalidOperationException("Records must be delivered in order without gaps.");
                 }
+
                 next++;
             }
+
             if (next == (long)FetchCount * RecordsPerFetch)
             {
                 break;
             }
         }
+
         return next;
     }
 
@@ -104,13 +108,16 @@ public class ConsumerBatchResumeBenchmarks
                 {
                     throw new InvalidOperationException("Records must be delivered in order without gaps.");
                 }
+
                 next++;
             }
+
             if (next == (long)FetchCount * RecordsPerFetch)
             {
                 break;
             }
         }
+
         return next;
     }
 

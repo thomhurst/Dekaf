@@ -39,6 +39,7 @@ public class InMemoryPendingOffsetQueryBenchmarks
             offsets[i] = new("orders", i, 42);
             selected[i] = new("orders", i + offsets.Length);
         }
+
         for (var i = 0; i < Transactions; i++)
         {
             _producers[i] = new(cluster);
@@ -46,12 +47,14 @@ public class InMemoryPendingOffsetQueryBenchmarks
             _transactions[i] = _producers[i].BeginTransaction();
             _transactions[i].SendOffsetsToTransactionAsync(offsets, "group").GetAwaiter().GetResult();
         }
+
         _query = new() { ["group"] = new() { TopicPartitions = selected } };
         // A matching partition must remain blocked while the measured selection is ready.
         if (cluster.TryGetStableGroupOffsetDetails("group", [new("orders", 0)], out _, out _))
         {
             throw new InvalidOperationException("Benchmark requires pending transactional offsets.");
         }
+
         if (!StableQueryWithPendingTransactions().IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("Measured selection must complete synchronously.");
@@ -72,6 +75,7 @@ public class InMemoryPendingOffsetQueryBenchmarks
             _transactions[i].DisposeAsync().GetAwaiter().GetResult();
             _producers[i].DisposeAsync().GetAwaiter().GetResult();
         }
+
         _admin.DisposeAsync().GetAwaiter().GetResult();
     }
 }

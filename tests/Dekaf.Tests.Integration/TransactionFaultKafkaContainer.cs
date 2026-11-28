@@ -215,10 +215,12 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
             {
                 return;
             }
+
             if (attempt == 20)
             {
                 throw new TimeoutException($"Group {groupId} did not report {sessionTimeout}=6000.");
             }
+
             await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
         }
     }

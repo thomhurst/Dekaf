@@ -33,6 +33,7 @@ public class AspireClientRegistrationTests
         {
             builder.AddDekafProducer<string, string>("messaging");
         }
+
         await using var provider = builder.Services.BuildServiceProvider();
 
         var options = Options(keyed
@@ -72,6 +73,7 @@ public class AspireClientRegistrationTests
         {
             builder.AddDekafProducer<string, string>("messaging", Settings, Configure);
         }
+
         await using var provider = builder.Services.BuildServiceProvider();
 
         var options = Options(keyed
@@ -186,6 +188,7 @@ public class AspireClientRegistrationTests
         {
             builder.AddDekafShareConsumer<string, string>("messaging");
         }
+
         await using var provider = builder.Services.BuildServiceProvider();
 
         var options = Options(keyed
@@ -245,6 +248,7 @@ public class AspireClientRegistrationTests
         {
             builder.AddDekafAdminClient("messaging");
         }
+
         await using var provider = builder.Services.BuildServiceProvider();
 
         var options = Options(keyed
@@ -285,6 +289,7 @@ public class AspireClientRegistrationTests
         {
             builder.AddDekafClient("messaging", configureBuilder: (_, client) => client.WithClientId("root"));
         }
+
         await using var provider = builder.Services.BuildServiceProvider();
 
         var root = keyed

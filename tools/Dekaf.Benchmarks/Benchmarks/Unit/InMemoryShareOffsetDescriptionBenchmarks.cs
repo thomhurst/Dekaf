@@ -45,6 +45,7 @@ public class InMemoryShareOffsetDescriptionBenchmarks
         {
             completed += (await _admin.DescribeShareGroupOffsetsAsync(group).ConfigureAwait(false)).Count;
         }
+
         return completed;
     }
 

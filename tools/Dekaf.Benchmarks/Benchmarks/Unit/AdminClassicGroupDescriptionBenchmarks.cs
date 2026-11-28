@@ -65,6 +65,7 @@ public class AdminClassicGroupDescriptionBenchmarks
                 }]
             };
         }
+
         var pool = new Pool(new Connection(coordinators, new() { Groups = groups }));
         _metadata = new MetadataManager(pool, ["localhost:9092"]);
         _metadata.Metadata.Update(new MetadataResponse
@@ -82,6 +83,7 @@ public class AdminClassicGroupDescriptionBenchmarks
         {
             throw new InvalidOperationException("A result is required for every group.");
         }
+
         for (var i = 0; i < Groups; i++)
         {
             var result = results[_groups[i]];

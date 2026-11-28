@@ -35,6 +35,7 @@ public class RackAwarePartitionerBenchmarks
         {
             localPartitions[i] = i * 10;
         }
+
         _uniformPartitioner.SetRackLocalPartitionsProvider((_, _, _) => localPartitions);
     }
 

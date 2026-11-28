@@ -63,11 +63,13 @@ public class FixedWorkerPoolTests
             {
                 start.ArgumentList.Add(argument);
             }
+
             start.Environment.Remove("DEKAF_STRESS_FIXED_WORKER_THREADS");
             if (requested is not null)
             {
                 start.Environment["DEKAF_STRESS_FIXED_WORKER_THREADS"] = requested;
             }
+
             start.Environment["DOTNET_ThreadPool_ForceMinWorkerThreads"] = minimum;
             start.Environment["DOTNET_ThreadPool_ForceMaxWorkerThreads"] = maximum;
             start.Environment["DOTNET_ThreadPool_ThreadTimeoutMs"] = idleTimeout;
@@ -86,10 +88,12 @@ public class FixedWorkerPoolTests
                 {
                     process.Kill(entireProcessTree: true);
                 }
+
                 await process.WaitForExitAsync();
                 await Task.WhenAll(output, errors);
                 throw;
             }
+
             var snapshots = Directory.GetFiles(directory, "fixed-worker-pool-*.json");
             return new CheckResult(process.ExitCode, await output + await errors,
                 snapshots.Length == 1 ? await File.ReadAllTextAsync(snapshots[0]) : null);

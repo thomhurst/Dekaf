@@ -18,6 +18,7 @@ public sealed class ShareRecordBatchOwnerTests
             owner.Release();
             owner.Release();
         }
+
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var index = 0; index < 10000; index++)
         {
@@ -25,6 +26,7 @@ public sealed class ShareRecordBatchOwnerTests
             owner.Release();
             owner.Release();
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(allocated).IsEqualTo(0L);
         await Assert.That(pool.Misses).IsEqualTo(1L);
@@ -55,11 +57,13 @@ public sealed class ShareRecordBatchOwnerTests
                 {
                     owners[index] = pool.Rent(RecordBatch.RentFromPool());
                 }
+
                 foreach (var owner in owners)
                 {
                     owner.Release();
                     owner.Release();
                 }
+
                 Array.Clear(owners);
                 await Assert.That(pool.Misses).IsEqualTo((long)batchCount + renewedCount);
                 await Assert.That(pool.MaxPoolSize).IsEqualTo(expectedCapacity);
@@ -73,9 +77,11 @@ public sealed class ShareRecordBatchOwnerTests
                 {
                     continue;
                 }
+
                 owner.Release();
                 owner.Release();
             }
+
             foreach (var owner in renewed)
             {
                 owner.Release();
@@ -111,6 +117,7 @@ public sealed class ShareRecordBatchOwnerTests
                 await Assert.That(current.AcknowledgeType).IsEqualTo(type);
                 await Assert.That(current.BatchOwner).IsSameReferenceAs(owner);
             }
+
             await Assert.That(() =>
             {
                 _ = original.BatchOwner;
@@ -220,6 +227,7 @@ public sealed class ShareRecordBatchOwnerTests
             await Assert.That(payload[0]).IsEqualTo((byte)42);
             await Assert.That(buffers.Returns).IsEqualTo(0);
         }
+
         var unrelated = pool.Rent(RecordBatch.RentFromPool());
         unrelated.CompleteParsing();
         await Assert.That(renewal.SharesStorageWith(unrelated)).IsFalse();
@@ -271,6 +279,7 @@ public sealed class ShareRecordBatchOwnerTests
             owner.Release();
             owner.Release();
         }
+
         await Assert.That(record.Topic).IsEqualTo("topic");
         await Assert.That(record.Partition).IsEqualTo(partition);
     }

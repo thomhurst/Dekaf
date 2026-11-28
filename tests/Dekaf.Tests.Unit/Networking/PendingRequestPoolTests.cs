@@ -96,6 +96,7 @@ public class PendingRequestPoolTests
             {
                 reused.Add(request);
             }
+
             request.Initialize(0, CancellationToken.None);
             var testData = new byte[] { 0, 0, 0, 1, 10 };
             var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
@@ -290,6 +291,7 @@ public class PendingRequestPoolTests
             await Assert.That(reservations[i].DisposeCalls).IsEqualTo(1);
             await Assert.That(errors[i]).IsSameReferenceAs(i % 2 == 0 ? reservations[i].Failure : null);
         }
+
         await Assert.That(pool.ApproximateCount).IsEqualTo(capacity);
 
         var retained = new PooledPendingRequest[capacity];
@@ -300,12 +302,14 @@ public class PendingRequestPoolTests
             await Assert.That(originalIndex).IsGreaterThanOrEqualTo(0);
             await Assert.That(originalIndex % 2).IsEqualTo(1);
         }
+
         await Assert.That(new HashSet<PooledPendingRequest>(retained).Count).IsEqualTo(capacity);
         await Assert.That(pool.ApproximateCount).IsEqualTo(0);
         foreach (var request in retained)
         {
             pool.Return(request);
         }
+
         await Assert.That(pool.ApproximateCount).IsEqualTo(capacity);
     }
 

@@ -409,6 +409,7 @@ public sealed partial class ShareConsumerCoordinatorTests
                 {
                     joining!.UpdateSubscription([]);
                 }
+
                 return Success(epoch: 1, assignment: null);
             },
             metrics);

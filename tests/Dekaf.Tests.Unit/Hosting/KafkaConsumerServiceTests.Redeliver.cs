@@ -175,6 +175,7 @@ public sealed partial class KafkaConsumerServiceTests
                 (long)value.GetType().GetProperty("Offset")!.GetValue(value)!,
                 (int)value.GetType().GetProperty("Attempt")!.GetValue(value)!));
         }
+
         return entries;
     }
 

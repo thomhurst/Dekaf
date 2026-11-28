@@ -61,6 +61,7 @@ public sealed class OutboxFairDrainTests
                 await Assert.That(store.Probes).IsEqualTo(1);
                 call.Completion.SetResult(new OutboxPublishResult(1, null));
             }
+
             var pending = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
             store.OnlyFirstInitially = false;
             time.Advance(TimeSpan.FromSeconds(1));
@@ -119,6 +120,7 @@ public sealed class OutboxFairDrainTests
             {
                 Rebalanced.TrySetResult();
             }
+
             return new(Acquisitions == 1 ? (SingleOwner ? _first : _both) : _second);
         }
 

@@ -122,6 +122,7 @@ public class ProducerBenchmarks
         {
             // Ignore flush errors during cleanup
         }
+
         _confluentProducer.Flush(TimeSpan.FromSeconds(60));
         _confluentFireAndForgetProducer.Flush(TimeSpan.FromSeconds(60));
 

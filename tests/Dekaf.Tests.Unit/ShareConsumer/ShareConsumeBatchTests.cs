@@ -79,6 +79,7 @@ public sealed class ShareConsumeBatchTests
         {
             returned = RecordBatch.EndTrackingPoolReturnsForCurrentThread();
         }
+
         await Assert.That(cancelled).IsTrue();
         await Assert.That(returned).IsEqualTo(1);
     }
@@ -103,6 +104,7 @@ public sealed class ShareConsumeBatchTests
         {
             returned = RecordBatch.EndTrackingPoolReturnsForCurrentThread();
         }
+
         await Assert.That(returned).IsEqualTo(1);
         await Assert.That(tracker.RetainedBatchCount).IsEqualTo(0);
     }
@@ -123,6 +125,7 @@ public sealed class ShareConsumeBatchTests
         {
             batch.Acknowledge(records.Current);
         }
+
         batch.Dispose();
         await Assert.That(tracker.RetainedBatchCount).IsEqualTo(1);
         await Assert.That(batch.Storage.TrackedCount).IsEqualTo(1);
@@ -150,6 +153,7 @@ public sealed class ShareConsumeBatchTests
                 batch.Acknowledge(record);
             }
         }
+
         var wire = tracker.Flush();
         var submitted = wire[new TopicPartition("batch", 0)];
         // Type 0 is GAP on the wire, which archives the record. Offset 101 must be absent.
@@ -303,6 +307,7 @@ public sealed class ShareConsumeBatchTests
         {
             await Assert.That(iterator.Current.Value).IsEqualTo(expected++);
         }
+
         await Assert.That(expected).IsEqualTo(4);
     }
 
@@ -324,6 +329,7 @@ public sealed class ShareConsumeBatchTests
         {
             raw = raw[..^3];
         }
+
         ShareFetchAcquiredRecords[] acquired =
         [
             new() { FirstOffset = 101, LastOffset = 101, DeliveryCount = 2 },
@@ -352,6 +358,7 @@ public sealed class ShareConsumeBatchTests
             batch.Acknowledge(record);
             index++;
         }
+
         await Assert.That(index).IsEqualTo(2);
     }
 
@@ -392,6 +399,7 @@ public sealed class ShareConsumeBatchTests
             batch.Acknowledge(iterator.Current, count % 2 == 0 ? AcknowledgeType.Accept : AcknowledgeType.Release);
             count++;
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(count).IsEqualTo(256);
         await Assert.That(allocated).IsEqualTo(0);
@@ -489,6 +497,7 @@ public sealed class ShareConsumeBatchTests
             await Assert.That(iterator.MoveNext()).IsTrue();
             currentRecord = iterator.Current;
         }
+
         current.Acknowledge(currentRecord, disposition);
         var newer = tracker.Flush();
 
@@ -500,6 +509,7 @@ public sealed class ShareConsumeBatchTests
         {
             tracker.RequeueAcknowledgements(older);
         }
+
         await Assert.That(tracker.HasPending).IsFalse();
         await Assert.That(tracker.RetainedBatchCount).IsEqualTo(1);
         await Assert.That(tracker.GetReplays(1)).IsNull();
@@ -523,6 +533,7 @@ public sealed class ShareConsumeBatchTests
             replay.Acknowledge(replayIterator.Current, AcknowledgeType.Accept);
             tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         }
+
         await Assert.That(tracker.RetainedBatchCount).IsEqualTo(0);
     }
 
@@ -567,6 +578,7 @@ public sealed class ShareConsumeBatchTests
         {
             batch.Acknowledge(record, AcknowledgeType.Renew);
         }
+
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
 
         using (var unread = tracker.GetReplays(2)![0])
@@ -593,8 +605,10 @@ public sealed class ShareConsumeBatchTests
                 await Assert.That(record.Offset).IsEqualTo(offset++);
                 replay.Acknowledge(record);
             }
+
             tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         }
+
         await Assert.That(tracker.GetReplays(2)).IsNull();
         tracker.ApplySuccessfulAcknowledgements(pendingRenewal);
         using (var renewed = tracker.GetReplays(2)![0])
@@ -605,8 +619,10 @@ public sealed class ShareConsumeBatchTests
                 await Assert.That(record.Offset).IsEqualTo(next++);
                 renewed.Acknowledge(record);
             }
+
             await Assert.That(next).IsEqualTo(102);
         }
+
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         await Assert.That(tracker.GetReplays(2)).IsNull();
         await Assert.That(tracker.RetainedBatchCount).IsEqualTo(0);
@@ -638,6 +654,7 @@ public sealed class ShareConsumeBatchTests
             await Assert.That(record.Headers.Count).IsEqualTo(1);
             expected++;
         }
+
         await Assert.That(expected).IsEqualTo(3);
     }
 
@@ -657,15 +674,18 @@ public sealed class ShareConsumeBatchTests
         {
             tracker.Register(batch);
         }
+
         foreach (var record in batch)
         {
             batch.Acknowledge(record, AcknowledgeType.Release);
             batch.Acknowledge(record, AcknowledgeType.Reject);
         }
+
         if (deliverBeforeRegistration)
         {
             tracker.Register(batch);
         }
+
         await Assert.That(tracker.HasPending).IsTrue();
         var first = tracker.Flush();
         await Assert.That(tracker.HasPending).IsFalse();
@@ -702,6 +722,7 @@ public sealed class ShareConsumeBatchTests
         {
             tracker.RemoveOutsideAssignment(new HashSet<TopicPartition> { second.TopicPartition });
         }
+
         await Assert.That(tracker.HasPending).IsFalse();
         // The caller still holds the removed lease. Reading its unread tail must
         // not make the tracker's pending aggregate include detached storage.
@@ -751,6 +772,7 @@ public sealed class ShareConsumeBatchTests
         {
             original.Acknowledge(record, AcknowledgeType.Renew);
         }
+
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         original.Dispose();
         var firstReplay = tracker.GetReplays(8)!;
@@ -763,8 +785,10 @@ public sealed class ShareConsumeBatchTests
                     replay.Acknowledge(record);
                 }
             }
+
             replay.Dispose();
         }
+
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
 
         ShareFetchAcquiredRecords[] acquired =
@@ -781,6 +805,7 @@ public sealed class ShareConsumeBatchTests
         {
             replacement.Acknowledge(record, AcknowledgeType.Release);
         }
+
         var wire = tracker.Flush();
         // The renewed odd offsets stay out of the payload; type 0 would archive them as gaps.
         var released = wire[original.TopicPartition];
@@ -790,6 +815,7 @@ public sealed class ShareConsumeBatchTests
             await Assert.That(batch.LastOffset).IsEqualTo(batch.FirstOffset);
             await Assert.That(batch.AcknowledgeTypes).IsEquivalentTo(new byte[] { 2 });
         }
+
         tracker.ApplySuccessfulAcknowledgements(wire);
         replacement.Dispose();
 
@@ -801,8 +827,10 @@ public sealed class ShareConsumeBatchTests
                 offsets.Add(record.Offset);
                 replay.Acknowledge(record);
             }
+
             replay.Dispose();
         }
+
         await Assert.That(offsets).IsEquivalentTo(new long[] { 101, 103, 105, 107 });
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         await Assert.That(tracker.RetainedBatchCount).IsEqualTo(0);
@@ -845,6 +873,7 @@ public sealed class ShareConsumeBatchTests
         {
             retained.Acknowledge(record, AcknowledgeType.Renew);
         }
+
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         retained.Dispose();
         for (var offset = 101; offset < 1125; offset++)
@@ -858,9 +887,11 @@ public sealed class ShareConsumeBatchTests
             {
                 batch.Acknowledge(record);
             }
+
             batch.Dispose();
             tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         }
+
         await Assert.That(tracker.RetainedBatchCount).IsEqualTo(1);
         var index = retained.Storage.PartitionIndex!;
         var slots = (Array)index.GetType().GetField("_records",
@@ -872,8 +903,10 @@ public sealed class ShareConsumeBatchTests
             {
                 replay.Acknowledge(record);
             }
+
             replay.Dispose();
         }
+
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         await Assert.That(tracker.RetainedBatchCount).IsEqualTo(0);
     }
@@ -937,6 +970,7 @@ public sealed class ShareConsumeBatchTests
                 HeaderCount = 1
             };
         }
+
         using var source = new RecordBatch { BaseOffset = 100, BaseTimestamp = 1000, Records = records };
         var output = new ArrayBufferWriter<byte>();
         source.Write(output);

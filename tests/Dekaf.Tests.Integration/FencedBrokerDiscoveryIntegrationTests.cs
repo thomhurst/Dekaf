@@ -33,6 +33,7 @@ public sealed class FencedBrokerDiscoveryIntegrationTests
             {
                 break;
             }
+
             await Task.Delay(TimeSpan.FromMilliseconds(100), observation.Token);
         }
 
@@ -49,6 +50,7 @@ public sealed class FencedBrokerDiscoveryIntegrationTests
             {
                 break;
             }
+
             await Task.Delay(TimeSpan.FromMilliseconds(100), observation.Token);
         }
     }

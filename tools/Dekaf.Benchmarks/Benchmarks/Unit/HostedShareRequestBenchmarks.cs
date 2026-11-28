@@ -86,6 +86,7 @@ public class HostedShareRequestBenchmarks
                 CurrentLeader = new()
             };
         }
+
         var metadata = new MetadataResponse
         {
             Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }],
@@ -118,6 +119,7 @@ public class HostedShareRequestBenchmarks
                 hostedOverload.Invoke(_consumer, [observer, _shutdown.Token]);
             }
         }
+
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var collector = (ClientTelemetryMetricCollector)typeof(KafkaShareConsumer<string, string>)
             .GetField("_telemetryMetricCollector", flags)!.GetValue(_consumer)!;
@@ -125,6 +127,7 @@ public class HostedShareRequestBenchmarks
         {
             collector.ShareConsumerMetrics!.Subscribe(["org.apache.kafka.consumer.share."]);
         }
+
         typeof(KafkaShareConsumer<string, string>).GetField("_initialized", flags)!.SetValue(_consumer, true);
         var coordinator = typeof(KafkaShareConsumer<string, string>).GetField("_coordinator", flags)!.GetValue(_consumer)!;
         typeof(ShareConsumerCoordinator).GetField("_memberId", flags)!.SetValue(coordinator, "benchmark-member");
@@ -149,6 +152,7 @@ public class HostedShareRequestBenchmarks
         {
             arguments[index] = Expression.Constant(parameters[index].DefaultValue, parameters[index].ParameterType);
         }
+
         _acknowledge = Expression.Lambda<Func<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>, bool, CancellationToken, Task>>(
             Expression.Call(Expression.Constant(_consumer), acknowledge, arguments),
             broker, acknowledgements, retry, cancellation).Compile();
@@ -160,11 +164,13 @@ public class HostedShareRequestBenchmarks
         {
             throw new InvalidOperationException("Both request paths must complete successful broker bookkeeping.");
         }
+
         await Commit();
         if (connection.RequestCount != 3 || sessions.GetSessionEpoch(1) != 2)
         {
             throw new InvalidOperationException("Commit must submit its tracked acknowledgement outcomes.");
         }
+
         if (TelemetryMode == ShareRequestTelemetryMode.Disabled)
         {
             collector.ShareConsumerMetrics!.Disable();
@@ -197,6 +203,7 @@ public class HostedShareRequestBenchmarks
         {
             _consumer.Acknowledge(_records[index], AcknowledgeType.Accept);
         }
+
         return _consumer.CommitAsync();
     }
 
@@ -210,6 +217,7 @@ public class HostedShareRequestBenchmarks
             {
                 throw new InvalidOperationException("Commit must suspend until the broker reply is released.");
             }
+
             _connection.CompleteAcknowledgement();
             return pending;
         }
@@ -272,6 +280,7 @@ public class HostedShareRequestBenchmarks
                 _pendingAcknowledgement = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 return AwaitAcknowledgementAsync<TResponse>(_pendingAcknowledgement.Task);
             }
+
             IKafkaResponse response = request switch
             {
                 ShareFetchRequest => fetch,

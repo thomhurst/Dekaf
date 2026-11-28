@@ -42,6 +42,7 @@ public sealed class ShareConsumerOffsetResetTests
             await Assert.That(config.ConfigOperation).IsEqualTo((sbyte)0);
             await Assert.That(config.Value).IsEqualTo(expected);
         }
+
         await fixture.Pool.DidNotReceive().DisposeAsync();
         // Initialization cannot join before the group configuration has been applied.
         await fixture.Connection.DidNotReceive().SendAsync<ShareGroupHeartbeatRequest, ShareGroupHeartbeatResponse>(
@@ -181,10 +182,12 @@ public sealed class ShareConsumerOffsetResetTests
         {
             values["AutoOffsetReset"] = policy;
         }
+
         if (duration is not null)
         {
             values["AutoOffsetResetDuration"] = duration;
         }
+
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
         var services = new ServiceCollection();
         services.AddDekaf(builder =>

@@ -290,6 +290,7 @@ public sealed class ErrorPropagationTests(KafkaTestContainer kafka) : KafkaInteg
                     {
                         firstProduceStarted.TrySetResult();
                     }
+
                     await produce.ConfigureAwait(false);
                 }
                 catch (ObjectDisposedException)

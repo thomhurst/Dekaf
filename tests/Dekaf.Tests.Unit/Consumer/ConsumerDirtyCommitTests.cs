@@ -385,6 +385,7 @@ public sealed partial class ConsumerDirtyCommitTests
                 {
                     callInfo.Arg<IRebalanceConsumer>()!.Seek(new TopicPartitionOffset("topic-a", 0, 42));
                 }
+
                 return ValueTask.CompletedTask;
             });
         var consumer = CreateSingleTopicGroupConsumer(listener, fenceFirstOffsetFetch: true);
@@ -511,6 +512,7 @@ public sealed partial class ConsumerDirtyCommitTests
                 {
                     callInfo.Arg<IRebalanceConsumer>()!.Seek(new TopicPartitionOffset("topic-a", 0, 42));
                 }
+
                 return ValueTask.CompletedTask;
             });
         var consumer = CreateSingleTopicGroupConsumer(listener, fenceFirstOffsetFetch: true);

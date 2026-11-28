@@ -173,6 +173,7 @@ public sealed partial class OffsetStoreTimingTests
             await Assert.That(batch[1].Offset).IsEqualTo(2L);
             break;
         }
+
         await Assert.That(GetDirtyStoredOffsets(consumer)).IsEmpty();
     }
 
@@ -212,6 +213,7 @@ public sealed partial class OffsetStoreTimingTests
         {
             break;
         }
+
         await Assert.That(GetDirtyStoredOffsets(consumer)).IsEmpty();
 
         if (nextBatchStream)
@@ -323,6 +325,7 @@ public sealed partial class OffsetStoreTimingTests
             {
                 Cancellation?.Cancel();
             }
+
             return record.Offset == acceptedOffset;
         }
     }
@@ -345,6 +348,7 @@ public sealed partial class OffsetStoreTimingTests
                 cancellation.Cancel();
                 cancellation.Token.ThrowIfCancellationRequested();
             }
+
             return "value";
         }
     }
@@ -356,6 +360,7 @@ public sealed partial class OffsetStoreTimingTests
         {
             records[i] = CreateRecord(i, "key", "value");
         }
+
         var batch = CreateBatch(offset, records);
         batch.LastOffsetDelta = lastOffsetDelta ?? count - 1;
         return PendingFetchData.Create(Topic, partition, [batch]);
@@ -370,6 +375,7 @@ public sealed partial class OffsetStoreTimingTests
             GetFetchPositions(consumer)[fetch.TopicPartition] = 0;
             GetPendingFetches(consumer).Enqueue(fetch);
         }
+
         MarkManualAssignmentCurrent(consumer);
         return consumer;
     }

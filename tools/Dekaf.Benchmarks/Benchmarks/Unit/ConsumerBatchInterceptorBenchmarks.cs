@@ -40,11 +40,13 @@ public class ConsumerBatchInterceptorBenchmarks
             BinaryPrimitives.WriteInt32LittleEndian(value.AsSpan(ValueLength - sizeof(int)), index);
             _records[0][index] = new Record { OffsetDelta = index, Value = value, IsKeyNull = true };
         }
+
         var interceptors = new CountingInterceptor[InterceptorCount];
         for (var index = 0; index < interceptors.Length; index++)
         {
             interceptors[index] = new CountingInterceptor(ReplaceResult);
         }
+
         _consumer = new KafkaConsumer<Ignore, ReadOnlyMemory<byte>>(new ConsumerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -60,6 +62,7 @@ public class ConsumerBatchInterceptorBenchmarks
         {
             throw new InvalidOperationException("Every record must contain the result of the complete interceptor chain.");
         }
+
         foreach (var interceptor in interceptors)
         {
             if (interceptor.Calls != MessageCount)
@@ -93,22 +96,28 @@ public class ConsumerBatchInterceptorBenchmarks
                     {
                         throw new InvalidOperationException("Pass-through delivery must preserve the wire-null key flag.");
                     }
+
                     var removedBytes = ReplaceResult ? InterceptorCount : 0;
                     if (index >= MessageCount || result.Offset != index ||
                         !result.Value.Span.SequenceEqual(_records[0][index].Value.Span[removedBytes..]))
                     {
                         throw new InvalidOperationException("Every record must retain its identity and fully transformed payload in order.");
                     }
+
                     index++;
                 }
+
                 bytes += result.Value.Length;
             }
+
             break;
         }
+
         if (validate && index != MessageCount)
         {
             throw new InvalidOperationException("Every seeded record must be delivered exactly once.");
         }
+
         return bytes;
     }
 

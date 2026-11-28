@@ -178,6 +178,7 @@ public sealed class AvroWriterSchemaTests
             {
                 mismatches.Add($"{label}: Apache.Avro {expected}, model {forward}/{backward}");
             }
+
             if (!AvroWriterSchemaComparer.SchemaEquals(leftModel, AvroWriterSchema.Parse(left)))
             {
                 mismatches.Add($"{label}: model is not reflexive");
@@ -220,12 +221,14 @@ public sealed class AvroWriterSchemaTests
                     $"{(actual is null ? "rejects: " + failure!.Message : "accepts")}");
                 continue;
             }
+
             if (actual is null)
             {
                 if (failure is not (Avro.SchemaParseException or Avro.AvroTypeException))
                 {
                     mismatches.Add($"{json}: model threw {failure!.GetType().Name}");
                 }
+
                 continue;
             }
 
@@ -280,6 +283,7 @@ public sealed class AvroWriterSchemaTests
         {
             return false;
         }
+
         switch (expected)
         {
             case Avro.RecordSchema record:
@@ -288,10 +292,12 @@ public sealed class AvroWriterSchemaTests
                 {
                     return false;
                 }
+
                 if (!visited.Add(actual))
                 {
                     return true;
                 }
+
                 for (var index = 0; index < record.Count; index++)
                 {
                     if (!string.Equals(record.Fields[index].Name, actual.Fields[index].Name, StringComparison.Ordinal) ||
@@ -300,6 +306,7 @@ public sealed class AvroWriterSchemaTests
                         return false;
                     }
                 }
+
                 return true;
             case Avro.EnumSchema @enum:
                 return string.Equals(@enum.Fullname, actual.Fullname, StringComparison.Ordinal) &&
@@ -316,6 +323,7 @@ public sealed class AvroWriterSchemaTests
                 {
                     return false;
                 }
+
                 for (var index = 0; index < union.Count; index++)
                 {
                     if (!SameShape(union[index], actual.Branches[index], visited))
@@ -323,6 +331,7 @@ public sealed class AvroWriterSchemaTests
                         return false;
                     }
                 }
+
                 return true;
             case Avro.LogicalSchema logical:
                 return string.Equals(logical.LogicalTypeName, actual.LogicalTypeName, StringComparison.Ordinal) &&

@@ -126,6 +126,7 @@ public class StrandedBatchBackstopTests
             AccumulatorTestHelpers.SetPrivateField(
                 accumulator, "_dispatchIdleSinceTimestamp", Stopwatch.GetTimestamp() - Stopwatch.Frequency);
         }
+
         await Assert.That(capturingLogger.Messages.Any(m => m.Level == LogLevel.Warning)).IsFalse();
 
         // Unmute re-publishes the partition itself (existing contract).

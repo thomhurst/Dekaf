@@ -52,6 +52,7 @@ public class ShareConsumerTransactionalParsingBenchmarks
                 Serializers.Int32.Serialize(42, ref value, default);
                 records.Add(new Record { OffsetDelta = record, Key = key.WrittenMemory, Value = value.WrittenMemory });
             }
+
             using (var data = new RecordBatch
             {
                 BaseOffset = offset,
@@ -64,6 +65,7 @@ public class ShareConsumerTransactionalParsingBenchmarks
             {
                 data.Write(buffer);
             }
+
             offset += RecordsPerBatch;
             using (var marker = new RecordBatch
             {
@@ -77,6 +79,7 @@ public class ShareConsumerTransactionalParsingBenchmarks
             {
                 marker.Write(buffer);
             }
+
             offset++;
         }
 
@@ -139,6 +142,7 @@ public class ShareConsumerTransactionalParsingBenchmarks
             {
                 throw new InvalidOperationException("The raw deserializer must not require preparation.");
             }
+
             return Consume(records);
         }
         finally
@@ -154,6 +158,7 @@ public class ShareConsumerTransactionalParsingBenchmarks
         {
             throw new InvalidOperationException("Incomplete transactional poll.");
         }
+
         long checksum = 0;
         foreach (var record in records)
         {
@@ -161,6 +166,7 @@ public class ShareConsumerTransactionalParsingBenchmarks
             _tracker.TrackDeliveredRecords(_topicPartition, record.Offset, record.Offset);
             checksum += record.Offset + record.Key + record.Value.Length;
         }
+
         return checksum;
     }
 

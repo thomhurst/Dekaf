@@ -292,6 +292,7 @@ public class ResponseWireFormatSnapshotTests
                 {
                     normalized[nameof(ProduceResponseTopicData.TopicId)] = topicData.TopicId;
                 }
+
                 return normalized;
             }
 
@@ -347,6 +348,7 @@ public class ResponseWireFormatSnapshotTests
                 {
                     normalized[nameof(OffsetCommitResponseTopic.TopicId)] = offsetCommitTopic.TopicId;
                 }
+
                 return normalized;
             }
 
@@ -363,6 +365,7 @@ public class ResponseWireFormatSnapshotTests
                 {
                     normalized[nameof(OffsetFetchResponseTopic.TopicId)] = offsetFetchTopic.TopicId;
                 }
+
                 return normalized;
             }
 

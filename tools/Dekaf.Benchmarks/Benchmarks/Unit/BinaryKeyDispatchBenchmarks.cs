@@ -56,6 +56,7 @@ public class BinaryKeyDispatchBenchmarks
                 "same-key"u8.ToArray(), false, default, false, null, 0,
                 TimestampType.CreateTime, null, deserializer, Serializers.String);
         }
+
         return result;
     }
 
@@ -75,6 +76,7 @@ public class BinaryKeyDispatchBenchmarks
                 {
                     await releaseFirst.Task.ConfigureAwait(false);
                 }
+
                 context.MarkProcessed(batch[0]);
             });
         // Reserve before publication, matching the candidate's manual-completion contract.
@@ -88,6 +90,7 @@ public class BinaryKeyDispatchBenchmarks
                 {
                     throw new InvalidOperationException("The binary input did not fit in the partition queue.");
                 }
+
                 published++;
             }
         }
@@ -95,6 +98,7 @@ public class BinaryKeyDispatchBenchmarks
         {
             lane.EndBatch(completionBatch, published);
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan).ConfigureAwait(false);
         var running = dispatcher.RunAsync(CancellationToken.None);
         var bufferedKeys = dispatcher.LaneCount;
@@ -104,6 +108,7 @@ public class BinaryKeyDispatchBenchmarks
         {
             throw new InvalidOperationException("The binary fixture did not fill the expected keyed buffer.");
         }
+
         if (lane.GetCommitOffset()?.Offset != records.Length)
         {
             throw new InvalidOperationException("The dispatcher did not complete every input record.");
@@ -165,6 +170,7 @@ public class DistinctBinaryKeyDispatchBenchmarks
                 key, false, default, false, null, 0,
                 TimestampType.CreateTime, null, deserializer, Serializers.String);
         }
+
         return result;
     }
 }

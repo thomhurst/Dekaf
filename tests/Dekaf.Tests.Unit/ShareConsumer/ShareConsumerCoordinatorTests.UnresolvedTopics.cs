@@ -230,6 +230,7 @@ public sealed partial class ShareConsumerCoordinatorTests
         {
             await Task.Delay(1, cancellationToken);
         }
+
         await coordinator.StopHeartbeatAsync();
         await coordinator.UnresolvedAssignmentRefreshTask.WaitAsync(cancellationToken);
 
@@ -371,6 +372,7 @@ public sealed partial class ShareConsumerCoordinatorTests
         {
             topics.Add(CreateTopic("first", firstTopicId ?? KnownTopicId));
         }
+
         if (includeLateTopic)
         {
             topics.Add(CreateTopic("late", LateTopicId));

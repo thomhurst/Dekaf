@@ -182,6 +182,7 @@ public sealed class InMemoryConsumerWatermarkTests
         {
             cluster.CreateTopic(partition.Topic);
         }
+
         await using var consumer = new InMemoryConsumer<string, string>(
             cluster,
             new InMemoryConsumerOptions
@@ -199,6 +200,7 @@ public sealed class InMemoryConsumerWatermarkTests
         {
             cluster.CreatePartitions(partition.Topic, 2);
         }
+
         await using var producer = new InMemoryProducer<string, string>(cluster);
         var message = new ProducerMessage<string, string>
         {
@@ -323,6 +325,7 @@ public sealed class InMemoryConsumerWatermarkTests
         {
             await transaction.CommitAsync();
         }
+
         while (await snapshot.MoveNextAsync())
         {
             offsets.Add(snapshot.Current.Offset);
@@ -375,6 +378,7 @@ public sealed class InMemoryConsumerWatermarkTests
         {
             consumer.SeekToEnd(Partition);
         }
+
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(expectedEnd);
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
 

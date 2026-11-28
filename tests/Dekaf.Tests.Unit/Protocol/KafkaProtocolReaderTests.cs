@@ -21,6 +21,7 @@ public class KafkaProtocolReaderTests
         {
             rejected = true;
         }
+
         var consumed = reader.Consumed;
         var next = reader.ReadInt8();
 

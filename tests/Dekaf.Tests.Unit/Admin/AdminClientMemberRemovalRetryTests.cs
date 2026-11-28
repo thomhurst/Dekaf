@@ -29,6 +29,7 @@ public sealed partial class AdminClientRemoveMembersTests
                 })).Throws<KafkaTimeoutException>();
             await Assert.That(exception!.Configured).IsEqualTo(TimeSpan.Zero);
         }
+
         await connection.DidNotReceive().SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
             Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
         await connection.DidNotReceive().SendAsync<LeaveGroupRequest, LeaveGroupResponse>(
@@ -102,6 +103,7 @@ public sealed partial class AdminClientRemoveMembersTests
             {
                 await removal;
             }
+
             await Assert.That(sendStarted.Task.IsCompleted).IsTrue();
             AdminDeadline.Expire(await sendStarted.Task);
             var result = await removal;

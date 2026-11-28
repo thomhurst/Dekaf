@@ -235,6 +235,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             {
                 await second.DisposeAsync().ConfigureAwait(false);
             }
+
             if (stoppedBrokerId is { } brokerId)
             {
                 await kafka.StartBrokerAsync(brokerId, CancellationToken.None).ConfigureAwait(false);
@@ -540,6 +541,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                     $"{ex.Message}; broker view: {await DescribeGroupAsync(groupId, cancellationToken).ConfigureAwait(false)}",
                     ex);
             }
+
             await ProduceRangeAsync(
                     topic,
                     startPerPartition: committedPerPartition,
@@ -1486,6 +1488,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                 {
                     Console.WriteLine($"Committed offsets became visible on read {read}, {visibility.Elapsed.TotalMilliseconds:F0} ms after the first.");
                 }
+
                 return;
             }
 
@@ -1531,6 +1534,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         {
             hash = unchecked((31 * hash) + c);
         }
+
         return (hash & 0x7fffffff) % RackAwareKafkaContainer.OffsetsTopicPartitionCount;
     }
 

@@ -73,6 +73,7 @@ public class TransactionalProduceAllocationBenchmarks
             };
             ActivitySource.AddActivityListener(_activityListener);
         }
+
         var producer = (KafkaProducer<string, string>)_producer;
         await producer.StopSenderLoopsForTestingAsync();
 

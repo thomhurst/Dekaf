@@ -67,6 +67,7 @@ public class PartitionedShutdownBenchmarks
                 {
                     throw new InvalidOperationException("Queue fill failed.");
                 }
+
                 published++;
             }
         }
@@ -91,6 +92,7 @@ public class PartitionedShutdownBenchmarks
                 {
                     throw new InvalidOperationException("Record order changed.");
                 }
+
                 context.MarkProcessed(record);
             }
         });
@@ -121,6 +123,7 @@ public class PartitionedShutdownBenchmarks
             {
                 throw new InvalidOperationException("Partition processor failed.", failure ?? _processorFailure);
             }
+
             if (_writerAccepted || _processed != RecordCount
                 || _lane.GetCommitOffset()?.Offset != RecordCount || _lane.IsFull)
             {
@@ -134,6 +137,7 @@ public class PartitionedShutdownBenchmarks
                 ((CancellationTokenSource)_runtime.GetType().GetField(name, PrivateInstance)!
                     .GetValue(_runtime)!).Dispose();
             }
+
             (_runtime.GetType().GetField("_capacitySignal", PrivateInstance)!
                 .GetValue(_runtime) as IDisposable)?.Dispose();
         }

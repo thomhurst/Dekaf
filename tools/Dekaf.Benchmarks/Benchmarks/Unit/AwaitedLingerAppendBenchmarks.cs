@@ -92,6 +92,7 @@ public class AwaitedLingerAppendBenchmarks
         {
             Append(partition: 0, ts);
         }
+
         RecordAppendThreadAllocation(allocatedBefore, 100);
     }
 
@@ -113,6 +114,7 @@ public class AwaitedLingerAppendBenchmarks
         {
             Append(i % PartitionCount, ts);
         }
+
         RecordAppendThreadAllocation(allocatedBefore, 100);
     }
 

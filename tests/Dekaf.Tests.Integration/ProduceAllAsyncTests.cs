@@ -256,6 +256,7 @@ public class ProduceAllAsyncTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             {
                 cts.Cancel();
             }
+
             return message;
         }
 

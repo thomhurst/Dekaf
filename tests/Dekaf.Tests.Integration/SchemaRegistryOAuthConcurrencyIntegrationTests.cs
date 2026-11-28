@@ -29,6 +29,7 @@ public sealed class SchemaRegistryOAuthConcurrencyIntegrationTests(KafkaWithSche
         {
             requests[index] = client.GetAllSubjectsAsync(cancellationToken);
         }
+
         var callsBeforeCompletion = Volatile.Read(ref providerCalls);
         var sentBeforeCompletion = handler.Tokens.Count;
         response.SetResult(new OAuthBearerToken

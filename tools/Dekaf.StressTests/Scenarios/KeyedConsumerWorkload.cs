@@ -49,6 +49,7 @@ internal static class KeyedConsumerWorkload
         {
             throw new InvalidOperationException("Unexpected key size.");
         }
+
         return BinaryPrimitives.ReadInt32LittleEndian(key.AsSpan(shape == "large-colliding" ? key.Length - 32 : 0));
     }
 }
@@ -89,17 +90,20 @@ internal sealed class KeyedConsumerPass
         {
             throw new InvalidOperationException("Unexpected keyed replay record or payload sequence.");
         }
+
         var index = partition * KeyedConsumerWorkload.KeyCount + key;
         ref var slot = ref _slots[index];
         if (Interlocked.CompareExchange(ref slot.Active, 1, 0) != 0)
         {
             throw new InvalidOperationException("Equal-key handlers overlapped within one partition.");
         }
+
         if (slot.Next != offset)
         {
             Volatile.Write(ref slot.Active, 0);
             throw new InvalidOperationException($"Keyed replay order violation: partition={partition}, key={key}, expected={slot.Next}, actual={offset}.");
         }
+
         return index;
     }
 
@@ -121,6 +125,7 @@ internal sealed class KeyedConsumerPass
         {
             throw new InvalidOperationException($"Keyed replay incomplete: {Completed}/{Expected} records completed.");
         }
+
         for (var i = 0; i < _slots.Length; i++)
         {
             if (_slots[i].Active != 0 || _slots[i].Next != _recordsPerPartition + i % KeyedConsumerWorkload.KeyCount)

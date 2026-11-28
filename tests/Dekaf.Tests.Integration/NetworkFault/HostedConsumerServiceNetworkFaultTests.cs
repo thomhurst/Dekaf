@@ -167,6 +167,7 @@ public sealed class HostedConsumerServiceNetworkFaultTests(TransactionFaultKafka
             {
                 GetSignal(result.Value).TrySetResult();
             }
+
             return ValueTask.CompletedTask;
         }
     }

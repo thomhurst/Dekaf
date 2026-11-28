@@ -36,6 +36,7 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
                 },
                 cancellationToken: cancellationToken);
         }
+
         var runId = Guid.NewGuid().ToString("N");
         var consumerGroupId = $"eos-crash-group-{runId}";
         var transactionId = $"eos-crash-txn-{runId}";
@@ -193,6 +194,7 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
                 $"EOS output was truncated before validation: topic={outputTopic}, " +
                 $"log start={watermarks.Low}, log end={watermarks.High}.");
         }
+
         consumer.Subscribe(outputTopic);
         var messages = new List<ConsumeResult<string, string>>();
 

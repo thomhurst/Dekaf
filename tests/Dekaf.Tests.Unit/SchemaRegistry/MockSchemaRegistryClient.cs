@@ -529,6 +529,7 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
             {
                 continue;
             }
+
             foreach (var key in _schemasByGuid.Keys.Where(key => key.Guid == guid).ToArray())
             {
                 _schemasByGuid.Remove(key);
@@ -579,6 +580,7 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         {
             return await _associationLookupResponses.Dequeue().WaitAsync(cancellationToken);
         }
+
         if (_associationLookupEntered is { } entered && _associationLookupRelease is { } release)
         {
             entered.TrySetResult();
@@ -611,18 +613,22 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         {
             filtered = filtered.Where(association => association.ResourceType == resourceType);
         }
+
         if (associationTypes is { Count: > 0 })
         {
             filtered = filtered.Where(association => associationTypes.Contains(association.AssociationType));
         }
+
         if (lifecycle is not null)
         {
             filtered = filtered.Where(association => association.Lifecycle == lifecycle);
         }
+
         if (offset > 0)
         {
             filtered = filtered.Skip(offset);
         }
+
         if (limit >= 0)
         {
             filtered = filtered.Take(limit);

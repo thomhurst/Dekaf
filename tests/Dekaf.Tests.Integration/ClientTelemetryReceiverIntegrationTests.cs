@@ -233,6 +233,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
                     values.Add(record.Value);
                     batch.Acknowledge(record);
                 }
+
                 await consumer.CommitAsync(cancellationToken);
                 if (values.Count == 2)
                 {
@@ -251,8 +252,10 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
                     break;
                 }
             }
+
             await consumer.CommitAsync(cancellationToken);
         }
+
         string?[] expected = ["value-0", "value-1"];
         await Assert.That(values).IsEquivalentTo(expected);
         foreach (var name in new[] { recordsName, acknowledgementsName })
@@ -266,6 +269,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
                 .Gauge.DataPoints.Single().AsDouble).IsEqualTo(42d);
             await Assert.That(decoded.Single(metric => metric.Name == name).Sum.IsMonotonic).IsTrue();
         }
+
         var shareMemberId = consumer.MemberId;
         await Assert.That(shareMemberId).IsNotNull();
         var memberPayload = await kafka.WaitForPayloadAsync(clientId,
@@ -284,6 +288,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
                 && Decode(payload).Any(metric => metric.Name == applicationName
                     && metric.Gauge.DataPoints.Single().AsDouble == marker), cancellationToken);
         }
+
         var beforeClose = await kafka.ReadPayloadsAsync(clientId, cancellationToken);
         var fetchesBeforeClose = ExportedTotal(beforeClose, fetchesName);
         await Assert.That(fetchesBeforeClose).IsGreaterThan(0d);
@@ -468,6 +473,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
             await Assert.That(maximum.Gauge.DataPoints.Single().AsDouble)
                 .IsGreaterThanOrEqualTo(average.Gauge.DataPoints.Single().AsDouble);
         }
+
         var total = metrics.Single(metric => metric.Name == StandardClientTelemetryMetrics.RebalancePrefix + "total");
         await Assert.That(total.Sum.IsMonotonic).IsTrue();
         await Assert.That(total.Unit).IsEqualTo("ms");

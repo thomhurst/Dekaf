@@ -192,6 +192,7 @@ internal static class AccumulatorTestHelpers
         {
             listener.SetMeasurementEventCallback(onLong);
         }
+
         if (onDouble is not null)
         {
             listener.SetMeasurementEventCallback(onDouble);

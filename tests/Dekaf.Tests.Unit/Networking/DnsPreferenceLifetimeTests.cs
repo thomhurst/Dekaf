@@ -37,6 +37,7 @@ public sealed class DnsPreferenceLifetimeTests
                 retained++;
             }
         }
+
         await Assert.That(retained).IsGreaterThan(0);
         await Assert.That(retained).IsLessThanOrEqualTo(1024);
 
@@ -70,6 +71,7 @@ public sealed class DnsPreferenceLifetimeTests
         {
             resolver.MarkSuccessful("stable.example", 9092, ClientDnsLookup.UseAllDnsIps, index % 2 == 0 ? First : Second);
         }
+
         var endpoints = await resolver.ResolveAsync("stable.example", 9092, ClientDnsLookup.UseAllDnsIps, default);
         await Assert.That(endpoints[0].Address).IsEqualTo(Second);
     }

@@ -49,6 +49,7 @@ public class ShareAcknowledgeCommitBenchmarks
                 new KafkaFaultScope(KafkaFaultOperation.ShareAcknowledge, Topic, 1, GroupId),
                 new InvalidOperationException("unrelated"));
         }
+
         _nonMatchingProducer = new InMemoryProducer<string, string>(_nonMatchingCluster);
         _nonMatchingConsumer = CreateConsumer(_nonMatchingCluster);
 

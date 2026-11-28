@@ -207,10 +207,12 @@ public sealed class AdminClientConsumerGroupDescribeTests
         {
             assignment = AdminClientClassicGroupDescriptionTests.NegativeTopicNameAssignmentBytes(topicLength);
         }
+
         if (!complete)
         {
             assignment = assignment[..^4];
         }
+
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new FindCoordinatorResponse
@@ -255,6 +257,7 @@ public sealed class AdminClientConsumerGroupDescribeTests
         {
             await Assert.That(member.Assignment).IsNull();
         }
+
         await connection.Received(1).SendAsync<ConsumerGroupDescribeRequest, ConsumerGroupDescribeResponse>(
             Arg.Any<ConsumerGroupDescribeRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
         await connection.Received(1).SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(

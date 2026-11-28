@@ -110,6 +110,7 @@ public sealed class PartitionedBackpressureTests
                 {
                     await releaseFirst.Task.WaitAsync(token);
                 }
+
                 context.MarkProcessed(record);
                 await context.CommitProcessedAsync(token);
             }
@@ -135,6 +136,7 @@ public sealed class PartitionedBackpressureTests
             {
                 revoked = consumer.RevokeFromCoordinatorAsync(partition);
             }
+
             releaseFirst.TrySetResult();
             await revoked.WaitAsync(timeout.Token);
 
@@ -150,6 +152,7 @@ public sealed class PartitionedBackpressureTests
                 {
                     await running;
                 }
+
                 await consumer.BatchAdvanced.Task.WaitAsync(timeout.Token);
             }
 
@@ -347,6 +350,7 @@ public sealed class PartitionedBackpressureTests
                 await Assert.That(oldStopped.Task.IsCompleted).IsTrue();
                 replacementStarted.TrySetResult();
             }
+
             try
             {
                 await foreach (var record in context.Messages.WithCancellation(token))
@@ -357,6 +361,7 @@ public sealed class PartitionedBackpressureTests
                         {
                             await releaseFirst.Task.WaitAsync(token);
                         }
+
                         context.MarkProcessed(record);
                         await context.CommitProcessedAsync(token);
                     }
@@ -437,6 +442,7 @@ public sealed class PartitionedBackpressureTests
                     // while routing is blocked. Commit queuing below is synchronous.
                     stop.Cancel();
                 }
+
                 context.MarkProcessed(record);
                 var commit = context.CommitProcessedAsync(token);
                 commitQueued.Set();
@@ -494,6 +500,7 @@ public sealed class PartitionedBackpressureTests
             {
                 Interlocked.Increment(ref assignedProcessorStarts);
             }
+
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, handlerCancellation.Token);
             await foreach (var record in context.Messages.WithCancellation(token))
             {
@@ -501,6 +508,7 @@ public sealed class PartitionedBackpressureTests
                 {
                     await releaseFirst.Task.WaitAsync(token);
                 }
+
                 context.MarkProcessed(record);
                 await context.CommitProcessedAsync(linked.Token);
             }
@@ -525,11 +533,13 @@ public sealed class PartitionedBackpressureTests
                 consumer.AssignFromCoordinator(new TopicPartition("backpressure", 0),
                     new TopicPartition("assigned-during-stop", 0));
             }
+
             await stop.CancelAsync();
             if (cancelHandler)
             {
                 await handlerCancellation.CancelAsync();
             }
+
             if (!stallCommit)
             {
                 consumer.ReleaseCommit.TrySetResult();
@@ -574,6 +584,7 @@ public sealed class PartitionedBackpressureTests
                 await failOther.Task.WaitAsync(token);
                 throw failure;
             }
+
             await foreach (var record in context.Messages.WithCancellation(token))
             {
                 await releaseFirst.Task.WaitAsync(token);
@@ -701,6 +712,7 @@ public sealed class PartitionedBackpressureTests
                 await running;
             }
             catch (Exception exception) when (exception is TimeoutException or OperationCanceledException) { }
+
             await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
     }
@@ -769,6 +781,7 @@ public sealed class PartitionedBackpressureTests
                 thirdRecordRead.TrySetResult();
                 beforeReturn?.Invoke();
             }
+
             return Serializers.String.Deserialize(data, context);
         }
     }

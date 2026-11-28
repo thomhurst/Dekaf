@@ -91,6 +91,7 @@ public class FlushCheckpointBenchmarks
         {
             Retire(_inFlight.Dequeue());
         }
+
         _accumulator.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _workerCts.Cancel();
         _workerCts.Dispose();
@@ -115,6 +116,7 @@ public class FlushCheckpointBenchmarks
                     {
                         Retire(_inFlight.Dequeue());
                     }
+
                     Retire(oldest);
                 }
             }
@@ -171,6 +173,7 @@ public class FlushCheckpointBenchmarks
             {
                 FlushAndDeliver();
             }
+
             _handoffs[i].GetAwaiter().GetResult();
         }
     }
@@ -205,6 +208,7 @@ public class FlushCheckpointBenchmarks
             {
                 FlushAndDeliver();
             }
+
             _spanAppends[i].GetAwaiter().GetResult();
             _handoffs[i].GetAwaiter().GetResult();
         }

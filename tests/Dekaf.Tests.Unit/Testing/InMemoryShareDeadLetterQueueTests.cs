@@ -47,6 +47,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
                 break;
             }
         }
+
         await consumer.CommitAsync();
 
         var deadLetter = cluster.ReadRecords("dlq.orders").Single();
@@ -124,6 +125,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
         {
             barrier.Release();
         }
+
         if (pendingCommit is not null)
         {
             await pendingCommit;
@@ -166,6 +168,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
             consumer.Acknowledge(record, AcknowledgeType.Reject);
             break;
         }
+
         await consumer.CommitAsync();
 
         await Assert.That(cluster.ListTopics().Single()).IsEqualTo("orders");
@@ -191,6 +194,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
             consumer.Acknowledge(record, AcknowledgeType.Reject);
             break;
         }
+
         await consumer.CommitAsync();
 
         await Assert.That(cluster.ListTopics().Single()).IsEqualTo("orders");
@@ -215,6 +219,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
             consumer.Acknowledge(record, AcknowledgeType.Reject);
             break;
         }
+
         await consumer.CommitAsync();
 
         await Assert.That(cluster.ListTopics().Single()).IsEqualTo("orders");
@@ -245,6 +250,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
             consumer.Acknowledge(record, AcknowledgeType.Reject);
             break;
         }
+
         await consumer.CommitAsync();
 
         await Assert.That(cluster.ReadRecords("dlq.orders")).IsEmpty();
