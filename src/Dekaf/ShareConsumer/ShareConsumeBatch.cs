@@ -94,7 +94,7 @@ public readonly struct ShareBatchRecord<TKey, TValue>
     /// <summary>Gets the absolute Kafka offset.</summary>
     public long Offset => batch.BaseOffset + batch.GetEntry(index).Raw.OffsetDelta;
     /// <summary>Gets the record timestamp in milliseconds since the Unix epoch.</summary>
-    public long TimestampMs => batch.BaseTimestamp + batch.GetEntry(index).Raw.TimestampDelta;
+    public long TimestampMs => batch.GetRecordTimestamp(batch.GetEntry(index).Raw.TimestampDelta);
     /// <summary>Gets the broker-reported acquisition delivery count.</summary>
     public int DeliveryCount => batch.GetEntry(index).DeliveryCount;
     /// <summary>Gets the deserialized key.</summary>
@@ -156,7 +156,7 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
     /// <summary>Gets the topic and partition shared by all records in this batch.</summary>
     public TopicPartition TopicPartition => _storage.TopicPartition;
     internal long BaseOffset => _storage.BaseOffset;
-    internal long BaseTimestamp => _storage.BaseTimestamp;
+    internal long GetRecordTimestamp(long timestampDelta) => _storage.GetRecordTimestamp(timestampDelta);
     /// <summary>Gets the number of available records in this lease.</summary>
     public int Count => _count;
     /// <summary>Gets the number of records enumerated from this lease.</summary>
@@ -287,6 +287,7 @@ internal sealed class ShareBatchStorage<TKey, TValue>
     }
     internal long BaseOffset => _source.BaseOffset;
     internal long BaseTimestamp => _source.BaseTimestamp;
+    internal long GetRecordTimestamp(long timestampDelta) => _source.GetRecordTimestamp(timestampDelta);
     internal int Count
     {
         get; set;

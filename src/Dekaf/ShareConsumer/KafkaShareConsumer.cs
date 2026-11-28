@@ -2238,7 +2238,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     Key = key,
                     Value = value,
                     Headers = headers,
-                    TimestampMs = batch.BaseTimestamp + record.TimestampDelta,
+                    TimestampMs = batch.GetRecordTimestamp(record.TimestampDelta),
                     DeliveryCount = deliveryCount
                 };
                 if (parserState.CurrentOwner is { } owner)
@@ -2511,7 +2511,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                         Key = key,
                         Value = value,
                         Headers = headers,
-                        TimestampMs = batch.BaseTimestamp + record.TimestampDelta,
+                        TimestampMs = batch.GetRecordTimestamp(record.TimestampDelta),
                         DeliveryCount = deliveryCount
                     };
                     if (parserState.CurrentOwner is { } owner)

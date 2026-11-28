@@ -600,8 +600,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 throw new MalformedProtocolDataException("Share batch offsets must be increasing and representable.");
             }
 
-            if ((raw.TimestampDelta > 0 && source.BaseTimestamp > long.MaxValue - raw.TimestampDelta)
-                || (raw.TimestampDelta < 0 && source.BaseTimestamp < long.MinValue - raw.TimestampDelta))
+            // A LogAppendTime record takes the batch's max timestamp, so its delta is never added.
+            if ((source.Attributes & RecordBatchAttributes.TimestampTypeLogAppendTime) == 0
+                && ((raw.TimestampDelta > 0 && source.BaseTimestamp > long.MaxValue - raw.TimestampDelta)
+                    || (raw.TimestampDelta < 0 && source.BaseTimestamp < long.MinValue - raw.TimestampDelta)))
             {
                 throw new MalformedProtocolDataException("Share record timestamp cannot be represented.");
             }

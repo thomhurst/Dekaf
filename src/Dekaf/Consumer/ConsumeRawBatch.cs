@@ -251,7 +251,7 @@ public sealed class ConsumeRawBatch : IEnumerable<ConsumeRawRecord>
             ref readonly Protocol.Records.Record record = ref pending.CurrentRecord;
 
             long offset = pending.CurrentBaseOffset + record.OffsetDelta;
-            long timestampMs = pending.CurrentBaseTimestamp + record.TimestampDelta;
+            long timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
 
             int messageBytes = (record.IsKeyNull ? 0 : record.Key.Length) +
                                (record.IsValueNull ? 0 : record.Value.Length);

@@ -404,7 +404,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
                 pending.Topic,
                 pending.PartitionIndex,
                 offset,
-                pending.CurrentBaseTimestamp + record.TimestampDelta,
+                pending.GetRecordTimestamp(record.TimestampDelta),
                 pending.CurrentTimestampType,
                 record.Key,
                 record.IsKeyNull,
@@ -515,7 +515,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
             ref readonly Protocol.Records.Record record = ref pending.CurrentRecord;
 
             long offset = pending.CurrentBaseOffset + record.OffsetDelta;
-            long timestampMs = pending.CurrentBaseTimestamp + record.TimestampDelta;
+            long timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
 
             TimestampType timestampType = pending.CurrentTimestampType;
 
@@ -611,7 +611,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
 
                 ref readonly Protocol.Records.Record record = ref pending.CurrentRecord;
                 var offset = pending.CurrentBaseOffset + record.OffsetDelta;
-                var timestampMs = pending.CurrentBaseTimestamp + record.TimestampDelta;
+                var timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
                 var timestampType = pending.CurrentTimestampType;
                 var leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
                     ? (int?)pending.CurrentPartitionLeaderEpoch

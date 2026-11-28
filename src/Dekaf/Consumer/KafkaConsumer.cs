@@ -793,10 +793,25 @@ internal sealed class PendingFetchData : IDisposable
     {
         get; private set;
     } = -1;
+    /// <summary>
+    /// Cached timestamp base for the current batch: the batch's base timestamp for CreateTime
+    /// batches, or its max timestamp for LogAppendTime batches. Use <see cref="GetRecordTimestamp"/>.
+    /// </summary>
     internal long CurrentBaseTimestamp
     {
         get; private set;
     }
+
+    // All bits set for CreateTime batches, zero for LogAppendTime batches: KIP-32 gives every
+    // record of a LogAppendTime batch the batch's max timestamp, ignoring the record delta.
+    private long _currentTimestampDeltaMask = -1;
+
+    /// <summary>
+    /// Gets the timestamp of a record of the current batch from its timestamp delta.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal long GetRecordTimestamp(long timestampDelta)
+        => CurrentBaseTimestamp + (timestampDelta & _currentTimestampDeltaMask);
     /// <summary>
     /// Cached timestamp type for the current batch.
     /// Computed once per batch transition instead of per-message.
@@ -959,11 +974,18 @@ internal sealed class PendingFetchData : IDisposable
         }
 
         CurrentPartitionLeaderEpoch = batch.PartitionLeaderEpoch;
-        CurrentBaseTimestamp = batch.BaseTimestamp;
-        var attrs = batch.Attributes;
-        CurrentTimestampType = (attrs & RecordBatchAttributes.TimestampTypeLogAppendTime) != 0
-            ? TimestampType.LogAppendTime
-            : TimestampType.CreateTime;
+        if ((batch.Attributes & RecordBatchAttributes.TimestampTypeLogAppendTime) != 0)
+        {
+            CurrentBaseTimestamp = batch.MaxTimestamp;
+            _currentTimestampDeltaMask = 0;
+            CurrentTimestampType = TimestampType.LogAppendTime;
+        }
+        else
+        {
+            CurrentBaseTimestamp = batch.BaseTimestamp;
+            _currentTimestampDeltaMask = -1;
+            CurrentTimestampType = TimestampType.CreateTime;
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1314,6 +1336,7 @@ internal sealed class PendingFetchData : IDisposable
         CurrentBaseOffset = 0;
         CurrentPartitionLeaderEpoch = -1;
         CurrentBaseTimestamp = 0;
+        _currentTimestampDeltaMask = -1;
         CurrentTimestampType = default;
         _checkpointOwner = null;
         LastYieldedOffset = -1;
@@ -4332,7 +4355,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             // in MoveNext) to avoid per-message property access overhead on
                             // RecordBatch (Volatile.Read + disposed check per access).
                             offset = pending.CurrentBaseOffset + record.OffsetDelta;
-                            var timestampMs = pending.CurrentBaseTimestamp + record.TimestampDelta;
+                            var timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
                             var timestampType = pending.CurrentTimestampType;
                             var topicPartition = pending.TopicPartition;
                             // Hoist every record field before tracing or deserialization can run
@@ -8368,7 +8391,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                         ref readonly var record = ref pending.CurrentRecord;
                         offset = pending.CurrentBaseOffset + record.OffsetDelta;
-                        var timestampMs = pending.CurrentBaseTimestamp + record.TimestampDelta;
+                        var timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
                         var timestampType = pending.CurrentTimestampType;
                         // Hoist every record field used below: `record` references pooled
                         // batch storage, and everything past this point (activity listeners,
@@ -8723,7 +8746,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             activity = preparedKey.TakePreparationActivity(pending, offset);
                         }
 
-                        var timestampMs = pending.CurrentBaseTimestamp + record.TimestampDelta;
+                        var timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
                         var timestampType = pending.CurrentTimestampType;
                         // Hoist every record field used below into locals before the await:
                         // `record` references pooled batch storage, and the deserializer or an
@@ -9024,7 +9047,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     pending.Topic,
                     pending.PartitionIndex,
                     offset,
-                    pending.CurrentBaseTimestamp + record.TimestampDelta,
+                    pending.GetRecordTimestamp(record.TimestampDelta),
                     pending.CurrentTimestampType,
                     record.Key,
                     record.IsKeyNull,
