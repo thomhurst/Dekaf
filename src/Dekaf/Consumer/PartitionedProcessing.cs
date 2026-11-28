@@ -1147,6 +1147,9 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
 
     private bool IsTransactional => _readGate is not null;
 
+    /// <summary>True while a transactional commit has stopped reads to wait for in-flight records. For tests.</summary>
+    internal bool IsTransactionReadGateClosed => _readGate is { IsOpen: false };
+
     public async ValueTask RunAsync(CancellationToken cancellationToken)
     {
         var monitor = _options.Monitor;
@@ -3084,6 +3087,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
         var commitToken = revokeCancellation?.Token ?? cancellationToken;
 
         var gate = _readGate!;
+        var commitSent = false;
         gate.Close();
         try
         {
@@ -3160,6 +3164,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
                 }
             }
 
+            commitSent = true;
             await CommitRuntimeOffsetsAsync(offsets, newlyCompleted, reason, commitToken).ConfigureAwait(false);
             _uncommittedTransaction = null;
 
@@ -3175,6 +3180,12 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
 
             return null;
         }
+        catch (OperationCanceledException) when (!commitSent && stoppedLanes is null && seekCommit is null && IsDrainingStop(cancellationToken))
+        {
+            // A graceful stop interrupted the wait before anything was sent. The transaction holds
+            // only active lanes' output, and shutdown drains those lanes and commits it.
+            throw;
+        }
         catch (Exception exception) when (_transaction is not null || _uncommittedTransaction is not null)
         {
             await AbortAndRewindAsync(exception, beginNext, cancellationToken, bounded).ConfigureAwait(false);
@@ -3185,6 +3196,16 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             gate.Open();
         }
     }
+
+    /// <summary>
+    /// True when <paramref name="cancellationToken"/> was cancelled by the run stopping under
+    /// <see cref="PartitionStopPolicy.Drain"/>, before a failure or the shutdown deadline.
+    /// </summary>
+    private bool IsDrainingStop(CancellationToken cancellationToken)
+        => cancellationToken.IsCancellationRequested
+            && _options.StopPolicy == PartitionStopPolicy.Drain
+            && _failure is null
+            && !_shutdownCancellation.IsCancellationRequested;
 
     /// <summary>
     /// Waits until every active lane's processor completed the records it read. Completions signal
