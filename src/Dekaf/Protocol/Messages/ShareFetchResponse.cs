@@ -23,7 +23,7 @@ public sealed class ShareFetchResponse : IKafkaResponse, IDisposable
         }
         set
         {
-            var message = ErrorMessage;
+            string? message = ErrorMessage;
             if (value is null)
             {
                 _errorMessageOrMemoryOwner = message;
@@ -43,13 +43,13 @@ public sealed class ShareFetchResponse : IKafkaResponse, IDisposable
     /// <remarks>Repeated disposal is safe. Copy any data needed beyond this lifetime before disposing.</remarks>
     public void Dispose()
     {
-        var state = Volatile.Read(ref _errorMessageOrMemoryOwner);
+        object? state = Volatile.Read(ref _errorMessageOrMemoryOwner);
         if (state is not IPooledMemory memory)
         {
             return;
         }
 
-        var message = (state as ErrorMessageWithMemory)?.Message;
+        string? message = (state as ErrorMessageWithMemory)?.Message;
         if (ReferenceEquals(Interlocked.CompareExchange(ref _errorMessageOrMemoryOwner, message, state), state))
         {
             memory.Dispose();
@@ -137,23 +137,23 @@ public sealed class ShareFetchResponse : IKafkaResponse, IDisposable
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
-        var acquisitionLockTimeoutMs = 0;
+        int acquisitionLockTimeoutMs = 0;
         if (version >= 1)
         {
             acquisitionLockTimeoutMs = reader.ReadInt32();
         }
 
-        var responses = reader.ReadCompactArray(
+        ShareFetchResponseTopic[] responses = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => ShareFetchResponseTopic.Read(ref r, v),
             version,
             minElementSize: 18,
             maxCount: MaxTopicCount);
 
-        var nodeEndpoints = reader.ReadCompactArray(
+        ShareFetchNodeEndpoint[] nodeEndpoints = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareFetchNodeEndpoint.Read(ref r),
             minElementSize: 11,
             maxCount: MaxNodeEndpointCount);
@@ -195,8 +195,8 @@ public sealed class ShareFetchResponseTopic
 
     public static ShareFetchResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var topicId = reader.ReadUuid();
-        var partitions = reader.ReadCompactArray(
+        Guid topicId = reader.ReadUuid();
+        ShareFetchResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => ShareFetchResponsePartition.Read(ref r, v),
             version,
             minElementSize: 22,
@@ -283,15 +283,15 @@ public sealed class ShareFetchResponsePartition
 
     public static ShareFetchResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
         var acknowledgeErrorCode = (ErrorCode)reader.ReadInt16();
-        var acknowledgeErrorMessage = reader.ReadCompactString();
+        string? acknowledgeErrorMessage = reader.ReadCompactString();
 
         // CurrentLeader is non-nullable — always present inline (no marker byte)
-        var leaderId = reader.ReadInt32();
-        var leaderEpoch = reader.ReadInt32();
+        int leaderId = reader.ReadInt32();
+        int leaderEpoch = reader.ReadInt32();
         reader.SkipTaggedFields();
 
         var currentLeader = new ShareFetchLeaderIdAndEpoch
@@ -301,15 +301,15 @@ public sealed class ShareFetchResponsePartition
         };
 
         // COMPACT_RECORDS: length+1 encoded as unsigned varint, 0 = null
-        var recordsLength = reader.ReadUnsignedVarInt() - 1;
-        var recordBytes = ReadOnlyMemory<byte>.Empty;
+        int recordsLength = reader.ReadUnsignedVarInt() - 1;
+        ReadOnlyMemory<byte> recordBytes = ReadOnlyMemory<byte>.Empty;
         if (recordsLength > 0)
         {
             recordBytes = reader.ReadMemorySlice(recordsLength);
             reader.MarkBorrowedMemoryUsed();
         }
 
-        var acquiredRecords = reader.ReadCompactArray(
+        ShareFetchAcquiredRecords[] acquiredRecords = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareFetchAcquiredRecords.Read(ref r),
             minElementSize: 19,
             maxCount: ShareFetchResponse.MaxAcquiredRecordRangeCount);
@@ -384,9 +384,9 @@ public sealed class ShareFetchAcquiredRecords
 
     public static ShareFetchAcquiredRecords Read(ref KafkaProtocolReader reader)
     {
-        var firstOffset = reader.ReadInt64();
-        var lastOffset = reader.ReadInt64();
-        var deliveryCount = reader.ReadInt16();
+        long firstOffset = reader.ReadInt64();
+        long lastOffset = reader.ReadInt64();
+        short deliveryCount = reader.ReadInt16();
 
         reader.SkipTaggedFields();
 
@@ -439,10 +439,10 @@ public sealed class ShareFetchNodeEndpoint
 
     public static ShareFetchNodeEndpoint Read(ref KafkaProtocolReader reader)
     {
-        var nodeId = reader.ReadInt32();
-        var host = reader.ReadCompactNonNullableString();
-        var port = reader.ReadInt32();
-        var rack = reader.ReadCompactString();
+        int nodeId = reader.ReadInt32();
+        string host = reader.ReadCompactNonNullableString();
+        int port = reader.ReadInt32();
+        string? rack = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 

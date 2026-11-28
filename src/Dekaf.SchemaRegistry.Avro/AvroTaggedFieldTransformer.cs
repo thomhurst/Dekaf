@@ -47,11 +47,11 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         TState state,
         SchemaRegistryFieldTransform<TState> transform)
     {
-        var plan = _plans.Get(
+        RulePlan plan = _plans.Get(
             context.Rule,
             context.PayloadContext.Schema?.RuleSet?.HasFixedRuleCollections != true);
         plan.RefreshRuleTargets(context.Rule);
-        var workspace = GetWorkspace();
+        Workspace workspace = GetWorkspace();
         try
         {
             workspace.Reset(payload.Span, payload.Length + 128);
@@ -80,8 +80,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Workspace GetWorkspace()
     {
-        var workspace = t_workspace ??= new Workspace();
-        for (var depth = 1; depth < t_operationDepth; depth++)
+        Workspace workspace = t_workspace ??= new Workspace();
+        for (int depth = 1; depth < t_operationDepth; depth++)
         {
             workspace = workspace.GetOrCreateNested();
         }
@@ -92,7 +92,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static WorkspaceOperation BeginOperation()
     {
-        var depth = t_operationDepth + 1;
+        int depth = t_operationDepth + 1;
         t_operationDepth = depth;
         return new WorkspaceOperation(depth);
     }
@@ -105,8 +105,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
     private static Workspace? GetCurrentWorkspace()
     {
-        var workspace = t_workspace;
-        for (var depth = 1; workspace is not null && depth < t_operationDepth; depth++)
+        Workspace? workspace = t_workspace;
+        for (int depth = 1; workspace is not null && depth < t_operationDepth; depth++)
         {
             workspace = workspace.Nested;
         }
@@ -139,7 +139,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         TState state,
         SchemaRegistryFieldTransform<TState> transform)
     {
-        var schema = valuePlan.Schema;
+        AvroSchema schema = valuePlan.Schema;
 
         switch (schema.Tag)
         {
@@ -227,12 +227,12 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         SchemaRegistryFieldTransform<TState> transform)
     {
         var schema = (global::Avro.RecordSchema)valuePlan.Schema;
-        var fields = schema.Fields;
-        var targets = valuePlan.RecordTargets!;
-        var children = valuePlan.Children!;
-        for (var i = 0; i < fields.Count; i++)
+        List<global::Avro.Field> fields = schema.Fields;
+        RecordTargets targets = valuePlan.RecordTargets!;
+        ValuePlan[] children = valuePlan.Children!;
+        for (int i = 0; i < fields.Count; i++)
         {
-            var field = fields[i];
+            global::Avro.Field field = fields[i];
             TransformValue(
                 children[field.Pos],
                 targets.IsTarget(field.Pos),
@@ -256,8 +256,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         SchemaRegistryFieldTransform<TState> transform)
     {
         var schema = (global::Avro.UnionSchema)valuePlan.Schema;
-        var start = reader.Position;
-        var branch = reader.ReadLong();
+        int start = reader.Position;
+        long branch = reader.ReadLong();
         output.Append(reader.Slice(start).Span);
         if ((ulong)branch >= (ulong)schema.Count)
         {
@@ -278,11 +278,11 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         TState state,
         SchemaRegistryFieldTransform<TState> transform)
     {
-        var itemPlan = valuePlan.Children![0];
+        ValuePlan itemPlan = valuePlan.Children![0];
         while (true)
         {
-            var countStart = reader.Position;
-            var count = reader.ReadLong();
+            int countStart = reader.Position;
+            long count = reader.ReadLong();
             if (count == 0)
             {
                 output.Append(reader.Slice(countStart).Span);
@@ -313,7 +313,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 // Visit one item so targeted zero-width fields still fail closed and mutable targets refresh.
                 // The remaining identical items cannot consume input or produce output.
-                var itemStart = reader.Position;
+                int itemStart = reader.Position;
                 TransformValue(itemPlan, target, plan, ref reader, output, context, state, transform);
                 if (reader.Position != itemStart)
                 {
@@ -345,11 +345,11 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         TState state,
         SchemaRegistryFieldTransform<TState> transform)
     {
-        var valueChildPlan = valuePlan.Children![0];
+        ValuePlan valueChildPlan = valuePlan.Children![0];
         while (true)
         {
-            var countStart = reader.Position;
-            var count = reader.ReadLong();
+            int countStart = reader.Position;
+            long count = reader.ReadLong();
             if (count == 0)
             {
                 output.Append(reader.Slice(countStart).Span);
@@ -405,9 +405,9 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         TState state,
         SchemaRegistryFieldTransform<TState> transform)
     {
-        var start = reader.Position;
-        var length = reader.ReadLength();
-        var value = reader.Read(length);
+        int start = reader.Position;
+        int length = reader.ReadLength();
+        ReadOnlyMemory<byte> value = reader.Read(length);
         if (!target)
         {
             output.Append(reader.Slice(start).Span);
@@ -417,7 +417,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         ReadOnlyMemory<byte> transformed;
         if (encodeBase64 && context.Direction == SchemaRegistryRuleDirection.Read)
         {
-            var decoded = output.DecodeBase64(value.Span, context.Rule.Name);
+            ReadOnlyMemory<byte> decoded = output.DecodeBase64(value.Span, context.Rule.Name);
             transformed = transform(decoded, context, state);
         }
         else
@@ -427,7 +427,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         if (encodeBase64 && context.Direction == SchemaRegistryRuleDirection.Write)
         {
-            var encoded = output.EncodeBase64(transformed.Span);
+            ReadOnlyMemory<byte> encoded = output.EncodeBase64(transformed.Span);
             output.WriteLong(encoded.Length);
             output.Append(encoded.Span);
         }
@@ -440,7 +440,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
     private static void CopyLong(ref AvroReader reader, Workspace output)
     {
-        var start = reader.Position;
+        int start = reader.Position;
         _ = reader.ReadLong();
         output.Append(reader.Slice(start).Span);
     }
@@ -481,7 +481,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         public AvroTaggedFieldTransformer Get(RegistrySchema registrySchema, AvroSchema tagSchema)
         {
-            if (_values.TryGetValue(registrySchema, out var transformer))
+            if (_values.TryGetValue(registrySchema, out AvroTaggedFieldTransformer? transformer))
             {
                 return transformer;
             }
@@ -561,7 +561,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         public RulePlan Get()
         {
-            var state = Volatile.Read(ref _state);
+            PlanState state = Volatile.Read(ref _state);
             if (MetadataIsCurrent(state))
             {
                 return state.Plan;
@@ -582,7 +582,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         private bool MetadataIsCurrent(PlanState state)
         {
-            var tags = _registrySchema.Metadata?.Tags;
+            IReadOnlyDictionary<string, IReadOnlySet<string>>? tags = _registrySchema.Metadata?.Tags;
             if (tags is null)
             {
                 return state.MetadataKind == MetadataTagsKind.None;
@@ -610,7 +610,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         private PlanState CreateState()
         {
             var plan = RulePlan.Create(_schema, _tagSchema, _registrySchema, _rule, mutableTags: true);
-            var tags = _registrySchema.Metadata?.Tags;
+            IReadOnlyDictionary<string, IReadOnlySet<string>>? tags = _registrySchema.Metadata?.Tags;
             if (tags is null)
             {
                 return new PlanState(plan, MetadataTagsKind.None, 0, 0, default);
@@ -645,7 +645,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             RulePlan plan,
             SortedDictionary<string, IReadOnlySet<string>> tags)
         {
-            var version = tags.GetEnumerator();
+            SortedDictionary<string, IReadOnlySet<string>>.Enumerator version = tags.GetEnumerator();
             while (version.MoveNext())
             {
                 _ = version.Current;
@@ -658,7 +658,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         {
             try
             {
-                var version = state.SortedMetadataVersion;
+                SortedDictionary<string, IReadOnlySet<string>>.Enumerator version = state.SortedMetadataVersion;
                 return !version.MoveNext();
             }
             catch (InvalidOperationException)
@@ -755,8 +755,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void RefreshRuleTargetsSlow(SchemaRule rule)
         {
-            var targets = mutableTargets!;
-            var version = GetSetVersion(rule.Tags!);
+            MutableFieldTarget[] targets = mutableTargets!;
+            int version = GetSetVersion(rule.Tags!);
             if (version == Volatile.Read(ref _ruleTagsVersion))
             {
                 return;
@@ -770,7 +770,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                     return;
                 }
 
-                for (var i = 0; i < targets.Length; i++)
+                for (int i = 0; i < targets.Length; i++)
                 {
                     targets[i].Refresh(rule);
                 }
@@ -786,14 +786,14 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 return null;
             }
 
-            var count = 0;
-            for (var i = 0; i < targets.Length; i++)
+            int count = 0;
+            for (int i = 0; i < targets.Length; i++)
             {
                 count += targets[i].IsTarget ? 1 : 0;
             }
 
             var counter = new TargetCounter(count);
-            for (var i = 0; i < targets.Length; i++)
+            for (int i = 0; i < targets.Length; i++)
             {
                 targets[i].SetCounter(counter);
             }
@@ -810,8 +810,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         {
             var plans = new Dictionary<SchemaVisit, ValuePlan>(SchemaVisitReferenceComparer.Instance);
             List<MutableFieldTarget>? mutableTargets = mutableTags ? [] : null;
-            var hasTargets = false;
-            var root = BuildValuePlan(
+            bool hasTargets = false;
+            ValuePlan root = BuildValuePlan(
                 schema,
                 tagSchema,
                 registrySchema.Metadata?.Tags,
@@ -850,7 +850,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             }
 
             var visit = new SchemaVisit(schema, tagSchema);
-            if (plans.TryGetValue(visit, out var cached))
+            if (plans.TryGetValue(visit, out ValuePlan? cached))
             {
                 return cached;
             }
@@ -862,21 +862,21 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 case global::Avro.RecordSchema record:
                     var tagRecord = tagSchema as global::Avro.RecordSchema;
-                    var fields = record.Fields;
-                    var targets = new bool[fields.Count];
+                    List<global::Avro.Field> fields = record.Fields;
+                    bool[] targets = new bool[fields.Count];
                     MutableFieldTarget?[]? mutableRecordTargets = mutableTags
                         ? new MutableFieldTarget?[fields.Count]
                         : null;
                     valuePlan.RecordTargets = new RecordTargets(targets, mutableRecordTargets);
                     var fieldPlans = new ValuePlan[fields.Count];
                     valuePlan.Children = fieldPlans;
-                    for (var i = 0; i < fields.Count; i++)
+                    for (int i = 0; i < fields.Count; i++)
                     {
-                        var field = fields[i];
-                        var tagField = FindTagField(tagRecord, field.Name);
+                        global::Avro.Field field = fields[i];
+                        global::Avro.Field? tagField = FindTagField(tagRecord, field.Name);
                         if (tagField is not null)
                         {
-                            var fullName = tagRecord!.Fullname + "." + tagField.Name;
+                            string fullName = tagRecord!.Fullname + "." + tagField.Name;
                             if (mutableTags)
                             {
                                 var target = MutableFieldTarget.Create(tagField, metadata, fullName, rule);
@@ -890,7 +890,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                             }
                             else
                             {
-                                var target = InlineTagsOverlap(tagField, rule.Tags!)
+                                bool target = InlineTagsOverlap(tagField, rule.Tags!)
                                     || MetadataTagsOverlap(metadata, fullName, rule.Tags!);
                                 targets[field.Pos] = target;
                                 hasTargets |= target;
@@ -908,8 +908,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                             ref hasTargets);
                     }
 
-                    var isZeroWidth = true;
-                    for (var i = 0; i < fieldPlans.Length; i++)
+                    bool isZeroWidth = true;
+                    for (int i = 0; i < fieldPlans.Length; i++)
                     {
                         isZeroWidth &= fieldPlans[i].IsZeroWidth;
                     }
@@ -947,7 +947,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 case global::Avro.UnionSchema union:
                     var branchPlans = new ValuePlan[union.Count];
                     valuePlan.Children = branchPlans;
-                    for (var i = 0; i < union.Count; i++)
+                    for (int i = 0; i < union.Count; i++)
                     {
                         branchPlans[i] = BuildValuePlan(
                             union[i],
@@ -998,22 +998,22 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 return null;
             }
 
-            if (record.TryGetField(payloadFieldName, out var field))
+            if (record.TryGetField(payloadFieldName, out global::Avro.Field field))
             {
                 return field;
             }
 
-            var fields = record.Fields;
-            for (var i = 0; i < fields.Count; i++)
+            List<global::Avro.Field> fields = record.Fields;
+            for (int i = 0; i < fields.Count; i++)
             {
-                var candidate = fields[i];
-                var aliases = candidate.Aliases;
+                global::Avro.Field candidate = fields[i];
+                IList<string> aliases = candidate.Aliases;
                 if (aliases is null)
                 {
                     continue;
                 }
 
-                for (var aliasIndex = 0; aliasIndex < aliases.Count; aliasIndex++)
+                for (int aliasIndex = 0; aliasIndex < aliases.Count; aliasIndex++)
                 {
                     if (string.Equals(aliases[aliasIndex], payloadFieldName, StringComparison.Ordinal))
                     {
@@ -1031,9 +1031,9 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         {
             if (tagSchema is global::Avro.UnionSchema tagUnion)
             {
-                for (var i = 0; i < tagUnion.Count; i++)
+                for (int i = 0; i < tagUnion.Count; i++)
                 {
-                    var candidate = tagUnion[i];
+                    AvroSchema candidate = tagUnion[i];
                     if (SchemasMatch(branch, candidate))
                     {
                         return candidate;
@@ -1063,13 +1063,13 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 return true;
             }
 
-            var aliases = AvroSchemaLogicalAccessors.GetAliases(ruleOwnerBranch);
+            IList<global::Avro.SchemaName>? aliases = AvroSchemaLogicalAccessors.GetAliases(ruleOwnerBranch);
             if (aliases is null)
             {
                 return false;
             }
 
-            for (var i = 0; i < aliases.Count; i++)
+            for (int i = 0; i < aliases.Count; i++)
             {
                 if (string.Equals(payloadBranch.Fullname, aliases[i].Fullname, StringComparison.Ordinal))
                 {
@@ -1082,7 +1082,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         private static bool InlineTagsOverlap(global::Avro.Field? field, IReadOnlySet<string> ruleTags)
         {
-            var tagsJson = field?.GetProperty("confluent:tags");
+            string? tagsJson = field?.GetProperty("confluent:tags");
             if (string.IsNullOrEmpty(tagsJson))
             {
                 return false;
@@ -1094,7 +1094,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 return false;
             }
 
-            foreach (var tag in document.RootElement.EnumerateArray())
+            foreach (JsonElement tag in document.RootElement.EnumerateArray())
             {
                 if (tag.ValueKind == JsonValueKind.String && ruleTags.Contains(tag.GetString()!))
                 {
@@ -1115,7 +1115,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 return false;
             }
 
-            foreach (var (pattern, tags) in metadata)
+            foreach ((string pattern, IReadOnlySet<string> tags) in metadata)
             {
                 if (GlobMatches(pattern, fullName) && TagsOverlap(tags, ruleTags))
                 {
@@ -1128,9 +1128,9 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         internal static bool TagsOverlap(IReadOnlySet<string> left, IReadOnlySet<string> right)
         {
-            var smaller = left.Count <= right.Count ? left : right;
-            var larger = ReferenceEquals(smaller, left) ? right : left;
-            foreach (var tag in smaller)
+            IReadOnlySet<string> smaller = left.Count <= right.Count ? left : right;
+            IReadOnlySet<string> larger = ReferenceEquals(smaller, left) ? right : left;
+            foreach (string tag in smaller)
             {
                 if (larger.Contains(tag))
                 {
@@ -1143,30 +1143,30 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         internal static bool GlobMatches(string pattern, string value)
         {
-            var rowLength = value.Length + 1;
+            int rowLength = value.Length + 1;
             Span<bool> rows = rowLength <= 256
                 ? stackalloc bool[rowLength * 2]
                 : new bool[rowLength * 2];
             rows.Clear();
-            var previous = rows[..rowLength];
-            var current = rows[rowLength..];
+            Span<bool> previous = rows[..rowLength];
+            Span<bool> current = rows[rowLength..];
             previous[0] = true;
 
-            for (var patternIndex = 0; patternIndex < pattern.Length; patternIndex++)
+            for (int patternIndex = 0; patternIndex < pattern.Length; patternIndex++)
             {
                 current.Clear();
-                var token = pattern[patternIndex];
+                char token = pattern[patternIndex];
 
                 if (token == '*')
                 {
-                    var crossesSegments = patternIndex + 1 < pattern.Length && pattern[patternIndex + 1] == '*';
+                    bool crossesSegments = patternIndex + 1 < pattern.Length && pattern[patternIndex + 1] == '*';
                     if (crossesSegments)
                     {
                         patternIndex++;
                     }
 
                     current[0] = previous[0];
-                    for (var valueIndex = 1; valueIndex < rowLength; valueIndex++)
+                    for (int valueIndex = 1; valueIndex < rowLength; valueIndex++)
                     {
                         current[valueIndex] = previous[valueIndex]
                             || (current[valueIndex - 1]
@@ -1175,7 +1175,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 }
                 else
                 {
-                    for (var valueIndex = 1; valueIndex < rowLength; valueIndex++)
+                    for (int valueIndex = 1; valueIndex < rowLength; valueIndex++)
                     {
                         current[valueIndex] = previous[valueIndex - 1]
                             && (token == '?'
@@ -1184,7 +1184,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                     }
                 }
 
-                var swap = previous;
+                Span<bool> swap = previous;
                 previous = current;
                 current = swap;
             }
@@ -1198,7 +1198,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool IsTarget(int position)
         {
-            var mutableTarget = mutableTargets?[position];
+            MutableFieldTarget? mutableTarget = mutableTargets?[position];
             return mutableTarget is null ? targets[position] : mutableTarget.IsTarget;
         }
     }
@@ -1233,11 +1233,11 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             string fullName,
             SchemaRule rule)
         {
-            var inlineTags = ReadInlineTags(field);
+            string[] inlineTags = ReadInlineTags(field);
             List<IReadOnlySet<string>>? matchingMetadata = null;
             if (metadata is not null)
             {
-                foreach (var (pattern, tags) in metadata)
+                foreach ((string pattern, IReadOnlySet<string> tags) in metadata)
                 {
                     if (!RulePlan.GlobMatches(pattern, fullName))
                     {
@@ -1273,9 +1273,9 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         public void Refresh(SchemaRule rule)
         {
-            var ruleTags = rule.Tags!;
-            var previous = IsTarget;
-            var current = TagsOverlap(inlineTags, ruleTags) || MetadataTagsOverlap(metadataTags, ruleTags);
+            IReadOnlySet<string> ruleTags = rule.Tags!;
+            bool previous = IsTarget;
+            bool current = TagsOverlap(inlineTags, ruleTags) || MetadataTagsOverlap(metadataTags, ruleTags);
             Volatile.Write(ref _isTarget, current ? 1 : 0);
             if (current != previous)
             {
@@ -1285,7 +1285,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         private static string[] ReadInlineTags(global::Avro.Field? field)
         {
-            var tagsJson = field?.GetProperty("confluent:tags");
+            string? tagsJson = field?.GetProperty("confluent:tags");
             if (string.IsNullOrEmpty(tagsJson))
             {
                 return [];
@@ -1298,7 +1298,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             }
 
             var tags = new List<string>();
-            foreach (var tag in document.RootElement.EnumerateArray())
+            foreach (JsonElement tag in document.RootElement.EnumerateArray())
             {
                 if (tag.ValueKind == JsonValueKind.String)
                 {
@@ -1313,7 +1313,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             IReadOnlySet<string>[] metadataTags,
             IReadOnlySet<string> ruleTags)
         {
-            for (var i = 0; i < metadataTags.Length; i++)
+            for (int i = 0; i < metadataTags.Length; i++)
             {
                 if (RulePlan.TagsOverlap(metadataTags[i], ruleTags))
                 {
@@ -1326,7 +1326,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         private static bool TagsOverlap(string[] tags, IReadOnlySet<string> ruleTags)
         {
-            for (var i = 0; i < tags.Length; i++)
+            for (int i = 0; i < tags.Length; i++)
             {
                 if (ruleTags.Contains(tags[i]))
                 {
@@ -1380,7 +1380,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         {
             get
             {
-                var output = _outputs[_outputSlot]!;
+                byte[] output = _outputs[_outputSlot]!;
                 return new ReadOnlyMemory<byte>(output, 0, _length);
             }
         }
@@ -1398,7 +1398,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 ReleaseInactiveOversizedOutputs(input);
             }
 
-            var nextSlot = _outputSlot;
+            int nextSlot = _outputSlot;
             if (_outputs[nextSlot] is not null && input.Overlaps(_outputs[nextSlot]))
             {
                 nextSlot ^= 1;
@@ -1406,8 +1406,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
             _outputSlot = nextSlot;
 
-            var output = _outputs[_outputSlot];
-            var outputLength = _outputLengths[_outputSlot];
+            byte[]? output = _outputs[_outputSlot];
+            int outputLength = _outputLengths[_outputSlot];
             if (output is not null && outputLength > 0)
             {
                 CryptographicOperations.ZeroMemory(output.AsSpan(0, outputLength));
@@ -1420,15 +1420,15 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         private void ReleaseInactiveOversizedOutputs(ReadOnlySpan<byte> input)
         {
-            for (var i = 0; i < _outputs.Length; i++)
+            for (int i = 0; i < _outputs.Length; i++)
             {
-                var slotMask = 1 << i;
+                int slotMask = 1 << i;
                 if ((_oversizedOutputMask & slotMask) == 0)
                 {
                     continue;
                 }
 
-                var output = _outputs[i];
+                byte[]? output = _outputs[i];
                 if (input.Overlaps(output))
                 {
                     continue;
@@ -1452,7 +1452,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         public void WriteLong(long value)
         {
             EnsureOutput(checked(_length + 10));
-            var encoded = (ulong)((value << 1) ^ (value >> 63));
+            ulong encoded = (ulong)((value << 1) ^ (value >> 63));
             while ((encoded & ~0x7FUL) != 0)
             {
                 _outputs[_outputSlot]![_length++] = (byte)((encoded & 0x7F) | 0x80);
@@ -1465,8 +1465,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         public ReadOnlyMemory<byte> DecodeBase64(ReadOnlySpan<byte> value, string ruleName)
         {
-            var temporary = GetTemporary(Base64.GetMaxDecodedFromUtf8Length(value.Length));
-            var status = Base64.DecodeFromUtf8(value, temporary, out var consumed, out var written);
+            Span<byte> temporary = GetTemporary(Base64.GetMaxDecodedFromUtf8Length(value.Length));
+            OperationStatus status = Base64.DecodeFromUtf8(value, temporary, out int consumed, out int written);
             if (status != OperationStatus.Done || consumed != value.Length)
             {
                 throw new SchemaRegistryRuleException(
@@ -1479,8 +1479,8 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         public ReadOnlyMemory<byte> EncodeBase64(ReadOnlySpan<byte> value)
         {
-            var temporary = GetTemporary(Base64.GetMaxEncodedToUtf8Length(value.Length));
-            var status = Base64.EncodeToUtf8(value, temporary, out var consumed, out var written);
+            Span<byte> temporary = GetTemporary(Base64.GetMaxEncodedToUtf8Length(value.Length));
+            OperationStatus status = Base64.EncodeToUtf8(value, temporary, out int consumed, out int written);
             if (status != OperationStatus.Done || consumed != value.Length)
             {
                 throw new InvalidOperationException("Could not encode the encrypted Avro string field as Base64.");
@@ -1492,7 +1492,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         public void ReleaseOversizedTemporary()
         {
-            var temporary = _temporary;
+            byte[]? temporary = _temporary;
             if (temporary is null || temporary.Length <= MaxRetainedBufferSize)
             {
                 return;
@@ -1515,15 +1515,15 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void ReleaseOversizedOutputsSlow()
         {
-            for (var i = 0; i < _outputs.Length; i++)
+            for (int i = 0; i < _outputs.Length; i++)
             {
-                var slotMask = 1 << i;
+                int slotMask = 1 << i;
                 if ((_oversizedOutputMask & slotMask) == 0)
                 {
                     continue;
                 }
 
-                var output = _outputs[i]!;
+                byte[] output = _outputs[i]!;
                 _outputs[i] = null;
                 _outputLengths[i] = 0;
                 ArrayPool<byte>.Shared.Return(output, clearArray: true);
@@ -1555,13 +1555,13 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
 
         private void EnsureOutput(int minimumLength)
         {
-            var output = _outputs[_outputSlot];
+            byte[]? output = _outputs[_outputSlot];
             if (output is not null && output.Length >= minimumLength)
             {
                 return;
             }
 
-            var replacement = ArrayPool<byte>.Shared.Rent(minimumLength);
+            byte[] replacement = ArrayPool<byte>.Shared.Rent(minimumLength);
             if (output is not null)
             {
                 output.AsSpan(0, _length).CopyTo(replacement);
@@ -1569,7 +1569,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             }
 
             _outputs[_outputSlot] = replacement;
-            var slotMask = 1 << _outputSlot;
+            int slotMask = 1 << _outputSlot;
             if (replacement.Length > MaxRetainedBufferSize)
             {
                 _oversizedOutputMask |= slotMask;
@@ -1601,14 +1601,14 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 throw new SchemaRegistryRuleException("Avro payload ended before the tagged field transform completed.");
             }
 
-            var value = _payload.Slice(Position, length);
+            ReadOnlyMemory<byte> value = _payload.Slice(Position, length);
             Position += length;
             return value;
         }
 
         public int ReadLength()
         {
-            var length = ReadLong();
+            long length = ReadLong();
             if ((ulong)length > int.MaxValue)
             {
                 throw new SchemaRegistryRuleException($"Invalid Avro length {length}.");
@@ -1620,14 +1620,14 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         public long ReadLong()
         {
             ulong encoded = 0;
-            for (var shift = 0; shift < 70; shift += 7)
+            for (int shift = 0; shift < 70; shift += 7)
             {
                 if (Position >= _payload.Length)
                 {
                     throw new SchemaRegistryRuleException("Avro payload ended inside a variable-length integer.");
                 }
 
-                var current = _payload.Span[Position++];
+                byte current = _payload.Span[Position++];
                 if (shift == 63 && current > 1)
                 {
                     throw new SchemaRegistryRuleException("Avro payload contains an invalid variable-length integer.");
@@ -1669,7 +1669,7 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
         RegistrySchema payloadSchema,
         RegistrySchema? ruleOwnerSchema = null)
     {
-        var payloadTransformers = Volatile.Read(ref _lastPayloadSchema);
+        PayloadSchemaTransformers? payloadTransformers = Volatile.Read(ref _lastPayloadSchema);
         if (payloadTransformers is null ||
             !ReferenceEquals(payloadTransformers.PayloadSchema, payloadSchema))
         {
@@ -1689,7 +1689,7 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
 
     private AvroSchema ResolveSchema(RegistrySchema schema)
     {
-        if (_resolvedSchemas.TryGetValue(schema, out var resolved))
+        if (_resolvedSchemas.TryGetValue(schema, out AvroSchema? resolved))
         {
             return resolved;
         }
@@ -1713,7 +1713,7 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
         RegistrySchema? ruleOwnerSchema = null)
     {
         _resolvedSchemas.AddOrUpdate(payloadSchema, avroSchema);
-        var payloadTransformers = Volatile.Read(ref _lastPayloadSchema);
+        PayloadSchemaTransformers? payloadTransformers = Volatile.Read(ref _lastPayloadSchema);
         if (payloadTransformers is null ||
             !ReferenceEquals(payloadTransformers.PayloadSchema, payloadSchema))
         {
@@ -1734,7 +1734,7 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
 
     internal AvroTaggedFieldTransformer Get(RegistrySchema schema, AvroSchema avroSchema)
     {
-        var entry = Volatile.Read(ref _lastSerializerTransformer);
+        SerializerTransformerEntry? entry = Volatile.Read(ref _lastSerializerTransformer);
         if (entry is not null &&
             ReferenceEquals(entry.Schema, schema) &&
             ReferenceEquals(entry.PayloadSchema, avroSchema))
@@ -1777,7 +1777,7 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
 
         public SerializerTransformerEntry Get(RegistrySchema owner)
         {
-            var entry = Volatile.Read(ref _lastOwner);
+            SerializerTransformerEntry? entry = Volatile.Read(ref _lastOwner);
             if (entry is null || !ReferenceEquals(entry.Schema, owner))
             {
                 entry = _owners.GetValue(owner, _create);
@@ -1825,7 +1825,7 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
 
         public AvroTaggedFieldTransformer Get(RegistrySchema owner)
         {
-            var entry = Volatile.Read(ref _lastOwner);
+            TransformerEntry? entry = Volatile.Read(ref _lastOwner);
             if (entry is null || !ReferenceEquals(entry.Schema, owner))
             {
                 entry = _owners.GetValue(owner, _create);

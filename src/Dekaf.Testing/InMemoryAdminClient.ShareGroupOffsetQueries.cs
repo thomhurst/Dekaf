@@ -13,9 +13,9 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
         ArgumentNullException.ThrowIfNull(groupSpecs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var requests = ValidateGroupOffsetQueries(groupSpecs, static spec => spec.TopicPartitions);
+        (string GroupId, TopicPartition[]? Partitions)[] requests = ValidateGroupOffsetQueries(groupSpecs, static spec => spec.TopicPartitions);
         cancellationToken.ThrowIfCancellationRequested();
-        var opts = options ?? new ListShareGroupOffsetsOptions();
+        ListShareGroupOffsetsOptions opts = options ?? new ListShareGroupOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         if (requests.Length == 0)
         {
@@ -26,7 +26,7 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
         return ExecuteWithTimeoutAsync<IReadOnlyDictionary<string, ShareGroupOffsetsResult>>(async token =>
         {
             var results = new Dictionary<string, ShareGroupOffsetsResult>(requests.Length, StringComparer.Ordinal);
-            foreach (var (groupId, selected) in requests)
+            foreach ((string groupId, TopicPartition[]? selected) in requests)
             {
                 if (selected is { Length: 0 })
                 {
@@ -37,10 +37,10 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
                 try
                 {
                     await ApplyAdminFaultAsync(token, groupId: groupId).ConfigureAwait(false);
-                    var stored = _cluster.GetShareGroupOffsetSnapshot(groupId);
-                    var targets = selected ?? stored.Keys.ToArray();
+                    Dictionary<TopicPartition, TopicPartitionOffset> stored = _cluster.GetShareGroupOffsetSnapshot(groupId);
+                    TopicPartition[] targets = selected ?? stored.Keys.ToArray();
                     var offsets = new Dictionary<TopicPartition, ShareGroupOffsetDescription>(targets.Length);
-                    foreach (var partition in targets)
+                    foreach (TopicPartition partition in targets)
                     {
                         ErrorCode error;
                         string? message = null;
@@ -60,7 +60,7 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
                             message = exception.Message;
                         }
 
-                        var offset = stored.TryGetValue(partition, out var checkpoint) ? checkpoint : (TopicPartitionOffset?)null;
+                        TopicPartitionOffset? offset = stored.TryGetValue(partition, out TopicPartitionOffset checkpoint) ? checkpoint : (TopicPartitionOffset?)null;
                         offsets.Add(partition, new()
                         {
                             TopicPartition = partition,

@@ -25,7 +25,7 @@ internal static class TopicPartitionOffsetValidator
 
     internal static void Validate(IReadOnlyList<TopicPartitionOffset> offsets, string paramName)
     {
-        for (var index = 0; index < offsets.Count; index++)
+        for (int index = 0; index < offsets.Count; index++)
         {
             Validate(offsets[index], paramName);
         }

@@ -364,7 +364,7 @@ public sealed class ProducerOptions
 
     internal static int ResolveMaxInFlightRequestsPerConnection(int? configuredMaxInFlight, bool enableIdempotence)
     {
-        var maxInFlight = configuredMaxInFlight
+        int maxInFlight = configuredMaxInFlight
             ?? (enableIdempotence
                 ? IdempotentMaxInFlightRequestsPerConnection
                 : NonIdempotentDefaultMaxInFlightRequestsPerConnection);
@@ -811,7 +811,7 @@ public sealed class ProducerOptions
 
     internal static int GetEffectiveArenaCapacity(int batchSize, int arenaCapacity)
     {
-        var minimum = GetMinimumArenaCapacity(batchSize);
+        int minimum = GetMinimumArenaCapacity(batchSize);
         return arenaCapacity > 0 ? arenaCapacity : minimum;
     }
 
@@ -830,7 +830,7 @@ public sealed class ProducerOptions
             return;
         }
 
-        var minimum = GetMinimumArenaCapacity(batchSize);
+        int minimum = GetMinimumArenaCapacity(batchSize);
         if (arenaCapacity < minimum)
         {
             throw new InvalidOperationException(

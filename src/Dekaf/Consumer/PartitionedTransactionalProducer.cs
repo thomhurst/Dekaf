@@ -92,10 +92,10 @@ internal sealed class TransactionReadGate : IDisposable
     /// <summary>Enters a read, or returns false while the gate is closed.</summary>
     public bool TryEnter()
     {
-        var state = Volatile.Read(ref _state);
+        int state = Volatile.Read(ref _state);
         while ((state & ClosedFlag) == 0)
         {
-            var observed = Interlocked.CompareExchange(ref _state, state + 1, state);
+            int observed = Interlocked.CompareExchange(ref _state, state + 1, state);
             if (observed == state)
             {
                 return true;
@@ -126,10 +126,10 @@ internal sealed class TransactionReadGate : IDisposable
     {
         // Publish the wait source before the flag: a reader that sees the flag reads this source.
         Volatile.Write(ref _opened, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
-        var state = Volatile.Read(ref _state);
+        int state = Volatile.Read(ref _state);
         while (true)
         {
-            var observed = Interlocked.CompareExchange(ref _state, state | ClosedFlag, state);
+            int observed = Interlocked.CompareExchange(ref _state, state | ClosedFlag, state);
             if (observed == state)
             {
                 break;
@@ -147,7 +147,7 @@ internal sealed class TransactionReadGate : IDisposable
 
     public void Open()
     {
-        var state = Volatile.Read(ref _state);
+        int state = Volatile.Read(ref _state);
         if ((state & ClosedFlag) == 0)
         {
             return;
@@ -155,7 +155,7 @@ internal sealed class TransactionReadGate : IDisposable
 
         while (true)
         {
-            var observed = Interlocked.CompareExchange(ref _state, state & ~ClosedFlag, state);
+            int observed = Interlocked.CompareExchange(ref _state, state & ~ClosedFlag, state);
             if (observed == state)
             {
                 break;

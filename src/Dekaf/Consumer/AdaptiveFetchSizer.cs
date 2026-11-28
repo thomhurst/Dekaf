@@ -148,14 +148,14 @@ internal sealed class AdaptiveFetchSizer
             return;
         }
 
-        var fetchDuration = Stopwatch.GetElapsedTime(_lastFetchStartTimestamp, _lastFetchEndTimestamp);
+        TimeSpan fetchDuration = Stopwatch.GetElapsedTime(_lastFetchStartTimestamp, _lastFetchEndTimestamp);
 
         if (fetchDuration <= TimeSpan.Zero)
         {
             return;
         }
 
-        var ratio = processingDuration.TotalSeconds / fetchDuration.TotalSeconds;
+        double ratio = processingDuration.TotalSeconds / fetchDuration.TotalSeconds;
         EvaluateAndAdjust(ratio);
     }
 
@@ -241,19 +241,19 @@ internal sealed class AdaptiveFetchSizer
 
     private static int QuantizeGrowth(int current, double factor, int maximum)
     {
-        var candidate = Math.Min((long)(current * factor), maximum);
+        long candidate = Math.Min((long)(current * factor), maximum);
         return Math.Min(RoundUpToPowerOfTwo(candidate), maximum);
     }
 
     private static int QuantizeShrink(int current, double factor, int minimum)
     {
-        var candidate = Math.Max((long)(current * factor), minimum);
+        long candidate = Math.Max((long)(current * factor), minimum);
         return Math.Max(RoundDownToPowerOfTwo(candidate), minimum);
     }
 
     private static int RoundUpToPowerOfTwo(long value)
     {
-        var result = 1L;
+        long result = 1L;
         while (result < value && result <= int.MaxValue)
         {
             result <<= 1;
@@ -264,7 +264,7 @@ internal sealed class AdaptiveFetchSizer
 
     private static int RoundDownToPowerOfTwo(long value)
     {
-        var result = 1L;
+        long result = 1L;
         while ((result << 1) <= value && result <= int.MaxValue / 2L)
         {
             result <<= 1;

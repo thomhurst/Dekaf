@@ -99,8 +99,8 @@ internal sealed class ShareConsumerTelemetryMetrics
     {
         _clock = timestampClock ?? Stopwatch.GetTimestamp;
         _frequency = timestampFrequency > 0 ? timestampFrequency : Stopwatch.Frequency;
-        var created = _clock();
-        for (var index = 0; index < _previousTimes.Length; index++)
+        long created = _clock();
+        for (int index = 0; index < _previousTimes.Length; index++)
         {
             _previousTimes[index] = created;
         }
@@ -117,11 +117,11 @@ internal sealed class ShareConsumerTelemetryMetrics
 
     internal void Subscribe(IReadOnlyList<string> prefixes)
     {
-        var groups = Groups.None;
-        var now = _clock();
-        for (var index = 0; index < Names.Length; index++)
+        Groups groups = Groups.None;
+        long now = _clock();
+        for (int index = 0; index < Names.Length; index++)
         {
-            var requested = Requested(Names[index], prefixes);
+            bool requested = Requested(Names[index], prefixes);
             var metric = (Metric)index;
             if (IsRate(metric))
             {
@@ -186,15 +186,15 @@ internal sealed class ShareConsumerTelemetryMetrics
             return;
         }
 
-        var now = _clock();
-        var previous = Interlocked.Exchange(ref _lastPoll, now);
-        var idle = Interlocked.Exchange(ref _pollIdleTicks, 0);
+        long now = _clock();
+        long previous = Interlocked.Exchange(ref _lastPoll, now);
+        long idle = Interlocked.Exchange(ref _pollIdleTicks, 0);
         if (previous < 0)
         {
             return;
         }
 
-        var elapsed = Math.Max(0, now - previous);
+        long elapsed = Math.Max(0, now - previous);
         _pollInterval.Record(elapsed);
         if (elapsed > 0)
         {
@@ -219,7 +219,7 @@ internal sealed class ShareConsumerTelemetryMetrics
 
     internal void EndPollWait()
     {
-        var started = _activePollWaitStarted;
+        long started = _activePollWaitStarted;
         _activePollWaitStarted = -1;
         PollWaitCompleted(started);
     }
@@ -231,7 +231,7 @@ internal sealed class ShareConsumerTelemetryMetrics
             return -1;
         }
 
-        var now = _clock();
+        long now = _clock();
         Volatile.Write(ref _lastHeartbeat, now);
         Interlocked.Increment(ref _heartbeats);
         return now;
@@ -262,13 +262,13 @@ internal sealed class ShareConsumerTelemetryMetrics
     {
         // Broker requests are serialized, but leases for different brokers may complete together.
         // Reuse the concurrent sample map and allocate the callback once per observed broker.
-        var sample = _fetchSamples.GetOrAdd(brokerId, static _ => new FetchSample());
+        FetchSample sample = _fetchSamples.GetOrAdd(brokerId, static _ => new FetchSample());
         return sample.WriteContext ??= new KafkaRequestWriteContext(default);
     }
 
     internal bool RequestWriteStarted(int brokerId)
     {
-        return _fetchSamples.TryGetValue(brokerId, out var sample) && sample.WriteContext is { WriteStarted: true };
+        return _fetchSamples.TryGetValue(brokerId, out FetchSample? sample) && sample.WriteContext is { WriteStarted: true };
     }
 
     internal void StartFetch(int brokerId, long acknowledgements, bool resetRecords = true)
@@ -278,7 +278,7 @@ internal sealed class ShareConsumerTelemetryMetrics
             return;
         }
 
-        var sample = _fetchSamples.GetOrAdd(brokerId, static _ => new FetchSample());
+        FetchSample sample = _fetchSamples.GetOrAdd(brokerId, static _ => new FetchSample());
         if (resetRecords)
         {
             sample.Reset();
@@ -298,7 +298,7 @@ internal sealed class ShareConsumerTelemetryMetrics
             return;
         }
 
-        if (!_fetchSamples.TryGetValue(brokerId, out var sample))
+        if (!_fetchSamples.TryGetValue(brokerId, out FetchSample? sample))
         {
             return;
         }
@@ -322,7 +322,7 @@ internal sealed class ShareConsumerTelemetryMetrics
             return;
         }
 
-        if (!_fetchSamples.TryGetValue(brokerId, out var sample))
+        if (!_fetchSamples.TryGetValue(brokerId, out FetchSample? sample))
         {
             return;
         }
@@ -365,14 +365,14 @@ internal sealed class ShareConsumerTelemetryMetrics
             return;
         }
 
-        var sample = _fetchSamples.GetOrAdd(brokerId, static _ => new FetchSample());
+        FetchSample sample = _fetchSamples.GetOrAdd(brokerId, static _ => new FetchSample());
         sample.StandaloneAcknowledgementEpoch = Volatile.Read(ref _acknowledgementEpoch);
         sample.StandaloneAcknowledgements = count;
     }
 
     internal void AcknowledgementRequestCompleted(int brokerId, bool failed)
     {
-        if (!Enabled(Groups.Acknowledgements) || !_fetchSamples.TryGetValue(brokerId, out var sample)
+        if (!Enabled(Groups.Acknowledgements) || !_fetchSamples.TryGetValue(brokerId, out FetchSample? sample)
             || sample.StandaloneAcknowledgementEpoch != Volatile.Read(ref _acknowledgementEpoch))
         {
             return;
@@ -387,7 +387,7 @@ internal sealed class ShareConsumerTelemetryMetrics
 
     internal FetchSample? GetFetchSample(int brokerId)
     {
-        return Enabled(Groups.Records) && _fetchSamples.TryGetValue(brokerId, out var sample)
+        return Enabled(Groups.Records) && _fetchSamples.TryGetValue(brokerId, out FetchSample? sample)
         && sample.RecordEpoch == Volatile.Read(ref _recordEpoch) ? sample : null;
     }
 
@@ -424,14 +424,14 @@ internal sealed class ShareConsumerTelemetryMetrics
 
     internal void Collect(ClientTelemetrySubscription subscription, List<ClientTelemetryMetric> metrics)
     {
-        var now = _clock();
-        var poll = _pollInterval.Read();
-        var idle = _pollIdleRatio.Read();
-        var heartbeat = _heartbeatLatency.Read();
-        var fetch = _fetchLatency.Read();
-        var throttle = _fetchThrottle.Read();
-        var recordFetches = Volatile.Read(ref _recordFetches);
-        for (var index = 0; index < Names.Length; index++)
+        long now = _clock();
+        (double Average, long Max) poll = _pollInterval.Read();
+        (double Average, long Max) idle = _pollIdleRatio.Read();
+        (double Average, long Max) heartbeat = _heartbeatLatency.Read();
+        (double Average, long Max) fetch = _fetchLatency.Read();
+        (double Average, long Max) throttle = _fetchThrottle.Read();
+        long recordFetches = Volatile.Read(ref _recordFetches);
+        for (int index = 0; index < Names.Length; index++)
         {
             if (!Requested(Names[index], subscription.RequestedMetrics))
             {
@@ -439,8 +439,8 @@ internal sealed class ShareConsumerTelemetryMetrics
             }
 
             var metric = (Metric)index;
-            var kind = IsCounter(metric) ? ClientTelemetryMetricKind.Counter : ClientTelemetryMetricKind.Gauge;
-            var total = GetTotal(metric);
+            ClientTelemetryMetricKind kind = IsCounter(metric) ? ClientTelemetryMetricKind.Counter : ClientTelemetryMetricKind.Gauge;
+            long total = GetTotal(metric);
             double value = metric switch
             {
                 Metric.LastPollSecondsAgo => SecondsSince(Volatile.Read(ref _lastPoll), now),
@@ -461,7 +461,7 @@ internal sealed class ShareConsumerTelemetryMetrics
             };
             if (IsRate(metric))
             {
-                var elapsed = (now - _previousTimes[index]) / (double)_frequency;
+                double elapsed = (now - _previousTimes[index]) / (double)_frequency;
                 value = elapsed > 0 ? Math.Max(0, total - _previousValues[index]) / elapsed : 0;
                 if (metric == Metric.RebalanceRatePerHour)
                 {
@@ -520,7 +520,7 @@ internal sealed class ShareConsumerTelemetryMetrics
     }
     private static bool Requested(string name, IReadOnlyList<string> prefixes)
     {
-        for (var index = 0; index < prefixes.Count; index++)
+        for (int index = 0; index < prefixes.Count; index++)
         {
             if (name.StartsWith(prefixes[index], StringComparison.Ordinal))
             {
@@ -533,10 +533,10 @@ internal sealed class ShareConsumerTelemetryMetrics
 
     private static void AtomicMax(ref long target, long value)
     {
-        var current = Volatile.Read(ref target);
+        long current = Volatile.Read(ref target);
         while (value > current)
         {
-            var previous = Interlocked.CompareExchange(ref target, value, current);
+            long previous = Interlocked.CompareExchange(ref target, value, current);
             if (previous == current)
             {
                 return;
@@ -588,7 +588,7 @@ internal sealed class ShareConsumerTelemetryMetrics
         }
         internal (double Average, long Max) Read()
         {
-            var count = Volatile.Read(ref _count);
+            long count = Volatile.Read(ref _count);
             return (count == 0 ? 0 : Volatile.Read(ref _total) / (double)count, Volatile.Read(ref _max));
         }
     }

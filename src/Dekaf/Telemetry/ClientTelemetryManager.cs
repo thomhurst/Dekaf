@@ -134,7 +134,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
             // A null subscription that did not disable telemetry is transient: the loop starts anyway
             // and keeps requesting one with backoff.
             using var startupCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdownCts.Token);
-            var subscription = await TryFetchSubscriptionAsync(Guid.Empty, startupCts.Token).ConfigureAwait(false);
+            ClientTelemetrySubscription? subscription = await TryFetchSubscriptionAsync(Guid.Empty, startupCts.Token).ConfigureAwait(false);
 
             if (Volatile.Read(ref _disposed) != 0 ||
                 Volatile.Read(ref _stopRequested) != 0 ||
@@ -177,7 +177,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
 
         using var timeoutCts = new CancellationTokenSource(timeout);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token, cancellationToken);
-        var stopToken = linkedCts.Token;
+        CancellationToken stopToken = linkedCts.Token;
 
         Volatile.Write(ref _stopRequested, 1);
         _shutdownCts.Cancel();
@@ -199,7 +199,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
             return;
         }
 
-        var completesStop = false;
+        bool completesStop = false;
         try
         {
             if (Interlocked.Exchange(ref _stopped, 1) != 0)
@@ -211,7 +211,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
 
             _loopCts?.Cancel();
 
-            var loopTask = _loopTask;
+            Task? loopTask = _loopTask;
             if (loopTask is not null)
             {
                 try
@@ -286,8 +286,8 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
 
     private void CleanupLoop()
     {
-        var loopTask = _loopTask;
-        var loopCts = _loopCts;
+        Task? loopTask = _loopTask;
+        CancellationTokenSource? loopCts = _loopCts;
         _loopCts = null;
         _loopTask = null;
         if (loopTask is not null)
@@ -335,12 +335,12 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
     {
         try
         {
-            var subscription = Volatile.Read(ref _subscription);
-            var lastPushTimestamp = Stopwatch.GetTimestamp();
-            var hasPushed = false;
-            var needsSubscription = subscription is null;
+            ClientTelemetrySubscription? subscription = Volatile.Read(ref _subscription);
+            long lastPushTimestamp = Stopwatch.GetTimestamp();
+            bool hasPushed = false;
+            bool needsSubscription = subscription is null;
             // StartAsync already made one attempt when it left the subscription unset.
-            var failedSubscriptionAttempts = needsSubscription ? 1 : 0;
+            int failedSubscriptionAttempts = needsSubscription ? 1 : 0;
 
             while (!cancellationToken.IsCancellationRequested && Volatile.Read(ref _disabled) == 0)
             {
@@ -352,7 +352,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
                             .ConfigureAwait(false);
                     }
 
-                    var fetched = await TryFetchSubscriptionAsync(
+                    ClientTelemetrySubscription? fetched = await TryFetchSubscriptionAsync(
                         subscription?.ClientInstanceId ?? Guid.Empty,
                         cancellationToken).ConfigureAwait(false);
 
@@ -376,14 +376,14 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
                 // KIP-714 staggers the first push across 0.5x to 1.5x of the interval so that a fleet
                 // started together does not push in lockstep. Later pushes wait the full interval,
                 // which the broker enforces since the previous accepted push.
-                var pushIntervalMs = hasPushed
+                int pushIntervalMs = hasPushed
                     ? subscription!.PushIntervalMs
                     : ComputeStaggeredIntervalMs(subscription!.PushIntervalMs);
 
                 await WaitForPushIntervalAsync(lastPushTimestamp, pushIntervalMs, cancellationToken)
                     .ConfigureAwait(false);
 
-                var errorCode = await PushTelemetryAsync(
+                ErrorCode errorCode = await PushTelemetryAsync(
                     subscription,
                     terminating: false,
                     cancellationToken).ConfigureAwait(false);
@@ -418,16 +418,16 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
 
     internal static TimeSpan ComputeSubscriptionRetryDelay(int failedAttempts, TimeSpan backoff, TimeSpan maxBackoff)
     {
-        var baseMs = backoff.TotalMilliseconds;
-        var maxMs = Math.Max(baseMs, maxBackoff.TotalMilliseconds);
-        var delayMs = Math.Min(maxMs, baseMs * Math.Pow(2, Math.Min(failedAttempts - 1, 30)));
+        double baseMs = backoff.TotalMilliseconds;
+        double maxMs = Math.Max(baseMs, maxBackoff.TotalMilliseconds);
+        double delayMs = Math.Min(maxMs, baseMs * Math.Pow(2, Math.Min(failedAttempts - 1, 30)));
         // Jitter by +/-20% so clients that lost the same broker do not retry in lockstep.
         return TimeSpan.FromMilliseconds(delayMs * (0.8 + Random.Shared.NextDouble() * 0.4));
     }
 
     internal static int ComputeStaggeredIntervalMs(int pushIntervalMs)
     {
-        var intervalMs = Math.Max(1, pushIntervalMs);
+        int intervalMs = Math.Max(1, pushIntervalMs);
         return (int)Math.Min(int.MaxValue, intervalMs * (0.5 + Random.Shared.NextDouble()));
     }
 
@@ -442,16 +442,16 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         // Round up so the tick threshold never falls short of the millisecond threshold.
-        var requiredTicks = ((Math.Max(1, pushIntervalMs) + 1L) * Stopwatch.Frequency + 999) / 1000;
+        long requiredTicks = ((Math.Max(1, pushIntervalMs) + 1L) * Stopwatch.Frequency + 999) / 1000;
         while (true)
         {
-            var remainingTicks = requiredTicks - (Stopwatch.GetTimestamp() - lastPushTimestamp);
+            long remainingTicks = requiredTicks - (Stopwatch.GetTimestamp() - lastPushTimestamp);
             if (remainingTicks <= 0)
             {
                 return;
             }
 
-            var remainingMs = Math.Min(Math.Ceiling(remainingTicks * 1000d / Stopwatch.Frequency), int.MaxValue);
+            double remainingMs = Math.Min(Math.Ceiling(remainingTicks * 1000d / Stopwatch.Frequency), int.MaxValue);
             await Task.Delay(TimeSpan.FromMilliseconds(remainingMs), cancellationToken).ConfigureAwait(false);
         }
     }
@@ -462,7 +462,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
     {
         try
         {
-            var leasedConnection = await GetTelemetryConnectionAsync(cancellationToken).ConfigureAwait(false);
+            KafkaConnectionLease? leasedConnection = await GetTelemetryConnectionAsync(cancellationToken).ConfigureAwait(false);
             if (leasedConnection is null)
             {
                 // Metadata lists no broker yet; the loop retries once it does.
@@ -470,15 +470,15 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
                 return null;
             }
 
-            using var connectionLease = leasedConnection.Value;
-            var connection = connectionLease.Connection;
+            using KafkaConnectionLease connectionLease = leasedConnection.Value;
+            IKafkaConnection connection = connectionLease.Connection;
 
             if (!TryGetNegotiatedVersion(
                     connection,
                     ApiKey.GetTelemetrySubscriptions,
                     GetTelemetrySubscriptionsRequest.LowestSupportedVersion,
                     GetTelemetrySubscriptionsRequest.HighestSupportedVersion,
-                    out var apiVersion) ||
+                    out short apiVersion) ||
                 !TryGetNegotiatedVersion(
                     connection,
                     ApiKey.PushTelemetry,
@@ -490,7 +490,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
                 return null;
             }
 
-            var response = await connection.SendAsync<GetTelemetrySubscriptionsRequest, GetTelemetrySubscriptionsResponse>(
+            GetTelemetrySubscriptionsResponse response = await connection.SendAsync<GetTelemetrySubscriptionsRequest, GetTelemetrySubscriptionsResponse>(
                 new GetTelemetrySubscriptionsRequest { ClientInstanceId = clientInstanceId },
                 apiVersion,
                 cancellationToken).ConfigureAwait(false);
@@ -512,13 +512,13 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
                 return null;
             }
 
-            if (!TrySelectCompression(response.AcceptedCompressionTypes, out var compressionType))
+            if (!TrySelectCompression(response.AcceptedCompressionTypes, out sbyte compressionType))
             {
                 Disable();
                 return null;
             }
 
-            var assignedClientInstanceId = response.ClientInstanceId != Guid.Empty
+            Guid assignedClientInstanceId = response.ClientInstanceId != Guid.Empty
                 ? response.ClientInstanceId
                 : clientInstanceId;
 
@@ -555,36 +555,36 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
     {
         try
         {
-            var leasedConnection = await GetTelemetryConnectionAsync(cancellationToken).ConfigureAwait(false);
+            KafkaConnectionLease? leasedConnection = await GetTelemetryConnectionAsync(cancellationToken).ConfigureAwait(false);
             if (leasedConnection is null)
             {
                 return ErrorCode.BrokerNotAvailable;
             }
 
-            using var connectionLease = leasedConnection.Value;
-            var connection = connectionLease.Connection;
+            using KafkaConnectionLease connectionLease = leasedConnection.Value;
+            IKafkaConnection connection = connectionLease.Connection;
 
             if (!TryGetNegotiatedVersion(
                     connection,
                     ApiKey.PushTelemetry,
                     PushTelemetryRequest.LowestSupportedVersion,
                     PushTelemetryRequest.HighestSupportedVersion,
-                    out var apiVersion))
+                    out short apiVersion))
             {
                 Disable();
                 return ErrorCode.UnsupportedVersion;
             }
 
-            var metricSnapshot = _metricCollector?.Collect(subscription) ??
+            ClientTelemetryMetricSnapshot metricSnapshot = _metricCollector?.Collect(subscription) ??
                 ClientTelemetryMetricSnapshot.Empty(subscription.DeltaTemporality);
-            var payload = _payloadProvider.Collect(subscription, metricSnapshot, terminating);
+            ReadOnlyMemory<byte> payload = _payloadProvider.Collect(subscription, metricSnapshot, terminating);
             if (subscription.TelemetryMaxBytes > 0 && payload.Length > subscription.TelemetryMaxBytes)
             {
                 LogTelemetryPayloadTooLarge(payload.Length, subscription.TelemetryMaxBytes);
                 payload = ReadOnlyMemory<byte>.Empty;
             }
 
-            var response = await SendPushTelemetryAsync(
+            PushTelemetryResponse response = await SendPushTelemetryAsync(
                 connection,
                 subscription,
                 terminating,
@@ -665,7 +665,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
 
     private async ValueTask<KafkaConnectionLease?> GetTelemetryConnectionAsync(CancellationToken cancellationToken)
     {
-        var brokerId = SelectBrokerId();
+        int? brokerId = SelectBrokerId();
         return brokerId is null
             ? null
             : await _connectionPool.LeaseConnectionAsync(brokerId.Value, cancellationToken).ConfigureAwait(false);
@@ -673,13 +673,13 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
 
     private int? SelectBrokerId()
     {
-        var controllerId = _metadataManager.Metadata.ControllerId;
+        int controllerId = _metadataManager.Metadata.ControllerId;
         if (controllerId >= 0 && _metadataManager.Metadata.GetBroker(controllerId) is not null)
         {
             return controllerId;
         }
 
-        var brokers = _metadataManager.Metadata.GetBrokers();
+        IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
         return brokers.Count == 0 ? null : brokers[0].NodeId;
     }
 
@@ -707,9 +707,9 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
             return true;
         }
 
-        for (var i = 0; i < acceptedCompressionTypes.Count; i++)
+        for (int i = 0; i < acceptedCompressionTypes.Count; i++)
         {
-            if (TryGetTelemetryCompressionType(acceptedCompressionTypes[i], out var type) &&
+            if (TryGetTelemetryCompressionType(acceptedCompressionTypes[i], out CompressionType type) &&
                 _compressionCodecs.IsSupported(type))
             {
                 compressionType = acceptedCompressionTypes[i];

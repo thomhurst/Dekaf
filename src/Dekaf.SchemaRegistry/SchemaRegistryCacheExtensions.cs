@@ -5,7 +5,7 @@ internal static class SchemaRegistryCacheExtensions
     internal static Schema GetSchemaSync(this ISchemaRegistryClient schemaRegistry, int schemaId, TimeSpan timeout)
     {
         if (schemaRegistry is ISchemaRegistryCache cache
-            && cache.TryGetCachedSchema(schemaId, out var cached))
+            && cache.TryGetCachedSchema(schemaId, out Schema cached))
         {
             return cached;
         }
@@ -24,7 +24,7 @@ internal static class SchemaRegistryCacheExtensions
         TimeSpan timeout)
     {
         if (schemaRegistry is ISchemaRegistryCache cache
-            && cache.TryGetCachedSchema(schemaId, subject, out var cached))
+            && cache.TryGetCachedSchema(schemaId, subject, out Schema cached))
         {
             return cached;
         }

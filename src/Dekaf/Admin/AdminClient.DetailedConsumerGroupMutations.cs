@@ -13,8 +13,8 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
         IEnumerable<string> groupIds, ConsumerGroupMutationOptions? options = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var groups = SnapshotMutationKeys(groupIds, nameof(groupIds), static group => ArgumentException.ThrowIfNullOrWhiteSpace(group, nameof(groupIds)));
-        var timeoutMs = options?.TimeoutMs ?? 30000;
+        List<string> groups = SnapshotMutationKeys(groupIds, nameof(groupIds), static group => ArgumentException.ThrowIfNullOrWhiteSpace(group, nameof(groupIds)));
+        int timeoutMs = options?.TimeoutMs ?? 30000;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         return DeleteDetailedGroupsAsync(groups, timeoutMs, cancellationToken);
     }
@@ -38,7 +38,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
             deadline.CancelAfter(timeoutMs);
         }
 
-        var token = deadline.Token;
+        CancellationToken token = deadline.Token;
         const string operation = "DeleteConsumerGroupsDetailed";
         HashSet<string>? stoppedGroups = null;
 
@@ -63,12 +63,12 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                 await EnsureInitializedAsync(token, operation).ConfigureAwait(false);
                 var byCoordinator = new Dictionary<int, List<string>>();
                 Exception? retryFailure = null;
-                foreach (var group in groups)
+                foreach (string group in groups)
                 {
                     // A later discovery/lease failure must not replay groups completed by
                     // an earlier coordinator. Only unsent work and confirmed rejections remain.
                     if (stoppedGroups?.Contains(group) == true ||
-                        (results.TryGetValue(group, out var prior) && !AdminMutationResult.IsSafeCoordinatorRetry(prior)))
+                        (results.TryGetValue(group, out AdminMutationResult? prior) && !AdminMutationResult.IsSafeCoordinatorRetry(prior)))
                     {
                         continue;
                     }
@@ -94,7 +94,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         continue;
                     }
 
-                    if (!byCoordinator.TryGetValue(coordinator, out var pending))
+                    if (!byCoordinator.TryGetValue(coordinator, out List<string>? pending))
                     {
                         byCoordinator.Add(coordinator, pending = []);
                     }
@@ -102,7 +102,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                     pending.Add(group);
                 }
 
-                foreach (var batch in byCoordinator)
+                foreach (KeyValuePair<int, List<string>> batch in byCoordinator)
                 {
                     token.ThrowIfCancellationRequested();
                     KafkaConnectionLease acquiredLease = default;
@@ -123,7 +123,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         }
                         else
                         {
-                            foreach (var group in batch.Value)
+                            foreach (string group in batch.Value)
                             {
                                 StopUnsentGroup(group, exception);
                             }
@@ -132,7 +132,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         continue;
                     }
 
-                    using var lease = acquiredLease;
+                    using KafkaConnectionLease lease = acquiredLease;
                     var request = new DeleteGroupsRequest { GroupsNames = batch.Value };
                     token.ThrowIfCancellationRequested();
                     DeleteGroupsResponse response;
@@ -142,8 +142,8 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                     }
                     catch (Exception exception) when (IsDetailedMutationFailure(exception) || exception is InvalidOperationException or MalformedProtocolDataException)
                     {
-                        var failure = MutationFailure(exception, deadline, timeoutMs, operation, cancellationToken);
-                        foreach (var group in batch.Value)
+                        Exception failure = MutationFailure(exception, deadline, timeoutMs, operation, cancellationToken);
+                        foreach (string group in batch.Value)
                         {
                             results[group] = AdminMutationResult.Unconfirmed(AdminMutationOutcome.Unknown,
                                 "The mutation may have applied; no definitive response was received.", failure);
@@ -152,11 +152,11 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         continue;
                     }
 
-                    var received = MapMutationResults(response.Results, static item => item.GroupId,
+                    Dictionary<string, AdminMutationResult> received = MapMutationResults(response.Results, static item => item.GroupId,
                         static item => item.ErrorCode, static item => item.ErrorMessage);
-                    foreach (var group in batch.Value)
+                    foreach (string group in batch.Value)
                     {
-                        var result = received.TryGetValue(group, out var outcome) ? outcome
+                        AdminMutationResult result = received.TryGetValue(group, out AdminMutationResult? outcome) ? outcome
                             : AdminMutationResult.Unconfirmed(AdminMutationOutcome.Unknown, "The response omitted this requested entity.");
                         results[group] = result;
                         if (AdminMutationResult.IsSafeCoordinatorRetry(result))
@@ -188,8 +188,8 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         cancellationToken.ThrowIfCancellationRequested();
-        var items = SnapshotDetailedConsumerOffsets(offsets);
-        var timeoutMs = options?.TimeoutMs ?? 30000;
+        List<TopicPartitionOffset> items = SnapshotDetailedConsumerOffsets(offsets);
+        int timeoutMs = options?.TimeoutMs ?? 30000;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         Dictionary<Guid, (OffsetCommitRequestTopic? Topic, bool Matched)>? identitiesById = null;
         return ExecuteDetailedMutationAsync<TopicPartition, TopicPartitionOffset, OffsetCommitRequest, OffsetCommitResponse>(
@@ -199,9 +199,9 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
             (pending, version, localResults) =>
             {
                 var topics = new Dictionary<string, List<OffsetCommitRequestPartition>>(StringComparer.Ordinal);
-                foreach (var item in pending)
+                foreach (TopicPartitionOffset item in pending)
                 {
-                    if (!topics.TryGetValue(item.Topic, out var partitions))
+                    if (!topics.TryGetValue(item.Topic, out List<OffsetCommitRequestPartition>? partitions))
                     {
                         topics.Add(item.Topic, partitions = []);
                     }
@@ -216,15 +216,15 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                 }
 
                 var requests = new List<OffsetCommitRequestTopic>(topics.Count);
-                var snapshot = version >= OffsetCommitRequest.TopicIdVersion ? _metadataManager.Metadata.CaptureSnapshot() : null;
+                Metadata.ClusterMetadataSnapshot? snapshot = version >= OffsetCommitRequest.TopicIdVersion ? _metadataManager.Metadata.CaptureSnapshot() : null;
                 identitiesById = snapshot is null ? null : new(topics.Count);
                 HashSet<string>? excludedTopics = null;
-                foreach (var topic in topics)
+                foreach (KeyValuePair<string, List<OffsetCommitRequestPartition>> topic in topics)
                 {
-                    var id = Guid.Empty;
+                    Guid id = Guid.Empty;
                     if (snapshot is not null)
                     {
-                        if (!snapshot.Topics.TryGetValue(topic.Key, out var metadata) || metadata.TopicId == Guid.Empty)
+                        if (!snapshot.Topics.TryGetValue(topic.Key, out Metadata.TopicInfo? metadata) || metadata.TopicId == Guid.Empty)
                         {
                             ExcludeTopic(topic.Key, new KafkaException(ErrorCode.UnknownTopicId,
                                 $"AlterConsumerGroupOffsetsDetailed requires a topic ID for '{topic.Key}', but metadata has no current mapping"));
@@ -237,7 +237,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                     var requestTopic = new OffsetCommitRequestTopic { Name = topic.Key, TopicId = id, Partitions = topic.Value };
                     if (identitiesById is not null && !identitiesById.TryAdd(id, (requestTopic, false)))
                     {
-                        var previousName = identitiesById[id].Topic?.Name;
+                        string? previousName = identitiesById[id].Topic?.Name;
                         // Keep the invalid ID registered so a third colliding name cannot reuse it.
                         identitiesById[id] = (null, false);
                         var exception = new KafkaException(ErrorCode.UnknownTopicId,
@@ -257,8 +257,8 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                 if (excludedTopics is not null)
                 {
                     // A collision invalidates the first topic's already-built request too.
-                    var retained = 0;
-                    for (var index = 0; index < requests.Count; index++)
+                    int retained = 0;
+                    for (int index = 0; index < requests.Count; index++)
                     {
                         if (!excludedTopics.Contains(requests[index].Name))
                         {
@@ -268,7 +268,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
 
                     requests.RemoveRange(retained, requests.Count - retained);
                     retained = 0;
-                    for (var index = 0; index < pending.Count; index++)
+                    for (int index = 0; index < pending.Count; index++)
                     {
                         if (!excludedTopics.Contains(pending[index].Topic))
                         {
@@ -284,7 +284,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                 void ExcludeTopic(string name, KafkaException exception)
                 {
                     (excludedTopics ??= new(StringComparer.Ordinal)).Add(name);
-                    foreach (var partition in topics[name])
+                    foreach (OffsetCommitRequestPartition partition in topics[name])
                     {
                         var key = new TopicPartition(name, partition.PartitionIndex);
                         if (!localResults.ContainsKey(key))
@@ -298,13 +298,13 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
             (_, response) =>
             {
                 var results = new Dictionary<TopicPartition, AdminMutationResult>();
-                var current = identitiesById is null ? null : _metadataManager.Metadata.CaptureSnapshot();
-                foreach (var topic in response.Topics)
+                Metadata.ClusterMetadataSnapshot? current = identitiesById is null ? null : _metadataManager.Metadata.CaptureSnapshot();
+                foreach (OffsetCommitResponseTopic topic in response.Topics)
                 {
-                    var name = topic.Name;
+                    string name = topic.Name;
                     if (identitiesById is not null)
                     {
-                        if (!identitiesById.TryGetValue(topic.TopicId, out var identity) || identity.Topic is not { } requestedTopic)
+                        if (!identitiesById.TryGetValue(topic.TopicId, out (OffsetCommitRequestTopic? Topic, bool Matched) identity) || identity.Topic is not { } requestedTopic)
                         {
                             continue;
                         }
@@ -315,7 +315,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                             identitiesById[topic.TopicId] = (null, true);
                             // Duplicate blocks invalidate the whole topic, even with disjoint partitions.
                             // Replacing earlier rejections with Unknown also prevents unsafe retries.
-                            foreach (var partition in requestedTopic.Partitions)
+                            foreach (OffsetCommitRequestPartition partition in requestedTopic.Partitions)
                             {
                                 results[new(name, partition.PartitionIndex)] = AdminMutationResult.Unconfirmed(
                                     AdminMutationOutcome.Unknown, "The response contained duplicate topic identities.");
@@ -325,15 +325,15 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         }
 
                         identitiesById[topic.TopicId] = (requestedTopic, true);
-                        if (!current!.Topics.TryGetValue(name, out var metadata) || metadata.TopicId != topic.TopicId ||
-                            !current.TopicsById.TryGetValue(topic.TopicId, out var currentById) ||
+                        if (!current!.Topics.TryGetValue(name, out Metadata.TopicInfo? metadata) || metadata.TopicId != topic.TopicId ||
+                            !current.TopicsById.TryGetValue(topic.TopicId, out Metadata.TopicInfo? currentById) ||
                             !string.Equals(currentById.Name, name, StringComparison.Ordinal))
                         {
                             continue; // The original identity is no longer current; omitted entries remain unknown.
                         }
                     }
 
-                    foreach (var partition in topic.Partitions)
+                    foreach (OffsetCommitResponsePartition partition in topic.Partitions)
                     {
                         AddMutationResult(results, new(name, partition.PartitionIndex), AdminMutationResult.FromResponse(partition.ErrorCode, null));
                     }
@@ -350,8 +350,8 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         cancellationToken.ThrowIfCancellationRequested();
-        var items = SnapshotMutationKeys(partitions, nameof(partitions), ValidateDetailedConsumerPartition);
-        var timeoutMs = options?.TimeoutMs ?? 30000;
+        List<TopicPartition> items = SnapshotMutationKeys(partitions, nameof(partitions), ValidateDetailedConsumerPartition);
+        int timeoutMs = options?.TimeoutMs ?? 30000;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
         return ExecuteDetailedMutationAsync<TopicPartition, TopicPartition, OffsetDeleteRequest, OffsetDeleteResponse>(
             items, static item => item,
@@ -360,9 +360,9 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
             (pending, _, _) =>
             {
                 var topics = new Dictionary<string, List<OffsetDeleteRequestPartition>>(StringComparer.Ordinal);
-                foreach (var item in pending)
+                foreach (TopicPartition item in pending)
                 {
-                    if (!topics.TryGetValue(item.Topic, out var topicPartitions))
+                    if (!topics.TryGetValue(item.Topic, out List<OffsetDeleteRequestPartition>? topicPartitions))
                     {
                         topics.Add(item.Topic, topicPartitions = []);
                     }
@@ -371,7 +371,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                 }
 
                 var requests = new List<OffsetDeleteRequestTopic>(topics.Count);
-                foreach (var topic in topics)
+                foreach (KeyValuePair<string, List<OffsetDeleteRequestPartition>> topic in topics)
                 {
                     requests.Add(new() { Name = topic.Key, Partitions = topic.Value });
                 }
@@ -383,7 +383,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                 var results = new Dictionary<TopicPartition, AdminMutationResult>();
                 if (response.ErrorCode != ErrorCode.None)
                 {
-                    foreach (var item in pending)
+                    foreach (TopicPartition item in pending)
                     {
                         results.Add(item, AdminMutationResult.FromResponse(response.ErrorCode, null));
                     }
@@ -391,9 +391,9 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                     return results;
                 }
 
-                foreach (var topic in response.Topics)
+                foreach (OffsetDeleteResponseTopic topic in response.Topics)
                 {
-                    foreach (var partition in topic.Partitions)
+                    foreach (OffsetDeleteResponsePartition partition in topic.Partitions)
                     {
                         AddMutationResult(results, new(topic.Name, partition.PartitionIndex), AdminMutationResult.FromResponse(partition.ErrorCode, null));
                     }
@@ -408,7 +408,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
         ArgumentNullException.ThrowIfNull(offsets);
         var items = new List<TopicPartitionOffset>();
         var seen = new HashSet<TopicPartition>();
-        foreach (var offset in offsets)
+        foreach (TopicPartitionOffset offset in offsets)
         {
             var partition = new TopicPartition(offset.Topic, offset.Partition);
             ValidateDetailedConsumerPartition(partition);

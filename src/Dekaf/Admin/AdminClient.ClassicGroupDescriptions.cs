@@ -13,8 +13,8 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
         IEnumerable<string> groupIds, DescribeClassicGroupsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var groups = ValidateClassicGroupIds(groupIds, cancellationToken);
-        var opts = options ?? new DescribeClassicGroupsOptions();
+        string[] groups = ValidateClassicGroupIds(groupIds, cancellationToken);
+        DescribeClassicGroupsOptions opts = options ?? new DescribeClassicGroupsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         if (groups.Length == 0)
         {
@@ -30,10 +30,10 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
     {
         ArgumentNullException.ThrowIfNull(groupIds);
         cancellationToken.ThrowIfCancellationRequested();
-        var groups = groupIds.ToArray();
+        string[] groups = groupIds.ToArray();
         cancellationToken.ThrowIfCancellationRequested();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var group in groups)
+        foreach (string group in groups)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(group, nameof(groupIds));
             if (!seen.Add(group))
@@ -72,7 +72,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                 // Start independent requests together, then update shared outcomes on this
                 // continuation only. Every started operation is observed before propagating failure.
                 var discoveries = new ValueTask<int>[groupIds.Length];
-                for (var i = 0; i < groupIds.Length; i++)
+                for (int i = 0; i < groupIds.Length; i++)
                 {
                     if (!results.ContainsKey(groupIds[i]))
                     {
@@ -80,9 +80,9 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                     }
                 }
 
-                for (var i = 0; i < groupIds.Length; i++)
+                for (int i = 0; i < groupIds.Length; i++)
                 {
-                    var groupId = groupIds[i];
+                    string groupId = groupIds[i];
                     if (results.ContainsKey(groupId))
                     {
                         continue;
@@ -90,8 +90,8 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
 
                     try
                     {
-                        var coordinatorId = await discoveries[i].ConfigureAwait(false);
-                        if (!batches.TryGetValue(coordinatorId, out var batch))
+                        int coordinatorId = await discoveries[i].ConfigureAwait(false);
+                        if (!batches.TryGetValue(coordinatorId, out List<string>? batch))
                         {
                             batches.Add(coordinatorId, batch = []);
                         }
@@ -123,20 +123,20 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                 attemptToken.ThrowIfCancellationRequested();
 
                 var descriptions = new (int CoordinatorId, List<string> Groups, ValueTask<DescribeGroupsResponse> Operation)[batches.Count];
-                var batchIndex = 0;
-                foreach (var (coordinatorId, batch) in batches)
+                int batchIndex = 0;
+                foreach ((int coordinatorId, List<string>? batch) in batches)
                 {
                     descriptions[batchIndex++] = (coordinatorId, batch,
                         DescribeClassicGroupBatchAsync(coordinatorId, batch, includeAuthorizedOperations, attemptToken));
                 }
 
-                foreach (var (coordinatorId, batch, operation) in descriptions)
+                foreach ((int coordinatorId, List<string> batch, ValueTask<DescribeGroupsResponse> operation) in descriptions)
                 {
                     try
                     {
-                        var response = await operation.ConfigureAwait(false);
+                        DescribeGroupsResponse response = await operation.ConfigureAwait(false);
                         var missing = new HashSet<string>(batch, StringComparer.Ordinal);
-                        foreach (var group in response.Groups)
+                        foreach (DescribeGroupsResponseGroup group in response.Groups)
                         {
                             if (!missing.Remove(group.GroupId))
                             {
@@ -158,7 +158,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                             }
                         }
 
-                        foreach (var groupId in missing)
+                        foreach (string groupId in missing)
                         {
                             results[groupId] = ClassicGroupError(groupId, ErrorCode.UnknownServerError,
                                 "DescribeGroups omitted the requested group.");
@@ -167,7 +167,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                     catch (KafkaException exception) when (exception.ErrorCode is { } code &&
                         !RetryHelper.IsRetriableRequestFailure(exception))
                     {
-                        foreach (var groupId in batch)
+                        foreach (string groupId in batch)
                         {
                             results.TryAdd(groupId, ClassicGroupError(groupId, code, exception.Message));
                         }
@@ -175,7 +175,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                     catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
                         !attemptToken.IsCancellationRequested)
                     {
-                        foreach (var groupId in batch)
+                        foreach (string groupId in batch)
                         {
                             if (!results.ContainsKey(groupId))
                             {
@@ -212,11 +212,11 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
         catch (Exception exception) when (RetryHelper.IsRetriableRequestFailure(exception) &&
             !cancellationToken.IsCancellationRequested)
         {
-            foreach (var groupId in groupIds)
+            foreach (string groupId in groupIds)
             {
                 if (!results.ContainsKey(groupId))
                 {
-                    results[groupId] = retryErrors.TryGetValue(groupId, out var error)
+                    results[groupId] = retryErrors.TryGetValue(groupId, out ClassicGroupDescriptionResult? error)
                         ? error : ClassicGroupError(groupId, GetRetryErrorCode(exception), exception.Message);
                 }
             }
@@ -229,9 +229,9 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
     private async ValueTask<DescribeGroupsResponse> DescribeClassicGroupBatchAsync(int coordinatorId,
         List<string> groups, bool includeAuthorizedOperations, CancellationToken cancellationToken)
     {
-        using var lease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
-        var connection = lease.Connection;
-        var version = _metadataManager.GetNegotiatedApiVersion(connection, ApiKey.DescribeGroups,
+        using KafkaConnectionLease lease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
+        IKafkaConnection connection = lease.Connection;
+        short version = _metadataManager.GetNegotiatedApiVersion(connection, ApiKey.DescribeGroups,
             DescribeGroupsRequest.LowestSupportedVersion, DescribeGroupsRequest.HighestSupportedVersion);
         return await connection.SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(
             new() { Groups = groups, IncludeAuthorizedOperations = includeAuthorizedOperations },
@@ -242,10 +242,10 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
         int coordinatorId, bool includeAuthorizedOperations)
     {
         var members = new ClassicGroupMemberDescription[group.Members.Count];
-        var consumer = string.Equals(group.ProtocolType, "consumer", StringComparison.Ordinal);
-        for (var i = 0; i < members.Length; i++)
+        bool consumer = string.Equals(group.ProtocolType, "consumer", StringComparison.Ordinal);
+        for (int i = 0; i < members.Length; i++)
         {
-            var member = group.Members[i];
+            DescribeGroupsResponseMember member = group.Members[i];
             members[i] = new ClassicGroupMemberDescription
             {
                 MemberId = member.MemberId,

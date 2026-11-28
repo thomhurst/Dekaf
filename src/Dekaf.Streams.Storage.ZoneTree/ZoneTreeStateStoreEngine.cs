@@ -93,7 +93,7 @@ internal sealed class ZoneTreeStore : IDisposable
 
     public bool TryGet(Memory<byte> key, out ReadOnlyMemory<byte> value)
     {
-        if (_tree.TryGet(in key, out var stored))
+        if (_tree.TryGet(in key, out Memory<byte> stored))
         {
             value = stored[1..];
             return true;
@@ -142,7 +142,7 @@ internal sealed class ZoneTreeKeyValueStore(ZoneTreeStore store) : IKeyValueByte
 
     public bool TryGet(ReadOnlySpan<byte> key, out ReadOnlyMemory<byte> value)
     {
-        var lookup = store.LookupKey(key.Length);
+        Memory<byte> lookup = store.LookupKey(key.Length);
         key.CopyTo(lookup.Span);
         return store.TryGet(lookup, out value);
     }
@@ -154,7 +154,7 @@ internal sealed class ZoneTreeKeyValueStore(ZoneTreeStore store) : IKeyValueByte
 
     public bool Delete(ReadOnlySpan<byte> key)
     {
-        var existed = TryGet(key, out _);
+        bool existed = TryGet(key, out _);
         if (existed)
         {
             store.Delete(key.ToArray());
@@ -185,7 +185,7 @@ internal sealed class ZoneTreeWindowStore : IWindowBytesStore
     public ZoneTreeWindowStore(ZoneTreeStore store)
     {
         _store = store;
-        using var iterator = store.CreateIterator();
+        using IZoneTreeIterator<Memory<byte>, Memory<byte>> iterator = store.CreateIterator();
         if (iterator.Next())
         {
             _earliestStart = BinaryPrimitives.ReadInt64BigEndian(iterator.CurrentKey.Span);
@@ -196,7 +196,7 @@ internal sealed class ZoneTreeWindowStore : IWindowBytesStore
 
     public bool TryGet(ReadOnlySpan<byte> key, long windowStart, out ReadOnlyMemory<byte> value)
     {
-        var lookup = _store.LookupKey(sizeof(long) + key.Length);
+        Memory<byte> lookup = _store.LookupKey(sizeof(long) + key.Length);
         Compose(lookup.Span, key, windowStart);
         return _store.TryGet(lookup, out value);
     }
@@ -212,7 +212,7 @@ internal sealed class ZoneTreeWindowStore : IWindowBytesStore
 
     public bool Delete(ReadOnlySpan<byte> key, long windowStart)
     {
-        var existed = TryGet(key, windowStart, out _);
+        bool existed = TryGet(key, windowStart, out _);
         if (existed)
         {
             _store.Delete(Compose(key, windowStart));
@@ -228,14 +228,14 @@ internal sealed class ZoneTreeWindowStore : IWindowBytesStore
             return;
         }
 
-        var earliestLeft = long.MaxValue;
+        long earliestLeft = long.MaxValue;
         try
         {
-            using var iterator = _store.CreateIterator();
+            using IZoneTreeIterator<Memory<byte>, Memory<byte>> iterator = _store.CreateIterator();
             while (iterator.Next())
             {
-                var composite = iterator.CurrentKey;
-                var start = BinaryPrimitives.ReadInt64BigEndian(composite.Span);
+                Memory<byte> composite = iterator.CurrentKey;
+                long start = BinaryPrimitives.ReadInt64BigEndian(composite.Span);
                 if (start > windowStart)
                 {
                     earliestLeft = start;
@@ -253,7 +253,7 @@ internal sealed class ZoneTreeWindowStore : IWindowBytesStore
         finally
         {
             // Deleted after the scan so the iterator never sees its own tree change.
-            foreach (var composite in _closing)
+            foreach (Memory<byte> composite in _closing)
             {
                 _store.Delete(composite);
             }
@@ -270,7 +270,7 @@ internal sealed class ZoneTreeWindowStore : IWindowBytesStore
 
     private static Memory<byte> Compose(ReadOnlySpan<byte> key, long windowStart)
     {
-        var composite = new byte[sizeof(long) + key.Length];
+        byte[] composite = new byte[sizeof(long) + key.Length];
         Compose(composite, key, windowStart);
         return composite;
     }

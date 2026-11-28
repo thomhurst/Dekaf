@@ -12,9 +12,9 @@ internal sealed class ShareBatchHeaderKeys
 
     internal ShareBatchHeaderKeys(RecordHeaderRoutingPlan plan)
     {
-        foreach (var name in plan.HeaderNames)
+        foreach (string name in plan.HeaderNames)
         {
-            var bytes = Encoding.UTF8.GetBytes(name);
+            byte[] bytes = Encoding.UTF8.GetBytes(name);
             // An unpaired surrogate cannot match its replacement-encoded wire name.
             if (Encoding.UTF8.GetString(bytes) == name)
             {
@@ -29,7 +29,7 @@ internal sealed class ShareBatchHeaderKeys
 
     internal string Get(ReadOnlyMemory<byte> bytes)
     {
-        if (HeaderProtocol.TryGetCachedKey(bytes, out var name, out var hash))
+        if (HeaderProtocol.TryGetCachedKey(bytes, out string? name, out ulong hash))
         {
             return name;
         }

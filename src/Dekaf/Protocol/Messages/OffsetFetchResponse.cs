@@ -49,10 +49,10 @@ public sealed class OffsetFetchResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         IReadOnlyList<OffsetFetchResponseTopic>? topics = null;
-        var errorCode = ErrorCode.None;
+        ErrorCode errorCode = ErrorCode.None;
         IReadOnlyList<OffsetFetchResponseGroup>? groups = null;
 
         if (version < 8)
@@ -105,11 +105,11 @@ public sealed class OffsetFetchResponseTopic
 
     public static OffsetFetchResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = version >= OffsetFetchRequest.TopicIdVersion
+        string name = version >= OffsetFetchRequest.TopicIdVersion
             ? string.Empty
             : reader.ReadCompactNonNullableString();
-        var topicId = version >= OffsetFetchRequest.TopicIdVersion ? reader.ReadUuid() : Guid.Empty;
-        var partitions = reader.ReadCompactArray(
+        Guid topicId = version >= OffsetFetchRequest.TopicIdVersion ? reader.ReadUuid() : Guid.Empty;
+        OffsetFetchResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => OffsetFetchResponsePartition.Read(ref r, v),
             version,
             minElementSize: 20,
@@ -154,10 +154,10 @@ public sealed class OffsetFetchResponsePartition
 
     public static OffsetFetchResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
-        var committedOffset = reader.ReadInt64();
-        var committedLeaderEpoch = reader.ReadInt32();
-        var metadata = reader.ReadCompactString();
+        int partitionIndex = reader.ReadInt32();
+        long committedOffset = reader.ReadInt64();
+        int committedLeaderEpoch = reader.ReadInt32();
+        string? metadata = reader.ReadCompactString();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         reader.SkipTaggedFields();
@@ -193,9 +193,9 @@ public sealed class OffsetFetchResponseGroup
 
     public static OffsetFetchResponseGroup Read(ref KafkaProtocolReader reader, short version)
     {
-        var groupId = reader.ReadCompactNonNullableString();
+        string groupId = reader.ReadCompactNonNullableString();
 
-        var topics = reader.ReadCompactArray(
+        OffsetFetchResponseTopic[] topics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => OffsetFetchResponseTopic.Read(ref r, v),
             version,
             minElementSize: version >= OffsetFetchRequest.TopicIdVersion ? 18 : 3,

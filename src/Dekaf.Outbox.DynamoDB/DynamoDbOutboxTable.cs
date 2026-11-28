@@ -45,7 +45,7 @@ public static class DynamoDbOutboxTable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
-        var request = CreateTableRequest(options);
+        CreateTableRequest request = CreateTableRequest(options);
         try
         {
             await client.CreateTableAsync(request, cancellationToken).ConfigureAwait(false);
@@ -59,7 +59,7 @@ public static class DynamoDbOutboxTable
         {
             try
             {
-                var description = await client.DescribeTableAsync(options.TableName, cancellationToken)
+                DescribeTableResponse description = await client.DescribeTableAsync(options.TableName, cancellationToken)
                     .ConfigureAwait(false);
                 if (description.Table.TableStatus == TableStatus.ACTIVE)
                 {
@@ -88,7 +88,7 @@ public static class DynamoDbOutboxTable
             return;
         }
 
-        var actual = string.Join(", ", (table.KeySchema ?? []).Select(key =>
+        string actual = string.Join(", ", (table.KeySchema ?? []).Select(key =>
             $"{key.AttributeName} ({key.KeyType}, {AttributeType(table, key.AttributeName) ?? "?"})"));
         throw new OutboxMisconfigurationException(
             $"Table '{options.TableName}' exists with the key schema [{actual}]. The outbox needs the string partition " +

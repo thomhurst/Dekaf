@@ -45,11 +45,11 @@ public sealed class StreamsTopologyDescriptionData
 
     public static StreamsTopologyDescriptionData Read(ref KafkaProtocolReader reader)
     {
-        var subtopologies = reader.ReadCompactArray(
+        StreamsTopologyDescriptionSubtopologyData[] subtopologies = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsTopologyDescriptionSubtopologyData.Read(ref r),
             minElementSize: 3,
             maxCount: MaxSubtopologyCount);
-        var globalStores = reader.ReadCompactArray(
+        StreamsTopologyDescriptionGlobalStoreData[] globalStores = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsTopologyDescriptionGlobalStoreData.Read(ref r),
             minElementSize: 15,
             maxCount: MaxGlobalStoreCount);
@@ -94,8 +94,8 @@ public sealed class StreamsTopologyDescriptionSubtopologyData
 
     public static StreamsTopologyDescriptionSubtopologyData Read(ref KafkaProtocolReader reader)
     {
-        var subtopologyId = reader.ReadCompactString() ?? string.Empty;
-        var nodes = reader.ReadCompactArray(
+        string subtopologyId = reader.ReadCompactString() ?? string.Empty;
+        StreamsTopologyDescriptionNodeData[] nodes = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsTopologyDescriptionNodeData.Read(ref r),
             minElementSize: 7,
             maxCount: StreamsTopologyDescriptionData.MaxNodeCount);
@@ -158,12 +158,12 @@ public sealed class StreamsTopologyDescriptionNodeData
 
     public static StreamsTopologyDescriptionNodeData Read(ref KafkaProtocolReader reader)
     {
-        var name = reader.ReadCompactString() ?? string.Empty;
-        var nodeType = reader.ReadInt8();
-        var sourceTopics = ReadNames(ref reader);
-        var sinkTopic = reader.ReadCompactString();
-        var stores = ReadNames(ref reader);
-        var successors = ReadNames(ref reader);
+        string name = reader.ReadCompactString() ?? string.Empty;
+        sbyte nodeType = reader.ReadInt8();
+        IReadOnlyList<string> sourceTopics = ReadNames(ref reader);
+        string? sinkTopic = reader.ReadCompactString();
+        IReadOnlyList<string> stores = ReadNames(ref reader);
+        IReadOnlyList<string> successors = ReadNames(ref reader);
 
         reader.SkipTaggedFields();
 

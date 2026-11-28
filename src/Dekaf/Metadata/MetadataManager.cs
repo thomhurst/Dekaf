@@ -189,9 +189,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(bootstrapServers);
         _bootstrapEndpoints = new List<(string Host, int Port)>();
         _originalBootstrapHostnames = new List<string>();
-        foreach (var server in bootstrapServers)
+        foreach (string server in bootstrapServers)
         {
-            var endpoint = BootstrapServerList.Parse(server);
+            BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(server);
             _bootstrapEndpoints.Add((endpoint.Host, endpoint.Port));
             _originalBootstrapHostnames.Add(endpoint.Normalized);
         }
@@ -240,7 +240,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     {
         Volatile.Write(ref _trustedMetadataClusterId, clusterId);
         UpdateMetadataClusterId(_connectionPool, clusterId);
-        var additionalPool = Volatile.Read(ref _additionalBrokerRegistrationTarget);
+        IConnectionPool? additionalPool = Volatile.Read(ref _additionalBrokerRegistrationTarget);
         if (additionalPool is not null)
         {
             UpdateMetadataClusterId(additionalPool, clusterId);
@@ -255,7 +255,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     {
         if (_connectionPool is IMetadataClusterIdentityPool identityPool
             && additionalPool is IMetadataClusterIdentityPool additionalIdentityPool
-            && identityPool.TryGetClusterApiVersionsMaxVersion(out var maxVersion))
+            && identityPool.TryGetClusterApiVersionsMaxVersion(out short maxVersion))
         {
             additionalIdentityPool.SeedClusterApiVersionsMaxVersion(maxVersion);
         }
@@ -263,9 +263,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     private bool TryConsumeMetadataRebootstrapRequest()
     {
-        var requested = _connectionPool is IMetadataClusterIdentityPool identityPool
+        bool requested = _connectionPool is IMetadataClusterIdentityPool identityPool
                         && identityPool.TryConsumeMetadataRebootstrapRequest();
-        var additionalPool = Volatile.Read(ref _additionalBrokerRegistrationTarget);
+        IConnectionPool? additionalPool = Volatile.Read(ref _additionalBrokerRegistrationTarget);
         if (additionalPool is IMetadataClusterIdentityPool additionalIdentityPool)
         {
             requested |= additionalIdentityPool.TryConsumeMetadataRebootstrapRequest();
@@ -311,7 +311,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     internal bool SupportsApiVersion(ApiKey apiKey, short version)
     {
-        return _brokerApiVersions.TryGetValue(apiKey, out var versions) &&
+        return _brokerApiVersions.TryGetValue(apiKey, out (short MinVersion, short MaxVersion) versions) &&
         versions.MinVersion <= version &&
         versions.MaxVersion >= version;
     }
@@ -344,16 +344,16 @@ public sealed partial class MetadataManager : IAsyncDisposable
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(ourMinVersion, ourMaxVersion);
 
-        var cacheKey = (apiKey, ourMinVersion, ourMaxVersion);
+        (ApiKey apiKey, short ourMinVersion, short ourMaxVersion) cacheKey = (apiKey, ourMinVersion, ourMaxVersion);
 
         // Check cache first (fast path)
-        if (_negotiatedVersionCache.TryGetValue(cacheKey, out var cached))
+        if (_negotiatedVersionCache.TryGetValue(cacheKey, out short cached))
         {
             negotiatedVersion = cached;
             return true;
         }
 
-        if (!_brokerApiVersions.TryGetValue(apiKey, out var brokerVersions))
+        if (!_brokerApiVersions.TryGetValue(apiKey, out (short MinVersion, short MaxVersion) brokerVersions))
         {
             negotiatedVersion = default;
             return false;
@@ -364,7 +364,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                 brokerVersions.MaxVersion,
                 ourMinVersion,
                 ourMaxVersion,
-                out var highestUsableVersion))
+                out short highestUsableVersion))
         {
             negotiatedVersion = default;
             return false;
@@ -417,15 +417,15 @@ public sealed partial class MetadataManager : IAsyncDisposable
     {
         // Keep this cache-hit path direct. Delegating to TryGetNegotiatedApiVersion measurably
         // regresses request-path throughput even though both methods use the same negotiation rules.
-        var cacheKey = (apiKey, ourMinVersion, ourMaxVersion);
-        if (_negotiatedVersionCache.TryGetValue(cacheKey, out var negotiatedVersion))
+        (ApiKey apiKey, short ourMinVersion, short ourMaxVersion) cacheKey = (apiKey, ourMinVersion, ourMaxVersion);
+        if (_negotiatedVersionCache.TryGetValue(cacheKey, out short negotiatedVersion))
         {
             return negotiatedVersion;
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(ourMinVersion, ourMaxVersion);
 
-        if (!_brokerApiVersions.TryGetValue(apiKey, out var brokerVersions))
+        if (!_brokerApiVersions.TryGetValue(apiKey, out (short MinVersion, short MaxVersion) brokerVersions))
         {
             ApiVersionNegotiator.ThrowApiAbsent(apiKey, ourMinVersion, ourMaxVersion);
         }
@@ -435,7 +435,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                 brokerVersions.MaxVersion,
                 ourMinVersion,
                 ourMaxVersion,
-                out var highestUsableVersion))
+                out short highestUsableVersion))
         {
             ApiVersionNegotiator.ThrowDisjointRange(
                 apiKey,
@@ -456,7 +456,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         string featureName,
         out short maxVersionLevel)
     {
-        var snapshot = Volatile.Read(ref _finalizedFeatures);
+        FinalizedFeatureSnapshot? snapshot = Volatile.Read(ref _finalizedFeatures);
         if (snapshot is null)
         {
             maxVersionLevel = default;
@@ -477,7 +477,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     {
         lock (_finalizedFeatureLock)
         {
-            var finalizedSnapshot = Volatile.Read(ref _finalizedFeatures);
+            FinalizedFeatureSnapshot? finalizedSnapshot = Volatile.Read(ref _finalizedFeatures);
             finalizedFeaturesEpoch = finalizedSnapshot?.Epoch ?? -1;
             finalizedFeatures = finalizedSnapshot?.CopyFeatures()
                 ?? new Dictionary<string, (short MinVersion, short MaxVersion)>(StringComparer.Ordinal);
@@ -535,7 +535,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     private void PublishClusterCapabilities(KafkaConnectionCapabilities capabilities)
     {
-        var candidate = capabilities.FinalizedFeatureSnapshot;
+        FinalizedFeatureSnapshot? candidate = capabilities.FinalizedFeatureSnapshot;
         if (candidate is not null)
         {
             PublishFinalizedFeatures(candidate);
@@ -544,7 +544,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     private void PublishFinalizedFeatures(FinalizedFeatureSnapshot candidate)
     {
-        var current = Volatile.Read(ref _finalizedFeatures);
+        FinalizedFeatureSnapshot? current = Volatile.Read(ref _finalizedFeatures);
         if (current is not null)
         {
             if (candidate.Epoch < current.Epoch)
@@ -629,13 +629,13 @@ public sealed partial class MetadataManager : IAsyncDisposable
             }
 
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposalCts.Token);
-            var initializationToken = linkedCts.Token;
-            var bootstrapStartedAt = Stopwatch.GetTimestamp();
-            var metadataStartedAt = 0L;
-            var bootstrapResolutionCompleted = false;
+            CancellationToken initializationToken = linkedCts.Token;
+            long bootstrapStartedAt = Stopwatch.GetTimestamp();
+            long metadataStartedAt = 0L;
+            bool bootstrapResolutionCompleted = false;
             BootstrapResolutionPendingException? lastBootstrapResolutionFailure = null;
-            var metadataFailureCount = 0;
-            var bootstrapFailureCount = 0;
+            int metadataFailureCount = 0;
+            int bootstrapFailureCount = 0;
 
             try
             {
@@ -653,7 +653,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                         }
                         else
                         {
-                            var bootstrapRemainingMs = _options.BootstrapResolveTimeoutMs
+                            double bootstrapRemainingMs = _options.BootstrapResolveTimeoutMs
                                 - Stopwatch.GetElapsedTime(bootstrapStartedAt).TotalMilliseconds;
                             await RefreshMetadataWithinBootstrapDeadlineAsync(
                                     Math.Max(0, bootstrapRemainingMs),
@@ -667,8 +667,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     catch (BootstrapResolutionPendingException ex) when (!initializationToken.IsCancellationRequested)
                     {
                         lastBootstrapResolutionFailure = ex;
-                        var bootstrapElapsed = Stopwatch.GetElapsedTime(bootstrapStartedAt);
-                        var bootstrapRemainingMs = _options.BootstrapResolveTimeoutMs - bootstrapElapsed.TotalMilliseconds;
+                        TimeSpan bootstrapElapsed = Stopwatch.GetElapsedTime(bootstrapStartedAt);
+                        double bootstrapRemainingMs = _options.BootstrapResolveTimeoutMs - bootstrapElapsed.TotalMilliseconds;
                         if (bootstrapRemainingMs <= 0)
                         {
                             throw CreateBootstrapDeadlineException(
@@ -677,7 +677,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                                 bootstrapElapsed);
                         }
 
-                        var backoffMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                        int backoffMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                             _options.RetryBackoffMs,
                             _options.RetryBackoffMaxMs,
                             ++bootstrapFailureCount);
@@ -695,7 +695,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                         && !bootstrapResolutionCompleted
                         && IsDnsResolutionFailure(ex))
                     {
-                        var bootstrapElapsed = Stopwatch.GetElapsedTime(bootstrapStartedAt);
+                        TimeSpan bootstrapElapsed = Stopwatch.GetElapsedTime(bootstrapStartedAt);
                         throw CreateBootstrapDeadlineException(
                             _originalBootstrapHostnames,
                             ex,
@@ -717,8 +717,8 @@ public sealed partial class MetadataManager : IAsyncDisposable
                             throw;
                         }
 
-                        var elapsed = Stopwatch.GetElapsedTime(metadataStartedAt);
-                        var remainingMs = _options.InitTimeoutMs - elapsed.TotalMilliseconds;
+                        TimeSpan elapsed = Stopwatch.GetElapsedTime(metadataStartedAt);
+                        double remainingMs = _options.InitTimeoutMs - elapsed.TotalMilliseconds;
                         if (remainingMs <= 0)
                         {
                             LogMetadataInitializationAbandoned(ex, metadataFailureCount + 1);
@@ -731,7 +731,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                                 ex);
                         }
 
-                        var backoffMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                        int backoffMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                             _options.RetryBackoffMs,
                             _options.RetryBackoffMaxMs,
                             ++metadataFailureCount);
@@ -807,7 +807,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     public async ValueTask<TopicInfo?> GetTopicMetadataAsync(string topicName, CancellationToken cancellationToken = default)
     {
         // Fast path: check cache synchronously first
-        if (TryGetCachedTopicMetadata(topicName, out var topic))
+        if (TryGetCachedTopicMetadata(topicName, out TopicInfo? topic))
         {
             return topic;
         }
@@ -835,7 +835,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         }
 
         SharedTopicFetch? fetch;
-        var started = false;
+        bool started = false;
         lock (_sharedTopicFetchLock)
         {
             if (!_sharedTopicFetches.TryGetValue(topicName, out fetch))
@@ -871,7 +871,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         }
         finally
         {
-            var abandoned = false;
+            bool abandoned = false;
             lock (_sharedTopicFetchLock)
             {
                 // The last waiter to leave an unfinished fetch ends it, and unpublishes it in the
@@ -933,7 +933,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     {
         try
         {
-            var topic = await GetTopicMetadataSlowAsync(
+            TopicInfo? topic = await GetTopicMetadataSlowAsync(
                 topicName,
                 allowAutoTopicCreation: _options.AllowAutoTopicCreation,
                 fetch,
@@ -970,7 +970,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     // Caller holds _sharedTopicFetchLock.
     private void RemoveSharedTopicFetch(string topicName, SharedTopicFetch fetch)
     {
-        if (_sharedTopicFetches.TryGetValue(topicName, out var current) && ReferenceEquals(current, fetch))
+        if (_sharedTopicFetches.TryGetValue(topicName, out SharedTopicFetch? current) && ReferenceEquals(current, fetch))
         {
             _sharedTopicFetches.Remove(topicName);
         }
@@ -983,7 +983,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         string topicName,
         CancellationToken cancellationToken)
     {
-        if (TryGetCachedTopicMetadata(topicName, out var topic))
+        if (TryGetCachedTopicMetadata(topicName, out TopicInfo? topic))
         {
             return new ValueTask<TopicInfo?>(topic);
         }
@@ -1009,7 +1009,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// </remarks>
     internal TopicInfo? WaitForTopicMetadataSync(string topicName, int timeoutMs)
     {
-        if (TryGetCachedTopicMetadata(topicName, out var topic))
+        if (TryGetCachedTopicMetadata(topicName, out TopicInfo? topic))
         {
             return topic;
         }
@@ -1019,7 +1019,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         // regardless of the caller's timeout. This is intentional — the underlying
         // network operation should continue running even if one waiter times out,
         // so that other waiters (or retry callers) can benefit from the result.
-        var sharedTask = _pendingTopicFetches.GetOrAdd(topicName,
+        Lazy<Task<TopicInfo?>> sharedTask = _pendingTopicFetches.GetOrAdd(topicName,
             static (t, self) => new Lazy<Task<TopicInfo?>>(
                 () => self.GetTopicMetadataSlowAsync(
                     t,
@@ -1061,7 +1061,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                 // entry permanently in the dictionary.
                 sharedTask.Value.ContinueWith(static (t, state) =>
                 {
-                    var (dict, key) = ((ConcurrentDictionary<string, Lazy<Task<TopicInfo?>>>, string))state!;
+                    (ConcurrentDictionary<string, Lazy<Task<TopicInfo?>>> dict, string key) = ((ConcurrentDictionary<string, Lazy<Task<TopicInfo?>>>, string))state!;
                     dict.TryRemove(key, out _);
                 }, (_pendingTopicFetches, topicName),
                 CancellationToken.None,
@@ -1093,7 +1093,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         TopicInfo? topic = null;
-        var failureCount = 0;
+        int failureCount = 0;
         Exception? lastRefreshFailure = null;
 
         int NextRetryDelayMs()
@@ -1127,7 +1127,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && !IsFatalMetadataError(ex))
                 {
-                    var retryDelayMs = NextRetryDelayMs();
+                    int retryDelayMs = NextRetryDelayMs();
                     // Every endpoint already logged its own failure; keep the per-attempt noise
                     // of a long outage at Debug after the first Warning.
                     if (lastRefreshFailure is null)
@@ -1245,7 +1245,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         int partition,
         CancellationToken cancellationToken = default)
     {
-        var leader = _metadata.GetPartitionLeader(topicName, partition);
+        BrokerNode? leader = _metadata.GetPartitionLeader(topicName, partition);
         if (leader is not null)
         {
             LogMetadataCacheHit(topicName, partition);
@@ -1390,7 +1390,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
     /// </summary>
     private bool AllTopicsCached(IEnumerable<string> topics)
     {
-        foreach (var topicName in topics)
+        foreach (string topicName in topics)
         {
             if (!TryGetCachedTopicMetadata(topicName, out _))
             {
@@ -1407,9 +1407,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         Exception? lastException = null;
-        var retryRequestedRebootstrap = false;
+        bool retryRequestedRebootstrap = false;
         List<string>? unresolvedBootstrapServers = null;
-        var sawNonDnsFailure = false;
+        bool sawNonDnsFailure = false;
 
         if (_options.MetadataRecoveryStrategy == MetadataRecoveryStrategy.Rebootstrap
             && TryConsumeMetadataRebootstrapRequest())
@@ -1424,26 +1424,26 @@ public sealed partial class MetadataManager : IAsyncDisposable
         }
 
         // Try each bootstrap server or known broker
-        var endpoints = GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints = GetEndpointsToTry();
 
         // The endpoint that answered last goes first. Otherwise a broker that accepts TCP and
         // then stays silent at the head of the fixed order costs a full connection setup timeout
         // on every refresh, although another broker is known to answer (Java's least-loaded
         // node selection avoids the same trap).
-        var preferredIndex = FindLastRespondingEndpointIndex(endpoints);
-        for (var attempt = 0; attempt < endpoints.Count; attempt++)
+        int preferredIndex = FindLastRespondingEndpointIndex(endpoints);
+        for (int attempt = 0; attempt < endpoints.Count; attempt++)
         {
-            var index = preferredIndex <= 0 ? attempt
+            int index = preferredIndex <= 0 ? attempt
                 : attempt == 0 ? preferredIndex
                 : attempt <= preferredIndex ? attempt - 1
                 : attempt;
-            var (brokerId, host, port) = endpoints[index];
+            (int brokerId, string host, int port) = endpoints[index];
             try
             {
-                using var connectionLease = brokerId >= 0
+                using KafkaConnectionLease connectionLease = brokerId >= 0
                     ? await _connectionPool.LeaseConnectionAsync(brokerId, cancellationToken).ConfigureAwait(false)
                     : await _connectionPool.LeaseConnectionAsync(host, port, cancellationToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
+                IKafkaConnection connection = connectionLease.Connection;
 
                 // Production connections negotiate before becoming ready. Keep explicit
                 // negotiation only for injected test connections without a capability snapshot.
@@ -1455,7 +1455,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                         cancellationToken).ConfigureAwait(false);
                 }
 
-                var metadataApiVersion = connection is IKafkaCapabilityProvider
+                short metadataApiVersion = connection is IKafkaCapabilityProvider
                     ? GetNegotiatedApiVersion(
                         connection,
                         ApiKey.Metadata,
@@ -1464,11 +1464,11 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     : _metadataApiVersion;
 
                 // Build metadata request
-                var request = topics is null
+                MetadataRequest request = topics is null
                     ? MetadataRequest.ForAllTopics()
                     : MetadataRequest.ForTopics(topics, allowAutoTopicCreation);
 
-                var response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
+                MetadataResponse response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
                     request,
                     metadataApiVersion,
                     cancellationToken).ConfigureAwait(false);
@@ -1486,7 +1486,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     if (_options.MetadataRecoveryStrategy == MetadataRecoveryStrategy.Rebootstrap
                         && !retryRequestedRebootstrap)
                     {
-                        var rebootstrapped = await TryRebootstrapImmediateAsync(
+                        bool rebootstrapped = await TryRebootstrapImmediateAsync(
                             topics,
                             cancellationToken,
                             allowAutoTopicCreation).ConfigureAwait(false);
@@ -1523,7 +1523,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                 // Publish the routes before the snapshot can expose these brokers (see
                 // TryUpdatePartitionLeader): a reader that picks a broker from the new snapshot
                 // would otherwise find the connection pool still considers it unknown.
-                foreach (var broker in response.Brokers)
+                foreach (BrokerMetadata broker in response.Brokers)
                 {
                     RegisterBroker(broker.NodeId, broker.Host, broker.Port);
                 }
@@ -1588,7 +1588,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
             }
             else
             {
-                var rebootstrapped = await TryRebootstrapAsync(
+                bool rebootstrapped = await TryRebootstrapAsync(
                     topics,
                     cancellationToken,
                     allowAutoTopicCreation).ConfigureAwait(false);
@@ -1614,7 +1614,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var refresh = RefreshMetadataForInitializationAsync(deadlineCts.Token);
+        ValueTask refresh = RefreshMetadataForInitializationAsync(deadlineCts.Token);
         // Java parity: zero (bootstrap.resolve.timeout.ms default) resolves once with no
         // artificial deadline, so only a real DNS failure fails initialization. A positive
         // budget that is spent still gets one bounded probe, so an immediate DNS failure keeps
@@ -1675,7 +1675,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
             if (current is AggregateException aggregateException)
             {
-                foreach (var innerException in aggregateException.InnerExceptions)
+                foreach (Exception innerException in aggregateException.InnerExceptions)
                 {
                     if (IsDnsResolutionFailure(innerException))
                     {
@@ -1715,7 +1715,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         CancellationToken cancellationToken,
         bool? allowAutoTopicCreation = null)
     {
-        var now = Dekaf.MonotonicClock.GetMilliseconds();
+        long now = Dekaf.MonotonicClock.GetMilliseconds();
 
         // First time all brokers are unavailable - record the timestamp and wait for the delay.
         if (StartAllBrokersUnavailableTimer(now))
@@ -1723,7 +1723,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
             return false;
         }
 
-        var elapsedMs = now - Interlocked.Read(ref _allBrokersUnavailableSince);
+        long elapsedMs = now - Interlocked.Read(ref _allBrokersUnavailableSince);
         if (elapsedMs < _options.MetadataRecoveryRebootstrapTriggerMs)
         {
             LogRebootstrapNotYetTriggered(elapsedMs, _options.MetadataRecoveryRebootstrapTriggerMs);
@@ -1776,7 +1776,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         // Re-resolve DNS for each original bootstrap server
-        var newEndpoints = await ResolveBootstrapEndpointsAsync(cancellationToken).ConfigureAwait(false);
+        List<(string Host, int Port, IPAddress? Address)> newEndpoints = await ResolveBootstrapEndpointsAsync(cancellationToken).ConfigureAwait(false);
 
         if (newEndpoints.Count == 0)
         {
@@ -1787,7 +1787,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         // Try the newly resolved endpoints
         Exception? lastException = null;
         List<IKafkaConnection>? attemptedConnections = null;
-        foreach (var (host, port, address) in newEndpoints)
+        foreach ((string host, int port, IPAddress? address) in newEndpoints)
         {
             IKafkaConnection? connection = null;
             try
@@ -1802,7 +1802,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     _options.DnsResolver.MarkSuccessful(host, port, _options.ClientDnsLookup, address);
                 }
 
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(host, port, cancellationToken)
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(host, port, cancellationToken)
                     .ConfigureAwait(false);
                 connection = connectionLease.Connection;
 
@@ -1826,7 +1826,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                         cancellationToken).ConfigureAwait(false);
                 }
 
-                var metadataApiVersion = connection is IKafkaCapabilityProvider
+                short metadataApiVersion = connection is IKafkaCapabilityProvider
                     ? GetNegotiatedApiVersion(
                         connection,
                         ApiKey.Metadata,
@@ -1834,11 +1834,11 @@ public sealed partial class MetadataManager : IAsyncDisposable
                         MetadataRequest.HighestSupportedVersion)
                     : _metadataApiVersion;
 
-                var request = topics is null
+                MetadataRequest request = topics is null
                     ? MetadataRequest.ForAllTopics()
                     : MetadataRequest.ForTopics(topics, allowAutoTopicCreation);
 
-                var response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
+                MetadataResponse response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
                     request,
                     metadataApiVersion,
                     cancellationToken).ConfigureAwait(false);
@@ -1869,7 +1869,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                 }
 
                 // Routes first, then the snapshot that names these brokers (see RefreshMetadataInternalAsync).
-                foreach (var broker in response.Brokers)
+                foreach (BrokerMetadata broker in response.Brokers)
                 {
                     RegisterBroker(broker.NodeId, broker.Host, broker.Port);
                 }
@@ -1937,14 +1937,14 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     private void PublishBrokerStatusSnapshot(IReadOnlyList<BrokerMetadata> brokers)
     {
-        var brokerIds = new int[brokers.Count];
-        for (var i = 0; i < brokers.Count; i++)
+        int[] brokerIds = new int[brokers.Count];
+        for (int i = 0; i < brokers.Count; i++)
         {
             brokerIds[i] = brokers[i].NodeId;
         }
 
         UpdateBrokerStatusSnapshot(_connectionPool, brokerIds);
-        var additionalPool = Volatile.Read(ref _additionalBrokerRegistrationTarget);
+        IConnectionPool? additionalPool = Volatile.Read(ref _additionalBrokerRegistrationTarget);
         if (additionalPool is not null)
         {
             UpdateBrokerStatusSnapshot(additionalPool, brokerIds);
@@ -1970,18 +1970,18 @@ public sealed partial class MetadataManager : IAsyncDisposable
         var seen = new HashSet<(string Host, int Port, IPAddress? Address)>();
         var resolved = new List<(string Host, int Port, IPAddress? Address)>();
 
-        foreach (var (host, port) in _bootstrapEndpoints)
+        foreach ((string host, int port) in _bootstrapEndpoints)
         {
-            var resolvedAddress = false;
+            bool resolvedAddress = false;
             try
             {
                 // Apply a per-host timeout to prevent DNS hangs from blocking rebootstrap
                 using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 dnsCts.CancelAfter(RebootstrapDnsTimeout);
-                var endpoints = await _options.DnsResolver
+                IReadOnlyList<ClientDnsEndpoint> endpoints = await _options.DnsResolver
                     .ResolveAsync(host, port, _options.ClientDnsLookup, dnsCts.Token)
                     .ConfigureAwait(false);
-                foreach (var endpoint in endpoints)
+                foreach (ClientDnsEndpoint endpoint in endpoints)
                 {
                     resolvedAddress = true;
                     if (seen.Add((host, port, endpoint.Address)))
@@ -2028,7 +2028,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
             ClientSoftwareVersion = typeof(MetadataManager).Assembly.GetName().Version?.ToString() ?? "0.0.0"
         };
 
-        var response = await connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
+        ApiVersionsResponse response = await connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
             request,
             versionlessConnectionApiVersionsVersion,
             cancellationToken).ConfigureAwait(false);
@@ -2046,7 +2046,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         short newMetadataVersion = MetadataRequest.LowestSupportedVersion;
         var newApiVersions = new Dictionary<ApiKey, (short MinVersion, short MaxVersion)>();
 
-        foreach (var apiKey in response.ApiKeys)
+        foreach (ApiVersion apiKey in response.ApiKeys)
         {
             newApiVersions[apiKey.ApiKey] = (apiKey.MinVersion, apiKey.MaxVersion);
 
@@ -2064,7 +2064,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         // The order matters: GetNegotiatedApiVersion checks cache first, then _brokerApiVersions.
         // By updating _brokerApiVersions before clearing cache, we ensure any cache miss
         // will find valid data in _brokerApiVersions.
-        foreach (var kvp in newApiVersions)
+        foreach (KeyValuePair<ApiKey, (short MinVersion, short MaxVersion)> kvp in newApiVersions)
         {
             _brokerApiVersions[kvp.Key] = kvp.Value;
         }
@@ -2090,16 +2090,16 @@ public sealed partial class MetadataManager : IAsyncDisposable
             return;
         }
 
-        var capabilities = provider.Capabilities;
+        KafkaConnectionCapabilities capabilities = provider.Capabilities;
         if (replaceExisting)
         {
             _brokerApiVersions.Clear();
         }
 
-        for (var key = 0; key < capabilities.ApiRangeCount; key++)
+        for (int key = 0; key < capabilities.ApiRangeCount; key++)
         {
             var apiKey = (ApiKey)key;
-            if (capabilities.TryGetApiRange(apiKey, out var minVersion, out var maxVersion))
+            if (capabilities.TryGetApiRange(apiKey, out short minVersion, out short maxVersion))
             {
                 _brokerApiVersions[apiKey] = (minVersion, maxVersion);
             }
@@ -2111,7 +2111,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     private void RecordRespondingEndpoint(string host, int port)
     {
-        var current = _lastRespondingEndpoint;
+        RespondingEndpoint? current = _lastRespondingEndpoint;
         if (current is null || current.Port != port || !string.Equals(current.Host, host, StringComparison.Ordinal))
         {
             _lastRespondingEndpoint = new RespondingEndpoint(host, port);
@@ -2120,15 +2120,15 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     private int FindLastRespondingEndpointIndex(IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints)
     {
-        var preferred = _lastRespondingEndpoint;
+        RespondingEndpoint? preferred = _lastRespondingEndpoint;
         if (preferred is null)
         {
             return -1;
         }
 
-        for (var i = 0; i < endpoints.Count; i++)
+        for (int i = 0; i < endpoints.Count; i++)
         {
-            var (_, host, port) = endpoints[i];
+            (_, string host, int port) = endpoints[i];
             if (port == preferred.Port && string.Equals(host, preferred.Host, StringComparison.Ordinal))
             {
                 return i;
@@ -2146,18 +2146,18 @@ public sealed partial class MetadataManager : IAsyncDisposable
         lock (_endpointCacheLock)
         {
             // Get current brokers inside lock to prevent race with _metadata.Update()
-            var currentBrokers = _metadata.GetBrokers();
+            IReadOnlyList<BrokerNode> currentBrokers = _metadata.GetBrokers();
             // Compute hash of broker data (NodeId, Host, Port) to detect any changes
             // This detects count changes, membership changes, AND host/port changes
             var hash = new HashCode();
-            foreach (var broker in currentBrokers)
+            foreach (BrokerNode broker in currentBrokers)
             {
                 hash.Add(broker.NodeId);
                 hash.Add(broker.Host);
                 hash.Add(broker.Port);
             }
 
-            var currentBrokerHash = hash.ToHashCode();
+            int currentBrokerHash = hash.ToHashCode();
 
             // Cache is valid if broker hash hasn't changed
             if (_cachedEndpoints is not null && _cachedBrokerHash == currentBrokerHash)
@@ -2173,9 +2173,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
             // First try known brokers, tracking seen endpoints for O(1) dedup
             var seen = new HashSet<(string Host, int Port)>();
 
-            foreach (var broker in currentBrokers)
+            foreach (BrokerNode broker in currentBrokers)
             {
-                var ep = (broker.Host, broker.Port);
+                (string Host, int Port) ep = (broker.Host, broker.Port);
                 seen.Add(ep);
                 endpoints.Add((broker.NodeId, broker.Host, broker.Port));
             }
@@ -2183,7 +2183,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
             // Keep bootstrap servers as immediate fallback when known brokers are down.
             // KIP-1242 identity validation still rejects a bootstrap address that resolves
             // to the wrong cluster before that connection becomes usable.
-            foreach (var endpoint in _bootstrapEndpoints)
+            foreach ((string Host, int Port) endpoint in _bootstrapEndpoints)
             {
                 if (seen.Add(endpoint))
                 {
@@ -2227,7 +2227,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
     private async Task BackgroundRefreshLoopAsync(CancellationToken cancellationToken)
     {
-        var consecutiveFailures = 0;
+        int consecutiveFailures = 0;
         LogBackgroundRefreshStarted((int)_options.MetadataRefreshInterval.TotalMilliseconds);
 
         while (!cancellationToken.IsCancellationRequested)
@@ -2262,7 +2262,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
 
                 // Background refresh has a deliberately slower policy than individual request
                 // retries: preserve the existing 5-second step and 60-second outage cap.
-                var backoffMs = (int)Math.Min(consecutiveFailures * 5_000L, 60_000L);
+                int backoffMs = (int)Math.Min(consecutiveFailures * 5_000L, 60_000L);
                 try
                 {
                     await Task.Delay(backoffMs, cancellationToken).ConfigureAwait(false);

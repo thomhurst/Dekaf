@@ -59,9 +59,9 @@ public sealed class JsonSerializer<T> : ISerde<T>
         // A ThreadStatic JsonBufferWriter is used as an intermediate buffer.
         // Ownership includes destination callbacks as well as converters.
         // Synchronous user code can reenter another serializer of the same T.
-        var nested = t_inUse;
-        var sharedBuffer = nested ? new JsonBufferWriter() : t_sharedBuffer ??= new JsonBufferWriter();
-        var writerCache = nested ? new JsonWriterCache() : t_writerCache ??= new JsonWriterCache();
+        bool nested = t_inUse;
+        JsonBufferWriter sharedBuffer = nested ? new JsonBufferWriter() : t_sharedBuffer ??= new JsonBufferWriter();
+        JsonWriterCache writerCache = nested ? new JsonWriterCache() : t_writerCache ??= new JsonWriterCache();
         Utf8JsonWriter? jsonWriter = null;
         t_inUse = true;
 
@@ -80,8 +80,8 @@ public sealed class JsonSerializer<T> : ISerde<T>
 
             jsonWriter.Flush();
 
-            var written = sharedBuffer.WrittenSpan;
-            var span = destination.GetSpan(written.Length);
+            ReadOnlySpan<byte> written = sharedBuffer.WrittenSpan;
+            Span<byte> span = destination.GetSpan(written.Length);
             written.CopyTo(span);
             destination.Advance(written.Length);
         }

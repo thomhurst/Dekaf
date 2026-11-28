@@ -13,22 +13,22 @@ public sealed partial class AdminClient
         CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(controllerId);
-        var timeoutMs = options?.TimeoutMs ?? UnregisterControllerOptions.DefaultTimeoutMs;
+        int timeoutMs = options?.TimeoutMs ?? UnregisterControllerOptions.DefaultTimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs, nameof(options));
 
         // A replay after a lost response answers CONTROLLER_ID_NOT_REGISTERED. After a send that
         // may have applied, that is the requested outcome. A registration removed concurrently
         // by another client is also reported as success.
-        var unregisterMayHaveApplied = false;
+        bool unregisterMayHaveApplied = false;
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
 
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var isRetryAttempt = unregisterMayHaveApplied;
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.UnregisterController, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            bool isRetryAttempt = unregisterMayHaveApplied;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.UnregisterController, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.UnregisterController,
                 UnregisterControllerRequest.LowestSupportedVersion,

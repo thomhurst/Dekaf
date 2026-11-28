@@ -29,7 +29,7 @@ internal sealed class AliCloudSdkKmsClientFactory : IAliCloudKmsClientFactory
     {
         if (string.Equals(configuration.CredentialType, "ram_role_arn", StringComparison.Ordinal))
         {
-            var builder = new RamRoleArnCredentialProvider.Builder()
+            RamRoleArnCredentialProvider.Builder builder = new RamRoleArnCredentialProvider.Builder()
                 .RoleArn(configuration.RoleArn)
                 .RoleSessionName(configuration.RoleSessionName!)
                 .Policy(configuration.Policy)
@@ -80,7 +80,7 @@ internal sealed class AliCloudSdkKmsClient(Client client) : IAliCloudKmsClient
         ReadOnlyMemory<byte> plaintext,
         CancellationToken cancellationToken = default)
     {
-        var response = await _client.EncryptAsync(new EncryptRequest
+        EncryptResponse response = await _client.EncryptAsync(new EncryptRequest
         {
             KeyId = keyId,
             Plaintext = AliCloudKmsWireEncoding.EncodePlaintext(plaintext.Span)
@@ -88,7 +88,7 @@ internal sealed class AliCloudSdkKmsClient(Client client) : IAliCloudKmsClient
             .WaitAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var ciphertext = response.Body?.CiphertextBlob;
+        string? ciphertext = response.Body?.CiphertextBlob;
         if (string.IsNullOrEmpty(ciphertext))
         {
             return [];
@@ -101,14 +101,14 @@ internal sealed class AliCloudSdkKmsClient(Client client) : IAliCloudKmsClient
         ReadOnlyMemory<byte> ciphertext,
         CancellationToken cancellationToken = default)
     {
-        var response = await _client.DecryptAsync(new DecryptRequest
+        DecryptResponse response = await _client.DecryptAsync(new DecryptRequest
         {
             CiphertextBlob = AliCloudKmsWireEncoding.DecodeCiphertext(ciphertext.Span)
         })
             .WaitAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var plaintext = response.Body?.Plaintext;
+        string? plaintext = response.Body?.Plaintext;
         return string.IsNullOrEmpty(plaintext) ? [] : AliCloudKmsWireEncoding.DecodePlaintext(plaintext);
     }
 }

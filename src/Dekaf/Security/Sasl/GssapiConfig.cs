@@ -100,7 +100,7 @@ public sealed class GssapiConfig
                     "Use the Windows credential store, run the process as the desired identity, or omit KeytabPath.");
             }
 
-            var localPath = GetLocalKeytabPath(NormalizeKeytabEnvironmentValue(KeytabPath));
+            string? localPath = GetLocalKeytabPath(NormalizeKeytabEnvironmentValue(KeytabPath));
             if (localPath is not null && !File.Exists(localPath))
             {
                 throw new FileNotFoundException("GSSAPI keytab file was not found.", localPath);
@@ -123,7 +123,7 @@ public sealed class GssapiConfig
             AllowedImpersonationLevel = TokenImpersonationLevel.Identification
         };
 
-        var credential = CreateCredential();
+        NetworkCredential? credential = CreateCredential();
         if (credential is not null)
         {
             options.Credential = credential;
@@ -142,10 +142,10 @@ public sealed class GssapiConfig
 
         Validate();
 
-        var environmentValue = NormalizeKeytabEnvironmentValue(KeytabPath);
+        string environmentValue = NormalizeKeytabEnvironmentValue(KeytabPath);
         lock (s_keytabEnvironmentLock)
         {
-            var existing = Environment.GetEnvironmentVariable(ClientKeytabEnvironmentVariable);
+            string? existing = Environment.GetEnvironmentVariable(ClientKeytabEnvironmentVariable);
             if (!string.IsNullOrEmpty(existing) && !string.Equals(existing, environmentValue, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
@@ -172,7 +172,7 @@ public sealed class GssapiConfig
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetHost);
 
-        var spn = $"{ServiceName}/{targetHost}";
+        string spn = $"{ServiceName}/{targetHost}";
         return Realm is null ? spn : $"{spn}@{Realm}";
     }
 
@@ -183,7 +183,7 @@ public sealed class GssapiConfig
             return null;
         }
 
-        var principal = Principal.Trim();
+        string principal = Principal.Trim();
         if (principal.Contains('@', StringComparison.Ordinal) || Realm is null)
         {
             return new NetworkCredential(principal, string.Empty);
@@ -194,7 +194,7 @@ public sealed class GssapiConfig
 
     internal static string NormalizeKeytabEnvironmentValue(string keytabPath)
     {
-        var trimmed = keytabPath.Trim();
+        string trimmed = keytabPath.Trim();
         const string filePrefix = "FILE:";
         if (trimmed.StartsWith(filePrefix, StringComparison.OrdinalIgnoreCase))
         {

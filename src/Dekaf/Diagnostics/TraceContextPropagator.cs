@@ -82,9 +82,9 @@ internal static class TraceContextPropagator
     private static void WriteLowerHex(ReadOnlySpan<byte> source, Span<byte> destination)
     {
         const string HexDigits = "0123456789abcdef";
-        for (var i = 0; i < source.Length; i++)
+        for (int i = 0; i < source.Length; i++)
         {
-            var value = source[i];
+            byte value = source[i];
             destination[i * 2] = (byte)HexDigits[value >> 4];
             destination[(i * 2) + 1] = (byte)HexDigits[value & 0x0f];
         }
@@ -112,9 +112,9 @@ internal static class TraceContextPropagator
         Header? traceparent = null;
         Header? tracestate = null;
 
-        for (var i = 0; i < headers.Count; i++)
+        for (int i = 0; i < headers.Count; i++)
         {
-            var header = headers[i];
+            Header header = headers[i];
             if (header.Key == TraceparentHeader)
             {
                 traceparent = header;
@@ -141,7 +141,7 @@ internal static class TraceContextPropagator
         }
 
         Span<char> prefix = stackalloc char[TraceparentLength + 1];
-        var length = Math.Min(bytes.Length, prefix.Length);
+        int length = Math.Min(bytes.Length, prefix.Length);
         if (length < TraceparentLength)
         {
             return null;
@@ -177,7 +177,7 @@ internal static class TraceContextPropagator
             return null;
         }
 
-        if (!TryParseHexByte(span[..2], out var version) || version == 0xff)
+        if (!TryParseHexByte(span[..2], out byte version) || version == 0xff)
         {
             return null;
         }
@@ -189,7 +189,7 @@ internal static class TraceContextPropagator
             return null;
         }
 
-        if (!TryParseHexByte(span.Slice(53, 2), out var flags))
+        if (!TryParseHexByte(span.Slice(53, 2), out byte flags))
         {
             return null;
         }
@@ -213,17 +213,17 @@ internal static class TraceContextPropagator
 
     private static bool TryDecodeIdentifier(ReadOnlySpan<char> chars, Span<byte> bytes)
     {
-        var nonzero = 0;
-        for (var i = 0; i < bytes.Length; i++)
+        int nonzero = 0;
+        for (int i = 0; i < bytes.Length; i++)
         {
-            var hi = HexCharToNibble(chars[i * 2]);
-            var lo = HexCharToNibble(chars[(i * 2) + 1]);
+            int hi = HexCharToNibble(chars[i * 2]);
+            int lo = HexCharToNibble(chars[(i * 2) + 1]);
             if ((hi | lo) < 0)
             {
                 return false;
             }
 
-            var value = (hi << 4) | lo;
+            int value = (hi << 4) | lo;
             bytes[i] = (byte)value;
             nonzero |= value;
         }
@@ -239,8 +239,8 @@ internal static class TraceContextPropagator
             return false;
         }
 
-        var hi = HexCharToNibble(hex[0]);
-        var lo = HexCharToNibble(hex[1]);
+        int hi = HexCharToNibble(hex[0]);
+        int lo = HexCharToNibble(hex[1]);
 
         if (hi < 0 || lo < 0)
         {

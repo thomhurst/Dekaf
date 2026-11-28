@@ -40,8 +40,8 @@ internal static class DekafAspireRegistration
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentException.ThrowIfNullOrEmpty(connectionName);
 
-        var configuration = MergeConfiguration(builder.Configuration, $"{ConfigurationSectionPrefix}:{role}", connectionName, connectionPaths);
-        var settings = configuration.Get<TSettings>() ?? new TSettings();
+        IConfigurationRoot configuration = MergeConfiguration(builder.Configuration, $"{ConfigurationSectionPrefix}:{role}", connectionName, connectionPaths);
+        TSettings settings = configuration.Get<TSettings>() ?? new TSettings();
         settings.ConnectionString = builder.Configuration.GetConnectionString(connectionName) ?? settings.ConnectionString;
         configureSettings?.Invoke(settings);
         return (settings, configuration.GetSection("Config"));
@@ -62,11 +62,11 @@ internal static class DekafAspireRegistration
         string connectionName,
         IReadOnlyList<string> connectionPaths)
     {
-        var section = configuration.GetSection(sectionName);
-        var namedSection = section.GetSection(connectionName);
-        var replaceConnection = connectionPaths.Any(path => namedSection.GetSection(path).Exists());
+        IConfigurationSection section = configuration.GetSection(sectionName);
+        IConfigurationSection namedSection = section.GetSection(connectionName);
+        bool replaceConnection = connectionPaths.Any(path => namedSection.GetSection(path).Exists());
 
-        var defaults = section.AsEnumerable(makePathsRelative: true)
+        IEnumerable<KeyValuePair<string, string?>> defaults = section.AsEnumerable(makePathsRelative: true)
             .Where(entry => !replaceConnection || !connectionPaths.Any(path => IsPathOrChild(entry.Key, path)));
 
         return new ConfigurationBuilder()
@@ -100,7 +100,7 @@ internal static class DekafAspireRegistration
         Func<IServiceProvider, IHealthCheck> factory,
         TimeSpan? timeout = null)
     {
-        var propertyKey = $"Dekaf.Aspire.HealthChecks.{name}";
+        string propertyKey = $"Dekaf.Aspire.HealthChecks.{name}";
         if (builder.Properties.ContainsKey(propertyKey))
         {
             return false;

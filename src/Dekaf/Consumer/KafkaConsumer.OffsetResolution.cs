@@ -49,21 +49,21 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                     cancellationToken.ThrowIfCancellationRequested();
                     var byBroker = new Dictionary<int, Dictionary<TopicPartition, OffsetResolution>>();
                     Exception? retryFailure = null;
-                    foreach (var (partition, resolution) in resolutions)
+                    foreach ((TopicPartition partition, OffsetResolution? resolution) in resolutions)
                     {
                         if (!resolution.IsPending)
                         {
                             continue;
                         }
 
-                        var leader = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition);
+                        Metadata.BrokerNode? leader = _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition);
                         if (leader is null)
                         {
                             retryFailure ??= CreateOffsetResolutionUnavailableException(partition);
                             continue;
                         }
 
-                        if (!byBroker.TryGetValue(leader.NodeId, out var brokerPartitions))
+                        if (!byBroker.TryGetValue(leader.NodeId, out Dictionary<TopicPartition, OffsetResolution>? brokerPartitions))
                         {
                             byBroker.Add(leader.NodeId, brokerPartitions = []);
                         }
@@ -72,15 +72,15 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                     }
 
                     var tasks = new Task<Exception?>[byBroker.Count];
-                    var index = 0;
-                    foreach (var (brokerId, brokerPartitions) in byBroker)
+                    int index = 0;
+                    foreach ((int brokerId, Dictionary<TopicPartition, OffsetResolution>? brokerPartitions) in byBroker)
                     {
                         tasks[index++] = ResolveBrokerOffsetsAsync(brokerId, brokerPartitions, cancellationToken);
                     }
 
                     // Observe every broker before retrying or returning, including cancellation.
-                    var failures = await Task.WhenAll(tasks).ConfigureAwait(false);
-                    foreach (var failure in failures)
+                    Exception?[] failures = await Task.WhenAll(tasks).ConfigureAwait(false);
+                    foreach (Exception? failure in failures)
                     {
                         retryFailure ??= failure;
                     }
@@ -90,8 +90,8 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                         ExceptionDispatchInfo.Capture(retryFailure).Throw();
                     }
 
-                    var hasPending = false;
-                    foreach (var resolution in resolutions.Values)
+                    bool hasPending = false;
+                    foreach (OffsetResolution resolution in resolutions.Values)
                     {
                         hasPending |= resolution.IsPending;
                     }
@@ -109,7 +109,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         {
             // Preserve successful partitions when another leader exhausts its retry budget.
             // Callers publish successes before surfacing the first partition error.
-            foreach (var resolution in resolutions.Values)
+            foreach (OffsetResolution resolution in resolutions.Values)
             {
                 if (resolution.IsPending)
                 {
@@ -124,7 +124,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         CancellationToken cancellationToken)
     {
         HashSet<string>? missingTopics = null;
-        foreach (var (partition, resolution) in resolutions)
+        foreach ((TopicPartition partition, OffsetResolution? resolution) in resolutions)
         {
             if (resolution.IsPending
                 && _metadataManager.TryGetCachedPartitionLeader(partition.Topic, partition.Partition) is null)
@@ -163,18 +163,18 @@ public sealed partial class KafkaConsumer<TKey, TValue>
     {
         try
         {
-            var connectionIndex = ConsumerCoordinator.GetCoordinationConnectionIndex(
+            int connectionIndex = ConsumerCoordinator.GetCoordinationConnectionIndex(
                 Volatile.Read(ref _appliedConnectionCount));
-            using var lease = await _connectionPool.LeaseConnectionByIndexAsync(brokerId, connectionIndex, cancellationToken)
+            using KafkaConnectionLease lease = await _connectionPool.LeaseConnectionByIndexAsync(brokerId, connectionIndex, cancellationToken)
                 .ConfigureAwait(false);
-            var connection = lease.Connection;
-            var version = _metadataManager.GetNegotiatedApiVersion(connection, ApiKey.ListOffsets,
+            IKafkaConnection connection = lease.Connection;
+            short version = _metadataManager.GetNegotiatedApiVersion(connection, ApiKey.ListOffsets,
                 ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
 
             var byTopic = new Dictionary<string, List<ListOffsetsRequestPartition>>(StringComparer.Ordinal);
-            foreach (var (partition, resolution) in resolutions)
+            foreach ((TopicPartition partition, OffsetResolution? resolution) in resolutions)
             {
-                if (!byTopic.TryGetValue(partition.Topic, out var topicPartitions))
+                if (!byTopic.TryGetValue(partition.Topic, out List<ListOffsetsRequestPartition>? topicPartitions))
                 {
                     byTopic.Add(partition.Topic, topicPartitions = []);
                 }
@@ -188,12 +188,12 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             }
 
             var topics = new List<ListOffsetsRequestTopic>(byTopic.Count);
-            foreach (var (topic, partitions) in byTopic)
+            foreach ((string? topic, List<ListOffsetsRequestPartition>? partitions) in byTopic)
             {
                 topics.Add(new ListOffsetsRequestTopic { Name = topic, Partitions = partitions });
             }
 
-            var response = await connection.SendWithClientTelemetryAsync<ListOffsetsRequest, ListOffsetsResponse>(
+            ListOffsetsResponse response = await connection.SendWithClientTelemetryAsync<ListOffsetsRequest, ListOffsetsResponse>(
                 new ListOffsetsRequest
                 {
                     ReplicaId = -1,
@@ -203,19 +203,19 @@ public sealed partial class KafkaConsumer<TKey, TValue>
 
             // Index once: response processing stays linear for large assignments.
             var responses = new Dictionary<TopicPartition, ListOffsetsResponsePartition>();
-            foreach (var topic in response.Topics)
+            foreach (ListOffsetsResponseTopic topic in response.Topics)
             {
-                foreach (var partition in topic.Partitions)
+                foreach (ListOffsetsResponsePartition partition in topic.Partitions)
                 {
                     responses[new TopicPartition(topic.Name, partition.PartitionIndex)] = partition;
                 }
             }
 
             Exception? retryFailure = null;
-            foreach (var (partition, resolution) in resolutions)
+            foreach ((TopicPartition partition, OffsetResolution? resolution) in resolutions)
             {
                 KafkaException? error = null;
-                if (!responses.TryGetValue(partition, out var result))
+                if (!responses.TryGetValue(partition, out ListOffsetsResponsePartition? result))
                 {
                     error = new KafkaException(ErrorCode.UnknownTopicOrPartition,
                         $"ListOffsets response did not contain {partition}.");
@@ -251,7 +251,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            var failure = ex is TimeoutException
+            Exception failure = ex is TimeoutException
                 ? new KafkaException(ErrorCode.RequestTimedOut, $"ListOffsets request timed out for broker {brokerId}.", ex)
                 : ex;
             if (TransportFailureClassifier.IsRetriable(failure, TransportRetryPolicy.Request,
@@ -260,7 +260,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                 return failure;
             }
 
-            foreach (var resolution in resolutions.Values)
+            foreach (OffsetResolution resolution in resolutions.Values)
             {
                 if (resolution.IsPending)
                 {

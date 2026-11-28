@@ -13,7 +13,7 @@ public static class AvroDecimalCodec
         Span<int> bits = stackalloc int[4];
         decimal.GetBits(value, bits);
         var magnitude = new UInt96((uint)bits[0], (uint)bits[1], (uint)bits[2]);
-        var valueScale = (bits[3] >> 16) & 0x7F;
+        int valueScale = (bits[3] >> 16) & 0x7F;
         while (valueScale < scale)
         {
             if (!magnitude.TryMultiplyBy10())
@@ -44,22 +44,22 @@ public static class AvroDecimalCodec
         BinaryPrimitives.WriteUInt32BigEndian(encoded.Slice(1, 4), magnitude.High);
         BinaryPrimitives.WriteUInt32BigEndian(encoded.Slice(5, 4), magnitude.Middle);
         BinaryPrimitives.WriteUInt32BigEndian(encoded.Slice(9, 4), magnitude.Low);
-        var negative = (bits[3] & int.MinValue) != 0 && !magnitude.IsZero;
+        bool negative = (bits[3] & int.MinValue) != 0 && !magnitude.IsZero;
         if (negative)
         {
             encoded[0] = 0;
-            var carry = 1;
-            for (var index = encoded.Length - 1; index >= 0; index--)
+            int carry = 1;
+            for (int index = encoded.Length - 1; index >= 0; index--)
             {
-                var current = (~encoded[index] & 0xFF) + carry;
+                int current = (~encoded[index] & 0xFF) + carry;
                 encoded[index] = (byte)current;
                 carry = current >> 8;
             }
         }
 
-        var start = 0;
-        var signExtension = negative ? (byte)0xFF : (byte)0;
-        var signMask = negative ? 0x80 : 0;
+        int start = 0;
+        byte signExtension = negative ? (byte)0xFF : (byte)0;
+        int signMask = negative ? 0x80 : 0;
         while (start < encoded.Length - 1 && encoded[start] == signExtension &&
                (encoded[start + 1] & 0x80) == signMask)
         {
@@ -73,7 +73,7 @@ public static class AvroDecimalCodec
     public static decimal Read(ref AvroValueReader reader, int precision, int scale)
     {
         Validate(precision, scale);
-        var encoded = reader.ReadBytesSpan();
+        ReadOnlySpan<byte> encoded = reader.ReadBytesSpan();
         return Decode(encoded, precision, scale);
     }
 
@@ -85,7 +85,7 @@ public static class AvroDecimalCodec
         AvroPocoReadNode writerType)
     {
         Validate(precision, scale);
-        var encoded = writerType.FixedSize > 0
+        ReadOnlySpan<byte> encoded = writerType.FixedSize > 0
             ? reader.ReadFixed(writerType.FixedSize)
             : reader.ReadBytesSpan();
         return Decode(encoded, precision, scale);
@@ -98,7 +98,7 @@ public static class AvroDecimalCodec
             throw new InvalidDataException("Avro decimal byte sequence cannot be empty.");
         }
 
-        var negative = (encoded[0] & 0x80) != 0;
+        bool negative = (encoded[0] & 0x80) != 0;
         while (encoded.Length > 13 && encoded[0] == (negative ? (byte)0xFF : (byte)0) &&
                (encoded[1] & 0x80) == (negative ? 0x80 : 0))
         {
@@ -115,10 +115,10 @@ public static class AvroDecimalCodec
         encoded.CopyTo(normalized.Slice(normalized.Length - encoded.Length));
         if (negative)
         {
-            var carry = 1;
-            for (var index = normalized.Length - 1; index >= 0; index--)
+            int carry = 1;
+            for (int index = normalized.Length - 1; index >= 0; index--)
             {
-                var current = (~normalized[index] & 0xFF) + carry;
+                int current = (~normalized[index] & 0xFF) + carry;
                 normalized[index] = (byte)current;
                 carry = current >> 8;
             }
@@ -164,7 +164,7 @@ public static class AvroDecimalCodec
 
         internal bool TryMultiplyBy10()
         {
-            var product = (ulong)Low * 10;
+            ulong product = (ulong)Low * 10;
             Low = (uint)product;
             product = (ulong)Middle * 10 + (product >> 32);
             Middle = (uint)product;
@@ -177,7 +177,7 @@ public static class AvroDecimalCodec
         {
             ulong dividend = High;
             High = (uint)(dividend / 10);
-            var remainder = dividend % 10;
+            ulong remainder = dividend % 10;
             dividend = (remainder << 32) | Middle;
             Middle = (uint)(dividend / 10);
             remainder = dividend % 10;
@@ -193,8 +193,8 @@ public static class AvroDecimalCodec
                 return 1;
             }
 
-            var copy = this;
-            var digits = 0;
+            UInt96 copy = this;
+            int digits = 0;
             while (!copy.IsZero)
             {
                 _ = copy.DivideBy10();

@@ -39,7 +39,7 @@ internal sealed class BatchIterationEpoch
         var spin = new SpinWait();
         while (true)
         {
-            var version = Volatile.Read(ref Version);
+            int version = Volatile.Read(ref Version);
             if ((version & 1) == 0
                 && Interlocked.CompareExchange(ref Version, version + 1, version) == version)
             {
@@ -70,7 +70,7 @@ internal sealed class BatchIterationEpoch
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int EndSnapshotDelivery(int deliveryVersion)
     {
-        var stableVersion = deliveryVersion + 2;
+        int stableVersion = deliveryVersion + 2;
         Volatile.Write(ref Version, stableVersion);
         return stableVersion;
     }
@@ -80,7 +80,7 @@ internal sealed class BatchIterationEpoch
         var spin = new SpinWait();
         while (true)
         {
-            var version = Volatile.Read(ref Version);
+            int version = Volatile.Read(ref Version);
             if ((version & 1) == 0)
             {
                 return version;
@@ -140,21 +140,21 @@ internal readonly struct BatchIterationGuard
 
         if (_getStatus is null)
         {
-            var currentVersion = Volatile.Read(ref _epoch.Version);
+            int currentVersion = Volatile.Read(ref _epoch.Version);
             return (currentVersion & 1) == 0 && currentVersion == observedVersion;
         }
 
         var spin = new SpinWait();
         while (true)
         {
-            var currentVersion = Volatile.Read(ref _epoch.Version);
+            int currentVersion = Volatile.Read(ref _epoch.Version);
             if ((currentVersion & 1) != 0)
             {
                 spin.SpinOnce();
                 continue;
             }
 
-            var status = _getStatus(partition);
+            BatchIterationStatus status = _getStatus(partition);
             if (status != BatchIterationStatus.Continue)
             {
                 if (status == BatchIterationStatus.Paused)
@@ -184,7 +184,7 @@ internal readonly struct BatchIterationGuard
         var spin = new SpinWait();
         while (true)
         {
-            var currentVersion = Volatile.Read(ref _epoch.Version);
+            int currentVersion = Volatile.Read(ref _epoch.Version);
             if ((currentVersion & 1) != 0)
             {
                 spin.SpinOnce();
@@ -196,7 +196,7 @@ internal readonly struct BatchIterationGuard
                 return true;
             }
 
-            var status = _getStatus?.Invoke(partition) ?? BatchIterationStatus.Stopped;
+            BatchIterationStatus status = _getStatus?.Invoke(partition) ?? BatchIterationStatus.Stopped;
             if (status != BatchIterationStatus.Continue)
             {
                 if (status == BatchIterationStatus.Paused)
@@ -226,7 +226,7 @@ internal readonly struct BatchIterationGuard
         var spin = new SpinWait();
         while (true)
         {
-            var currentVersion = Volatile.Read(ref _epoch.Version);
+            int currentVersion = Volatile.Read(ref _epoch.Version);
             if ((currentVersion & 1) != 0)
             {
                 spin.SpinOnce();
@@ -238,7 +238,7 @@ internal readonly struct BatchIterationGuard
                 return BatchIterationStatus.Continue;
             }
 
-            var status = _getStatus?.Invoke(partition) ?? BatchIterationStatus.Stopped;
+            BatchIterationStatus status = _getStatus?.Invoke(partition) ?? BatchIterationStatus.Stopped;
             if (Volatile.Read(ref _epoch.Version) == currentVersion)
             {
                 if (status == BatchIterationStatus.Continue)
@@ -398,7 +398,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
     {
         if (exception is not OperationCanceledException)
         {
-            ref readonly var record = ref pending.CurrentRecord;
+            ref readonly Protocol.Records.Record record = ref pending.CurrentRecord;
             exception = ConsumeResult<TKey, TValue>.CreateDeserializationException(
                 ConsumeResult<TKey, TValue>.LastDeserializationOrigin,
                 pending.Topic,
@@ -526,7 +526,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
             {
                 if (_batch._usesRawValues && (record.IsKeyNull || _batch._ignoresKeys))
                 {
-                    var rawValue = record.IsValueNull ? ReadOnlyMemory<byte>.Empty : record.Value;
+                    ReadOnlyMemory<byte> rawValue = record.IsValueNull ? ReadOnlyMemory<byte>.Empty : record.Value;
                     Current = new ConsumeResult<TKey, TValue>(pending.Topic, pending.PartitionIndex,
                         offset, default, Unsafe.As<ReadOnlyMemory<byte>, TValue>(ref rawValue),
                         record.Headers, record.HeaderCount, pending, timestampMs, timestampType,
@@ -560,7 +560,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
                 return false;
             }
 
-            var iterationStatus = _batch._iterationGuard.GetStatusAfterRead(
+            BatchIterationStatus iterationStatus = _batch._iterationGuard.GetStatusAfterRead(
                 pending.TopicPartition,
                 ref _observedVersion);
             if (iterationStatus != BatchIterationStatus.Continue)
@@ -610,27 +610,27 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
                 }
 
                 ref readonly Protocol.Records.Record record = ref pending.CurrentRecord;
-                var offset = pending.CurrentBaseOffset + record.OffsetDelta;
-                var timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
-                var timestampType = pending.CurrentTimestampType;
-                var leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
+                long offset = pending.CurrentBaseOffset + record.OffsetDelta;
+                long timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
+                TimestampType timestampType = pending.CurrentTimestampType;
+                int? leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
                     ? (int?)pending.CurrentPartitionLeaderEpoch
                     : null;
-                var keyData = record.Key;
-                var valueData = record.Value;
-                var isKeyNull = record.IsKeyNull;
-                var isValueNull = record.IsValueNull;
-                var pooledHeaders = record.Headers;
-                var pooledHeaderCount = record.HeaderCount;
-                var headerRouting = record.CreateHeaderRoutingLookup(
+                ReadOnlyMemory<byte> keyData = record.Key;
+                ReadOnlyMemory<byte> valueData = record.Value;
+                bool isKeyNull = record.IsKeyNull;
+                bool isValueNull = record.IsValueNull;
+                Header[]? pooledHeaders = record.Headers;
+                int pooledHeaderCount = record.HeaderCount;
+                RecordHeaderRoutingLookup headerRouting = record.CreateHeaderRoutingLookup(
                     _batch._recordHeaderRoutingPlan);
-                var messageBytes = (isKeyNull ? 0 : keyData.Length) +
+                int messageBytes = (isKeyNull ? 0 : keyData.Length) +
                                    (isValueNull ? 0 : valueData.Length);
 
                 if (_batch._recordFilter is { } filter)
                 {
                     bool shouldDeserialize;
-                    using var retention = pending.RetainForIteration();
+                    using PendingFetchData.RetentionLease retention = pending.RetainForIteration();
                     try
                     {
                         var context = new ConsumerRecordFilterContext(
@@ -655,7 +655,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
                         throw;
                     }
 
-                    var filterIterationStatus = _batch._iterationGuard.GetStatusAfterRead(
+                    BatchIterationStatus filterIterationStatus = _batch._iterationGuard.GetStatusAfterRead(
                         pending.TopicPartition,
                         ref _observedVersion);
                     if (filterIterationStatus != BatchIterationStatus.Continue)
@@ -746,7 +746,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
                         return false;
                     }
 
-                    var original = Current;
+                    ConsumeResult<TKey, TValue> original = Current;
                     Current = onConsume(original).WithBrokerIdentityFrom(in original);
                     if (!CompleteRecord(pending, offset, messageBytes, proveProcessed: false))
                     {
@@ -793,7 +793,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private bool CanDeliverRecord(PendingFetchData pending)
         {
-            var iterationStatus = _batch._iterationGuard.GetStatusAfterRead(
+            BatchIterationStatus iterationStatus = _batch._iterationGuard.GetStatusAfterRead(
                 pending.TopicPartition,
                 ref _observedVersion);
             if (iterationStatus != BatchIterationStatus.Continue)

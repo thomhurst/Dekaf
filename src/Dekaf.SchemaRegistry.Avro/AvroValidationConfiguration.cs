@@ -55,7 +55,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
 
     internal AvroInlineRuleValidator Register(RegistrySchema registrySchema, AvroSchema resolvedSchema)
     {
-        if (_registeredSchemas.TryGetValue(registrySchema, out var existing))
+        if (_registeredSchemas.TryGetValue(registrySchema, out AvroInlineRuleValidator? existing))
         {
             return existing;
         }
@@ -68,7 +68,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         RegistrySchema registrySchema,
         AvroSchema runtimeSchema)
     {
-        if (_registeredSchemas.TryGetValue(registrySchema, out var existing))
+        if (_registeredSchemas.TryGetValue(registrySchema, out AvroInlineRuleValidator? existing))
         {
             return existing;
         }
@@ -81,7 +81,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         AvroSchema runtimeSchema,
         CancellationToken cancellationToken)
     {
-        if (_registeredSchemas.TryGetValue(registrySchema, out var existing))
+        if (_registeredSchemas.TryGetValue(registrySchema, out AvroInlineRuleValidator? existing))
         {
             return new ValueTask<AvroInlineRuleValidator>(existing);
         }
@@ -104,7 +104,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         RegistrySchema registrySchema,
         CancellationToken cancellationToken)
     {
-        var resolvedSchema = await Poco.AvroSchemaReferenceResolver.ParseAsync(
+        AvroSchema resolvedSchema = await Poco.AvroSchemaReferenceResolver.ParseAsync(
                 _schemaRegistry!,
                 registrySchema,
                 cancellationToken)
@@ -114,7 +114,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
 
     internal AvroSchema GetResolvedSchema(RegistrySchema registrySchema)
     {
-        if (_resolvedSchemas.TryGetValue(registrySchema, out var resolved))
+        if (_resolvedSchemas.TryGetValue(registrySchema, out AvroSchema? resolved))
         {
             return resolved;
         }
@@ -159,8 +159,8 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         RegistrySchema schema,
         bool failFast)
     {
-        var cached = Volatile.Read(ref _lastSchema);
-        var validator = cached is { SchemaId: var cachedSchemaId } && cachedSchemaId == schemaId
+        SchemaValidatorCacheEntry? cached = Volatile.Read(ref _lastSchema);
+        AvroInlineRuleValidator validator = cached is { SchemaId: var cachedSchemaId } && cachedSchemaId == schemaId
             ? cached.Validator
             : ResolveValidator(schemaId, schema);
         validator.Validate(payload, schemaId, failFast);
@@ -174,7 +174,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
                 $"Schema {schemaId} is not an Avro schema (type: {schema.SchemaType}).");
         }
 
-        if (!_registeredSchemas.TryGetValue(schema, out var validator))
+        if (!_registeredSchemas.TryGetValue(schema, out AvroInlineRuleValidator? validator))
         {
             validator = Register(schema, GetResolvedSchema(schema));
         }
@@ -212,10 +212,10 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         }
 
         var names = new global::Avro.SchemaNames();
-        for (var index = 0; index < references.Count; index++)
+        for (int index = 0; index < references.Count; index++)
         {
             var visited = new HashSet<AvroSchema>(AvroSchemaReferenceComparer.Instance);
-            var referenced = FindNamedSchema(resolvedSchema, references[index].Name, visited);
+            global::Avro.NamedSchema? referenced = FindNamedSchema(resolvedSchema, references[index].Name, visited);
             if (referenced is not null)
             {
                 _ = names.Add(referenced);
@@ -257,9 +257,9 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         string fullName,
         HashSet<AvroSchema> visited)
     {
-        for (var index = 0; index < record.Fields.Count; index++)
+        for (int index = 0; index < record.Fields.Count; index++)
         {
-            var found = FindNamedSchema(record.Fields[index].Schema, fullName, visited);
+            global::Avro.NamedSchema? found = FindNamedSchema(record.Fields[index].Schema, fullName, visited);
             if (found is not null)
             {
                 return found;
@@ -274,9 +274,9 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         string fullName,
         HashSet<AvroSchema> visited)
     {
-        for (var index = 0; index < union.Count; index++)
+        for (int index = 0; index < union.Count; index++)
         {
-            var found = FindNamedSchema(union[index], fullName, visited);
+            global::Avro.NamedSchema? found = FindNamedSchema(union[index], fullName, visited);
             if (found is not null)
             {
                 return found;

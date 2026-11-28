@@ -54,7 +54,7 @@ public sealed class DekafProducerHealthCheck<TKey, TValue> : IHealthCheck
         HealthCheckContext context,
         CancellationToken cancellationToken = default)
     {
-        var failureStatus = context.GetFailureStatus();
+        HealthStatus failureStatus = context.GetFailureStatus();
 
         try
         {

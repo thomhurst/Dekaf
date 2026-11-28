@@ -190,7 +190,7 @@ internal sealed class ClientTelemetryMetricCollector
     {
         ArgumentNullException.ThrowIfNull(metrics);
 
-        foreach (var metric in metrics)
+        foreach (ApplicationTelemetryMetric metric in metrics)
         {
             RegisterMetricForSubscription(metric);
         }
@@ -233,7 +233,7 @@ internal sealed class ClientTelemetryMetricCollector
             return;
         }
 
-        var elapsedTimestampTicks = Math.Max(0, Stopwatch.GetTimestamp() - startTimestamp);
+        long elapsedTimestampTicks = Math.Max(0, Stopwatch.GetTimestamp() - startTimestamp);
         RecordRequestLatencyTicks(brokerId, elapsedTimestampTicks);
         if (apiKey is { } key)
         {
@@ -261,41 +261,41 @@ internal sealed class ClientTelemetryMetricCollector
             return;
         }
 
-        var elapsedTimestampTicks = Math.Max(0, (long)(elapsed.TotalSeconds * Stopwatch.Frequency));
+        long elapsedTimestampTicks = Math.Max(0, (long)(elapsed.TotalSeconds * Stopwatch.Frequency));
         RecordRequestLatencyTicks(brokerId, elapsedTimestampTicks);
     }
 
     public ClientTelemetryMetricSnapshot Collect(ClientTelemetrySubscription subscription)
     {
-        var requestedMetrics = subscription.RequestedMetrics;
+        IReadOnlyList<string> requestedMetrics = subscription.RequestedMetrics;
         if (requestedMetrics.Count == 0)
         {
             return ClientTelemetryMetricSnapshot.Empty(subscription.DeltaTemporality);
         }
 
-        var includeConnectionCreationTotal = _connectionCreationTotalName is not null &&
+        bool includeConnectionCreationTotal = _connectionCreationTotalName is not null &&
             IsRequested(_connectionCreationTotalName, requestedMetrics);
-        var includeRequestLatencyAvg = _nodeRequestLatencyAvgName is not null &&
+        bool includeRequestLatencyAvg = _nodeRequestLatencyAvgName is not null &&
             IsRequested(_nodeRequestLatencyAvgName, requestedMetrics);
-        var includeRequestLatencyMax = _nodeRequestLatencyMaxName is not null &&
+        bool includeRequestLatencyMax = _nodeRequestLatencyMaxName is not null &&
             IsRequested(_nodeRequestLatencyMaxName, requestedMetrics);
-        var includeBrokerThrottleTimeAvg = _brokerThrottleTimeAvgName is not null &&
+        bool includeBrokerThrottleTimeAvg = _brokerThrottleTimeAvgName is not null &&
             IsRequested(_brokerThrottleTimeAvgName, requestedMetrics);
-        var includeBrokerThrottleTimeMax = _brokerThrottleTimeMaxName is not null &&
+        bool includeBrokerThrottleTimeMax = _brokerThrottleTimeMaxName is not null &&
             IsRequested(_brokerThrottleTimeMaxName, requestedMetrics);
 
-        var capacity = (includeConnectionCreationTotal ? 1 : 0) +
+        int capacity = (includeConnectionCreationTotal ? 1 : 0) +
             ((includeRequestLatencyAvg ? 1 : 0) + (includeRequestLatencyMax ? 1 : 0)) *
             Math.Max(1, _nodeRequestLatencies.Count) +
             (includeBrokerThrottleTimeAvg ? 1 : 0) +
             (includeBrokerThrottleTimeMax ? 1 : 0) +
             _applicationMetrics.Count;
         var metrics = new List<ClientTelemetryMetric>(capacity);
-        var connectionCreationTotal = GetConnectionCreationTotal();
+        long connectionCreationTotal = GetConnectionCreationTotal();
 
         if (includeConnectionCreationTotal)
         {
-            var value = connectionCreationTotal;
+            long value = connectionCreationTotal;
             if (subscription.DeltaTemporality)
             {
                 value = ConnectionCreationTotalProvider is null
@@ -316,9 +316,9 @@ internal sealed class ClientTelemetryMetricCollector
 
         if (includeRequestLatencyAvg || includeRequestLatencyMax)
         {
-            foreach (var (nodeId, latency) in _nodeRequestLatencies)
+            foreach ((int nodeId, NodeRequestLatency? latency) in _nodeRequestLatencies)
             {
-                var snapshot = subscription.DeltaTemporality
+                LatencySnapshot snapshot = subscription.DeltaTemporality
                     ? latency.CollectDelta()
                     : latency.CollectCumulative();
 
@@ -327,7 +327,7 @@ internal sealed class ClientTelemetryMetricCollector
                     continue;
                 }
 
-                var attributes = new[]
+                ClientTelemetryMetricAttribute[] attributes = new[]
                 {
                     new ClientTelemetryMetricAttribute("node_id", nodeId.ToString(CultureInfo.InvariantCulture))
                 };
@@ -356,7 +356,7 @@ internal sealed class ClientTelemetryMetricCollector
 
         if (includeBrokerThrottleTimeAvg || includeBrokerThrottleTimeMax)
         {
-            var snapshot = subscription.DeltaTemporality
+            BrokerThrottleSnapshot snapshot = subscription.DeltaTemporality
                 ? _brokerThrottleMeasurements.CollectDelta()
                 : _brokerThrottleMeasurements.CollectCumulative();
 
@@ -398,7 +398,7 @@ internal sealed class ClientTelemetryMetricCollector
 
     private void RecordRequestLatencyTicks(int brokerId, long elapsedTimestampTicks)
     {
-        var latency = _nodeRequestLatencies.GetOrAdd(
+        NodeRequestLatency latency = _nodeRequestLatencies.GetOrAdd(
             brokerId,
             static _ => new NodeRequestLatency());
 
@@ -407,9 +407,9 @@ internal sealed class ClientTelemetryMetricCollector
 
     private static bool IsRequested(string metricName, IReadOnlyList<string> requestedMetrics)
     {
-        for (var i = 0; i < requestedMetrics.Count; i++)
+        for (int i = 0; i < requestedMetrics.Count; i++)
         {
-            var prefix = requestedMetrics[i];
+            string prefix = requestedMetrics[i];
             if (prefix.Length == 0 ||
                 metricName.StartsWith(prefix, StringComparison.Ordinal))
             {
@@ -430,7 +430,7 @@ internal sealed class ClientTelemetryMetricCollector
         IReadOnlyList<string> requestedMetrics,
         List<ClientTelemetryMetric> metrics)
     {
-        foreach (var (_, metric) in _applicationMetrics)
+        foreach ((_, ApplicationTelemetryMetric? metric) in _applicationMetrics)
         {
             if (!IsRequested(metric.Name, requestedMetrics))
             {
@@ -474,7 +474,7 @@ internal sealed class ClientTelemetryMetricCollector
     {
         while (true)
         {
-            if (!_applicationCounterPreviousValues.TryGetValue(name, out var previous))
+            if (!_applicationCounterPreviousValues.TryGetValue(name, out double previous))
             {
                 if (_applicationCounterPreviousValues.TryAdd(name, value))
                 {
@@ -510,8 +510,8 @@ internal sealed class ClientTelemetryMetricCollector
         }
 
         var result = new ClientTelemetryMetricAttribute[attributes.Count];
-        var i = 0;
-        foreach (var (name, value) in attributes)
+        int i = 0;
+        foreach ((string? name, string? value) in attributes)
         {
             result[i++] = new ClientTelemetryMetricAttribute(name, value);
         }
@@ -566,10 +566,10 @@ internal sealed class ClientTelemetryMetricCollector
 
         private static void AtomicMax(ref long target, long value)
         {
-            var current = Volatile.Read(ref target);
+            long current = Volatile.Read(ref target);
             while (value > current)
             {
-                var original = Interlocked.CompareExchange(ref target, value, current);
+                long original = Interlocked.CompareExchange(ref target, value, current);
                 if (original == current)
                 {
                     return;
@@ -618,10 +618,10 @@ internal sealed class ClientTelemetryMetricCollector
 
         private static void AtomicMax(ref long target, long value)
         {
-            var current = Volatile.Read(ref target);
+            long current = Volatile.Read(ref target);
             while (value > current)
             {
-                var original = Interlocked.CompareExchange(ref target, value, current);
+                long original = Interlocked.CompareExchange(ref target, value, current);
                 if (original == current)
                 {
                     return;

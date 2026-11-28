@@ -81,7 +81,7 @@ public sealed class CompressionCodecRegistry
     {
         get
         {
-            var value = Volatile.Read(ref _defaultCompressionLevel);
+            int value = Volatile.Read(ref _defaultCompressionLevel);
             return value == NotSet ? null : value;
         }
         set
@@ -115,7 +115,7 @@ public sealed class CompressionCodecRegistry
 
         // Validate and create the codec before taking a snapshot. All of this work
         // happens once per producer, never while compressing a batch.
-        var codec = configurableCodec.WithCompressionLevel(compressionLevel);
+        ICompressionCodec codec = configurableCodec.WithCompressionLevel(compressionLevel);
         var registry = new CompressionCodecRegistry(this);
         registry.Register(codec);
         return registry;
@@ -134,7 +134,7 @@ public sealed class CompressionCodecRegistry
     /// </summary>
     public ICompressionCodec GetCodec(CompressionType type)
     {
-        if (_codecs.TryGetValue(type, out var codec))
+        if (_codecs.TryGetValue(type, out ICompressionCodec? codec))
         {
             return codec;
         }

@@ -29,7 +29,7 @@ public sealed class DeleteGroupsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         IReadOnlyList<DeleteGroupsResponseResult> results;
         results = reader.ReadCompactArray(
@@ -79,10 +79,10 @@ public sealed class DeleteGroupsResponseResult
 
     public static DeleteGroupsResponseResult Read(ref KafkaProtocolReader reader, short version)
     {
-        var groupId = reader.ReadCompactString() ?? string.Empty;
+        string groupId = reader.ReadCompactString() ?? string.Empty;
 
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = version >= 3 ? reader.ReadCompactString() : null;
+        string? errorMessage = version >= 3 ? reader.ReadCompactString() : null;
 
         reader.SkipTaggedFields();
 

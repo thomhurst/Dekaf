@@ -220,7 +220,7 @@ public sealed class PooledValueTaskSource<T> : IValueTaskSource<T>
             static state =>
             {
                 var source = (PooledValueTaskSource<T>)state!;
-                var token = source._registeredCancellationToken;
+                CancellationToken token = source._registeredCancellationToken;
                 if (token.IsCancellationRequested)
                 {
                     source.CancelFromRegistration(token);
@@ -238,8 +238,8 @@ public sealed class PooledValueTaskSource<T> : IValueTaskSource<T>
     T IValueTaskSource<T>.GetResult(short token)
     {
         // Capture values before reset
-        var handler = _deliveryHandler;
-        var pool = _pool;
+        Action<T, Exception?>? handler = _deliveryHandler;
+        ValueTaskSourcePool<T>? pool = _pool;
 
         try
         {
@@ -305,7 +305,7 @@ public sealed class PooledValueTaskSource<T> : IValueTaskSource<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void ObserveForFireAndForget()
     {
-        var status = _core.GetStatus(_core.Version);
+        ValueTaskSourceStatus status = _core.GetStatus(_core.Version);
         if (status == ValueTaskSourceStatus.Pending)
         {
             // Not yet complete - register callback to trigger GetResult when done

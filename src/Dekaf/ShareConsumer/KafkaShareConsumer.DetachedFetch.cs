@@ -15,8 +15,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     private KafkaRequestWriteContext GetFetchWriteContext(int brokerId)
     {
-        var contexts = _fetchWriteContexts ??= [];
-        if (!contexts.TryGetValue(brokerId, out var context))
+        Dictionary<int, KafkaRequestWriteContext> contexts = _fetchWriteContexts ??= [];
+        if (!contexts.TryGetValue(brokerId, out KafkaRequestWriteContext? context))
         {
             context = new KafkaRequestWriteContext(default);
             contexts.Add(brokerId, context);
@@ -56,7 +56,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         bool resumed,
         CancellationToken cancellationToken)
     {
-        var fetches = Task.WhenAll(fetchTasks);
+        Task<ShareFetchBrokerResult[]> fetches = Task.WhenAll(fetchTasks);
         ShareFetchBrokerResult[] results;
         // A hosted stop keeps waiting so that close can release what the replies acquired.
         if (_hostedProcessing || !cancellationToken.CanBeCanceled)
@@ -90,7 +90,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     // fail the poll or commit that resumes it.
     private static void ForgetDetachedCancellation(ShareFetchBrokerResult[] results)
     {
-        for (var index = 0; index < results.Length; index++)
+        for (int index = 0; index < results.Length; index++)
         {
             if (results[index].Error is OperationCanceledException)
             {
@@ -101,7 +101,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     private DetachedShareFetch? TakeDetachedFetch()
     {
-        var detached = _detachedFetch;
+        DetachedShareFetch? detached = _detachedFetch;
         _detachedFetch = null;
         return detached;
     }
@@ -122,7 +122,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             return;
         }
 
-        var results = await Task.WhenAll(detached.Tasks).WaitAsync(cancellationToken).ConfigureAwait(false);
+        ShareFetchBrokerResult[] results = await Task.WhenAll(detached.Tasks).WaitAsync(cancellationToken).ConfigureAwait(false);
         if (!ReferenceEquals(_detachedFetch, detached) || detached.Results is not null)
         {
             return;

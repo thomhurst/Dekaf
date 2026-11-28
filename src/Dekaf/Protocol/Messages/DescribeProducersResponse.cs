@@ -23,8 +23,8 @@ public sealed class DescribeProducersResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
-        var topics = reader.ReadCompactArray(
+        int throttleTimeMs = reader.ReadInt32();
+        DescribeProducersResponseTopic[] topics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => DescribeProducersResponseTopic.Read(ref r),
             minElementSize: 3,
             maxCount: ResponseArrayLimits.MaxTopicCount);
@@ -55,8 +55,8 @@ public sealed class DescribeProducersResponseTopic
 
     public static DescribeProducersResponseTopic Read(ref KafkaProtocolReader reader)
     {
-        var name = reader.ReadCompactNonNullableString();
-        var partitions = reader.ReadCompactArray(
+        string name = reader.ReadCompactNonNullableString();
+        DescribeProducersResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => DescribeProducersResponsePartition.Read(ref r),
             minElementSize: 9,
             maxCount: ResponseArrayLimits.MaxPartitionCount);
@@ -95,10 +95,10 @@ public sealed class DescribeProducersResponsePartition
 
     public static DescribeProducersResponsePartition Read(ref KafkaProtocolReader reader)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
-        var activeProducers = reader.ReadCompactArray(
+        string? errorMessage = reader.ReadCompactString();
+        DescribeProducersResponseProducer[] activeProducers = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => DescribeProducersResponseProducer.Read(ref r),
             minElementSize: 37,
             maxCount: DescribeProducersResponse.MaxActiveProducerCount);
@@ -147,12 +147,12 @@ public sealed class DescribeProducersResponseProducer
 
     public static DescribeProducersResponseProducer Read(ref KafkaProtocolReader reader)
     {
-        var producerId = reader.ReadInt64();
-        var producerEpoch = reader.ReadInt32();
-        var lastSequence = reader.ReadInt32();
-        var lastTimestamp = reader.ReadInt64();
-        var coordinatorEpoch = reader.ReadInt32();
-        var currentTxnStartOffset = reader.ReadInt64();
+        long producerId = reader.ReadInt64();
+        int producerEpoch = reader.ReadInt32();
+        int lastSequence = reader.ReadInt32();
+        long lastTimestamp = reader.ReadInt64();
+        int coordinatorEpoch = reader.ReadInt32();
+        long currentTxnStartOffset = reader.ReadInt64();
 
         reader.SkipTaggedFields();
 

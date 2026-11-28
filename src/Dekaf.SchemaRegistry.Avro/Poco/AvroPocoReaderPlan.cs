@@ -6,7 +6,7 @@ public sealed class AvroPocoReaderPlan
     internal AvroPocoReaderPlan(AvroPocoReadOperation[] operations)
     {
         Operations = operations;
-        for (var index = 0; index < operations.Length; index++)
+        for (int index = 0; index < operations.Length; index++)
         {
             if (operations[index].ReaderFieldIndex >= 0 &&
                 operations[index].WriterType.RequiresWriterUnionDispatch)

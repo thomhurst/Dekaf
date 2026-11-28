@@ -41,7 +41,7 @@ internal sealed class PrefetchFailureTracker
         {
             int count;
             PrefetchPosition[] storedPositions;
-            if (_failures.TryGetValue(key, out var current)
+            if (_failures.TryGetValue(key, out FailureState current)
                 && current.Deterministic == deterministic
                 && PositionsEqual(current.Positions, positions))
             {
@@ -56,7 +56,7 @@ internal sealed class PrefetchFailureTracker
 
             _failures[key] = new FailureState(deterministic, storedPositions, count);
 
-            var delayMs = _randomDouble is null
+            int delayMs = _randomDouble is null
                 ? ExponentialRetryBackoff.CalculateDelayMilliseconds(_initialDelayMs, _maxDelayMs, count)
                 : (int)ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     _initialDelayMs,
@@ -85,7 +85,7 @@ internal sealed class PrefetchFailureTracker
             return false;
         }
 
-        for (var i = 0; i < left.Length; i++)
+        for (int i = 0; i < left.Length; i++)
         {
             if (left[i] != right[i])
             {

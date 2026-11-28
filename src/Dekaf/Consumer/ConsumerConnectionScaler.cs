@@ -68,8 +68,8 @@ internal sealed class ConsumerConnectionScaler : IDisposable
     /// </summary>
     public void ReportPipelineUtilization(int inFlightCount, int pipelineDepth)
     {
-        var now = GetTimestamp();
-        var isSaturated = inFlightCount >= pipelineDepth;
+        long now = GetTimestamp();
+        bool isSaturated = inFlightCount >= pipelineDepth;
 
         if (isSaturated)
         {
@@ -84,7 +84,7 @@ internal sealed class ConsumerConnectionScaler : IDisposable
         }
 
         // Integer comparison equivalent to: (inFlightCount / pipelineDepth) < 0.3
-        var isLowUtilization = pipelineDepth > 0 && inFlightCount * 10 < pipelineDepth * 3;
+        bool isLowUtilization = pipelineDepth > 0 && inFlightCount * 10 < pipelineDepth * 3;
 
         if (isLowUtilization)
         {
@@ -106,7 +106,7 @@ internal sealed class ConsumerConnectionScaler : IDisposable
     {
         BeforeScaleOperationLockForTest?.Invoke();
 
-        var now = GetTimestamp();
+        long now = GetTimestamp();
         Func<CancellationToken, ValueTask>? operation = null;
         TaskCompletionSource? operationReservation = null;
         lock (_operationLock)
@@ -171,9 +171,9 @@ internal sealed class ConsumerConnectionScaler : IDisposable
     {
         try
         {
-            var cancellationToken = _operationCancellationSource.Token;
+            CancellationToken cancellationToken = _operationCancellationSource.Token;
             cancellationToken.ThrowIfCancellationRequested();
-            var operation = action(cancellationToken);
+            ValueTask operation = action(cancellationToken);
             if (operation.IsCompletedSuccessfully)
             {
                 operationReservation.TrySetResult();
@@ -310,14 +310,14 @@ internal sealed class ConsumerConnectionScaler : IDisposable
         }
 
         // Limit connections to partition count (no empty groups)
-        var effectiveConnections = Math.Min(fetchConnectionCount, partitionCount);
-        var baseSize = partitionCount / effectiveConnections;
-        var remainder = partitionCount % effectiveConnections;
+        int effectiveConnections = Math.Min(fetchConnectionCount, partitionCount);
+        int baseSize = partitionCount / effectiveConnections;
+        int remainder = partitionCount % effectiveConnections;
 
-        var offset = 0;
-        for (var i = 0; i < effectiveConnections; i++)
+        int offset = 0;
+        for (int i = 0; i < effectiveConnections; i++)
         {
-            var count = baseSize + (i < remainder ? 1 : 0);
+            int count = baseSize + (i < remainder ? 1 : 0);
             groups[i] = (offset, count);
             offset += count;
         }

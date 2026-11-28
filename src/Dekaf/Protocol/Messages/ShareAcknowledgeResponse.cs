@@ -64,22 +64,22 @@ public sealed class ShareAcknowledgeResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
-        var acquisitionLockTimeoutMs = 0;
+        int acquisitionLockTimeoutMs = 0;
         if (version >= 2)
         {
             acquisitionLockTimeoutMs = reader.ReadInt32();
         }
 
-        var responses = reader.ReadCompactArray(
+        ShareAcknowledgeResponseTopic[] responses = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareAcknowledgeResponseTopic.Read(ref r),
             minElementSize: 18,
             maxCount: MaxTopicCount);
 
-        var nodeEndpoints = reader.ReadCompactArray(
+        ShareAcknowledgeNodeEndpoint[] nodeEndpoints = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareAcknowledgeNodeEndpoint.Read(ref r),
             minElementSize: 11,
             maxCount: MaxNodeEndpointCount);
@@ -121,8 +121,8 @@ public sealed class ShareAcknowledgeResponseTopic
 
     public static ShareAcknowledgeResponseTopic Read(ref KafkaProtocolReader reader)
     {
-        var topicId = reader.ReadUuid();
-        var partitions = reader.ReadCompactArray(
+        Guid topicId = reader.ReadUuid();
+        ShareAcknowledgeResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareAcknowledgeResponsePartition.Read(ref r),
             minElementSize: 17,
             maxCount: ShareAcknowledgeResponse.MaxPartitionCount);
@@ -176,9 +176,9 @@ public sealed class ShareAcknowledgeResponsePartition
 
     public static ShareAcknowledgeResponsePartition Read(ref KafkaProtocolReader reader)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
         // CurrentLeader is non-nullable — always present inline (no marker byte).
         // It has its own tagged fields, so Read handles SkipTaggedFields internally.
@@ -219,8 +219,8 @@ public sealed class ShareAcknowledgeLeaderIdAndEpoch
 
     public static ShareAcknowledgeLeaderIdAndEpoch Read(ref KafkaProtocolReader reader)
     {
-        var leaderId = reader.ReadInt32();
-        var leaderEpoch = reader.ReadInt32();
+        int leaderId = reader.ReadInt32();
+        int leaderEpoch = reader.ReadInt32();
 
         reader.SkipTaggedFields();
 
@@ -271,10 +271,10 @@ public sealed class ShareAcknowledgeNodeEndpoint
 
     public static ShareAcknowledgeNodeEndpoint Read(ref KafkaProtocolReader reader)
     {
-        var nodeId = reader.ReadInt32();
-        var host = reader.ReadCompactNonNullableString();
-        var port = reader.ReadInt32();
-        var rack = reader.ReadCompactString();
+        int nodeId = reader.ReadInt32();
+        string host = reader.ReadCompactNonNullableString();
+        int port = reader.ReadInt32();
+        string? rack = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 

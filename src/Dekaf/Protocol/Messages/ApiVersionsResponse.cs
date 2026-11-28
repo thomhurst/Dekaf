@@ -65,10 +65,10 @@ public sealed class ApiVersionsResponse : IKafkaResponse
         var errorCode = (ErrorCode)reader.ReadInt16();
         // KIP-511 is the one Kafka response allowed to use a different schema than
         // the request: an unsupported ApiVersions request is always answered as v0.
-        var wireVersion = errorCode == ErrorCode.UnsupportedVersion ? (short)0 : version;
-        var flexible = wireVersion >= 3;
+        short wireVersion = errorCode == ErrorCode.UnsupportedVersion ? (short)0 : version;
+        bool flexible = wireVersion >= 3;
 
-        var apiKeys = flexible
+        ApiVersion[] apiKeys = flexible
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r) => ReadApiVersion(ref r, flexible: true),
                 minElementSize: 7,
@@ -78,20 +78,20 @@ public sealed class ApiVersionsResponse : IKafkaResponse
                 minElementSize: 6,
                 maxCount: MaxApiKeyCount);
 
-        var throttleTimeMs = wireVersion >= 1 ? reader.ReadInt32() : 0;
+        int throttleTimeMs = wireVersion >= 1 ? reader.ReadInt32() : 0;
 
         IReadOnlyList<SupportedFeature>? supportedFeatures = null;
-        var finalizedFeaturesEpoch = -1L;
+        long finalizedFeaturesEpoch = -1L;
         IReadOnlyList<FinalizedFeature>? finalizedFeatures = null;
-        var zkMigrationReady = false;
+        bool zkMigrationReady = false;
 
         if (flexible)
         {
-            var numTaggedFields = reader.ReadUnsignedVarInt();
-            for (var i = 0; i < numTaggedFields; i++)
+            int numTaggedFields = reader.ReadUnsignedVarInt();
+            for (int i = 0; i < numTaggedFields; i++)
             {
-                var tag = reader.ReadUnsignedVarInt();
-                var size = reader.ReadUnsignedVarInt();
+                int tag = reader.ReadUnsignedVarInt();
+                int size = reader.ReadUnsignedVarInt();
                 switch (tag)
                 {
                     case 0:
@@ -134,8 +134,8 @@ public sealed class ApiVersionsResponse : IKafkaResponse
     private static ApiVersion ReadApiVersion(ref KafkaProtocolReader reader, bool flexible)
     {
         var apiKey = (ApiKey)reader.ReadInt16();
-        var minVersion = reader.ReadInt16();
-        var maxVersion = reader.ReadInt16();
+        short minVersion = reader.ReadInt16();
+        short maxVersion = reader.ReadInt16();
         if (flexible)
         {
             reader.SkipTaggedFields();
@@ -146,18 +146,18 @@ public sealed class ApiVersionsResponse : IKafkaResponse
 
     private static SupportedFeature ReadSupportedFeature(ref KafkaProtocolReader reader)
     {
-        var name = reader.ReadCompactNonNullableString();
-        var minVersion = reader.ReadInt16();
-        var maxVersion = reader.ReadInt16();
+        string name = reader.ReadCompactNonNullableString();
+        short minVersion = reader.ReadInt16();
+        short maxVersion = reader.ReadInt16();
         reader.SkipTaggedFields();
         return new SupportedFeature(name, minVersion, maxVersion);
     }
 
     private static FinalizedFeature ReadFinalizedFeature(ref KafkaProtocolReader reader)
     {
-        var name = reader.ReadCompactNonNullableString();
-        var maxVersionLevel = reader.ReadInt16();
-        var minVersionLevel = reader.ReadInt16();
+        string name = reader.ReadCompactNonNullableString();
+        short maxVersionLevel = reader.ReadInt16();
+        short minVersionLevel = reader.ReadInt16();
         reader.SkipTaggedFields();
         return new FinalizedFeature(name, maxVersionLevel, minVersionLevel);
     }

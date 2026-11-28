@@ -12,11 +12,11 @@ public sealed partial class AdminClient
     {
         ArgumentNullException.ThrowIfNull(newPartitions);
         cancellationToken.ThrowIfCancellationRequested();
-        var timeoutMs = options?.TimeoutMs ?? 30000;
+        int timeoutMs = options?.TimeoutMs ?? 30000;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
         // Snapshot caller-owned collections before any await so retries preserve replica order.
-        var topics = BuildPartitionExpansionTopics(newPartitions);
+        List<CreatePartitionsTopic> topics = BuildPartitionExpansionTopics(newPartitions);
 
         await CreatePartitionsCoreAsync(topics, timeoutMs, options?.ValidateOnly ?? false, cancellationToken).ConfigureAwait(false);
     }
@@ -24,7 +24,7 @@ public sealed partial class AdminClient
     internal static Dictionary<string, NewPartitions> BuildPartitionCountTopics(IReadOnlyDictionary<string, int> newPartitionCounts)
     {
         var topics = new Dictionary<string, NewPartitions>(newPartitionCounts.Count, StringComparer.Ordinal);
-        foreach (var pair in newPartitionCounts)
+        foreach (KeyValuePair<string, int> pair in newPartitionCounts)
         {
             topics.Add(pair.Key, new() { TotalCount = pair.Value });
         }
@@ -35,7 +35,7 @@ public sealed partial class AdminClient
     internal static List<CreatePartitionsTopic> BuildPartitionExpansionTopics(IReadOnlyDictionary<string, NewPartitions> newPartitions)
     {
         var topics = new List<CreatePartitionsTopic>(newPartitions.Count);
-        foreach (var pair in newPartitions)
+        foreach (KeyValuePair<string, NewPartitions> pair in newPartitions)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(pair.Key);
             ArgumentNullException.ThrowIfNull(pair.Value);
@@ -53,7 +53,7 @@ public sealed partial class AdminClient
 
     private static CreatePartitionsAssignment[]? CopyPartitionAssignments(NewPartitions partitions, string parameterName)
     {
-        var assignments = partitions.ReplicaAssignments;
+        IReadOnlyList<IReadOnlyList<int>>? assignments = partitions.ReplicaAssignments;
         if (assignments is null)
         {
             return null;
@@ -65,21 +65,21 @@ public sealed partial class AdminClient
         }
 
         var result = new CreatePartitionsAssignment[assignments.Count];
-        var replicationFactor = 0;
-        for (var index = 0; index < assignments.Count; index++)
+        int replicationFactor = 0;
+        for (int index = 0; index < assignments.Count; index++)
         {
-            var replicas = assignments[index];
+            IReadOnlyList<int> replicas = assignments[index];
             if (replicas is null || replicas.Count == 0 || (index > 0 && replicas.Count != replicationFactor))
             {
                 throw new ArgumentException("Each assignment must contain the same nonzero number of replicas.", parameterName);
             }
 
             replicationFactor = replicas.Count;
-            var brokerIds = new int[replicas.Count];
+            int[] brokerIds = new int[replicas.Count];
             var seen = new HashSet<int>();
-            for (var replica = 0; replica < replicas.Count; replica++)
+            for (int replica = 0; replica < replicas.Count; replica++)
             {
-                var brokerId = replicas[replica];
+                int brokerId = replicas[replica];
                 if (brokerId < 0 || !seen.Add(brokerId))
                 {
                     throw new ArgumentException("Replica broker IDs must be nonnegative and unique within a partition.", parameterName);
@@ -97,7 +97,7 @@ public sealed partial class AdminClient
     private static CreatePartitionsTopic GetRequestedPartitionExpansion(IReadOnlyList<CreatePartitionsTopic> topics, string name)
     {
         // Only used while resolving an ambiguous admin mutation, never on a message path.
-        for (var index = 0; index < topics.Count; index++)
+        for (int index = 0; index < topics.Count; index++)
         {
             if (topics[index].Name == name)
             {

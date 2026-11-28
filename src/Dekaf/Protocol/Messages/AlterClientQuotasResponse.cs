@@ -31,9 +31,9 @@ public sealed class AlterClientQuotasResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = version >= 1;
-        var throttleTimeMs = reader.ReadInt32();
-        var entries = flexible
+        bool flexible = version >= 1;
+        int throttleTimeMs = reader.ReadInt32();
+        AlterClientQuotasResponseEntry[] entries = flexible
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => AlterClientQuotasResponseEntry.Read(ref r, v),
                 version,
@@ -89,10 +89,10 @@ public sealed class AlterClientQuotasResponseEntry
 
     public static AlterClientQuotasResponseEntry Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = version >= 1;
+        bool flexible = version >= 1;
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = flexible ? reader.ReadCompactString() : reader.ReadString();
-        var entity = flexible
+        string? errorMessage = flexible ? reader.ReadCompactString() : reader.ReadString();
+        AlterClientQuotasEntityData[] entity = flexible
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => ReadEntity(ref r, v),
                 version,
@@ -119,9 +119,9 @@ public sealed class AlterClientQuotasResponseEntry
 
     private static AlterClientQuotasEntityData ReadEntity(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = version >= 1;
-        var entityType = flexible ? reader.ReadCompactNonNullableString() : reader.ReadString() ?? string.Empty;
-        var entityName = flexible ? reader.ReadCompactString() : reader.ReadString();
+        bool flexible = version >= 1;
+        string entityType = flexible ? reader.ReadCompactNonNullableString() : reader.ReadString() ?? string.Empty;
+        string? entityName = flexible ? reader.ReadCompactString() : reader.ReadString();
 
         if (flexible)
         {

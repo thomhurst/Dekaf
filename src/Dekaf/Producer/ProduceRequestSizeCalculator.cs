@@ -45,7 +45,7 @@ internal static class ProduceRequestSizeCalculator
         string? transactionalId,
         string topic)
     {
-        var available = maxRequestSize - GetConservativeSingleBatchFixedSize(transactionalId, topic);
+        int available = maxRequestSize - GetConservativeSingleBatchFixedSize(transactionalId, topic);
         if (available <= 1)
         {
             return 0;
@@ -53,12 +53,12 @@ internal static class ProduceRequestSizeCalculator
 
         // Compact-length jumps leave some budgets without an exact fit.
         // Find the largest batch whose encoded size stays within the available bytes.
-        var lowerBound = 0;
-        var upperBound = available - 1;
+        int lowerBound = 0;
+        int upperBound = available - 1;
         while (lowerBound < upperBound)
         {
-            var candidate = lowerBound + (upperBound - lowerBound + 1) / 2;
-            var encodedSizeWithLength = candidate + CompactBytesLengthSize(candidate);
+            int candidate = lowerBound + (upperBound - lowerBound + 1) / 2;
+            int encodedSizeWithLength = candidate + CompactBytesLengthSize(candidate);
             if (encodedSizeWithLength <= available)
             {
                 lowerBound = candidate;
@@ -103,7 +103,7 @@ internal static class ProduceRequestSizeCalculator
             return 1;
         }
 
-        var byteCount = Encoding.UTF8.GetByteCount(value);
+        int byteCount = Encoding.UTF8.GetByteCount(value);
         return checked(CompactBytesLengthSize(byteCount) + byteCount);
     }
 

@@ -30,7 +30,7 @@ public sealed class CreateAclsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         IReadOnlyList<AclCreationResult> results;
         results = reader.ReadCompactArray(

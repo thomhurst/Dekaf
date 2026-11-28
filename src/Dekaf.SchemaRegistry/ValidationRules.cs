@@ -105,9 +105,9 @@ public sealed class ValidationRuleError
     /// <inheritdoc />
     public override string ToString()
     {
-        var path = string.IsNullOrEmpty(FieldPath) ? "<root>" : FieldPath;
-        var name = string.IsNullOrEmpty(Rule.Name) ? "unnamed" : Rule.Name;
-        var detail = !string.IsNullOrEmpty(Message)
+        string path = string.IsNullOrEmpty(FieldPath) ? "<root>" : FieldPath;
+        string name = string.IsNullOrEmpty(Rule.Name) ? "unnamed" : Rule.Name;
+        string? detail = !string.IsNullOrEmpty(Message)
             ? Message
             : !string.IsNullOrEmpty(Rule.Doc)
                 ? Rule.Doc
@@ -147,7 +147,7 @@ public sealed class ValidationRulesFailedException : KafkaException
         builder.Append("Validation rule failed (");
         builder.Append(violations.Count.ToString(CultureInfo.InvariantCulture));
         builder.Append(violations.Count == 1 ? " violation):" : " violations):");
-        for (var index = 0; index < violations.Count; index++)
+        for (int index = 0; index < violations.Count; index++)
         {
             builder.Append("\n  - ");
             builder.Append(violations[index]);
@@ -308,7 +308,7 @@ internal sealed class CompiledValidationRule
                 equalityIndexOffset,
                 equalityIndexes,
                 sizedMemberIndexes);
-            var expression = parser.Parse();
+            ValidationCelNode expression = parser.Parse();
             return new CompiledValidationRule(
                 rule,
                 expression,
@@ -382,7 +382,7 @@ internal sealed class CompiledValidationRule
 
         try
         {
-            var result = _expression!.Evaluate(new ValidationCelContext(
+            ValidationCelValue result = _expression!.Evaluate(new ValidationCelContext(
                 value,
                 typedValue,
                 useTypedValues,
@@ -413,13 +413,13 @@ internal sealed class CompiledValidationRule
 
     internal static ValidationCelMemberValues GetMemberValues(int count)
     {
-        var values = t_memberValues;
+        ValidationCelMemberSlot[]? values = t_memberValues;
         if (values is null || values.Length < count)
         {
             t_memberValues = values = new ValidationCelMemberSlot[Math.Max(count, 8)];
         }
 
-        var generation = unchecked(++t_memberGeneration);
+        uint generation = unchecked(++t_memberGeneration);
         if (generation == 0)
         {
             Array.Clear(values);
@@ -431,13 +431,13 @@ internal sealed class CompiledValidationRule
 
     internal static ValidationCelSizeValues GetSizeValues(int count)
     {
-        var sizes = t_sizes;
+        ValidationCelSizeSlot[]? sizes = t_sizes;
         if (sizes is null || sizes.Length < count)
         {
             t_sizes = sizes = new ValidationCelSizeSlot[Math.Max(count, 8)];
         }
 
-        var generation = unchecked(++t_sizeGeneration);
+        uint generation = unchecked(++t_sizeGeneration);
         if (generation == 0)
         {
             Array.Clear(sizes);
@@ -449,9 +449,9 @@ internal sealed class CompiledValidationRule
 
     internal static ValidationCelValueResolution BeginValueResolution()
     {
-        var index = t_valueResolutionDepth++;
-        var frameIndex = index - 1;
-        var frames = t_valueResolutionFrames;
+        int index = t_valueResolutionDepth++;
+        int frameIndex = index - 1;
+        ValidationCelValueResolutionFrame[]? frames = t_valueResolutionFrames;
         if (frameIndex >= 0 && (frames is null || frames.Length <= frameIndex))
         {
             GrowValueResolutionFrames(frameIndex + 1);
@@ -478,15 +478,15 @@ internal sealed class CompiledValidationRule
             return GetMemberValues(count);
         }
 
-        var index = resolution.Index - 1;
-        ref var frame = ref t_valueResolutionFrames![index];
-        var values = frame.MemberValues;
+        int index = resolution.Index - 1;
+        ref ValidationCelValueResolutionFrame frame = ref t_valueResolutionFrames![index];
+        ValidationCelMemberSlot[]? values = frame.MemberValues;
         if (values is null || values.Length < count)
         {
             frame.MemberValues = values = new ValidationCelMemberSlot[Math.Max(count, 8)];
         }
 
-        ref var generation = ref frame.MemberGeneration;
+        ref uint generation = ref frame.MemberGeneration;
         generation = unchecked(generation + 1);
         if (generation == 0)
         {
@@ -506,15 +506,15 @@ internal sealed class CompiledValidationRule
             return GetSizeValues(count);
         }
 
-        var index = resolution.Index - 1;
-        ref var frame = ref t_valueResolutionFrames![index];
-        var sizes = frame.SizeValues;
+        int index = resolution.Index - 1;
+        ref ValidationCelValueResolutionFrame frame = ref t_valueResolutionFrames![index];
+        ValidationCelSizeSlot[]? sizes = frame.SizeValues;
         if (sizes is null || sizes.Length < count)
         {
             frame.SizeValues = sizes = new ValidationCelSizeSlot[Math.Max(count, 8)];
         }
 
-        ref var generation = ref frame.SizeGeneration;
+        ref uint generation = ref frame.SizeGeneration;
         generation = unchecked(generation + 1);
         if (generation == 0)
         {
@@ -538,13 +538,13 @@ internal sealed class CompiledValidationRule
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void GrowValueResolutionFrames(int count)
     {
-        var length = Math.Max(count, 4);
+        int length = Math.Max(count, 4);
         Array.Resize(ref t_valueResolutionFrames, length);
     }
 
     internal static uint BeginEqualityResolution()
     {
-        var equalities = t_equalities;
+        ValidationCelEqualitySlot[]? equalities = t_equalities;
         if (equalities is null)
         {
             t_equalities = equalities = new ValidationCelEqualitySlot[8];
@@ -572,7 +572,7 @@ internal sealed class CompiledValidationRule
         }
 
         EnsureEqualityCapacity(equalityIndex);
-        ref readonly var slot = ref t_equalities![equalityIndex];
+        ref readonly ValidationCelEqualitySlot slot = ref t_equalities![equalityIndex];
         value = slot.Value;
         return slot.Generation == equalityGeneration;
     }
@@ -588,7 +588,7 @@ internal sealed class CompiledValidationRule
         }
 
         EnsureEqualityCapacity(equalityIndex);
-        ref var slot = ref t_equalities![equalityIndex];
+        ref ValidationCelEqualitySlot slot = ref t_equalities![equalityIndex];
         slot.Value = value;
         slot.Generation = equalityGeneration;
     }
@@ -606,7 +606,7 @@ internal sealed class CompiledValidationRule
         }
 
         NormalizeEqualityIndexes(ref leftIndex, ref rightIndex);
-        ref readonly var slot = ref t_pairEqualities[GetEqualitySlot(leftIndex, rightIndex)];
+        ref readonly ValidationCelEqualitySlot slot = ref t_pairEqualities[GetEqualitySlot(leftIndex, rightIndex)];
         value = slot.Value;
         return slot.Generation == equalityGeneration &&
             slot.LeftIndex == leftIndex &&
@@ -625,7 +625,7 @@ internal sealed class CompiledValidationRule
         }
 
         NormalizeEqualityIndexes(ref leftIndex, ref rightIndex);
-        ref var slot = ref t_pairEqualities[GetEqualitySlot(leftIndex, rightIndex)];
+        ref ValidationCelEqualitySlot slot = ref t_pairEqualities[GetEqualitySlot(leftIndex, rightIndex)];
         slot.LeftIndex = leftIndex;
         slot.RightIndex = rightIndex;
         slot.Value = value;
@@ -653,7 +653,7 @@ internal sealed class CompiledValidationRule
             return;
         }
 
-        var equalities = t_equalities;
+        ValidationCelEqualitySlot[]? equalities = t_equalities;
         Array.Resize(ref equalities, Math.Max(equalityIndex + 1, equalities.Length * 2));
         t_equalities = equalities;
     }
@@ -663,7 +663,7 @@ internal sealed class CompiledValidationRule
         ValidationCelSizeValues current,
         int count)
     {
-        var sizes = t_sizes!;
+        ValidationCelSizeSlot[]? sizes = t_sizes!;
         Array.Resize(ref sizes, Math.Max(count, sizes.Length * 2));
         t_sizes = sizes;
         return new ValidationCelSizeValues(sizes, current.Generation);
@@ -693,7 +693,7 @@ internal sealed class CompiledValidationRule
             return new ValidationCelMemberValues(t_memberValues!, t_memberGeneration);
         }
 
-        var memberValues = GetMemberValues(memberTable.Count);
+        ValidationCelMemberValues memberValues = GetMemberValues(memberTable.Count);
         memberTable.Resolve(value, memberValues);
         t_resolvedMemberEpoch = t_memberResolutionEpoch;
         t_resolvedMemberGeneration = t_memberGeneration;
@@ -757,13 +757,13 @@ internal readonly struct ValidationCelMemberValues(
 
     internal bool IsPresent(int index)
     {
-        ref readonly var value = ref values[index];
+        ref readonly ValidationCelMemberSlot value = ref values[index];
         return value.Generation == generation && value.IsPresent;
     }
 
     internal ReadOnlyMemory<byte> Get(int index, ReadOnlyMemory<byte> source)
     {
-        ref readonly var value = ref values[index];
+        ref readonly ValidationCelMemberSlot value = ref values[index];
         return value.Generation == generation
             ? source.Slice(value.Start, value.Length)
             : default;
@@ -771,7 +771,7 @@ internal readonly struct ValidationCelMemberValues(
 
     internal ValidationCelValue GetValue(int index, ReadOnlyMemory<byte> source)
     {
-        ref readonly var value = ref values[index];
+        ref readonly ValidationCelMemberSlot value = ref values[index];
         if (value.Generation != generation)
         {
             return ValidationCelValue.Missing;
@@ -784,7 +784,7 @@ internal readonly struct ValidationCelMemberValues(
 
     internal IValidationCelAggregateComparer? GetAggregateComparer(int index)
     {
-        ref readonly var value = ref values[index];
+        ref readonly ValidationCelMemberSlot value = ref values[index];
         return value.Generation == generation && value.IsTyped
             ? value.AggregateComparer
             : null;
@@ -792,7 +792,7 @@ internal readonly struct ValidationCelMemberValues(
 
     internal void Set(int index, int start, int length)
     {
-        ref var value = ref values[index];
+        ref ValidationCelMemberSlot value = ref values[index];
         value.Start = start;
         value.Length = length;
         value.AggregateComparer = null;
@@ -806,7 +806,7 @@ internal readonly struct ValidationCelMemberValues(
         ValidationCelValue typedValue,
         IValidationCelAggregateComparer? aggregateComparer = null)
     {
-        ref var value = ref values[index];
+        ref ValidationCelMemberSlot value = ref values[index];
         value.Value = typedValue;
         value.AggregateComparer = aggregateComparer;
         value.IsTyped = true;
@@ -816,7 +816,7 @@ internal readonly struct ValidationCelMemberValues(
 
     internal void SetDefaultValue(int index, ValidationCelValue typedValue)
     {
-        ref var value = ref values[index];
+        ref ValidationCelMemberSlot value = ref values[index];
         value.Value = typedValue;
         value.IsTyped = true;
         value.IsPresent = false;
@@ -844,14 +844,14 @@ internal readonly struct ValidationCelSizeValues(
 
     internal bool TryGet(int index, out int value)
     {
-        ref readonly var slot = ref values[index];
+        ref readonly ValidationCelSizeSlot slot = ref values[index];
         value = slot.Value;
         return slot.Generation == generation;
     }
 
     internal void Set(int index, int value)
     {
-        ref var slot = ref values[index];
+        ref ValidationCelSizeSlot slot = ref values[index];
         slot.Value = value;
         slot.Generation = generation;
     }
@@ -934,7 +934,7 @@ internal ref struct JsonObjectPropertyIndex
 
     internal void Build(ref Utf8JsonReader reader, ReadOnlySpan<byte> source)
     {
-        var scan = reader;
+        Utf8JsonReader scan = reader;
         while (scan.Read() && scan.TokenType != JsonTokenType.EndObject)
         {
             if (scan.TokenType != JsonTokenType.PropertyName)
@@ -954,17 +954,17 @@ internal ref struct JsonObjectPropertyIndex
 
     internal readonly bool IsLast(ref Utf8JsonReader reader, ReadOnlySpan<byte> source)
     {
-        var hash = HashName(ref reader);
-        var bucket = (int)(hash & (uint)(_bucketCapacity - 1));
+        uint hash = HashName(ref reader);
+        int bucket = (int)(hash & (uint)(_bucketCapacity - 1));
         while (true)
         {
-            var entryIndex = GetBucket(bucket);
+            int entryIndex = GetBucket(bucket);
             if (entryIndex < 0)
             {
                 return false;
             }
 
-            var entry = GetEntry(entryIndex);
+            Entry entry = GetEntry(entryIndex);
             if (entry.Hash == hash && NameEquals(source, entry, ref reader))
             {
                 return entry.TokenStart == checked((int)reader.TokenStartIndex);
@@ -976,8 +976,8 @@ internal ref struct JsonObjectPropertyIndex
 
     private void AddOrReplace(ref Utf8JsonReader reader, ReadOnlySpan<byte> source)
     {
-        var hash = HashName(ref reader);
-        var bucket = FindBucket(source, hash, ref reader, out var entryIndex);
+        uint hash = HashName(ref reader);
+        int bucket = FindBucket(source, hash, ref reader, out int entryIndex);
         if (entryIndex >= 0)
         {
             SetEntry(entryIndex, CreateEntry(hash, ref reader));
@@ -999,7 +999,7 @@ internal ref struct JsonObjectPropertyIndex
         ref Utf8JsonReader left,
         ref Utf8JsonReader right)
     {
-        var hash = HashName(ref left);
+        uint hash = HashName(ref left);
         return hash == HashName(ref right) &&
             NameEquals(source, CreateEntry(hash, ref left), ref right);
     }
@@ -1023,7 +1023,7 @@ internal ref struct JsonObjectPropertyIndex
         ref Utf8JsonReader reader,
         out int entryIndex)
     {
-        var bucket = (int)(hash & (uint)(_bucketCapacity - 1));
+        int bucket = (int)(hash & (uint)(_bucketCapacity - 1));
         while (true)
         {
             entryIndex = GetBucket(bucket);
@@ -1040,22 +1040,22 @@ internal ref struct JsonObjectPropertyIndex
 
     private void Grow()
     {
-        var entryCapacity = checked(_entryCapacity * 2);
-        var bucketCapacity = checked(entryCapacity * 2);
-        var entries = ArrayPool<Entry>.Shared.Rent(entryCapacity);
-        var buckets = ArrayPool<int>.Shared.Rent(bucketCapacity);
-        var newEntries = entries.AsSpan(0, entryCapacity);
-        var newBuckets = buckets.AsSpan(0, bucketCapacity);
-        for (var index = 0; index < _count; index++)
+        int entryCapacity = checked(_entryCapacity * 2);
+        int bucketCapacity = checked(entryCapacity * 2);
+        Entry[] entries = ArrayPool<Entry>.Shared.Rent(entryCapacity);
+        int[] buckets = ArrayPool<int>.Shared.Rent(bucketCapacity);
+        Span<Entry> newEntries = entries.AsSpan(0, entryCapacity);
+        Span<int> newBuckets = buckets.AsSpan(0, bucketCapacity);
+        for (int index = 0; index < _count; index++)
         {
             newEntries[index] = GetEntry(index);
         }
 
         newBuckets.Fill(-1);
 
-        for (var index = 0; index < _count; index++)
+        for (int index = 0; index < _count; index++)
         {
-            var bucket = (int)(newEntries[index].Hash & (uint)(bucketCapacity - 1));
+            int bucket = (int)(newEntries[index].Hash & (uint)(bucketCapacity - 1));
             while (newBuckets[bucket] >= 0)
             {
                 bucket = (bucket + 1) & (bucketCapacity - 1);
@@ -1144,7 +1144,7 @@ internal ref struct JsonObjectPropertyIndex
             source.Slice(entry.NameStart - 1, entry.NameLength + 2),
             ValidationCelJsonReader.Options);
         _ = leftReader.Read();
-        var maximumLength = leftReader.ValueSpan.Length;
+        int maximumLength = leftReader.ValueSpan.Length;
         byte[]? rented = null;
         Span<byte> decoded = maximumLength <= 256
             ? stackalloc byte[maximumLength]
@@ -1169,7 +1169,7 @@ internal ref struct JsonObjectPropertyIndex
             return Hash(reader.ValueSpan);
         }
 
-        var maximumLength = reader.ValueSpan.Length;
+        int maximumLength = reader.ValueSpan.Length;
         byte[]? rented = null;
         Span<byte> decoded = maximumLength <= 256
             ? stackalloc byte[maximumLength]
@@ -1189,8 +1189,8 @@ internal ref struct JsonObjectPropertyIndex
 
     private static uint Hash(ReadOnlySpan<byte> value)
     {
-        var hash = 2166136261u;
-        for (var index = 0; index < value.Length; index++)
+        uint hash = 2166136261u;
+        for (int index = 0; index < value.Length; index++)
         {
             hash = (hash ^ value[index]) * 16777619u;
         }
@@ -1219,9 +1219,9 @@ internal sealed class ValidationCelMemberTable
     {
         Count = valueCount;
         var root = new MemberNodeBuilder();
-        for (var index = 0; index < memberIndexes.Count; index++)
+        for (int index = 0; index < memberIndexes.Count; index++)
         {
-            var memberIndex = memberIndexes[index];
+            int memberIndex = memberIndexes[index];
             root.Add(paths[memberIndex], memberIndex, depth: 0);
         }
 
@@ -1270,13 +1270,13 @@ internal sealed class ValidationCelMemberTable
                     return;
                 }
 
-                var index = Find(ref reader);
+                int index = Find(ref reader);
                 if (!reader.Read())
                 {
                     return;
                 }
 
-                var start = checked((int)reader.TokenStartIndex);
+                int start = checked((int)reader.TokenStartIndex);
                 if (index >= 0 && _children[index] is { } child)
                 {
                     if (values.IsSet(child._markerValueIndex))
@@ -1315,7 +1315,7 @@ internal sealed class ValidationCelMemberTable
 
         private void Clear(ValidationCelMemberValues values)
         {
-            for (var index = 0; index < _terminalValueIndexes.Length; index++)
+            for (int index = 0; index < _terminalValueIndexes.Length; index++)
             {
                 values.Clear(_terminalValueIndexes[index]);
             }
@@ -1323,7 +1323,7 @@ internal sealed class ValidationCelMemberTable
 
         private int Find(ref Utf8JsonReader reader)
         {
-            var maximumLength = reader.ValueSpan.Length;
+            int maximumLength = reader.ValueSpan.Length;
             byte[]? rented = null;
             Span<byte> decoded = reader.ValueIsEscaped
                 ? maximumLength <= 256
@@ -1332,20 +1332,20 @@ internal sealed class ValidationCelMemberTable
                 : default;
             try
             {
-                var name = reader.ValueIsEscaped
+                ReadOnlySpan<byte> name = reader.ValueIsEscaped
                     ? decoded[..reader.CopyString(decoded)]
                     : reader.ValueSpan;
-                var hash = Hash(name);
-                var bucket = (int)(hash & (uint)(_buckets.Length - 1));
+                uint hash = Hash(name);
+                int bucket = (int)(hash & (uint)(_buckets.Length - 1));
                 while (true)
                 {
-                    var stored = _buckets[bucket];
+                    int stored = _buckets[bucket];
                     if (stored == 0)
                     {
                         return -1;
                     }
 
-                    var index = stored - 1;
+                    int index = stored - 1;
                     if (name.SequenceEqual(_names[index]))
                     {
                         return index;
@@ -1374,21 +1374,21 @@ internal sealed class ValidationCelMemberTable
         internal void Add(byte[][] path, int valueIndex, int depth)
         {
             _terminalValueIndexes.Add(valueIndex);
-            var memberIndex = FindOrAdd(path[depth]);
+            int memberIndex = FindOrAdd(path[depth]);
             if (depth == path.Length - 1)
             {
                 _valueIndexes[memberIndex] = valueIndex;
                 return;
             }
 
-            var child = _children[memberIndex] ??= new MemberNodeBuilder();
+            MemberNodeBuilder child = _children[memberIndex] ??= new MemberNodeBuilder();
             child.Add(path, valueIndex, depth + 1);
         }
 
         internal MemberNode Build()
         {
             var children = new MemberNode?[_children.Count];
-            for (var index = 0; index < children.Length; index++)
+            for (int index = 0; index < children.Length; index++)
             {
                 children[index] = _children[index]?.Build();
             }
@@ -1402,7 +1402,7 @@ internal sealed class ValidationCelMemberTable
 
         private int FindOrAdd(byte[] name)
         {
-            for (var index = 0; index < _names.Count; index++)
+            for (int index = 0; index < _names.Count; index++)
             {
                 if (name.AsSpan().SequenceEqual(_names[index]))
                 {
@@ -1419,16 +1419,16 @@ internal sealed class ValidationCelMemberTable
 
     private static int[] CreateBuckets(byte[][] names)
     {
-        var capacity = 4;
+        int capacity = 4;
         while (capacity < names.Length * 2)
         {
             capacity <<= 1;
         }
 
-        var buckets = new int[capacity];
-        for (var index = 0; index < names.Length; index++)
+        int[] buckets = new int[capacity];
+        for (int index = 0; index < names.Length; index++)
         {
-            var bucket = (int)(Hash(names[index]) & (uint)(capacity - 1));
+            int bucket = (int)(Hash(names[index]) & (uint)(capacity - 1));
             while (buckets[bucket] != 0)
             {
                 bucket = (bucket + 1) & (capacity - 1);
@@ -1442,8 +1442,8 @@ internal sealed class ValidationCelMemberTable
 
     private static uint Hash(ReadOnlySpan<byte> value)
     {
-        var hash = 2166136261u;
-        for (var index = 0; index < value.Length; index++)
+        uint hash = 2166136261u;
+        for (int index = 0; index < value.Length; index++)
         {
             hash = (hash ^ value[index]) * 16777619u;
         }
@@ -1559,14 +1559,14 @@ internal readonly record struct ValidationCelValue(
             throw Unsupported($"Invalid CEL number '{text}'.");
         }
 
-        var utf8 = Encoding.UTF8.GetBytes(text);
-        var hasDecimal = decimal.TryParse(
+        byte[] utf8 = Encoding.UTF8.GetBytes(text);
+        bool hasDecimal = decimal.TryParse(
             text,
             NumberStyles.Float,
             CultureInfo.InvariantCulture,
-            out var number);
-        var floating = 0d;
-        var isFloatingLiteral = (text.Contains('.') ||
+            out decimal number);
+        double floating = 0d;
+        bool isFloatingLiteral = (text.Contains('.') ||
                                  text.Contains('e') ||
                                  text.Contains('E')) &&
             double.TryParse(
@@ -1587,7 +1587,7 @@ internal readonly record struct ValidationCelValue(
 
     private static bool IsNumberLiteral(ReadOnlySpan<char> text)
     {
-        var position = 0;
+        int position = 0;
         while (position < text.Length && IsAsciiDigit(text[position]))
         {
             position++;
@@ -1615,7 +1615,7 @@ internal readonly record struct ValidationCelValue(
                 position++;
             }
 
-            var exponentStart = position;
+            int exponentStart = position;
             while (position < text.Length && IsAsciiDigit(text[position]))
             {
                 position++;
@@ -1715,7 +1715,7 @@ internal readonly record struct ValidationCelValue(
         ReadOnlyMemory<byte> json,
         ref Utf8JsonReader reader)
     {
-        var hasDecimal = reader.TryGetDecimal(out var number);
+        bool hasDecimal = reader.TryGetDecimal(out decimal number);
         return new ValidationCelValue(
             ValidationCelValueKind.Number,
             json,
@@ -1756,17 +1756,17 @@ internal readonly ref struct ValidationCelJsonNumber
     internal ValidationCelJsonNumber(ReadOnlySpan<byte> value, bool negated = false)
     {
         _value = value;
-        var mantissaStart = value[0] == (byte)'-' ? 1 : 0;
-        var mantissaEnd = value.Length;
-        var decimalPoint = -1;
+        int mantissaStart = value[0] == (byte)'-' ? 1 : 0;
+        int mantissaEnd = value.Length;
+        int decimalPoint = -1;
         var exponentDigits = default(ReadOnlySpan<byte>);
-        var exponentNegative = false;
-        var firstDigit = -1;
-        var lastDigit = -1;
-        var significantLength = 0;
-        var digitCount = 0;
+        bool exponentNegative = false;
+        int firstDigit = -1;
+        int lastDigit = -1;
+        int significantLength = 0;
+        int digitCount = 0;
 
-        for (var index = mantissaStart; index < value.Length; index++)
+        for (int index = mantissaStart; index < value.Length; index++)
         {
             if (value[index] == (byte)'.')
             {
@@ -1775,7 +1775,7 @@ internal readonly ref struct ValidationCelJsonNumber
             else if (value[index] is (byte)'e' or (byte)'E')
             {
                 mantissaEnd = index;
-                var exponentStart = index + 1;
+                int exponentStart = index + 1;
                 exponentNegative = value[exponentStart] == (byte)'-';
                 if (value[exponentStart] is (byte)'+' or (byte)'-')
                 {
@@ -1817,8 +1817,8 @@ internal readonly ref struct ValidationCelJsonNumber
             return;
         }
 
-        var fractionalDigits = decimalPoint < 0 ? 0 : mantissaEnd - decimalPoint - 1;
-        var trailingZeros = significantLength - digitCount;
+        int fractionalDigits = decimalPoint < 0 ? 0 : mantissaEnd - decimalPoint - 1;
+        int trailingZeros = significantLength - digitCount;
 
         Sign = (mantissaStart == 0 ? 1 : -1) * (negated ? -1 : 1);
         DigitCount = digitCount;
@@ -1858,16 +1858,16 @@ internal readonly ref struct ValidationCelJsonNumber
             return 0;
         }
 
-        var comparison = CompareAdjustedExponents(other);
+        int comparison = CompareAdjustedExponents(other);
         if (comparison == 0)
         {
-            var digits = GetDigits();
-            var otherDigits = other.GetDigits();
-            var count = Math.Max(DigitCount, other.DigitCount);
-            for (var index = 0; index < count; index++)
+            DigitEnumerator digits = GetDigits();
+            DigitEnumerator otherDigits = other.GetDigits();
+            int count = Math.Max(DigitCount, other.DigitCount);
+            for (int index = 0; index < count; index++)
             {
-                var digit = index < DigitCount && digits.MoveNext() ? digits.Current : (byte)'0';
-                var otherDigit = index < other.DigitCount && otherDigits.MoveNext()
+                byte digit = index < DigitCount && digits.MoveNext() ? digits.Current : (byte)'0';
+                byte otherDigit = index < other.DigitCount && otherDigits.MoveNext()
                     ? otherDigits.Current
                     : (byte)'0';
                 comparison = digit.CompareTo(otherDigit);
@@ -1894,8 +1894,8 @@ internal readonly ref struct ValidationCelJsonNumber
                 .CompareTo(other._exponentValue + other.ExponentAdjustment + other.DigitCount);
         }
 
-        var leftCapacity = Math.Max(_exponentDigits.Length, 20) + 1;
-        var rightCapacity = Math.Max(other._exponentDigits.Length, 20) + 1;
+        int leftCapacity = Math.Max(_exponentDigits.Length, 20) + 1;
+        int rightCapacity = Math.Max(other._exponentDigits.Length, 20) + 1;
         byte[]? rentedLeft = null;
         byte[]? rentedRight = null;
         Span<byte> left = leftCapacity <= 256
@@ -1906,18 +1906,18 @@ internal readonly ref struct ValidationCelJsonNumber
             : (rentedRight = ArrayPool<byte>.Shared.Rent(rightCapacity));
         try
         {
-            var leftLength = WriteAdjustedExponent(
+            int leftLength = WriteAdjustedExponent(
                 _exponentDigits,
                 _exponentNegative,
                 ExponentAdjustment + DigitCount,
                 left,
-                out var leftSign);
-            var rightLength = WriteAdjustedExponent(
+                out int leftSign);
+            int rightLength = WriteAdjustedExponent(
                 other._exponentDigits,
                 other._exponentNegative,
                 other.ExponentAdjustment + other.DigitCount,
                 right,
-                out var rightSign);
+                out int rightSign);
             if (leftSign != rightSign)
             {
                 return leftSign.CompareTo(rightSign);
@@ -1928,7 +1928,7 @@ internal readonly ref struct ValidationCelJsonNumber
                 return 0;
             }
 
-            var comparison = leftLength.CompareTo(rightLength);
+            int comparison = leftLength.CompareTo(rightLength);
             if (comparison == 0)
             {
                 comparison = left[..leftLength].SequenceCompareTo(right[..rightLength]);
@@ -1962,7 +1962,7 @@ internal readonly ref struct ValidationCelJsonNumber
         }
 
         value = 0;
-        for (var index = 0; index < magnitude.Length; index++)
+        for (int index = 0; index < magnitude.Length; index++)
         {
             value = (value * 10) + magnitude[index] - (byte)'0';
         }
@@ -1994,8 +1994,8 @@ internal readonly ref struct ValidationCelJsonNumber
             return magnitude.Length;
         }
 
-        var adjustmentNegative = adjustment < 0;
-        var adjustmentMagnitude = adjustmentNegative
+        bool adjustmentNegative = adjustment < 0;
+        ulong adjustmentMagnitude = adjustmentNegative
             ? (ulong)(-(adjustment + 1)) + 1
             : (ulong)adjustment;
         if (negative == adjustmentNegative)
@@ -2005,8 +2005,8 @@ internal readonly ref struct ValidationCelJsonNumber
         }
 
         Span<byte> adjustmentText = stackalloc byte[20];
-        _ = Utf8Formatter.TryFormat(adjustmentMagnitude, adjustmentText, out var adjustmentLength);
-        var comparison = magnitude.Length.CompareTo(adjustmentLength);
+        _ = Utf8Formatter.TryFormat(adjustmentMagnitude, adjustmentText, out int adjustmentLength);
+        int comparison = magnitude.Length.CompareTo(adjustmentLength);
         if (comparison == 0)
         {
             comparison = magnitude.SequenceCompareTo(adjustmentText[..adjustmentLength]);
@@ -2024,9 +2024,9 @@ internal readonly ref struct ValidationCelJsonNumber
             return SubtractMagnitude(magnitude, adjustmentMagnitude, destination);
         }
 
-        var rawMagnitude = ParseMagnitude(magnitude);
+        ulong rawMagnitude = ParseMagnitude(magnitude);
         sign = adjustmentNegative ? -1 : 1;
-        _ = Utf8Formatter.TryFormat(adjustmentMagnitude - rawMagnitude, destination, out var written);
+        _ = Utf8Formatter.TryFormat(adjustmentMagnitude - rawMagnitude, destination, out int written);
         return written;
     }
 
@@ -2039,8 +2039,8 @@ internal readonly ref struct ValidationCelJsonNumber
         }
 
         sign = value < 0 ? -1 : 1;
-        var magnitude = value < 0 ? (ulong)(-(value + 1)) + 1 : (ulong)value;
-        _ = Utf8Formatter.TryFormat(magnitude, destination, out var written);
+        ulong magnitude = value < 0 ? (ulong)(-(value + 1)) + 1 : (ulong)value;
+        _ = Utf8Formatter.TryFormat(magnitude, destination, out int written);
         return written;
     }
 
@@ -2049,11 +2049,11 @@ internal readonly ref struct ValidationCelJsonNumber
         ulong addend,
         Span<byte> destination)
     {
-        var source = magnitude.Length - 1;
-        var write = destination.Length;
+        int source = magnitude.Length - 1;
+        int write = destination.Length;
         while (source >= 0 || addend != 0)
         {
-            var sum = source >= 0 ? magnitude[source--] - (byte)'0' : 0;
+            int sum = source >= 0 ? magnitude[source--] - (byte)'0' : 0;
             sum += (int)(addend % 10);
             addend /= 10;
             if (sum >= 10)
@@ -2065,7 +2065,7 @@ internal readonly ref struct ValidationCelJsonNumber
             destination[--write] = (byte)('0' + sum);
         }
 
-        var length = destination.Length - write;
+        int length = destination.Length - write;
         destination[write..].CopyTo(destination);
         return length;
     }
@@ -2076,9 +2076,9 @@ internal readonly ref struct ValidationCelJsonNumber
         Span<byte> destination)
     {
         magnitude.CopyTo(destination);
-        for (var position = magnitude.Length - 1; position >= 0; position--)
+        for (int position = magnitude.Length - 1; position >= 0; position--)
         {
-            var difference = destination[position] - (byte)'0' - (int)(subtrahend % 10);
+            int difference = destination[position] - (byte)'0' - (int)(subtrahend % 10);
             subtrahend /= 10;
             if (difference < 0)
             {
@@ -2089,21 +2089,21 @@ internal readonly ref struct ValidationCelJsonNumber
             destination[position] = (byte)('0' + difference);
         }
 
-        var start = 0;
+        int start = 0;
         while (destination[start] == (byte)'0')
         {
             start++;
         }
 
-        var length = magnitude.Length - start;
+        int length = magnitude.Length - start;
         destination.Slice(start, length).CopyTo(destination);
         return length;
     }
 
     private static ulong ParseMagnitude(ReadOnlySpan<byte> magnitude)
     {
-        var value = 0UL;
-        for (var index = 0; index < magnitude.Length; index++)
+        ulong value = 0UL;
+        for (int index = 0; index < magnitude.Length; index++)
         {
             value = (value * 10) + magnitude[index] - (byte)'0';
         }
@@ -2218,7 +2218,7 @@ internal sealed class ValidationCelUnaryNode(ValidationCelTokenKind operation, V
 {
     internal override ValidationCelValue Evaluate(ValidationCelContext context)
     {
-        var value = operand.Evaluate(context);
+        ValidationCelValue value = operand.Evaluate(context);
         return operation switch
         {
             ValidationCelTokenKind.Not => ValidationCelValue.FromBoolean(!RequireBoolean(value)),
@@ -2249,9 +2249,9 @@ internal sealed class ValidationCelBinaryNode(
 
     internal override ValidationCelValue Evaluate(ValidationCelContext context)
     {
-        var isEquality = operation is ValidationCelTokenKind.Equal or ValidationCelTokenKind.NotEqual;
-        var leftValueIndex = -1;
-        var leftValue = isEquality
+        bool isEquality = operation is ValidationCelTokenKind.Equal or ValidationCelTokenKind.NotEqual;
+        int leftValueIndex = -1;
+        ValidationCelValue leftValue = isEquality
             ? left.EvaluateAggregate(context, out leftValueIndex)
             : left.Evaluate(context);
         if (operation == ValidationCelTokenKind.And && !RequireBoolean(leftValue))
@@ -2264,8 +2264,8 @@ internal sealed class ValidationCelBinaryNode(
             return ValidationCelValue.True;
         }
 
-        var rightValueIndex = -1;
-        var rightValue = isEquality
+        int rightValueIndex = -1;
+        ValidationCelValue rightValue = isEquality
             ? right.EvaluateAggregate(context, out rightValueIndex)
             : right.Evaluate(context);
         return operation switch
@@ -2326,7 +2326,7 @@ internal sealed class ValidationCelBinaryNode(
         if (_equalityIndex >= 0 && CompiledValidationRule.TryGetEquality(
                 context.EqualityGeneration,
                 _equalityIndex,
-                out var value))
+                out bool value))
         {
             return value;
         }
@@ -2436,16 +2436,16 @@ internal sealed class ValidationCelBinaryNode(
             return ValidationCelValue.FromNumber(RequireNumber(left) + RequireNumber(right));
         }
 
-        var leftFloating = GetFloatingNumber(left);
-        var rightFloating = GetFloatingNumber(right);
+        double leftFloating = GetFloatingNumber(left);
+        double rightFloating = GetFloatingNumber(right);
         if (!RequiresDecimalMixedArithmetic(left, leftFloating) &&
             !RequiresDecimalMixedArithmetic(right, rightFloating))
         {
             return ValidationCelValue.FromFloating(leftFloating + rightFloating);
         }
 
-        return TryGetDecimalArithmeticNumber(left, out var leftNumber) &&
-            TryGetDecimalArithmeticNumber(right, out var rightNumber)
+        return TryGetDecimalArithmeticNumber(left, out decimal leftNumber) &&
+            TryGetDecimalArithmeticNumber(right, out decimal rightNumber)
             ? ValidationCelValue.FromNumber(leftNumber + rightNumber)
             : ValidationCelValue.FromFloating(leftFloating + rightFloating);
     }
@@ -2457,16 +2457,16 @@ internal sealed class ValidationCelBinaryNode(
             return ValidationCelValue.FromNumber(RequireNumber(left) - RequireNumber(right));
         }
 
-        var leftFloating = GetFloatingNumber(left);
-        var rightFloating = GetFloatingNumber(right);
+        double leftFloating = GetFloatingNumber(left);
+        double rightFloating = GetFloatingNumber(right);
         if (!RequiresDecimalMixedArithmetic(left, leftFloating) &&
             !RequiresDecimalMixedArithmetic(right, rightFloating))
         {
             return ValidationCelValue.FromFloating(leftFloating - rightFloating);
         }
 
-        return TryGetDecimalArithmeticNumber(left, out var leftNumber) &&
-            TryGetDecimalArithmeticNumber(right, out var rightNumber)
+        return TryGetDecimalArithmeticNumber(left, out decimal leftNumber) &&
+            TryGetDecimalArithmeticNumber(right, out decimal rightNumber)
             ? ValidationCelValue.FromNumber(leftNumber - rightNumber)
             : ValidationCelValue.FromFloating(leftFloating - rightFloating);
     }
@@ -2488,7 +2488,7 @@ internal sealed class ValidationCelBinaryNode(
             return true;
         }
 
-        var floating = value.Floating;
+        double floating = value.Floating;
         number = 0;
         if (double.IsNaN(floating) || double.IsInfinity(floating) ||
             floating <= (double)decimal.MinValue || floating >= (double)decimal.MaxValue)
@@ -2536,14 +2536,14 @@ internal sealed class ValidationCelBinaryNode(
                 return left.Floating.CompareTo(right.Floating);
             }
 
-            var comparison = CompareFloatingToExact(right.Floating, left);
+            int? comparison = CompareFloatingToExact(right.Floating, left);
             return comparison.HasValue ? -comparison.Value : null;
         }
 
         // Number values reuse the Boolean slot to mark a successful decimal parse.
         if (left.Boolean && right.Boolean)
         {
-            var comparison = left.Number.CompareTo(right.Number);
+            int comparison = left.Number.CompareTo(right.Number);
             if (comparison != 0 || !HasSourceText(left) && !HasSourceText(right))
             {
                 return comparison;
@@ -2570,13 +2570,13 @@ internal sealed class ValidationCelBinaryNode(
             return -1;
         }
 
-        if (exact.Boolean && TryConvertIntegralFloating(floating, out var integral))
+        if (exact.Boolean && TryConvertIntegralFloating(floating, out decimal integral))
         {
             return integral.CompareTo(exact.Number);
         }
 
         Span<byte> floatingBuffer = stackalloc byte[1152];
-        var written = FormatExactFloating(floating, floatingBuffer);
+        int written = FormatExactFloating(floating, floatingBuffer);
         Span<byte> exactBuffer = stackalloc byte[64];
         return new ValidationCelJsonNumber(floatingBuffer[..written], negated: false)
             .CompareTo(new ValidationCelJsonNumber(GetNumberText(exact, exactBuffer), exact.NumberNegated));
@@ -2591,15 +2591,15 @@ internal sealed class ValidationCelBinaryNode(
             return true;
         }
 
-        var bits = BitConverter.DoubleToUInt64Bits(value);
-        var binaryExponent = (int)((bits >> 52) & 0x7ff) - 1023;
+        ulong bits = BitConverter.DoubleToUInt64Bits(value);
+        int binaryExponent = (int)((bits >> 52) & 0x7ff) - 1023;
         if ((uint)binaryExponent > 62)
         {
             result = default;
             return false;
         }
 
-        var significand = (bits & 0x000f_ffff_ffff_ffffUL) | 1UL << 52;
+        ulong significand = (bits & 0x000f_ffff_ffff_ffffUL) | 1UL << 52;
         if (binaryExponent < 52 && (significand & ((1UL << (52 - binaryExponent)) - 1)) != 0)
         {
             result = default;
@@ -2613,10 +2613,10 @@ internal sealed class ValidationCelBinaryNode(
     private static int FormatExactFloating(double value, Span<byte> destination)
     {
         const uint limbBase = 1_000_000_000;
-        var bits = BitConverter.DoubleToUInt64Bits(value);
-        var negative = (bits >> 63) != 0;
-        var exponentBits = (int)(bits >> 52) & 0x7ff;
-        var significand = bits & 0x000f_ffff_ffff_ffffUL;
+        ulong bits = BitConverter.DoubleToUInt64Bits(value);
+        bool negative = (bits >> 63) != 0;
+        int exponentBits = (int)(bits >> 52) & 0x7ff;
+        ulong significand = bits & 0x000f_ffff_ffff_ffffUL;
         int binaryExponent;
         if (exponentBits == 0)
         {
@@ -2635,21 +2635,21 @@ internal sealed class ValidationCelBinaryNode(
         }
 
         Span<uint> limbs = stackalloc uint[128];
-        var limbCount = 0;
+        int limbCount = 0;
         while (significand != 0)
         {
             limbs[limbCount++] = (uint)(significand % limbBase);
             significand /= limbBase;
         }
 
-        var multiplier = binaryExponent < 0 ? 5u : 2u;
-        var multiplyCount = Math.Abs(binaryExponent);
-        for (var multiplication = 0; multiplication < multiplyCount; multiplication++)
+        uint multiplier = binaryExponent < 0 ? 5u : 2u;
+        int multiplyCount = Math.Abs(binaryExponent);
+        for (int multiplication = 0; multiplication < multiplyCount; multiplication++)
         {
             ulong carry = 0;
-            for (var index = 0; index < limbCount; index++)
+            for (int index = 0; index < limbCount; index++)
             {
-                var product = limbs[index] * (ulong)multiplier + carry;
+                ulong product = limbs[index] * (ulong)multiplier + carry;
                 limbs[index] = (uint)(product % limbBase);
                 carry = product / limbBase;
             }
@@ -2661,17 +2661,17 @@ internal sealed class ValidationCelBinaryNode(
         }
 
         Span<byte> digits = stackalloc byte[1100];
-        if (!Utf8Formatter.TryFormat(limbs[limbCount - 1], digits, out var digitCount))
+        if (!Utf8Formatter.TryFormat(limbs[limbCount - 1], digits, out int digitCount))
         {
             throw Unsupported("CEL floating-point number could not be formatted.");
         }
 
-        for (var index = limbCount - 2; index >= 0; index--)
+        for (int index = limbCount - 2; index >= 0; index--)
         {
             if (!Utf8Formatter.TryFormat(
                     limbs[index],
                     digits[digitCount..],
-                    out var limbDigits,
+                    out int limbDigits,
                     new StandardFormat('D', 9)))
             {
                 throw Unsupported("CEL floating-point number could not be formatted.");
@@ -2680,13 +2680,13 @@ internal sealed class ValidationCelBinaryNode(
             digitCount += limbDigits;
         }
 
-        var written = 0;
+        int written = 0;
         if (negative)
         {
             destination[written++] = (byte)'-';
         }
 
-        var scale = binaryExponent < 0 ? -binaryExponent : 0;
+        int scale = binaryExponent < 0 ? -binaryExponent : 0;
         if (scale == 0)
         {
             digits[..digitCount].CopyTo(destination[written..]);
@@ -2703,7 +2703,7 @@ internal sealed class ValidationCelBinaryNode(
             return written + digitCount;
         }
 
-        var integerDigits = digitCount - scale;
+        int integerDigits = digitCount - scale;
         digits[..integerDigits].CopyTo(destination[written..]);
         written += integerDigits;
         destination[written++] = (byte)'.';
@@ -2715,8 +2715,8 @@ internal sealed class ValidationCelBinaryNode(
     {
         Span<byte> leftBuffer = stackalloc byte[64];
         Span<byte> rightBuffer = stackalloc byte[64];
-        var leftText = GetNumberText(left, leftBuffer);
-        var rightText = GetNumberText(right, rightBuffer);
+        ReadOnlySpan<byte> leftText = GetNumberText(left, leftBuffer);
+        ReadOnlySpan<byte> rightText = GetNumberText(right, rightBuffer);
         return new ValidationCelJsonNumber(leftText, left.NumberNegated)
             .CompareTo(new ValidationCelJsonNumber(rightText, right.NumberNegated));
     }
@@ -2740,7 +2740,7 @@ internal sealed class ValidationCelBinaryNode(
             return value.Utf8Literal.Span;
         }
 
-        if (Utf8Formatter.TryFormat(value.Number, buffer, out var written))
+        if (Utf8Formatter.TryFormat(value.Number, buffer, out int written))
         {
             return buffer[..written];
         }
@@ -2756,7 +2756,7 @@ internal static class ValidationCelJsonEquality
 
     internal static bool AreEqual(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right)
     {
-        var nodeCount = CountValues(left);
+        int nodeCount = CountValues(left);
         if (nodeCount == 0)
         {
             return false;
@@ -2776,7 +2776,7 @@ internal static class ValidationCelJsonEquality
                 return false;
             }
 
-            var bucketCount = ConfigureObjectBuckets(nodes);
+            int bucketCount = ConfigureObjectBuckets(nodes);
             Span<int> buckets = bucketCount <= StackBucketCount
                 ? stackalloc int[bucketCount]
                 : (rentedBuckets = ArrayPool<int>.Shared.Rent(bucketCount));
@@ -2785,7 +2785,7 @@ internal static class ValidationCelJsonEquality
             FillObjectBuckets(left, nodes, buckets);
 
             var rightReader = new Utf8JsonReader(right, ValidationCelJsonReader.Options);
-            var equalityEpoch = 0;
+            int equalityEpoch = 0;
             return rightReader.Read() &&
                    NodesEqual(0, left, nodes, buckets, ref rightReader, ref equalityEpoch) &&
                    !rightReader.Read();
@@ -2807,7 +2807,7 @@ internal static class ValidationCelJsonEquality
     private static int CountValues(ReadOnlySpan<byte> json)
     {
         var reader = new Utf8JsonReader(json, ValidationCelJsonReader.Options);
-        var count = 0;
+        int count = 0;
         while (reader.Read())
         {
             if (IsValueToken(reader.TokenType))
@@ -2822,12 +2822,12 @@ internal static class ValidationCelJsonEquality
     private static int BuildIndex(ReadOnlySpan<byte> json, Span<EqualityNode> nodes)
     {
         var reader = new Utf8JsonReader(json, ValidationCelJsonReader.Options);
-        var nodeCount = 0;
-        var parentIndex = -1;
-        var nameStart = 0;
-        var nameLength = 0;
-        var nameHash = 0u;
-        var nameEscaped = false;
+        int nodeCount = 0;
+        int parentIndex = -1;
+        int nameStart = 0;
+        int nameLength = 0;
+        uint nameHash = 0u;
+        bool nameEscaped = false;
 
         while (reader.Read())
         {
@@ -2851,7 +2851,7 @@ internal static class ValidationCelJsonEquality
                 continue;
             }
 
-            var nodeIndex = nodeCount++;
+            int nodeIndex = nodeCount++;
             nodes[nodeIndex] = new EqualityNode
             {
                 TokenType = reader.TokenType,
@@ -2869,7 +2869,7 @@ internal static class ValidationCelJsonEquality
 
             if (parentIndex >= 0)
             {
-                ref var parent = ref nodes[parentIndex];
+                ref EqualityNode parent = ref nodes[parentIndex];
                 if (parent.FirstChild < 0)
                 {
                     parent.FirstChild = nodeIndex;
@@ -2898,17 +2898,17 @@ internal static class ValidationCelJsonEquality
 
     private static int ConfigureObjectBuckets(Span<EqualityNode> nodes)
     {
-        var total = 0;
-        for (var index = 0; index < nodes.Length; index++)
+        int total = 0;
+        for (int index = 0; index < nodes.Length; index++)
         {
-            ref var node = ref nodes[index];
+            ref EqualityNode node = ref nodes[index];
             if (node.TokenType != JsonTokenType.StartObject || node.ChildCount == 0)
             {
                 continue;
             }
 
-            var capacity = 4;
-            var minimum = checked(node.ChildCount * 2);
+            int capacity = 4;
+            int minimum = checked(node.ChildCount * 2);
             while (capacity < minimum)
             {
                 capacity = checked(capacity << 1);
@@ -2927,24 +2927,24 @@ internal static class ValidationCelJsonEquality
         Span<EqualityNode> nodes,
         Span<int> buckets)
     {
-        for (var index = 0; index < nodes.Length; index++)
+        for (int index = 0; index < nodes.Length; index++)
         {
-            ref var parent = ref nodes[index];
+            ref EqualityNode parent = ref nodes[index];
             if (parent.BucketCount == 0)
             {
                 continue;
             }
 
             parent.ChildCount = 0;
-            for (var childIndex = parent.FirstChild;
+            for (int childIndex = parent.FirstChild;
                  childIndex >= 0;
                  childIndex = nodes[childIndex].NextSibling)
             {
-                var bucket = parent.BucketStart +
+                int bucket = parent.BucketStart +
                     (int)(nodes[childIndex].NameHash & (uint)(parent.BucketCount - 1));
                 while (true)
                 {
-                    var existingIndex = buckets[bucket];
+                    int existingIndex = buckets[bucket];
                     if (existingIndex < 0)
                     {
                         buckets[bucket] = childIndex;
@@ -2974,7 +2974,7 @@ internal static class ValidationCelJsonEquality
         ref Utf8JsonReader rightReader,
         ref int equalityEpoch)
     {
-        ref var node = ref nodes[nodeIndex];
+        ref EqualityNode node = ref nodes[nodeIndex];
         if (node.TokenType != rightReader.TokenType)
         {
             return false;
@@ -2999,7 +2999,7 @@ internal static class ValidationCelJsonEquality
         ReadOnlySpan<byte> source,
         ref Utf8JsonReader rightReader)
     {
-        var leftReader = ReadNode(node, source);
+        Utf8JsonReader leftReader = ReadNode(node, source);
         return new ValidationCelJsonNumber(leftReader.ValueSpan)
             .CompareTo(new ValidationCelJsonNumber(rightReader.ValueSpan)) == 0;
     }
@@ -3009,7 +3009,7 @@ internal static class ValidationCelJsonEquality
         ReadOnlySpan<byte> source,
         ref Utf8JsonReader rightReader)
     {
-        var leftReader = ReadNode(node, source);
+        Utf8JsonReader leftReader = ReadNode(node, source);
         return StringsEqual(ref leftReader, ref rightReader);
     }
 
@@ -3029,14 +3029,14 @@ internal static class ValidationCelJsonEquality
             return right.ValueTextEquals(left.ValueSpan);
         }
 
-        var maximumLength = left.ValueSpan.Length;
+        int maximumLength = left.ValueSpan.Length;
         byte[]? rented = null;
         Span<byte> decoded = maximumLength <= 256
             ? stackalloc byte[maximumLength]
             : (rented = ArrayPool<byte>.Shared.Rent(maximumLength));
         try
         {
-            var written = left.CopyString(decoded);
+            int written = left.CopyString(decoded);
             return right.ValueTextEquals(decoded[..written]);
         }
         finally
@@ -3056,7 +3056,7 @@ internal static class ValidationCelJsonEquality
         ref Utf8JsonReader rightReader,
         ref int equalityEpoch)
     {
-        var childIndex = node.FirstChild;
+        int childIndex = node.FirstChild;
         while (rightReader.Read())
         {
             if (rightReader.TokenType == JsonTokenType.EndArray)
@@ -3084,8 +3084,8 @@ internal static class ValidationCelJsonEquality
         ref Utf8JsonReader rightReader,
         ref int equalityEpoch)
     {
-        var matched = 0;
-        var objectEpoch = ++equalityEpoch;
+        int matched = 0;
+        int objectEpoch = ++equalityEpoch;
         while (rightReader.Read())
         {
             if (rightReader.TokenType == JsonTokenType.EndObject)
@@ -3098,17 +3098,17 @@ internal static class ValidationCelJsonEquality
                 return false;
             }
 
-            var hash = HashName(ref rightReader);
-            var bucket = node.BucketStart + (int)(hash & (uint)(node.BucketCount - 1));
+            uint hash = HashName(ref rightReader);
+            int bucket = node.BucketStart + (int)(hash & (uint)(node.BucketCount - 1));
             while (true)
             {
-                var childIndex = buckets[bucket];
+                int childIndex = buckets[bucket];
                 if (childIndex < 0)
                 {
                     return false;
                 }
 
-                ref var child = ref nodes[childIndex];
+                ref EqualityNode child = ref nodes[childIndex];
                 if (child.NameHash == hash && NameEquals(source, child, ref rightReader))
                 {
                     if (!rightReader.Read())
@@ -3116,8 +3116,8 @@ internal static class ValidationCelJsonEquality
                         return false;
                     }
 
-                    var valueReader = rightReader;
-                    var equal = NodesEqual(
+                    Utf8JsonReader valueReader = rightReader;
+                    bool equal = NodesEqual(
                         childIndex,
                         source,
                         nodes,
@@ -3168,7 +3168,7 @@ internal static class ValidationCelJsonEquality
             return rightReader.ValueTextEquals(source.Slice(node.NameStart, node.NameLength));
         }
 
-        var leftReader = ReadName(node, source);
+        Utf8JsonReader leftReader = ReadName(node, source);
         return StringsEqual(ref leftReader, ref rightReader);
     }
 
@@ -3183,8 +3183,8 @@ internal static class ValidationCelJsonEquality
                 .SequenceEqual(source.Slice(right.NameStart, right.NameLength));
         }
 
-        var leftReader = ReadName(left, source);
-        var rightReader = ReadName(right, source);
+        Utf8JsonReader leftReader = ReadName(left, source);
+        Utf8JsonReader rightReader = ReadName(right, source);
         return StringsEqual(ref leftReader, ref rightReader);
     }
 
@@ -3204,7 +3204,7 @@ internal static class ValidationCelJsonEquality
             return Hash(reader.ValueSpan);
         }
 
-        var maximumLength = reader.ValueSpan.Length;
+        int maximumLength = reader.ValueSpan.Length;
         byte[]? rented = null;
         Span<byte> decoded = maximumLength <= 256
             ? stackalloc byte[maximumLength]
@@ -3224,8 +3224,8 @@ internal static class ValidationCelJsonEquality
 
     private static uint Hash(ReadOnlySpan<byte> value)
     {
-        var hash = 2166136261u;
-        for (var index = 0; index < value.Length; index++)
+        uint hash = 2166136261u;
+        for (int index = 0; index < value.Length; index++)
         {
             hash = (hash ^ value[index]) * 16777619u;
         }
@@ -3318,8 +3318,8 @@ internal sealed class ValidationCelFunctionNode(
 
         if (name is "startsWith" or "endsWith" or "contains")
         {
-            var value = receiver is null ? GetArgument(0, 2, context) : receiver.Evaluate(context);
-            var candidate = receiver is null ? GetArgument(1, 2, context) : GetArgument(0, 1, context);
+            ValidationCelValue value = receiver is null ? GetArgument(0, 2, context) : receiver.Evaluate(context);
+            ValidationCelValue candidate = receiver is null ? GetArgument(1, 2, context) : GetArgument(0, 1, context);
             if (value.Kind != ValidationCelValueKind.String || candidate.Kind != ValidationCelValueKind.String)
             {
                 throw Unsupported($"CEL function '{name}' requires string operands.");
@@ -3352,12 +3352,12 @@ internal sealed class ValidationCelFunctionNode(
 
     private static int GetSize(ValidationCelValue value, ValidationCelContext context)
     {
-        if (value.SizeIndex >= 0 && context.Sizes.TryGet(value.SizeIndex, out var cached))
+        if (value.SizeIndex >= 0 && context.Sizes.TryGet(value.SizeIndex, out int cached))
         {
             return cached;
         }
 
-        var size = value.Kind is ValidationCelValueKind.Array or ValidationCelValueKind.Object &&
+        int size = value.Kind is ValidationCelValueKind.Array or ValidationCelValueKind.Object &&
                    value.Json.IsEmpty
             ? GetEncodedAggregateSize(value, context)
             : GetSizeCore(value);
@@ -3373,7 +3373,7 @@ internal sealed class ValidationCelFunctionNode(
         ValidationCelValue value,
         ValidationCelContext context)
     {
-        var comparer = value.SizeIndex == 0
+        IValidationCelAggregateComparer? comparer = value.SizeIndex == 0
             ? context.RootAggregateComparer
             : context.MemberValues.GetAggregateComparer(value.SizeIndex - 1);
         return comparer?.GetSize(value.Utf8Literal) ??
@@ -3399,7 +3399,7 @@ internal sealed class ValidationCelFunctionNode(
 
         var reader = new Utf8JsonReader(value.Json.Span, ValidationCelJsonReader.Options);
         _ = reader.Read();
-        var count = 0;
+        int count = 0;
         if (value.Kind == ValidationCelValueKind.Array)
         {
             while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
@@ -3483,7 +3483,7 @@ internal static class ValidationCelStrings
 
     internal static void End()
     {
-        var buffer = t_buffer;
+        byte[]? buffer = t_buffer;
         t_buffer = null;
         t_valueCount = 0;
         t_maximumLength = 0;
@@ -3499,8 +3499,8 @@ internal static class ValidationCelStrings
         ValidationCelValue right,
         ValidationCelStringOperation operation)
     {
-        var leftMaximum = GetMaximumLength(left);
-        var rightMaximum = GetMaximumLength(right);
+        int leftMaximum = GetMaximumLength(left);
+        int rightMaximum = GetMaximumLength(right);
         if (leftMaximum <= StackBufferLength && rightMaximum <= StackBufferLength)
         {
             Span<byte> leftBuffer = stackalloc byte[leftMaximum];
@@ -3531,8 +3531,8 @@ internal static class ValidationCelStrings
 
     internal static int Compare(ValidationCelValue left, ValidationCelValue right)
     {
-        var leftMaximum = GetMaximumLength(left);
-        var rightMaximum = GetMaximumLength(right);
+        int leftMaximum = GetMaximumLength(left);
+        int rightMaximum = GetMaximumLength(right);
         if (leftMaximum <= StackBufferLength && rightMaximum <= StackBufferLength)
         {
             Span<byte> leftBuffer = stackalloc byte[leftMaximum];
@@ -3541,24 +3541,24 @@ internal static class ValidationCelStrings
                 .SequenceCompareTo(DecodeUncached(right, rightBuffer));
         }
 
-        var leftText = Decode(left);
-        var rightText = Decode(right);
+        ReadOnlySpan<byte> leftText = Decode(left);
+        ReadOnlySpan<byte> rightText = Decode(right);
         return leftText.SequenceCompareTo(rightText);
     }
 
     internal static int GetLength(ValidationCelValue value)
     {
-        var maximum = GetMaximumLength(value);
+        int maximum = GetMaximumLength(value);
         Span<byte> buffer = maximum <= StackBufferLength
             ? stackalloc byte[maximum]
             : default;
-        var text = maximum <= StackBufferLength
+        ReadOnlySpan<byte> text = maximum <= StackBufferLength
             ? DecodeUncached(value, buffer)
             : Decode(value);
-        var count = 0;
+        int count = 0;
         while (!text.IsEmpty)
         {
-            var status = Rune.DecodeFromUtf8(text, out _, out var consumed);
+            OperationStatus status = Rune.DecodeFromUtf8(text, out _, out int consumed);
             if (status != OperationStatus.Done)
             {
                 throw Unsupported("CEL string contains invalid UTF-8.");
@@ -3588,7 +3588,7 @@ internal static class ValidationCelStrings
 
         var reader = new Utf8JsonReader(value.Json.Span, ValidationCelJsonReader.Options);
         _ = reader.Read();
-        var written = reader.CopyString(destination);
+        int written = reader.CopyString(destination);
         return destination[..written];
     }
 
@@ -3599,20 +3599,20 @@ internal static class ValidationCelStrings
             return value.Utf8Literal.Span;
         }
 
-        var valueIndex = value.SizeIndex;
+        int valueIndex = value.SizeIndex;
         if ((uint)valueIndex >= (uint)t_valueCount)
         {
             throw Unsupported("CEL string cache index is invalid.");
         }
 
-        var values = t_values;
+        ValidationCelStringSlot[]? values = t_values;
         if (values is null || values.Length < t_valueCount)
         {
             t_values = values = new ValidationCelStringSlot[Math.Max(t_valueCount, 8)];
         }
 
-        ref var slot = ref values[valueIndex];
-        var buffer = t_buffer;
+        ref ValidationCelStringSlot slot = ref values[valueIndex];
+        byte[]? buffer = t_buffer;
         if (slot.Generation == t_generation)
         {
             return buffer!.AsSpan(slot.Start, slot.Length);
@@ -3625,8 +3625,8 @@ internal static class ValidationCelStrings
 
         var reader = new Utf8JsonReader(value.Json.Span, ValidationCelJsonReader.Options);
         _ = reader.Read();
-        var start = t_written;
-        var written = reader.CopyString(buffer.AsSpan(start));
+        int start = t_written;
+        int written = reader.CopyString(buffer.AsSpan(start));
         slot.Start = start;
         slot.Length = written;
         slot.Generation = t_generation;
@@ -3702,7 +3702,7 @@ internal sealed class ValidationCelParser
 
     internal ValidationCelNode Parse()
     {
-        var result = ParseConditional();
+        ValidationCelNode result = ParseConditional();
         Expect(ValidationCelTokenKind.End);
         return result;
     }
@@ -3735,11 +3735,11 @@ internal sealed class ValidationCelParser
 
     private ValidationCelNode ParseConditional()
     {
-        var sizedMemberCount = _sizeArgumentDepth == 0
+        int sizedMemberCount = _sizeArgumentDepth == 0
             ? -1
             : _sizedMemberAdditions?.Count ?? 0;
-        var usedRootSize = UsesRootSize;
-        var condition = ParseOr();
+        bool usedRootSize = UsesRootSize;
+        ValidationCelNode condition = ParseOr();
         if (!TryTake(ValidationCelTokenKind.Question))
         {
             return condition;
@@ -3751,9 +3751,9 @@ internal sealed class ValidationCelParser
             UsesRootSize = usedRootSize;
         }
 
-        var whenTrue = ParseConditional();
+        ValidationCelNode whenTrue = ParseConditional();
         Expect(ValidationCelTokenKind.Colon);
-        var whenFalse = ParseConditional();
+        ValidationCelNode whenFalse = ParseConditional();
         if (sizedMemberCount >= 0)
         {
             RollbackSizedMembers(sizedMemberCount);
@@ -3764,7 +3764,7 @@ internal sealed class ValidationCelParser
 
     private ValidationCelNode ParseOr()
     {
-        var left = ParseAnd();
+        ValidationCelNode left = ParseAnd();
         while (TryTake(ValidationCelTokenKind.Or))
         {
             left = new ValidationCelBinaryNode(ValidationCelTokenKind.Or, left, ParseAnd());
@@ -3775,7 +3775,7 @@ internal sealed class ValidationCelParser
 
     private ValidationCelNode ParseAnd()
     {
-        var left = ParseEquality();
+        ValidationCelNode left = ParseEquality();
         while (TryTake(ValidationCelTokenKind.And))
         {
             left = new ValidationCelBinaryNode(ValidationCelTokenKind.And, left, ParseEquality());
@@ -3786,12 +3786,12 @@ internal sealed class ValidationCelParser
 
     private ValidationCelNode ParseEquality()
     {
-        var left = ParseComparison();
+        ValidationCelNode left = ParseComparison();
         while (_current.Kind is ValidationCelTokenKind.Equal or ValidationCelTokenKind.NotEqual)
         {
-            var operation = Take().Kind;
-            var right = ParseComparison();
-            var equalityIndex = -1;
+            ValidationCelTokenKind operation = Take().Kind;
+            ValidationCelNode right = ParseComparison();
+            int equalityIndex = -1;
             if (left is ValidationCelThisNode leftValue && right is ValidationCelThisNode rightValue)
             {
                 equalityIndex = GetEqualityIndex(leftValue.ValueIndex, rightValue.ValueIndex);
@@ -3817,10 +3817,10 @@ internal sealed class ValidationCelParser
             return _equalityIndexOffset + _equalityPairs.Count;
         }
 
-        var operands = leftValueIndex <= rightValueIndex
+        ValidationCelEqualityOperands operands = leftValueIndex <= rightValueIndex
             ? new ValidationCelEqualityOperands(leftValueIndex, rightValueIndex)
             : new ValidationCelEqualityOperands(rightValueIndex, leftValueIndex);
-        if (_equalityIndexes.TryGetValue(operands, out var equalityIndex))
+        if (_equalityIndexes.TryGetValue(operands, out int equalityIndex))
         {
             return equalityIndex;
         }
@@ -3832,11 +3832,11 @@ internal sealed class ValidationCelParser
 
     private ValidationCelNode ParseComparison()
     {
-        var left = ParseAdditive();
+        ValidationCelNode left = ParseAdditive();
         while (_current.Kind is ValidationCelTokenKind.Less or ValidationCelTokenKind.LessOrEqual or
                ValidationCelTokenKind.Greater or ValidationCelTokenKind.GreaterOrEqual)
         {
-            var operation = Take().Kind;
+            ValidationCelTokenKind operation = Take().Kind;
             left = new ValidationCelBinaryNode(operation, left, ParseAdditive());
         }
 
@@ -3845,10 +3845,10 @@ internal sealed class ValidationCelParser
 
     private ValidationCelNode ParseAdditive()
     {
-        var left = ParseUnary();
+        ValidationCelNode left = ParseUnary();
         while (_current.Kind is ValidationCelTokenKind.Plus or ValidationCelTokenKind.Minus)
         {
-            var operation = Take().Kind;
+            ValidationCelTokenKind operation = Take().Kind;
             left = new ValidationCelBinaryNode(operation, left, ParseUnary());
         }
 
@@ -3867,7 +3867,7 @@ internal sealed class ValidationCelParser
 
     private ValidationCelNode ParsePrimary()
     {
-        var token = Take();
+        ValidationCelToken token = Take();
         return token.Kind switch
         {
             ValidationCelTokenKind.True => new ValidationCelLiteralNode(ValidationCelValue.True),
@@ -3890,10 +3890,10 @@ internal sealed class ValidationCelParser
             identifier.StartsWith("this.", StringComparison.Ordinal) &&
             identifier.LastIndexOf('.') is > 3 and var methodSeparator)
         {
-            var method = identifier[(methodSeparator + 1)..];
+            string method = identifier[(methodSeparator + 1)..];
             if (method is "startsWith" or "endsWith" or "contains")
             {
-                var receiver = CreateThisNode(identifier[..methodSeparator]);
+                ValidationCelThisNode receiver = CreateThisNode(identifier[..methodSeparator]);
                 _ = TryTake(ValidationCelTokenKind.LeftParen);
                 return new ValidationCelFunctionNode(method, ParseArguments(), receiver);
             }
@@ -3910,7 +3910,7 @@ internal sealed class ValidationCelParser
         }
         else if (TryTake(ValidationCelTokenKind.LeftParen))
         {
-            var isSize = identifier == "size";
+            bool isSize = identifier == "size";
             if (isSize)
             {
                 _sizeArgumentDepth++;
@@ -3944,7 +3944,7 @@ internal sealed class ValidationCelParser
             return node;
         }
 
-        var separator = identifier.LastIndexOf('.');
+        int separator = identifier.LastIndexOf('.');
         if (separator <= 0)
         {
             throw Unsupported($"Unsupported CEL call '{identifier}'.");
@@ -3956,7 +3956,7 @@ internal sealed class ValidationCelParser
     private static ValidationCelNode ParseTimestamp(ValidationCelNode[] arguments)
     {
         if (arguments is not [ValidationCelLiteralNode { Value.Kind: ValidationCelValueKind.String } literal] ||
-            !TryParseTimestampMilliseconds(literal.Value.Literal, out var timestampMilliseconds))
+            !TryParseTimestampMilliseconds(literal.Value.Literal, out decimal timestampMilliseconds))
         {
             throw Unsupported("CEL function 'timestamp' requires one ISO-8601 string literal.");
         }
@@ -3972,24 +3972,24 @@ internal sealed class ValidationCelParser
                 value,
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                out var timestamp))
+                out DateTimeOffset timestamp))
         {
             return false;
         }
 
-        var utcTicks = timestamp.UtcDateTime.Ticks;
-        var fractionStart = value.IndexOf('.');
+        long utcTicks = timestamp.UtcDateTime.Ticks;
+        int fractionStart = value.IndexOf('.');
         if (fractionStart < 0)
         {
             milliseconds = (utcTicks - DateTime.UnixEpoch.Ticks) / (decimal)TimeSpan.TicksPerMillisecond;
             return true;
         }
 
-        var nanoseconds = 0;
-        var digitCount = 0;
-        for (var index = fractionStart + 1; index < value.Length; index++)
+        int nanoseconds = 0;
+        int digitCount = 0;
+        for (int index = fractionStart + 1; index < value.Length; index++)
         {
-            var digit = value[index] - '0';
+            int digit = value[index] - '0';
             if ((uint)digit > 9)
             {
                 break;
@@ -4013,7 +4013,7 @@ internal sealed class ValidationCelParser
             nanoseconds *= 10;
         }
 
-        var wholeSecondTicks = utcTicks - utcTicks % TimeSpan.TicksPerSecond;
+        long wholeSecondTicks = utcTicks - utcTicks % TimeSpan.TicksPerSecond;
         milliseconds =
             (wholeSecondTicks - DateTime.UnixEpoch.Ticks) / (decimal)TimeSpan.TicksPerMillisecond +
             nanoseconds / 1_000_000m;
@@ -4029,10 +4029,10 @@ internal sealed class ValidationCelParser
             return new ValidationCelThisNode(-1);
         }
 
-        var memberPath = identifier[5..];
-        var segments = memberPath.Split('.');
-        var path = new byte[segments.Length][];
-        for (var index = 0; index < segments.Length; index++)
+        string memberPath = identifier[5..];
+        string[] segments = memberPath.Split('.');
+        byte[][] path = new byte[segments.Length][];
+        for (int index = 0; index < segments.Length; index++)
         {
             if (segments[index].Length == 0)
             {
@@ -4042,7 +4042,7 @@ internal sealed class ValidationCelParser
             path[index] = Encoding.UTF8.GetBytes(segments[index]);
         }
 
-        if (!_memberIndexes.TryGetValue(memberPath, out var memberIndex))
+        if (!_memberIndexes.TryGetValue(memberPath, out int memberIndex))
         {
             memberIndex = _memberPaths.Count;
             _memberIndexes.Add(memberPath, memberIndex);
@@ -4060,13 +4060,13 @@ internal sealed class ValidationCelParser
 
     private void RollbackSizedMembers(int count)
     {
-        var additions = _sizedMemberAdditions;
+        List<int>? additions = _sizedMemberAdditions;
         if (additions is null || additions.Count == count)
         {
             return;
         }
 
-        for (var index = additions.Count - 1; index >= count; index--)
+        for (int index = additions.Count - 1; index >= count; index--)
         {
             _sizedMemberIndexes!.Remove(additions[index]);
         }
@@ -4076,7 +4076,7 @@ internal sealed class ValidationCelParser
 
     private ValidationCelNode ParseParenthesized()
     {
-        var value = ParseConditional();
+        ValidationCelNode value = ParseConditional();
         Expect(ValidationCelTokenKind.RightParen);
         return value;
     }
@@ -4110,7 +4110,7 @@ internal sealed class ValidationCelParser
             return new ValidationCelToken(ValidationCelTokenKind.End, string.Empty);
         }
 
-        var character = _expression[_position];
+        char character = _expression[_position];
         switch (character)
         {
             case '(':
@@ -4201,14 +4201,14 @@ internal sealed class ValidationCelParser
 
     private ValidationCelToken ReadIdentifier()
     {
-        var start = _position++;
+        int start = _position++;
         while (_position < _expression.Length &&
                (char.IsLetterOrDigit(_expression[_position]) || _expression[_position] is '_' or '.'))
         {
             _position++;
         }
 
-        var text = _expression[start.._position];
+        string text = _expression[start.._position];
         return text switch
         {
             "true" => new ValidationCelToken(ValidationCelTokenKind.True, text),
@@ -4220,7 +4220,7 @@ internal sealed class ValidationCelParser
 
     private ValidationCelToken ReadNumber()
     {
-        var start = _position++;
+        int start = _position++;
         while (_position < _expression.Length && char.IsDigit(_expression[_position]))
         {
             _position++;
@@ -4258,7 +4258,7 @@ internal sealed class ValidationCelParser
         var builder = new StringBuilder();
         while (_position < _expression.Length)
         {
-            var character = _expression[_position++];
+            char character = _expression[_position++];
             if (character == quote)
             {
                 return new ValidationCelToken(ValidationCelTokenKind.String, builder.ToString());
@@ -4297,7 +4297,7 @@ internal sealed class ValidationCelParser
         var text = new StringBuilder();
         while (_position < _expression.Length)
         {
-            var character = _expression[_position++];
+            char character = _expression[_position++];
             if (character == quote)
             {
                 AppendUtf8(text, bytes);
@@ -4318,7 +4318,7 @@ internal sealed class ValidationCelParser
                 throw Unsupported("Unterminated CEL bytes escape.");
             }
 
-            var escaped = _expression[_position++];
+            char escaped = _expression[_position++];
             if (escaped is 'x' or 'X')
             {
                 AppendUtf8(text, bytes);
@@ -4335,7 +4335,7 @@ internal sealed class ValidationCelParser
 
             if (escaped is 'u' or 'U')
             {
-                var codePoint = ReadHexEscape(escaped == 'u' ? 4 : 8);
+                int codePoint = ReadHexEscape(escaped == 'u' ? 4 : 8);
                 if ((uint)codePoint > 0x10ffff || codePoint is >= 0xd800 and <= 0xdfff)
                 {
                     throw Unsupported("CEL Unicode escape must contain a valid scalar value.");
@@ -4383,11 +4383,11 @@ internal sealed class ValidationCelParser
             throw Unsupported("Incomplete CEL hexadecimal escape.");
         }
 
-        var value = 0;
-        for (var index = 0; index < digits; index++)
+        int value = 0;
+        for (int index = 0; index < digits; index++)
         {
-            var digit = _expression[_position++];
-            var nibble = digit switch
+            char digit = _expression[_position++];
+            int nibble = digit switch
             {
                 >= '0' and <= '9' => digit - '0',
                 >= 'a' and <= 'f' => digit - 'a' + 10,
@@ -4407,8 +4407,8 @@ internal sealed class ValidationCelParser
             throw Unsupported("Incomplete CEL octal escape.");
         }
 
-        var second = _expression[_position++];
-        var third = _expression[_position++];
+        char second = _expression[_position++];
+        char third = _expression[_position++];
         if (second is not (>= '0' and <= '7') || third is not (>= '0' and <= '7'))
         {
             throw Unsupported("Invalid CEL octal escape.");
@@ -4441,7 +4441,7 @@ internal sealed class ValidationCelParser
 
     private ValidationCelToken Take()
     {
-        var result = _current;
+        ValidationCelToken result = _current;
         _current = ReadNextToken();
         return result;
     }

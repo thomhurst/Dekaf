@@ -151,7 +151,7 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             string? topicName = null;
-            foreach (var topic in _topics.Values)
+            foreach (TopicState topic in _topics.Values)
             {
                 if (topic.TopicId == topicId)
                 {
@@ -171,12 +171,12 @@ public sealed partial class InMemoryKafkaCluster
             return false;
         }
 
-        foreach (var records in _shareRecords.Values)
+        foreach (Dictionary<TopicPartition, Dictionary<long, ShareRecordState>> records in _shareRecords.Values)
         {
             RemoveTopicPartitions(records, name);
         }
 
-        foreach (var offsets in _shareGroupOffsets.Values)
+        foreach (Dictionary<TopicPartition, TopicPartitionOffset> offsets in _shareGroupOffsets.Values)
         {
             RemoveTopicPartitions(offsets, name);
         }
@@ -187,8 +187,8 @@ public sealed partial class InMemoryKafkaCluster
 
     private static void RemoveTopicPartitions<T>(Dictionary<TopicPartition, T> partitions, string topicName)
     {
-        var removed = partitions.Keys.Where(partition => StringComparer.Ordinal.Equals(partition.Topic, topicName)).ToArray();
-        foreach (var partition in removed)
+        TopicPartition[] removed = partitions.Keys.Where(partition => StringComparer.Ordinal.Equals(partition.Topic, topicName)).ToArray();
+        foreach (TopicPartition partition in removed)
         {
             partitions.Remove(partition);
         }
@@ -208,7 +208,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var topics = _topics.Values
+            (string Name, Guid TopicId, int Count)[] topics = _topics.Values
                 .Select(static topic => (topic.Name, topic.TopicId, topic.Partitions.Count))
                 .ToArray();
             return (_topologyVersion, topics);
@@ -227,7 +227,7 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            var state = GetTopicForRead(topic);
+            TopicState state = GetTopicForRead(topic);
             return Enumerable.Range(0, state.Partitions.Count)
                 .Select(partition => new TopicPartition(topic, partition))
                 .ToArray();
@@ -240,7 +240,7 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            if (_topics.TryGetValue(topic, out var state))
+            if (_topics.TryGetValue(topic, out TopicState? state))
             {
                 partitionCount = state.Partitions.Count;
                 return true;
@@ -288,14 +288,14 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            if (!_consumerGroupMembers.TryGetValue(groupId, out var members))
+            if (!_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members))
             {
                 members = new Dictionary<string, ConsumerGroupMemberState>(StringComparer.Ordinal);
                 _consumerGroupMembers[groupId] = members;
             }
 
-            var hasPreviousMember = members.TryGetValue(memberId, out var replaced);
-            var ownership = hasPreviousMember && replaced.RegistrationId == previousRegistrationId
+            bool hasPreviousMember = members.TryGetValue(memberId, out ConsumerGroupMemberState replaced);
+            Dictionary<TopicPartition, int> ownership = hasPreviousMember && replaced.RegistrationId == previousRegistrationId
                 ? replaced.Ownership
                 : new Dictionary<TopicPartition, int>();
             registrationId = ++_nextConsumerGroupRegistrationId;
@@ -307,9 +307,9 @@ public sealed partial class InMemoryKafkaCluster
 
             if (groupInstanceId is not null)
             {
-                var staticMembers = _staticConsumerGroupMembers ??= new();
-                var identity = (groupId, groupInstanceId);
-                ref var previousMember = ref CollectionsMarshal.GetValueRefOrAddDefault(staticMembers, identity, out var exists);
+                Dictionary<(string GroupId, string InstanceId), string> staticMembers = _staticConsumerGroupMembers ??= new();
+                (string groupId, string groupInstanceId) identity = (groupId, groupInstanceId);
+                ref string? previousMember = ref CollectionsMarshal.GetValueRefOrAddDefault(staticMembers, identity, out bool exists);
                 if (exists)
                 {
                     members.Remove(previousMember!);
@@ -319,7 +319,7 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             members[memberId] = new ConsumerGroupMemberState(registrationId, partitions, ownership);
-            var generation = ++_nextConsumerGroupGeneration;
+            int generation = ++_nextConsumerGroupGeneration;
             _consumerGroupGenerations[groupId] = generation;
             RefreshConsumerGroupOwnershipUnderLock(groupId);
             return generation;
@@ -335,8 +335,8 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             // A metadata refresh must not rejoin a member removed or fenced by the admin client.
-            if (!_consumerGroupMembers.TryGetValue(groupId, out var members) ||
-                !members.TryGetValue(memberId, out var member) ||
+            if (!_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) ||
+                !members.TryGetValue(memberId, out ConsumerGroupMemberState member) ||
                 member.RegistrationId != registrationId ||
                 member.SubscribedPartitions.SetEquals(subscribedPartitions))
             {
@@ -360,12 +360,12 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            if (!_consumerGroupMembers.TryGetValue(groupId, out var members))
+            if (!_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members))
             {
                 return;
             }
 
-            if (!members.TryGetValue(memberId, out var member) ||
+            if (!members.TryGetValue(memberId, out ConsumerGroupMemberState member) ||
                 member.RegistrationId != registrationId)
             {
                 return;
@@ -411,8 +411,8 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            if (!_consumerGroupMembers.TryGetValue(groupId, out var members) ||
-                !members.TryGetValue(memberId, out var member) ||
+            if (!_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) ||
+                !members.TryGetValue(memberId, out ConsumerGroupMemberState member) ||
                 member.RegistrationId != registrationId)
             {
                 generation = -1;
@@ -430,7 +430,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
 
-        return _consumerGroupGenerations.TryGetValue(groupId, out var generation)
+        return _consumerGroupGenerations.TryGetValue(groupId, out int generation)
             ? generation
             : 0;
     }
@@ -442,10 +442,10 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            var state = GetTopicForRead(topic);
-            var partitionState = GetPartitionForRead(state, partition);
+            TopicState state = GetTopicForRead(topic);
+            PartitionState partitionState = GetPartitionForRead(state, partition);
             var visible = new List<InMemoryRecord>(partitionState.Records.Count);
-            foreach (var record in partitionState.Records)
+            foreach (InMemoryRecord record in partitionState.Records)
             {
                 if (record.Offset >= partitionState.FirstUnstableOffset)
                 {
@@ -516,9 +516,9 @@ public sealed partial class InMemoryKafkaCluster
 
             if (committed)
             {
-                foreach (var (groupId, pending) in pendingOffsets)
+                foreach ((string groupId, InMemoryPendingGroupOffsets pending) in pendingOffsets)
                 {
-                    for (var i = 0; i < pending.MetadataSnapshots.Count; i++)
+                    for (int i = 0; i < pending.MetadataSnapshots.Count; i++)
                     {
                         failure = ValidateConsumerGroupMetadataUnderLock(groupId, pending.MetadataSnapshots[i]);
                         if (failure is not null)
@@ -538,12 +538,12 @@ public sealed partial class InMemoryKafkaCluster
 
             if (committed)
             {
-                foreach (var (groupId, pending) in pendingOffsets)
+                foreach ((string groupId, InMemoryPendingGroupOffsets pending) in pendingOffsets)
                 {
-                    var groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
-                    for (var i = 0; i < pending.Offsets.Count; i++)
+                    Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
+                    for (int i = 0; i < pending.Offsets.Count; i++)
                     {
-                        var offset = pending.Offsets[i];
+                        TopicPartitionOffset offset = pending.Offsets[i];
                         groupOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset;
                     }
                 }
@@ -553,21 +553,21 @@ public sealed partial class InMemoryKafkaCluster
                 ? InMemoryTransactionState.Committed
                 : InMemoryTransactionState.Aborted;
 
-            if (_transactionPartitions.Remove(transactionMarker, out var transactionPartitions))
+            if (_transactionPartitions.Remove(transactionMarker, out List<PartitionState>? transactionPartitions))
             {
-                foreach (var partition in transactionPartitions)
+                foreach (PartitionState partition in transactionPartitions)
                 {
                     partition.CompleteTransaction(transactionMarker);
                 }
             }
 
-            if (_preparedTransactions.TryGetValue(transaction.TransactionalIdentity, out var registered) &&
+            if (_preparedTransactions.TryGetValue(transaction.TransactionalIdentity, out IInMemoryPreparedTransaction? registered) &&
                 ReferenceEquals(registered, transaction))
             {
                 _preparedTransactions.Remove(transaction.TransactionalIdentity);
             }
 
-            var offsetsCompleted = _pendingConsumerGroupOffsets?.Remove(transactionMarker) == true;
+            bool offsetsCompleted = _pendingConsumerGroupOffsets?.Remove(transactionMarker) == true;
             offsetsSignal = offsetsCompleted ? _groupOffsetsChanged : null;
             if (offsetsCompleted)
             {
@@ -604,7 +604,7 @@ public sealed partial class InMemoryKafkaCluster
         Exception? failure;
         TaskCompletionSource? signal = null;
         RecordMetadata metadata = default;
-        var hasMatchingFault = FaultPlan is not KafkaFaultPlan indexedPlan ||
+        bool hasMatchingFault = FaultPlan is not KafkaFaultPlan indexedPlan ||
                                indexedPlan.HasPotentialProduceMatch(faultOperation, topic);
         lock (_gate)
         {
@@ -612,8 +612,8 @@ public sealed partial class InMemoryKafkaCluster
             latency = _produceLatency;
             if (latency == TimeSpan.Zero && failure is null && !hasMatchingFault)
             {
-                var state = GetOrAutoCreateTopic(topic);
-                var selectedPartition = SelectPartition(state, partition, key, isKeyNull);
+                TopicState state = GetOrAutoCreateTopic(topic);
+                int selectedPartition = SelectPartition(state, partition, key, isKeyNull);
                 metadata = AppendRecordUnderLock(
                     topic,
                     state,
@@ -694,7 +694,7 @@ public sealed partial class InMemoryKafkaCluster
         RecordMetadata metadata;
         lock (_gate)
         {
-            if (!_topics.TryGetValue(topic, out var state) ||
+            if (!_topics.TryGetValue(topic, out TopicState? state) ||
                 !ReferenceEquals(state, selectedTopic) ||
                 (uint)selectedPartition >= (uint)state.Partitions.Count)
             {
@@ -744,9 +744,9 @@ public sealed partial class InMemoryKafkaCluster
                 "The in-memory transaction completed while the produce operation was paused.");
         }
 
-        var partitionState = state.Partitions[selectedPartition];
-        var offset = partitionState.HighWatermark;
-        var timestampMs = timestamp.ToUnixTimeMilliseconds();
+        PartitionState partitionState = state.Partitions[selectedPartition];
+        long offset = partitionState.HighWatermark;
+        long timestampMs = timestamp.ToUnixTimeMilliseconds();
 
         var record = new InMemoryRecord
         {
@@ -766,7 +766,7 @@ public sealed partial class InMemoryKafkaCluster
         if (transactionMarker is not null &&
             partitionState.RegisterTransaction(transactionMarker, offset))
         {
-            if (!_transactionPartitions.TryGetValue(transactionMarker, out var transactionPartitions))
+            if (!_transactionPartitions.TryGetValue(transactionMarker, out List<PartitionState>? transactionPartitions))
             {
                 transactionPartitions = [];
                 _transactionPartitions.Add(transactionMarker, transactionPartitions);
@@ -859,7 +859,7 @@ public sealed partial class InMemoryKafkaCluster
                     topicPartition,
                     offset,
                     isolationLevel,
-                    out var candidate,
+                    out InMemoryRecord candidate,
                     out blockedByOngoingTransaction))
             {
                 record = null!;
@@ -887,14 +887,14 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (!_topics.TryGetValue(topicPartition.Topic, out var topic) ||
+            if (!_topics.TryGetValue(topicPartition.Topic, out TopicState? topic) ||
                 (uint)topicPartition.Partition >= (uint)topic.Partitions.Count)
             {
                 return;
             }
 
-            var partition = topic.Partitions[topicPartition.Partition];
-            foreach (var candidate in partition.Records)
+            PartitionState partition = topic.Partitions[topicPartition.Partition];
+            foreach (InMemoryRecord candidate in partition.Records)
             {
                 if (isolationLevel == IsolationLevel.ReadCommitted &&
                     candidate.Offset >= partition.FirstUnstableOffset)
@@ -918,13 +918,13 @@ public sealed partial class InMemoryKafkaCluster
         IsolationLevel isolationLevel,
         long fallbackOffset)
     {
-        if (!_topics.TryGetValue(topicPartition.Topic, out var topic)
+        if (!_topics.TryGetValue(topicPartition.Topic, out TopicState? topic)
             || (uint)topicPartition.Partition >= (uint)topic.Partitions.Count)
         {
             return fallbackOffset;
         }
 
-        var partition = topic.Partitions[topicPartition.Partition];
+        PartitionState partition = topic.Partitions[topicPartition.Partition];
         return isolationLevel == IsolationLevel.ReadCommitted
             && partition.FirstUnstableOffset != long.MaxValue
                 ? Math.Min(partition.HighWatermark, partition.FirstUnstableOffset)
@@ -942,7 +942,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (!TryAcquireShareRecordUnderLock(groupId, memberId, registration, topicPartition, offset, out record, out var state))
+            if (!TryAcquireShareRecordUnderLock(groupId, memberId, registration, topicPartition, offset, out record, out ShareRecordState state))
             {
                 deliveryCount = 0;
                 return false;
@@ -981,17 +981,17 @@ public sealed partial class InMemoryKafkaCluster
         record = null!;
         state = null!;
         if (!registration.IsActive ||
-            !_topics.TryGetValue(topicPartition.Topic, out var topic) ||
+            !_topics.TryGetValue(topicPartition.Topic, out TopicState? topic) ||
             (uint)topicPartition.Partition >= (uint)topic.Partitions.Count)
         {
             return false;
         }
 
         offset = Math.Max(offset, GetOrInitializeShareOffsetUnderLock(groupId, topicPartition));
-        var partition = topic.Partitions[topicPartition.Partition];
-        var records = GetShareRecordPartition(groupId, topicPartition, create: true)!;
-        var isolationLevel = GetShareIsolationUnderLock(groupId);
-        foreach (var candidate in partition.Records)
+        PartitionState partition = topic.Partitions[topicPartition.Partition];
+        Dictionary<long, ShareRecordState> records = GetShareRecordPartition(groupId, topicPartition, create: true)!;
+        IsolationLevel isolationLevel = GetShareIsolationUnderLock(groupId);
+        foreach (InMemoryRecord candidate in partition.Records)
         {
             if (isolationLevel == IsolationLevel.ReadCommitted &&
                 candidate.Offset >= partition.FirstUnstableOffset)
@@ -1005,7 +1005,7 @@ public sealed partial class InMemoryKafkaCluster
                 continue;
             }
 
-            if (!records.TryGetValue(candidate.Offset, out var candidateState))
+            if (!records.TryGetValue(candidate.Offset, out ShareRecordState? candidateState))
             {
                 candidateState = new ShareRecordState();
                 records.Add(candidate.Offset, candidateState);
@@ -1047,9 +1047,9 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var records = GetShareRecordPartition(groupId, topicPartition, create: false);
+            Dictionary<long, ShareRecordState>? records = GetShareRecordPartition(groupId, topicPartition, create: false);
             if (!registration.IsActive || records is null ||
-                !records.TryGetValue(record.Offset, out var state) ||
+                !records.TryGetValue(record.Offset, out ShareRecordState? state) ||
                 !OwnsShareRecord(state, memberId, registration, record.ShareAcquisitionId))
             {
                 deliveryCount = 0;
@@ -1073,7 +1073,7 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             HashSet<TopicPartition>? archivedPartitions = null;
-            foreach (var record in records)
+            foreach (InMemoryRecord record in records)
             {
                 if (CompleteShareRecordUnderLock(groupId, memberId, registration, record, AcknowledgeType.Release))
                 {
@@ -1106,10 +1106,10 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             HashSet<TopicPartition>? archivedPartitions = null;
-            for (var index = 0; index < recordCount; index++)
+            for (int index = 0; index < recordCount; index++)
             {
-                var record = records[index];
-                var archived = CompleteShareRecordUnderLock(groupId, memberId, registration, record.Record, record.Type);
+                InMemoryShareRecordCompletion record = records[index];
+                bool archived = CompleteShareRecordUnderLock(groupId, memberId, registration, record.Record, record.Type);
                 // Only the current lease's accepted Reject may write a dead-letter record.
                 if (!deadLetterEligible.IsEmpty)
                 {
@@ -1133,7 +1133,7 @@ public sealed partial class InMemoryKafkaCluster
             return;
         }
 
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             AdvanceShareStartOffsetUnderLock(groupId, partition, GetShareRecordPartition(groupId, partition, create: false)!);
         }
@@ -1147,8 +1147,8 @@ public sealed partial class InMemoryKafkaCluster
         AcknowledgeType type)
     {
         var partition = new TopicPartition(record.Topic, record.Partition);
-        var records = GetShareRecordPartition(groupId, partition, create: false);
-        if (records is null || !records.TryGetValue(record.Offset, out var state) ||
+        Dictionary<long, ShareRecordState>? records = GetShareRecordPartition(groupId, partition, create: false);
+        if (records is null || !records.TryGetValue(record.Offset, out ShareRecordState? state) ||
             !OwnsShareRecord(state, memberId, registration, record.ShareAcquisitionId))
         {
             return false;
@@ -1174,9 +1174,9 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             var partition = new TopicPartition(record.Topic, record.Partition);
-            var records = GetShareRecordPartition(groupId, partition, create: false);
+            Dictionary<long, ShareRecordState>? records = GetShareRecordPartition(groupId, partition, create: false);
             return registration.IsActive && records is not null &&
-                   records.TryGetValue(record.Offset, out var state) &&
+                   records.TryGetValue(record.Offset, out ShareRecordState? state) &&
                    OwnsShareRecord(state, registration.MemberId, registration, record.ShareAcquisitionId);
         }
     }
@@ -1201,7 +1201,7 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            foreach (var topic in _topics.Values)
+            foreach (TopicState topic in _topics.Values)
             {
                 if (topic.TopicId == topicId)
                 {
@@ -1222,8 +1222,8 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var records = GetShareRecordPartition(groupId, topicPartition, create: false);
-            if (records is not null && records.TryGetValue(record.Offset, out var state) &&
+            Dictionary<long, ShareRecordState>? records = GetShareRecordPartition(groupId, topicPartition, create: false);
+            if (records is not null && records.TryGetValue(record.Offset, out ShareRecordState? state) &&
                 OwnsShareRecord(state, memberId, registration, record.ShareAcquisitionId))
             {
                 state.Registration = null;
@@ -1256,7 +1256,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var task = _recordsChanged.Task;
+            Task task = _recordsChanged.Task;
             if (task.IsCompleted)
             {
                 _recordsChanged = NewRecordsChangedSource();
@@ -1288,14 +1288,14 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (!_topics.TryGetValue(topicPartition.Topic, out var topic) ||
+            if (!_topics.TryGetValue(topicPartition.Topic, out TopicState? topic) ||
                 (uint)topicPartition.Partition >= (uint)topic.Partitions.Count)
             {
                 return new WatermarkOffsets(0, 0);
             }
 
-            var partition = topic.Partitions[topicPartition.Partition];
-            var highWatermark = isolationLevel == IsolationLevel.ReadCommitted
+            PartitionState partition = topic.Partitions[topicPartition.Partition];
+            long highWatermark = isolationLevel == IsolationLevel.ReadCommitted
                 && partition.FirstUnstableOffset != long.MaxValue
                     ? Math.Min(partition.HighWatermark, partition.FirstUnstableOffset)
                     : partition.HighWatermark;
@@ -1311,19 +1311,19 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (!_topics.TryGetValue(topicPartition.Topic, out var topic) ||
+            if (!_topics.TryGetValue(topicPartition.Topic, out TopicState? topic) ||
                 (uint)topicPartition.Partition >= (uint)topic.Partitions.Count)
             {
                 return -1;
             }
 
-            var partition = topic.Partitions[topicPartition.Partition];
+            PartitionState partition = topic.Partitions[topicPartition.Partition];
             if (timestamp == TopicPartitionTimestamp.Earliest)
             {
                 return partition.LogStartOffset;
             }
 
-            var endOffset = isolationLevel == IsolationLevel.ReadCommitted
+            long endOffset = isolationLevel == IsolationLevel.ReadCommitted
                 ? Math.Max(partition.LogStartOffset, Math.Min(partition.HighWatermark, partition.FirstUnstableOffset))
                 : partition.HighWatermark;
             if (timestamp == TopicPartitionTimestamp.Latest)
@@ -1331,7 +1331,7 @@ public sealed partial class InMemoryKafkaCluster
                 return endOffset;
             }
 
-            foreach (var record in partition.Records)
+            foreach (InMemoryRecord record in partition.Records)
             {
                 if (record.Offset >= endOffset)
                 {
@@ -1352,8 +1352,8 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            return _consumerGroupOffsets.TryGetValue(groupId, out var offsets) &&
-                   offsets.TryGetValue(topicPartition, out var offset)
+            return _consumerGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets) &&
+                   offsets.TryGetValue(topicPartition, out TopicPartitionOffset offset)
                 ? offset.Offset
                 : null;
         }
@@ -1365,8 +1365,8 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            return _consumerGroupOffsets.TryGetValue(groupId, out var offsets) &&
-                   offsets.TryGetValue(topicPartition, out var offset)
+            return _consumerGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets) &&
+                   offsets.TryGetValue(topicPartition, out TopicPartitionOffset offset)
                 ? offset
                 : null;
         }
@@ -1379,14 +1379,14 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             var result = new Dictionary<TopicPartition, TopicPartitionOffset>(partitions.Count);
-            if (!_consumerGroupOffsets.TryGetValue(groupId, out var offsets))
+            if (!_consumerGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets))
             {
                 return result;
             }
 
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
-                if (offsets.TryGetValue(partition, out var offset))
+                if (offsets.TryGetValue(partition, out TopicPartitionOffset offset))
                 {
                     result[partition] = offset;
                 }
@@ -1408,8 +1408,8 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            return _shareGroupOffsets.TryGetValue(groupId, out var offsets) &&
-                   offsets.TryGetValue(topicPartition, out var offset)
+            return _shareGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets) &&
+                   offsets.TryGetValue(topicPartition, out TopicPartitionOffset offset)
                 ? offset.Offset
                 : null;
         }
@@ -1419,7 +1419,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var errorCode = GetShareGroupMutationErrorUnderLock(groupId, allowMissing: true);
+            ErrorCode errorCode = GetShareGroupMutationErrorUnderLock(groupId, allowMissing: true);
             if (errorCode != ErrorCode.None)
             {
                 throw new KafkaException(errorCode, $"Share group '{groupId}' must be empty before altering offsets.");
@@ -1433,10 +1433,10 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
-            for (var index = 0; index < offsets.Count; index++)
+            Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
+            for (int index = 0; index < offsets.Count; index++)
             {
-                var offset = offsets[index];
+                TopicPartitionOffset offset = offsets[index];
                 groupOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset;
             }
         }
@@ -1449,10 +1449,10 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
-            for (var index = 0; index < offsetCount; index++)
+            Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
+            for (int index = 0; index < offsetCount; index++)
             {
-                var offset = offsets[index];
+                TopicPartitionOffset offset = offsets[index];
                 groupOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset;
             }
         }
@@ -1462,7 +1462,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            return _consumerGroupOffsets.TryGetValue(groupId, out var offsets)
+            return _consumerGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets)
                 ? offsets.ToDictionary(static item => item.Key, static item => item.Value.Offset)
                 : new Dictionary<TopicPartition, long>();
         }
@@ -1472,7 +1472,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            return _shareGroupOffsets.TryGetValue(groupId, out var offsets)
+            return _shareGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets)
                 ? offsets.ToDictionary(static item => item.Key, static item => item.Value.Offset)
                 : new Dictionary<TopicPartition, long>();
         }
@@ -1482,7 +1482,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            return _consumerGroupOffsets.TryGetValue(groupId, out var offsets)
+            return _consumerGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets)
                 ? new Dictionary<TopicPartition, TopicPartitionOffset>(offsets)
                 : new Dictionary<TopicPartition, TopicPartitionOffset>();
         }
@@ -1507,10 +1507,10 @@ public sealed partial class InMemoryKafkaCluster
             groupIds.UnionWith(_shareGroupMembers.Keys);
             groupIds.UnionWith(_shareRecords.Keys);
             var result = new InMemoryShareGroupListing[groupIds.Count];
-            var index = 0;
-            foreach (var groupId in groupIds.Order(StringComparer.Ordinal))
+            int index = 0;
+            foreach (string groupId in groupIds.Order(StringComparer.Ordinal))
             {
-                var hasActiveMembers = _shareGroupMembers.TryGetValue(groupId, out var members) &&
+                bool hasActiveMembers = _shareGroupMembers.TryGetValue(groupId, out Dictionary<string, int>? members) &&
                     members.Count > 0;
                 result[index++] = new InMemoryShareGroupListing(groupId, hasActiveMembers);
             }
@@ -1527,7 +1527,7 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             _shareGroupsWithMemberHistory.Add(groupId);
-            if (!_shareGroupMembers.TryGetValue(groupId, out var members))
+            if (!_shareGroupMembers.TryGetValue(groupId, out Dictionary<string, int>? members))
             {
                 members = new Dictionary<string, int>(StringComparer.Ordinal);
                 _shareGroupMembers[groupId] = members;
@@ -1554,12 +1554,12 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             registration.IsActive = false;
-            if (!_shareGroupMembers.TryGetValue(groupId, out var members))
+            if (!_shareGroupMembers.TryGetValue(groupId, out Dictionary<string, int>? members))
             {
                 return;
             }
 
-            if (!members.TryGetValue(memberId, out var registrationCount))
+            if (!members.TryGetValue(memberId, out int registrationCount))
             {
                 return;
             }
@@ -1586,10 +1586,10 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            var hasOffsets = _shareGroupOffsets.ContainsKey(groupId);
-            var hasMembers = _shareGroupMembers.TryGetValue(groupId, out var members);
-            var hasRecords = _shareRecords.TryGetValue(groupId, out var records);
-            var hasMemberHistory = _shareGroupsWithMemberHistory.Contains(groupId);
+            bool hasOffsets = _shareGroupOffsets.ContainsKey(groupId);
+            bool hasMembers = _shareGroupMembers.TryGetValue(groupId, out Dictionary<string, int>? members);
+            bool hasRecords = _shareRecords.TryGetValue(groupId, out Dictionary<TopicPartition, Dictionary<long, ShareRecordState>>? records);
+            bool hasMemberHistory = _shareGroupsWithMemberHistory.Contains(groupId);
             if (!hasOffsets && !hasMembers && !hasRecords && !hasMemberHistory)
             {
                 return ErrorCode.GroupIdNotFound;
@@ -1613,15 +1613,15 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (_consumerGroupMembers.TryGetValue(groupId, out var members) && members.Count != 0)
+            if (_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) && members.Count != 0)
             {
                 return ErrorCode.NonEmptyGroup;
             }
 
-            var hadClassicDescription = false;
+            bool hadClassicDescription = false;
             if (_classicGroupDescriptions is { } classicDescriptions)
             {
-                if (classicDescriptions.TryGetValue(groupId, out var classic) && classic.Members.Count != 0)
+                if (classicDescriptions.TryGetValue(groupId, out ClassicGroupDescription? classic) && classic.Members.Count != 0)
                 {
                     return ErrorCode.NonEmptyGroup;
                 }
@@ -1639,12 +1639,12 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (!_consumerGroupOffsets.TryGetValue(groupId, out var offsets))
+            if (!_consumerGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets))
             {
                 return _consumerGroupGenerations.ContainsKey(groupId);
             }
 
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 offsets.Remove(partition);
             }
@@ -1657,13 +1657,13 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            var errorCode = GetShareGroupMutationErrorUnderLock(groupId, allowMissing: true);
+            ErrorCode errorCode = GetShareGroupMutationErrorUnderLock(groupId, allowMissing: true);
             if (errorCode != ErrorCode.None)
             {
                 throw new KafkaException(errorCode, $"Share group '{groupId}' must be empty before deleting offsets.");
             }
 
-            if (_shareGroupOffsets.TryGetValue(groupId, out var offsets))
+            if (_shareGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets))
             {
                 RemoveTopicPartitions(offsets, topicName);
                 if (offsets.Count == 0)
@@ -1678,7 +1678,7 @@ public sealed partial class InMemoryKafkaCluster
 
     private void ClearShareTopicRecordsUnderLock(string groupId, string topicName)
     {
-        if (_shareRecords.TryGetValue(groupId, out var records))
+        if (_shareRecords.TryGetValue(groupId, out Dictionary<TopicPartition, Dictionary<long, ShareRecordState>>? records))
         {
             RemoveTopicPartitions(records, topicName);
         }
@@ -1691,9 +1691,9 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             var results = new Dictionary<TopicPartition, ErrorCode>(offsets.Count);
-            if (_consumerGroupMembers.TryGetValue(groupId, out var members) && members.Count != 0)
+            if (_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) && members.Count != 0)
             {
-                foreach (var offset in offsets)
+                foreach (TopicPartitionOffset offset in offsets)
                 {
                     results[new TopicPartition(offset.Topic, offset.Partition)] = ErrorCode.UnknownMemberId;
                 }
@@ -1702,10 +1702,10 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             Dictionary<TopicPartition, TopicPartitionOffset>? groupOffsets = null;
-            foreach (var offset in offsets)
+            foreach (TopicPartitionOffset offset in offsets)
             {
                 var partition = new TopicPartition(offset.Topic, offset.Partition);
-                var errorCode = GetTopicPartitionErrorUnderLock(partition);
+                ErrorCode errorCode = GetTopicPartitionErrorUnderLock(partition);
                 if (errorCode != ErrorCode.None)
                 {
                     results[partition] = errorCode;
@@ -1733,10 +1733,10 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             var results = new Dictionary<TopicPartition, ErrorCode>(partitions.Count);
-            _consumerGroupOffsets.TryGetValue(groupId, out var offsets);
+            _consumerGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets);
             if (offsets is null && !_consumerGroupGenerations.ContainsKey(groupId))
             {
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     results[partition] = ErrorCode.GroupIdNotFound;
                 }
@@ -1744,22 +1744,22 @@ public sealed partial class InMemoryKafkaCluster
                 return results;
             }
 
-            _consumerGroupMembers.TryGetValue(groupId, out var members);
-            foreach (var partition in partitions)
+            _consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members);
+            foreach (TopicPartition partition in partitions)
             {
-                var errorCode = GetTopicPartitionErrorUnderLock(partition);
+                ErrorCode errorCode = GetTopicPartitionErrorUnderLock(partition);
                 if (errorCode != ErrorCode.None)
                 {
                     results[partition] = errorCode;
                     continue;
                 }
 
-                var isSubscribed = false;
+                bool isSubscribed = false;
                 if (members is not null)
                 {
-                    foreach (var member in members.Values)
+                    foreach (ConsumerGroupMemberState member in members.Values)
                     {
-                        foreach (var subscribedPartition in member.SubscribedPartitions)
+                        foreach (TopicPartition subscribedPartition in member.SubscribedPartitions)
                         {
                             if (subscribedPartition.Topic != partition.Topic)
                             {
@@ -1796,17 +1796,17 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             var result = new Dictionary<TopicPartition, long>();
-            foreach (var (topicPartition, offset) in offsets)
+            foreach ((TopicPartition topicPartition, long offset) in offsets)
             {
-                if (!_topics.TryGetValue(topicPartition.Topic, out var topic) ||
+                if (!_topics.TryGetValue(topicPartition.Topic, out TopicState? topic) ||
                     (uint)topicPartition.Partition >= (uint)topic.Partitions.Count)
                 {
                     result[topicPartition] = -1;
                     continue;
                 }
 
-                var partition = topic.Partitions[topicPartition.Partition];
-                var target = Math.Clamp(offset, partition.LogStartOffset, partition.HighWatermark);
+                PartitionState partition = topic.Partitions[topicPartition.Partition];
+                long target = Math.Clamp(offset, partition.LogStartOffset, partition.HighWatermark);
                 partition.Records.RemoveAll(record => record.Offset < target);
                 partition.LogStartOffset = target;
                 result[topicPartition] = target;
@@ -1822,7 +1822,7 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            var topic = GetTopicForRead(topicName);
+            TopicState topic = GetTopicForRead(topicName);
             if (newPartitionCount <= topic.Partitions.Count)
             {
                 return;
@@ -1842,7 +1842,7 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             // Validation must never auto-create a missing topic, including with AutoCreateTopics enabled.
-            if (!_topics.TryGetValue(expansion.Name, out var topic))
+            if (!_topics.TryGetValue(expansion.Name, out TopicState? topic))
             {
                 throw new KafkaException(ErrorCode.UnknownTopicOrPartition, $"Topic '{expansion.Name}' does not exist.");
             }
@@ -1859,7 +1859,7 @@ public sealed partial class InMemoryKafkaCluster
                     throw new KafkaException(ErrorCode.InvalidReplicaAssignment, "Assignments must describe every additional partition.");
                 }
 
-                foreach (var assignment in assignments)
+                foreach (CreatePartitionsAssignment assignment in assignments)
                 {
                     // In-memory metadata models one broker, with replication factor one.
                     if (assignment.BrokerIds.Count != 1 || assignment.BrokerIds[0] != 0)
@@ -1888,9 +1888,9 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             var result = new Dictionary<string, TopicDescription>(StringComparer.Ordinal);
-            foreach (var name in topicNames)
+            foreach (string name in topicNames)
             {
-                var topic = GetTopicForRead(name, allowAutoCreate);
+                TopicState topic = GetTopicForRead(name, allowAutoCreate);
                 result[name] = DescribeTopic(topic);
             }
 
@@ -1903,7 +1903,7 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             var result = new Dictionary<Guid, TopicDescription>();
-            foreach (var topicId in topicIds)
+            foreach (Guid topicId in topicIds)
             {
                 if (topicId == Guid.Empty)
                 {
@@ -1916,7 +1916,7 @@ public sealed partial class InMemoryKafkaCluster
                 }
 
                 TopicState? found = null;
-                foreach (var topic in _topics.Values)
+                foreach (TopicState topic in _topics.Values)
                 {
                     if (topic.TopicId == topicId)
                     {
@@ -1959,7 +1959,7 @@ public sealed partial class InMemoryKafkaCluster
 
     private TopicState GetOrAutoCreateTopic(string name)
     {
-        if (_topics.TryGetValue(name, out var state))
+        if (_topics.TryGetValue(name, out TopicState? state))
         {
             return state;
         }
@@ -1979,7 +1979,7 @@ public sealed partial class InMemoryKafkaCluster
         out InMemoryRecord record,
         out bool blockedByOngoingTransaction)
     {
-        if (!_topics.TryGetValue(topicPartition.Topic, out var topic) ||
+        if (!_topics.TryGetValue(topicPartition.Topic, out TopicState? topic) ||
             (uint)topicPartition.Partition >= (uint)topic.Partitions.Count)
         {
             record = null!;
@@ -1987,8 +1987,8 @@ public sealed partial class InMemoryKafkaCluster
             return false;
         }
 
-        var partition = topic.Partitions[topicPartition.Partition];
-        foreach (var candidate in partition.Records)
+        PartitionState partition = topic.Partitions[topicPartition.Partition];
+        foreach (InMemoryRecord candidate in partition.Records)
         {
             if (isolationLevel == IsolationLevel.ReadCommitted &&
                 candidate.Offset >= partition.FirstUnstableOffset)
@@ -2033,9 +2033,9 @@ public sealed partial class InMemoryKafkaCluster
             return null;
         }
 
-        var generation = _consumerGroupGenerations.GetValueOrDefault(groupId);
+        int generation = _consumerGroupGenerations.GetValueOrDefault(groupId);
         if (generation != metadata.GenerationId ||
-            !_consumerGroupMembers.TryGetValue(groupId, out var members) ||
+            !_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) ||
             !members.ContainsKey(metadata.MemberId))
         {
             return new FatalTransactionException(
@@ -2048,17 +2048,17 @@ public sealed partial class InMemoryKafkaCluster
 
     private void RefreshConsumerGroupOwnershipUnderLock(string groupId)
     {
-        if (!_consumerGroupMembers.TryGetValue(groupId, out var members))
+        if (!_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members))
         {
             return;
         }
 
-        var assignments = BuildConsumerGroupAssignments(groupId);
-        var generation = _consumerGroupGenerations[groupId];
-        foreach (var (memberId, member) in members)
+        Dictionary<string, HashSet<TopicPartition>> assignments = BuildConsumerGroupAssignments(groupId);
+        int generation = _consumerGroupGenerations[groupId];
+        foreach ((string memberId, ConsumerGroupMemberState member) in members)
         {
-            var assigned = assignments[memberId];
-            foreach (var partition in member.Ownership.Keys.ToArray())
+            HashSet<TopicPartition> assigned = assignments[memberId];
+            foreach (TopicPartition partition in member.Ownership.Keys.ToArray())
             {
                 if (!assigned.Contains(partition))
                 {
@@ -2066,7 +2066,7 @@ public sealed partial class InMemoryKafkaCluster
                 }
             }
 
-            foreach (var partition in assigned)
+            foreach (TopicPartition partition in assigned)
             {
                 member.Ownership.TryAdd(partition, generation);
             }
@@ -2080,17 +2080,17 @@ public sealed partial class InMemoryKafkaCluster
     private Dictionary<string, HashSet<TopicPartition>> BuildConsumerGroupAssignments(string groupId)
     {
         var result = new Dictionary<string, HashSet<TopicPartition>>(StringComparer.Ordinal);
-        if (!_consumerGroupMembers.TryGetValue(groupId, out var members))
+        if (!_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members))
         {
             return result;
         }
 
-        foreach (var memberId in members.Keys)
+        foreach (string memberId in members.Keys)
         {
             result[memberId] = [];
         }
 
-        var partitions = members
+        TopicPartition[] partitions = members
             .Values
             .SelectMany(static item => item.SubscribedPartitions)
             .Distinct()
@@ -2098,10 +2098,10 @@ public sealed partial class InMemoryKafkaCluster
             .ThenBy(static item => item.Partition)
             .ToArray();
 
-        for (var i = 0; i < partitions.Length; i++)
+        for (int i = 0; i < partitions.Length; i++)
         {
-            var partition = partitions[i];
-            var eligibleMembers = members
+            TopicPartition partition = partitions[i];
+            string[] eligibleMembers = members
                 .Where(member => member.Value.SubscribedPartitions.Contains(partition))
                 .Select(static member => member.Key)
                 .Order(StringComparer.Ordinal)
@@ -2112,7 +2112,7 @@ public sealed partial class InMemoryKafkaCluster
                 continue;
             }
 
-            var owner = eligibleMembers[i % eligibleMembers.Length];
+            string owner = eligibleMembers[i % eligibleMembers.Length];
             result[owner].Add(partition);
         }
 
@@ -2121,8 +2121,8 @@ public sealed partial class InMemoryKafkaCluster
 
     private void CommitOffsetsUnderLock(string groupId, IEnumerable<TopicPartitionOffset> offsets)
     {
-        var groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
-        foreach (var offset in offsets)
+        Dictionary<TopicPartition, TopicPartitionOffset> groupOffsets = GetOrCreateConsumerGroupOffsetsUnderLock(groupId);
+        foreach (TopicPartitionOffset offset in offsets)
         {
             groupOffsets[new TopicPartition(offset.Topic, offset.Partition)] = offset;
         }
@@ -2131,7 +2131,7 @@ public sealed partial class InMemoryKafkaCluster
     private Dictionary<TopicPartition, TopicPartitionOffset> GetOrCreateConsumerGroupOffsetsUnderLock(
         string groupId)
     {
-        if (!_consumerGroupOffsets.TryGetValue(groupId, out var groupOffsets))
+        if (!_consumerGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? groupOffsets))
         {
             groupOffsets = [];
             _consumerGroupOffsets[groupId] = groupOffsets;
@@ -2142,13 +2142,13 @@ public sealed partial class InMemoryKafkaCluster
 
     private void CommitShareOffsetsUnderLock(string groupId, IEnumerable<TopicPartitionOffset> offsets)
     {
-        using var enumerator = offsets.GetEnumerator();
+        using IEnumerator<TopicPartitionOffset> enumerator = offsets.GetEnumerator();
         if (!enumerator.MoveNext())
         {
             return;
         }
 
-        if (!_shareGroupOffsets.TryGetValue(groupId, out var groupOffsets))
+        if (!_shareGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? groupOffsets))
         {
             groupOffsets = [];
             _shareGroupOffsets[groupId] = groupOffsets;
@@ -2156,10 +2156,10 @@ public sealed partial class InMemoryKafkaCluster
 
         do
         {
-            var offset = enumerator.Current;
+            TopicPartitionOffset offset = enumerator.Current;
             var partition = new TopicPartition(offset.Topic, offset.Partition);
             groupOffsets[partition] = offset;
-            if (_shareRecords.TryGetValue(groupId, out var records))
+            if (_shareRecords.TryGetValue(groupId, out Dictionary<TopicPartition, Dictionary<long, ShareRecordState>>? records))
             {
                 records.Remove(partition);
             }
@@ -2174,7 +2174,7 @@ public sealed partial class InMemoryKafkaCluster
 
     private ErrorCode GetTopicPartitionErrorUnderLock(TopicPartition topicPartition)
     {
-        if (!_topics.TryGetValue(topicPartition.Topic, out var topic))
+        if (!_topics.TryGetValue(topicPartition.Topic, out TopicState? topic))
         {
             return ErrorCode.UnknownTopicId;
         }
@@ -2186,9 +2186,9 @@ public sealed partial class InMemoryKafkaCluster
 
     private bool RemoveConsumerGroupUnderLock(string groupId)
     {
-        var existed = _consumerGroupOffsets.Remove(groupId);
-        var hadGeneration = _consumerGroupGenerations.TryRemove(groupId, out _);
-        var hadStreamsType = _streamsGroupIds?.Remove(groupId) == true;
+        bool existed = _consumerGroupOffsets.Remove(groupId);
+        bool hadGeneration = _consumerGroupGenerations.TryRemove(groupId, out _);
+        bool hadStreamsType = _streamsGroupIds?.Remove(groupId) == true;
         return hadGeneration || existed || hadStreamsType;
     }
 
@@ -2197,7 +2197,7 @@ public sealed partial class InMemoryKafkaCluster
         TopicPartition topicPartition,
         bool create)
     {
-        if (!_shareRecords.TryGetValue(groupId, out var groupRecords))
+        if (!_shareRecords.TryGetValue(groupId, out Dictionary<TopicPartition, Dictionary<long, ShareRecordState>>? groupRecords))
         {
             if (!create)
             {
@@ -2208,7 +2208,7 @@ public sealed partial class InMemoryKafkaCluster
             _shareRecords.Add(groupId, groupRecords);
         }
 
-        if (!groupRecords.TryGetValue(topicPartition, out var records))
+        if (!groupRecords.TryGetValue(topicPartition, out Dictionary<long, ShareRecordState>? records))
         {
             if (!create)
             {
@@ -2227,21 +2227,21 @@ public sealed partial class InMemoryKafkaCluster
         TopicPartition partition,
         Dictionary<long, ShareRecordState> records)
     {
-        if (!_topics.TryGetValue(partition.Topic, out var topic) ||
+        if (!_topics.TryGetValue(partition.Topic, out TopicState? topic) ||
             (uint)partition.Partition >= (uint)topic.Partitions.Count)
         {
             return;
         }
 
-        var start = GetCommittedShareOffset(groupId, partition) ?? GetWatermarks(partition).Low;
-        var next = start;
-        var partitionState = topic.Partitions[partition.Partition];
-        var isolationLevel = GetShareIsolationUnderLock(groupId);
-        var lower = 0;
-        var upper = partitionState.Records.Count;
+        long start = GetCommittedShareOffset(groupId, partition) ?? GetWatermarks(partition).Low;
+        long next = start;
+        PartitionState partitionState = topic.Partitions[partition.Partition];
+        IsolationLevel isolationLevel = GetShareIsolationUnderLock(groupId);
+        int lower = 0;
+        int upper = partitionState.Records.Count;
         while (lower < upper)
         {
-            var middle = lower + (upper - lower) / 2;
+            int middle = lower + (upper - lower) / 2;
             if (partitionState.Records[middle].Offset < start)
             {
                 lower = middle + 1;
@@ -2252,9 +2252,9 @@ public sealed partial class InMemoryKafkaCluster
             }
         }
 
-        for (var index = lower; index < partitionState.Records.Count; index++)
+        for (int index = lower; index < partitionState.Records.Count; index++)
         {
-            var record = partitionState.Records[index];
+            InMemoryRecord record = partitionState.Records[index];
             if (isolationLevel == IsolationLevel.ReadCommitted &&
                 record.Offset >= partitionState.FirstUnstableOffset)
             {
@@ -2264,7 +2264,7 @@ public sealed partial class InMemoryKafkaCluster
             next = record.Offset;
             if (isolationLevel == IsolationLevel.ReadUncommitted || IsRecordVisibleUnderLock(record))
             {
-                if (!records.TryGetValue(next, out var state) || !state.Archived)
+                if (!records.TryGetValue(next, out ShareRecordState? state) || !state.Archived)
                 {
                     break;
                 }
@@ -2280,7 +2280,7 @@ public sealed partial class InMemoryKafkaCluster
             return;
         }
 
-        if (!_shareGroupOffsets.TryGetValue(groupId, out var offsets))
+        if (!_shareGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets))
         {
             offsets = [];
             _shareGroupOffsets.Add(groupId, offsets);
@@ -2291,9 +2291,9 @@ public sealed partial class InMemoryKafkaCluster
 
     private static bool HasShareRecordLeases(Dictionary<TopicPartition, Dictionary<long, ShareRecordState>> partitions)
     {
-        foreach (var records in partitions.Values)
+        foreach (Dictionary<long, ShareRecordState> records in partitions.Values)
         {
-            foreach (var state in records.Values)
+            foreach (ShareRecordState state in records.Values)
             {
                 // A closed member can still have an in-flight deserializer releasing its lease.
                 if (state.Registration is not null)
@@ -2328,7 +2328,7 @@ public sealed partial class InMemoryKafkaCluster
 
     private TopicState GetTopicForRead(string name, bool allowAutoCreate = true)
     {
-        if (_topics.TryGetValue(name, out var state))
+        if (_topics.TryGetValue(name, out TopicState? state))
         {
             return state;
         }
@@ -2343,7 +2343,7 @@ public sealed partial class InMemoryKafkaCluster
 
     private TopicState EnsureTopic(string name, int partitionCount, IReadOnlyDictionary<string, string>? configs)
     {
-        if (_topics.TryGetValue(name, out var existing))
+        if (_topics.TryGetValue(name, out TopicState? existing))
         {
             return existing;
         }
@@ -2395,7 +2395,7 @@ public sealed partial class InMemoryKafkaCluster
                     "In-memory producers do not support sticky partition selection. Use an explicit partition or a partitioner that does not require batch callbacks.");
             }
 
-            var selectedByPartitioner = partitioner.Partition(topic.Name, key, isKeyNull, topic.Partitions.Count);
+            int selectedByPartitioner = partitioner.Partition(topic.Name, key, isKeyNull, topic.Partitions.Count);
             if ((uint)selectedByPartitioner >= (uint)topic.Partitions.Count)
             {
                 throw new InvalidOperationException(
@@ -2412,7 +2412,7 @@ public sealed partial class InMemoryKafkaCluster
             return Murmur2.Partition(key, topic.Partitions.Count);
         }
 
-        var selected = topic.NextPartition;
+        int selected = topic.NextPartition;
         topic.NextPartition = (topic.NextPartition + 1) % topic.Partitions.Count;
         return selected;
     }
@@ -2435,7 +2435,7 @@ public sealed partial class InMemoryKafkaCluster
 
     private static TopicDescription DescribeTopic(TopicState topic)
     {
-        var partitions = topic.Partitions
+        PartitionInfo[] partitions = topic.Partitions
             .Select((_, index) => new PartitionInfo
             {
                 PartitionIndex = index,
@@ -2472,7 +2472,7 @@ public sealed partial class InMemoryKafkaCluster
                 ? new Dictionary<string, string>(StringComparer.Ordinal)
                 : new Dictionary<string, string>(configs, StringComparer.Ordinal);
 
-            for (var i = 0; i < partitionCount; i++)
+            for (int i = 0; i < partitionCount; i++)
             {
                 Partitions.Add(new PartitionState());
             }
@@ -2541,7 +2541,7 @@ public sealed partial class InMemoryKafkaCluster
 
         public void CompleteTransaction(InMemoryTransactionMarker transaction)
         {
-            if (!_transactionOffsets.Remove(transaction, out var offset))
+            if (!_transactionOffsets.Remove(transaction, out long offset))
             {
                 return;
             }
@@ -2555,7 +2555,7 @@ public sealed partial class InMemoryKafkaCluster
             }
 
             FirstUnstableOffset = long.MaxValue;
-            foreach (var remainingOffset in _transactionOffsets.Values)
+            foreach (long remainingOffset in _transactionOffsets.Values)
             {
                 FirstUnstableOffset = Math.Min(FirstUnstableOffset, remainingOffset);
             }

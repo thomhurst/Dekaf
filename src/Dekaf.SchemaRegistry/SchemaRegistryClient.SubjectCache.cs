@@ -27,7 +27,7 @@ public sealed partial class SchemaRegistryClient
 
         lock (_cacheLock)
         {
-            if (!_subjectCacheRequests.TryGetValue(subject, out var state))
+            if (!_subjectCacheRequests.TryGetValue(subject, out SubjectCacheRequestState state))
             {
                 state.Generation = unchecked(++_nextSubjectCacheGeneration);
             }
@@ -42,7 +42,7 @@ public sealed partial class SchemaRegistryClient
     {
         lock (_cacheLock)
         {
-            var state = _subjectCacheRequests[subject];
+            SubjectCacheRequestState state = _subjectCacheRequests[subject];
             if (--state.Count == 0)
             {
                 _subjectCacheRequests.Remove(subject);
@@ -58,14 +58,14 @@ public sealed partial class SchemaRegistryClient
     private bool IsSubjectCacheRequestCurrent(string subject, long? generation)
     {
         return generation is null ||
-        (_subjectCacheRequests.TryGetValue(subject, out var state) && state.Generation == generation.Value);
+        (_subjectCacheRequests.TryGetValue(subject, out SubjectCacheRequestState state) && state.Generation == generation.Value);
     }
 
     private void InvalidateSubjectCaches(string subject)
     {
         lock (_cacheLock)
         {
-            if (_subjectCacheRequests.TryGetValue(subject, out var state))
+            if (_subjectCacheRequests.TryGetValue(subject, out SubjectCacheRequestState state))
             {
                 state.Generation = unchecked(++_nextSubjectCacheGeneration);
                 _subjectCacheRequests[subject] = state;
@@ -73,7 +73,7 @@ public sealed partial class SchemaRegistryClient
 
             // Subject deletion is a cold operation; cache-hit paths keep their direct
             // dictionary lookups. Both normalization settings and every format are removed.
-            foreach (var entry in _idBySchemaCache)
+            foreach (KeyValuePair<(string Subject, Schema Schema, bool Normalize), int> entry in _idBySchemaCache)
             {
                 if (string.Equals(entry.Key.Subject, subject, StringComparison.Ordinal))
                 {
@@ -81,7 +81,7 @@ public sealed partial class SchemaRegistryClient
                 }
             }
 
-            foreach (var entry in _schemaBySubjectAndIdCache)
+            foreach (KeyValuePair<(int Id, string Subject, string? Format), Schema> entry in _schemaBySubjectAndIdCache)
             {
                 if (string.Equals(entry.Key.Subject, subject, StringComparison.Ordinal))
                 {

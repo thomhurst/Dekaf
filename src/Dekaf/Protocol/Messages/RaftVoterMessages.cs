@@ -78,9 +78,9 @@ public sealed class AddRaftVoterResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 
@@ -149,9 +149,9 @@ public sealed class RemoveRaftVoterResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 
@@ -189,9 +189,9 @@ public sealed class RaftVoterEndpointData
 
     public static RaftVoterEndpointData Read(ref KafkaProtocolReader reader)
     {
-        var name = reader.ReadCompactString() ?? string.Empty;
-        var host = reader.ReadCompactString() ?? string.Empty;
-        var port = reader.ReadUInt16();
+        string name = reader.ReadCompactString() ?? string.Empty;
+        string host = reader.ReadCompactString() ?? string.Empty;
+        ushort port = reader.ReadUInt16();
 
         reader.SkipTaggedFields();
 

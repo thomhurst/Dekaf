@@ -58,7 +58,7 @@ internal sealed class CompressionRatioEstimator
         {
             lock (_lock)
             {
-                var value = _value;
+                double value = _value;
                 if (observedRatio > value)
                 {
                     value = Math.Max(value + DeterioratingStep, observedRatio);

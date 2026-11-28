@@ -19,19 +19,19 @@ public sealed partial class InMemoryKafkaCluster
                 ids.UnionWith(_streamsGroupIds);
             }
 
-            var classicDescriptions = _classicGroupDescriptions;
+            Dictionary<string, ClassicGroupDescription>? classicDescriptions = _classicGroupDescriptions;
             if (classicDescriptions is not null)
             {
                 ids.ExceptWith(classicDescriptions.Keys);
             }
 
             var result = new List<GroupListing>(ids.Count + (classicDescriptions?.Count ?? 0));
-            foreach (var id in ids)
+            foreach (string id in ids)
             {
-                var streams = _streamsGroupIds?.Contains(id) == true;
-                var consumer = _consumerGroupGenerations.ContainsKey(id);
-                var active = _consumerGroupMembers.TryGetValue(id, out var members) && members.Count > 0;
-                var (type, protocol) = (streams, consumer) switch
+                bool streams = _streamsGroupIds?.Contains(id) == true;
+                bool consumer = _consumerGroupGenerations.ContainsKey(id);
+                bool active = _consumerGroupMembers.TryGetValue(id, out Dictionary<string, ConsumerGroupMemberState>? members) && members.Count > 0;
+                (string? type, string? protocol) = (streams, consumer) switch
                 {
                     (true, _) => ("streams", "streams"),
                     (_, true) => ("consumer", "consumer"),
@@ -48,7 +48,7 @@ public sealed partial class InMemoryKafkaCluster
 
             if (classicDescriptions is not null)
             {
-                foreach (var (id, classic) in classicDescriptions)
+                foreach ((string id, ClassicGroupDescription classic) in classicDescriptions)
                 {
                     ids.Add(id);
                     result.Add(new GroupListing
@@ -61,7 +61,7 @@ public sealed partial class InMemoryKafkaCluster
                 }
             }
 
-            foreach (var share in ListShareGroups())
+            foreach (InMemoryShareGroupListing share in ListShareGroups())
             {
                 if (!ids.Add(share.GroupId))
                 {

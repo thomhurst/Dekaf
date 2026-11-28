@@ -116,7 +116,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryReadSchemaId(ReadOnlyMemory<byte> data, out int schemaId)
     {
-        var span = data.Span;
+        ReadOnlySpan<byte> span = data.Span;
         if (span.Length >= 5 && span[0] == 0)
         {
             schemaId = BinaryPrimitives.ReadInt32BigEndian(span.Slice(1, 4));
@@ -140,8 +140,8 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
         bool isKey,
         out PreparedSubject prepared)
     {
-        var state = Volatile.Read(ref _state);
-        if (state.Subjects.TryGetValue(new CacheKey(schemaId, topic, isKey), out var subject))
+        CacheState state = Volatile.Read(ref _state);
+        if (state.Subjects.TryGetValue(new CacheKey(schemaId, topic, isKey), out string? subject))
         {
             prepared = new PreparedSubject(subject, state.Generation, state);
             return true;
@@ -166,7 +166,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
         int? cacheSchemaId = null)
     {
         var key = new CacheKey(cacheSchemaId ?? schemaId, topic, isKey);
-        var state = Volatile.Read(ref _state);
+        CacheState state = Volatile.Read(ref _state);
         if (_asyncStrategy is null
             || state.Subjects.TryGetValue(key, out _))
         {
@@ -193,7 +193,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
     {
         if (_asyncStrategy is not null)
         {
-            if (TryGetPreparedSubject(schemaId, topic, isKey, out var prepared))
+            if (TryGetPreparedSubject(schemaId, topic, isKey, out PreparedSubject prepared))
             {
                 return prepared.Subject;
             }
@@ -202,13 +202,13 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
                 "The asynchronous subject-name strategy must be prepared before deserialization.");
         }
 
-        if (_subjectsByTopicIdentity.TryGetValue(topic, out var topicSubjects))
+        if (_subjectsByTopicIdentity.TryGetValue(topic, out PerTopicSubjectNames? topicSubjects))
         {
             return topicSubjects.GetSubjectName(this, schemaId, schema, topic, isKey, fallbackRecordName);
         }
 
         var key = new CacheKey(schemaId, topic, isKey);
-        if (Volatile.Read(ref _state).Subjects.TryGetValue(key, out var subject))
+        if (Volatile.Read(ref _state).Subjects.TryGetValue(key, out string? subject))
         {
             return subject;
         }
@@ -223,7 +223,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
         bool isKey,
         string fallbackRecordName)
     {
-        var recordName = schema is null
+        string recordName = schema is null
             ? fallbackRecordName
             : SubjectNameResolver.GetRecordName(schema, fallbackRecordName);
         return _customStrategy is not null
@@ -248,7 +248,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
             return new ValueTask<string>(ResolveSubjectName(schema, topic, isKey, fallbackRecordName));
         }
 
-        var recordName = SubjectNameResolver.GetRecordName(schema, fallbackRecordName);
+        string recordName = SubjectNameResolver.GetRecordName(schema, fallbackRecordName);
         return _asyncStrategy.GetSubjectNameAsync(topic, recordName, isKey, cancellationToken);
     }
 
@@ -262,7 +262,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
         string fallbackRecordName,
         CancellationToken cancellationToken)
     {
-        for (var attempt = 0; attempt < MaxAssociatedNameInvalidationRetries; attempt++)
+        for (int attempt = 0; attempt < MaxAssociatedNameInvalidationRetries; attempt++)
         {
             if (!ReferenceEquals(state, Volatile.Read(ref _state)))
             {
@@ -274,9 +274,9 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
                 return;
             }
 
-            var schema = await schemaRegistry.GetSchemaAsync(schemaId, cancellationToken).ConfigureAwait(false);
-            var recordName = SubjectNameResolver.GetRecordName(schema, fallbackRecordName);
-            var subject = await _asyncStrategy!.GetSubjectNameAsync(
+            Schema schema = await schemaRegistry.GetSchemaAsync(schemaId, cancellationToken).ConfigureAwait(false);
+            string recordName = SubjectNameResolver.GetRecordName(schema, fallbackRecordName);
+            string subject = await _asyncStrategy!.GetSubjectNameAsync(
                     topic,
                     recordName,
                     isKey,
@@ -306,7 +306,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
                 return false;
             }
 
-            var subjects = state.Subjects;
+            ConcurrentDictionary<CacheKey, string> subjects = state.Subjects;
 
             if (subjects.TryGetValue(key, out _))
             {
@@ -315,7 +315,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
 
             if (_subjectOrder.Count >= MaxCachedSubjectCount)
             {
-                var evictedKey = _subjectOrder.Dequeue();
+                CacheKey evictedKey = _subjectOrder.Dequeue();
                 subjects.TryRemove(evictedKey, out _);
             }
 
@@ -334,7 +334,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
         out bool added)
     {
         var key = new CacheKey(schemaId, topic, isKey);
-        if (Volatile.Read(ref _state).Subjects.TryGetValue(key, out var subject))
+        if (Volatile.Read(ref _state).Subjects.TryGetValue(key, out string? subject))
         {
             added = false;
             return subject;
@@ -351,8 +351,8 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
     {
         lock (_subjectsLock)
         {
-            var subjects = Volatile.Read(ref _state).Subjects;
-            if (subjects.TryGetValue(key, out var subject))
+            ConcurrentDictionary<CacheKey, string> subjects = Volatile.Read(ref _state).Subjects;
+            if (subjects.TryGetValue(key, out string? subject))
             {
                 added = false;
                 return subject;
@@ -360,7 +360,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
 
             if (_subjectOrder.Count >= MaxCachedSubjectCount)
             {
-                var evictedKey = _subjectOrder.Dequeue();
+                CacheKey evictedKey = _subjectOrder.Dequeue();
                 subjects.TryRemove(evictedKey, out _);
             }
 
@@ -377,7 +377,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
     {
         lock (_subjectsLock)
         {
-            var current = Volatile.Read(ref _state);
+            CacheState current = Volatile.Read(ref _state);
             Volatile.Write(ref _state, new CacheState(current.Generation + 1));
             _subjectOrder = new Queue<CacheKey>(MaxCachedSubjectCount);
         }
@@ -399,7 +399,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
             string fallbackRecordName)
         {
             var key = new SchemaKey(schemaId, isKey);
-            if (_subjects.TryGetValue(key, out var subject))
+            if (_subjects.TryGetValue(key, out string? subject))
             {
                 return subject;
             }
@@ -410,7 +410,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
                 topic,
                 isKey,
                 fallbackRecordName,
-                out var added);
+                out bool added);
             return added ? TryAddSubject(key, subject) : subject;
         }
 
@@ -418,7 +418,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
         {
             lock (_subjectsLock)
             {
-                if (_subjects.TryGetValue(key, out var cachedSubject))
+                if (_subjects.TryGetValue(key, out string? cachedSubject))
                 {
                     return cachedSubject;
                 }

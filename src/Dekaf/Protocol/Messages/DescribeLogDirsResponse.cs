@@ -39,9 +39,9 @@ public sealed class DescribeLogDirsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
-        var errorCode = version >= 3 ? (ErrorCode)reader.ReadInt16() : ErrorCode.None;
-        var minLogDirSize = version switch
+        int throttleTimeMs = reader.ReadInt32();
+        ErrorCode errorCode = version >= 3 ? (ErrorCode)reader.ReadInt16() : ErrorCode.None;
+        int minLogDirSize = version switch
         {
             >= 5 => 22,
             >= 4 => 21,
@@ -49,7 +49,7 @@ public sealed class DescribeLogDirsResponse : IKafkaResponse
             _ => 8
         };
 
-        var results = version >= 2
+        DescribeLogDirsResponseDir[] results = version >= 2
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => DescribeLogDirsResponseDir.Read(ref r, v),
                 version,
@@ -108,11 +108,11 @@ public sealed class DescribeLogDirsResponseDir
     public static DescribeLogDirsResponseDir Read(ref KafkaProtocolReader reader, short version)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var logDir = version >= 2
+        string logDir = version >= 2
             ? reader.ReadCompactString() ?? string.Empty
             : reader.ReadString() ?? string.Empty;
 
-        var topics = version >= 2
+        DescribeLogDirsResponseTopic[] topics = version >= 2
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => DescribeLogDirsResponseTopic.Read(ref r, v),
                 version,
@@ -172,11 +172,11 @@ public sealed class DescribeLogDirsResponseTopic
 
     public static DescribeLogDirsResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = version >= 2
+        string name = version >= 2
             ? reader.ReadCompactString() ?? string.Empty
             : reader.ReadString() ?? string.Empty;
 
-        var partitions = version >= 2
+        DescribeLogDirsResponsePartition[] partitions = version >= 2
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => DescribeLogDirsResponsePartition.Read(ref r, v),
                 version,
@@ -225,10 +225,10 @@ public sealed class DescribeLogDirsResponsePartition
 
     public static DescribeLogDirsResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
-        var partitionSize = reader.ReadInt64();
-        var offsetLag = reader.ReadInt64();
-        var isFutureKey = reader.ReadBoolean();
+        int partitionIndex = reader.ReadInt32();
+        long partitionSize = reader.ReadInt64();
+        long offsetLag = reader.ReadInt64();
+        bool isFutureKey = reader.ReadBoolean();
 
         if (version >= 2)
         {

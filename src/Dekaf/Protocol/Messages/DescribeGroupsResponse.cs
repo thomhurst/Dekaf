@@ -29,9 +29,9 @@ public sealed class DescribeGroupsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
-        var groups = reader.ReadCompactArray(
+        DescribeGroupsResponseGroup[] groups = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DescribeGroupsResponseGroup.Read(ref r, v),
             version,
             minElementSize: version >= 6 ? 13 : 12,
@@ -119,23 +119,23 @@ public sealed class DescribeGroupsResponseGroup
     public static DescribeGroupsResponseGroup Read(ref KafkaProtocolReader reader, short version)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = version >= 6 ? reader.ReadCompactString() : null;
+        string? errorMessage = version >= 6 ? reader.ReadCompactString() : null;
 
-        var groupId = reader.ReadCompactString() ?? string.Empty;
+        string groupId = reader.ReadCompactString() ?? string.Empty;
 
-        var groupState = reader.ReadCompactString() ?? string.Empty;
+        string groupState = reader.ReadCompactString() ?? string.Empty;
 
-        var protocolType = reader.ReadCompactString();
+        string? protocolType = reader.ReadCompactString();
 
-        var protocolData = reader.ReadCompactString();
+        string? protocolData = reader.ReadCompactString();
 
-        var members = reader.ReadCompactArray(
+        DescribeGroupsResponseMember[] members = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DescribeGroupsResponseMember.Read(ref r, v),
             version,
             minElementSize: 7,
             maxCount: ResponseArrayLimits.MaxMemberCount);
 
-        var authorizedOperations = reader.ReadInt32();
+        int authorizedOperations = reader.ReadInt32();
 
         reader.SkipTaggedFields();
 
@@ -208,18 +208,18 @@ public sealed class DescribeGroupsResponseMember
 
     public static DescribeGroupsResponseMember Read(ref KafkaProtocolReader reader, short version)
     {
-        var memberId = reader.ReadCompactString() ?? string.Empty;
+        string memberId = reader.ReadCompactString() ?? string.Empty;
 
         string? groupInstanceId = null;
         groupInstanceId = reader.ReadCompactString();
 
-        var clientId = reader.ReadCompactString();
+        string? clientId = reader.ReadCompactString();
 
-        var clientHost = reader.ReadCompactString();
+        string? clientHost = reader.ReadCompactString();
 
-        var memberMetadata = reader.ReadCompactBytes();
+        byte[]? memberMetadata = reader.ReadCompactBytes();
 
-        var memberAssignment = reader.ReadCompactBytes();
+        byte[]? memberAssignment = reader.ReadCompactBytes();
 
         reader.SkipTaggedFields();
 

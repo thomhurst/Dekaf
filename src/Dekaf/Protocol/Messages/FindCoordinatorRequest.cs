@@ -53,9 +53,9 @@ public sealed class FindCoordinatorRequest : IKafkaRequest<FindCoordinatorRespon
 
         ArgumentOutOfRangeException.ThrowIfNegative(partition);
 
-        var topicIdBytes = new byte[16];
+        byte[] topicIdBytes = new byte[16];
         KafkaGuid.WriteBigEndian(topicId, topicIdBytes);
-        var encodedTopicId = Convert.ToBase64String(topicIdBytes)
+        string encodedTopicId = Convert.ToBase64String(topicIdBytes)
             .TrimEnd('=')
             .Replace('+', '-')
             .Replace('/', '_');

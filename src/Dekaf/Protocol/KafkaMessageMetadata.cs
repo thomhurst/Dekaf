@@ -85,7 +85,7 @@ internal static class KafkaMessageMetadata<
 
     private static ApiKey ReadApiKey()
     {
-        var property = typeof(TRequest).GetProperty(
+        PropertyInfo property = typeof(TRequest).GetProperty(
             nameof(ApiKey),
             BindingFlags.Public | BindingFlags.Static);
 
@@ -100,7 +100,7 @@ internal static class KafkaMessageMetadata<
 
     private static short ReadVersion(string propertyName)
     {
-        var property = typeof(TRequest).GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static);
+        PropertyInfo property = typeof(TRequest).GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static);
         if (property is null || property.GetValue(null) is not short version)
         {
             throw new InvalidOperationException(
@@ -112,7 +112,7 @@ internal static class KafkaMessageMetadata<
 
     private static HeaderVersionDelegate? CreateHeaderVersionDelegate(string name)
     {
-        var method = typeof(TRequest).GetMethod(
+        MethodInfo method = typeof(TRequest).GetMethod(
             name,
             BindingFlags.Public | BindingFlags.Static,
             binder: null,
@@ -126,7 +126,7 @@ internal static class KafkaMessageMetadata<
 
     private static ReadResponseDelegate CreateReadResponseDelegate()
     {
-        var method = typeof(TResponse).GetMethod(
+        MethodInfo method = typeof(TResponse).GetMethod(
             "Read",
             BindingFlags.Public | BindingFlags.Static,
             binder: null,
@@ -144,7 +144,7 @@ internal static class KafkaMessageMetadata<
 
     private static Func<TResponse, int> CreateThrottleTimeDelegate()
     {
-        var getter = typeof(TResponse).GetProperty(
+        MethodInfo? getter = typeof(TResponse).GetProperty(
             "ThrottleTimeMs",
             BindingFlags.Public | BindingFlags.Instance)?.GetMethod;
 

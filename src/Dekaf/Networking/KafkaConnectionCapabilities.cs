@@ -56,12 +56,12 @@ internal sealed class KafkaConnectionCapabilities
             throw new InvalidOperationException($"ApiVersions failed: {response.ErrorCode}");
         }
 
-        var ranges = new int[ApiKeyCount];
+        int[] ranges = new int[ApiKeyCount];
         Array.Fill(ranges, MissingRange);
 
-        foreach (var version in response.ApiKeys)
+        foreach (ApiVersion version in response.ApiKeys)
         {
-            var key = (int)version.ApiKey;
+            int key = (int)version.ApiKey;
             if ((uint)key >= (uint)ranges.Length || version.MinVersion > version.MaxVersion)
             {
                 continue;
@@ -70,7 +70,7 @@ internal sealed class KafkaConnectionCapabilities
             ranges[key] = Pack(version.MinVersion, version.MaxVersion);
         }
 
-        var supportedFeatures = CopySupportedFeatures(response.SupportedFeatures);
+        Dictionary<string, SupportedFeature> supportedFeatures = CopySupportedFeatures(response.SupportedFeatures);
         var finalizedFeatures = FinalizedFeatureSnapshot.Create(
             response.FinalizedFeaturesEpoch,
             response.FinalizedFeatures);
@@ -86,20 +86,20 @@ internal sealed class KafkaConnectionCapabilities
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool HasApi(ApiKey apiKey)
     {
-        var key = (int)apiKey;
+        int key = (int)apiKey;
         return (uint)key < (uint)_apiRanges.Length && _apiRanges[key] != MissingRange;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool SupportsVersion(ApiKey apiKey, short version)
     {
-        var key = (int)apiKey;
+        int key = (int)apiKey;
         if ((uint)key >= (uint)_apiRanges.Length)
         {
             return false;
         }
 
-        var range = _apiRanges[key];
+        int range = _apiRanges[key];
         return range != MissingRange && version >= UnpackMin(range) && version <= UnpackMax(range);
     }
 
@@ -108,21 +108,21 @@ internal sealed class KafkaConnectionCapabilities
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(clientMinVersion, clientMaxVersion);
 
-        var key = (int)apiKey;
+        int key = (int)apiKey;
         if ((uint)key >= (uint)_apiRanges.Length || _apiRanges[key] == MissingRange)
         {
             ApiVersionNegotiator.ThrowApiAbsent(apiKey, clientMinVersion, clientMaxVersion);
         }
 
-        var range = _apiRanges[key];
-        var brokerMinVersion = UnpackMin(range);
-        var brokerMaxVersion = UnpackMax(range);
+        int range = _apiRanges[key];
+        short brokerMinVersion = UnpackMin(range);
+        short brokerMaxVersion = UnpackMax(range);
         if (!ApiVersionNegotiator.TryNegotiate(
                 brokerMinVersion,
                 brokerMaxVersion,
                 clientMinVersion,
                 clientMaxVersion,
-                out var negotiatedVersion))
+                out short negotiatedVersion))
         {
             ApiVersionNegotiator.ThrowDisjointRange(
                 apiKey,
@@ -144,14 +144,14 @@ internal sealed class KafkaConnectionCapabilities
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(clientMinVersion, clientMaxVersion);
 
-        var key = (int)apiKey;
+        int key = (int)apiKey;
         if ((uint)key >= (uint)_apiRanges.Length || _apiRanges[key] == MissingRange)
         {
             negotiatedVersion = default;
             return false;
         }
 
-        var range = _apiRanges[key];
+        int range = _apiRanges[key];
         return ApiVersionNegotiator.TryNegotiate(
             UnpackMin(range),
             UnpackMax(range),
@@ -177,7 +177,7 @@ internal sealed class KafkaConnectionCapabilities
         out short minVersion,
         out short maxVersion)
     {
-        if (_supportedFeatures.TryGetValue(featureName, out var feature))
+        if (_supportedFeatures.TryGetValue(featureName, out SupportedFeature feature))
         {
             minVersion = feature.MinVersion;
             maxVersion = feature.MaxVersion;
@@ -194,7 +194,7 @@ internal sealed class KafkaConnectionCapabilities
         out short minVersion,
         out short maxVersion)
     {
-        var key = (int)apiKey;
+        int key = (int)apiKey;
         if ((uint)key >= (uint)_apiRanges.Length || _apiRanges[key] == MissingRange)
         {
             minVersion = default;
@@ -202,7 +202,7 @@ internal sealed class KafkaConnectionCapabilities
             return false;
         }
 
-        var range = _apiRanges[key];
+        int range = _apiRanges[key];
         minVersion = UnpackMin(range);
         maxVersion = UnpackMax(range);
         return true;
@@ -242,7 +242,7 @@ internal sealed class KafkaConnectionCapabilities
             return copy;
         }
 
-        foreach (var feature in source)
+        foreach (SupportedFeature feature in source)
         {
             copy.TryAdd(feature.Name, feature);
         }

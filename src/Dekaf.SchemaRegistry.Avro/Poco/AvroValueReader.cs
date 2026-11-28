@@ -47,7 +47,7 @@ public ref struct AvroValueReader
     /// <summary>Reads an Avro int.</summary>
     public int ReadInt32()
     {
-        var value = ReadInt64();
+        long value = ReadInt64();
         if (value is < int.MinValue or > int.MaxValue)
         {
             throw new InvalidDataException("Avro integer exceeds Int32 range.");
@@ -60,10 +60,10 @@ public ref struct AvroValueReader
     public long ReadInt64()
     {
         ulong encoded = 0;
-        for (var shift = 0; shift < 70; shift += 7)
+        for (int shift = 0; shift < 70; shift += 7)
         {
             Ensure(1);
-            var current = _source[_position++];
+            byte current = _source[_position++];
             if (shift == 63 && (current & 0xFE) != 0)
             {
                 throw new InvalidDataException("Avro variable-length integer exceeds Int64 range.");
@@ -83,7 +83,7 @@ public ref struct AvroValueReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long ReadTimeMicrosecondsTicks()
     {
-        var microseconds = ReadInt64();
+        long microseconds = ReadInt64();
         if ((ulong)microseconds >= TimeSpan.TicksPerDay / 10)
         {
             throw new InvalidDataException("Avro time-micros value must be from zero through less than 24 hours.");
@@ -96,7 +96,7 @@ public ref struct AvroValueReader
     public float ReadSingle()
     {
         Ensure(sizeof(float));
-        var value = BinaryPrimitives.ReadSingleLittleEndian(_source.Slice(_position, sizeof(float)));
+        float value = BinaryPrimitives.ReadSingleLittleEndian(_source.Slice(_position, sizeof(float)));
         _position += sizeof(float);
         return value;
     }
@@ -105,7 +105,7 @@ public ref struct AvroValueReader
     public double ReadDouble()
     {
         Ensure(sizeof(double));
-        var value = BinaryPrimitives.ReadDoubleLittleEndian(_source.Slice(_position, sizeof(double)));
+        double value = BinaryPrimitives.ReadDoubleLittleEndian(_source.Slice(_position, sizeof(double)));
         _position += sizeof(double);
         return value;
     }
@@ -120,7 +120,7 @@ public ref struct AvroValueReader
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public byte[] ReadBytesWithAllocationBudget(int prechargedPayloadBytes)
     {
-        var value = ReadBytesSpan();
+        ReadOnlySpan<byte> value = ReadBytesSpan();
         ConsumeDecodedAllocation(GetUnchargedPayloadBytes(value.Length, sizeof(byte), prechargedPayloadBytes));
         return value.ToArray();
     }
@@ -128,7 +128,7 @@ public ref struct AvroValueReader
     /// <summary>Reads validated Avro string bytes into the returned object graph.</summary>
     public byte[] ReadStringBytes()
     {
-        var value = ReadBytesSpan();
+        ReadOnlySpan<byte> value = ReadBytesSpan();
         ValidateUtf8(value);
         return value.ToArray();
     }
@@ -137,7 +137,7 @@ public ref struct AvroValueReader
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public byte[] ReadStringBytesWithAllocationBudget(int prechargedPayloadBytes)
     {
-        var value = ReadBytesSpan();
+        ReadOnlySpan<byte> value = ReadBytesSpan();
         ConsumeDecodedAllocation(GetUnchargedPayloadBytes(value.Length, sizeof(byte), prechargedPayloadBytes));
         ValidateUtf8(value);
         return value.ToArray();
@@ -146,9 +146,9 @@ public ref struct AvroValueReader
     /// <summary>Reads Avro bytes as a view over the input payload.</summary>
     public ReadOnlySpan<byte> ReadBytesSpan()
     {
-        var length = ReadLength();
+        int length = ReadLength();
         Ensure(length);
-        var value = _source.Slice(_position, length);
+        ReadOnlySpan<byte> value = _source.Slice(_position, length);
         _position += length;
         return value;
     }
@@ -156,11 +156,11 @@ public ref struct AvroValueReader
     /// <summary>Reads an Avro UTF-8 string into the returned object graph.</summary>
     public string ReadString()
     {
-        var length = ReadLength();
+        int length = ReadLength();
         Ensure(length);
         try
         {
-            var value = StrictUtf8.GetString(_source.Slice(_position, length));
+            string value = StrictUtf8.GetString(_source.Slice(_position, length));
             _position += length;
             return value;
         }
@@ -173,8 +173,8 @@ public ref struct AvroValueReader
     /// <summary>Reads an Avro UUID logical value directly from UTF-8.</summary>
     public Guid ReadUuid()
     {
-        var value = ReadBytesSpan();
-        if (!Utf8Parser.TryParse(value, out Guid result, out var consumed, 'D') || consumed != value.Length)
+        ReadOnlySpan<byte> value = ReadBytesSpan();
+        if (!Utf8Parser.TryParse(value, out Guid result, out int consumed, 'D') || consumed != value.Length)
         {
             throw new InvalidDataException("Invalid Avro UUID value.");
         }
@@ -192,7 +192,7 @@ public ref struct AvroValueReader
     /// <summary>Reads and validates an enum, union, array, or map block index/count.</summary>
     public int ReadIndex(int exclusiveUpperBound)
     {
-        var value = ReadLength();
+        int value = ReadLength();
         if (exclusiveUpperBound <= 0 || (uint)value >= (uint)exclusiveUpperBound)
         {
             throw new InvalidDataException("Avro index is out of range.");
@@ -205,7 +205,7 @@ public ref struct AvroValueReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int ReadBlockCount()
     {
-        var count = ReadInt64();
+        long count = ReadInt64();
         int result;
         if (count >= 0)
         {
@@ -213,7 +213,7 @@ public ref struct AvroValueReader
         }
         else
         {
-            var blockSize = ReadInt64();
+            long blockSize = ReadInt64();
             if (blockSize < 0)
             {
                 throw new InvalidDataException("Avro collection block byte size cannot be negative.");
@@ -241,7 +241,7 @@ public ref struct AvroValueReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int GetExpandedCollectionCapacity(int currentCapacity, int requiredCapacity)
     {
-        var expanded = Math.Max(4, currentCapacity * 2);
+        int expanded = Math.Max(4, currentCapacity * 2);
         return Math.Max(requiredCapacity, Math.Min(MaxCollectionItemCount, expanded));
     }
 
@@ -249,12 +249,12 @@ public ref struct AvroValueReader
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public string ReadStringWithAllocationBudget(int prechargedPayloadBytes)
     {
-        var length = ReadLength();
+        int length = ReadLength();
         Ensure(length);
         ConsumeDecodedAllocation(GetUnchargedPayloadBytes(length, sizeof(char), prechargedPayloadBytes));
         try
         {
-            var value = StrictUtf8.GetString(_source.Slice(_position, length));
+            string value = StrictUtf8.GetString(_source.Slice(_position, length));
             _position += length;
             return value;
         }
@@ -268,7 +268,7 @@ public ref struct AvroValueReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int AddCollectionCount(int currentCount, int blockCount)
     {
-        var total = (long)currentCount + blockCount;
+        long total = (long)currentCount + blockCount;
         if ((ulong)total > MaxCollectionItemCount)
         {
             ThrowCollectionLimit();
@@ -305,7 +305,7 @@ public ref struct AvroValueReader
             return true;
         }
 
-        var maximumPayloadBytes = (ulong)(uint)(_source.Length - _position) * (uint)maximumExpansionFactor;
+        ulong maximumPayloadBytes = (ulong)(uint)(_source.Length - _position) * (uint)maximumExpansionFactor;
         if (maximumPayloadBytes > (uint)_remainingCollectionAllocationBytes)
         {
             return false;
@@ -319,8 +319,8 @@ public ref struct AvroValueReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong GetUnchargedPayloadBytes(int length, int elementSize, int prechargedPayloadBytes)
     {
-        var payloadBytes = ((ulong)(uint)length * (uint)elementSize + 7UL) & ~7UL;
-        var prechargedBytes = (uint)Math.Max(0, prechargedPayloadBytes);
+        ulong payloadBytes = ((ulong)(uint)length * (uint)elementSize + 7UL) & ~7UL;
+        uint prechargedBytes = (uint)Math.Max(0, prechargedPayloadBytes);
         return payloadBytes > prechargedBytes ? payloadBytes - prechargedBytes : 0;
     }
 
@@ -335,7 +335,7 @@ public ref struct AvroValueReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void ValidateCollectionAllocation<T>(int count, int decodedItemAllocationSize)
     {
-        var itemSize = (ulong)(uint)Unsafe.SizeOf<T>() + (uint)Math.Max(decodedItemAllocationSize, 0);
+        ulong itemSize = (ulong)(uint)Unsafe.SizeOf<T>() + (uint)Math.Max(decodedItemAllocationSize, 0);
         if ((ulong)(uint)count * itemSize > MaxCollectionAllocationBytes)
         {
             ThrowCollectionAllocationLimit();
@@ -349,7 +349,7 @@ public ref struct AvroValueReader
         int addedCount,
         int decodedItemAllocationSize)
     {
-        var itemSize = (ulong)(uint)Unsafe.SizeOf<T>() + (uint)Math.Max(decodedItemAllocationSize, 0);
+        ulong itemSize = (ulong)(uint)Unsafe.SizeOf<T>() + (uint)Math.Max(decodedItemAllocationSize, 0);
         ValidateAndConsumeCollectionAllocation(totalCount, addedCount, itemSize);
     }
 
@@ -365,7 +365,7 @@ public ref struct AvroValueReader
     public static void ValidateMapAllocation<T>(int count, int decodedItemAllocationSize)
     {
         const int DictionaryEntryAndBucketMetadataSize = sizeof(int) * 3;
-        var entrySize = (ulong)(DictionaryEntryAndBucketMetadataSize + IntPtr.Size + MinimumReferenceObjectSize +
+        ulong entrySize = (ulong)(DictionaryEntryAndBucketMetadataSize + IntPtr.Size + MinimumReferenceObjectSize +
                                 PrechargedReferencePayloadSize) +
                         (uint)Unsafe.SizeOf<T>() + (uint)Math.Max(decodedItemAllocationSize, 0);
         if ((ulong)(uint)count * entrySize > MaxCollectionAllocationBytes)
@@ -382,7 +382,7 @@ public ref struct AvroValueReader
         int decodedItemAllocationSize)
     {
         const int DictionaryEntryAndBucketMetadataSize = sizeof(int) * 3;
-        var entrySize = (ulong)(DictionaryEntryAndBucketMetadataSize + IntPtr.Size + MinimumReferenceObjectSize +
+        ulong entrySize = (ulong)(DictionaryEntryAndBucketMetadataSize + IntPtr.Size + MinimumReferenceObjectSize +
                                 PrechargedReferencePayloadSize) +
                         (uint)Unsafe.SizeOf<T>() + (uint)Math.Max(decodedItemAllocationSize, 0);
         ValidateAndConsumeCollectionAllocation(totalCount, addedCount, entrySize);
@@ -396,7 +396,7 @@ public ref struct AvroValueReader
             ThrowCollectionAllocationLimit();
         }
 
-        var addedBytes = (ulong)(uint)addedCount * itemSize;
+        ulong addedBytes = (ulong)(uint)addedCount * itemSize;
         if (addedBytes > (uint)_remainingCollectionAllocationBytes)
         {
             ThrowCollectionAllocationLimit();
@@ -492,7 +492,7 @@ public ref struct AvroValueReader
         EnterSkipNode();
         try
         {
-            foreach (var field in node.Fields.Span)
+            foreach (AvroPocoReadNode field in node.Fields.Span)
             {
                 Skip(field);
             }
@@ -547,7 +547,7 @@ public ref struct AvroValueReader
         EnterSkipNode();
         try
         {
-            var branch = ReadIndex(branches.Length);
+            int branch = ReadIndex(branches.Length);
             Skip(branches[branch]);
         }
         finally
@@ -569,14 +569,14 @@ public ref struct AvroValueReader
 
     private void SkipBytes()
     {
-        var length = ReadLength();
+        int length = ReadLength();
         Ensure(length);
         _position += length;
     }
 
     private void SkipString()
     {
-        var length = ReadLength();
+        int length = ReadLength();
         Ensure(length);
         ValidateUtf8(_source.Slice(_position, length));
         _position += length;
@@ -590,11 +590,11 @@ public ref struct AvroValueReader
 
     private void SkipCollection(AvroPocoReadNode item)
     {
-        var count = ReadBlockCount();
-        var total = count;
+        int count = ReadBlockCount();
+        int total = count;
         while (count != 0)
         {
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 Skip(item);
             }
@@ -609,11 +609,11 @@ public ref struct AvroValueReader
 
     private void SkipMap(AvroPocoReadNode item)
     {
-        var count = ReadBlockCount();
-        var total = count;
+        int count = ReadBlockCount();
+        int total = count;
         while (count != 0)
         {
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 SkipString();
                 Skip(item);
@@ -641,8 +641,8 @@ public ref struct AvroValueReader
 
     private void SkipZeroWidthCollection()
     {
-        var count = ReadBlockCount();
-        var total = count;
+        int count = ReadBlockCount();
+        int total = count;
         while (count != 0)
         {
             count = ReadBlockCount();
@@ -656,14 +656,14 @@ public ref struct AvroValueReader
     internal ReadOnlySpan<byte> ReadFixed(int length)
     {
         Ensure(length);
-        var value = _source.Slice(_position, length);
+        ReadOnlySpan<byte> value = _source.Slice(_position, length);
         _position += length;
         return value;
     }
 
     private int ReadLength()
     {
-        var value = ReadInt64();
+        long value = ReadInt64();
         if (value < 0)
         {
             throw new InvalidDataException("Invalid Avro length.");

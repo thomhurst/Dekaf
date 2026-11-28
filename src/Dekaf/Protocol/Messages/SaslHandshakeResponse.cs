@@ -31,7 +31,7 @@ public sealed class SaslHandshakeResponse : IKafkaResponse
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var mechanisms = reader.ReadArray(
+        string[] mechanisms = reader.ReadArray(
             static (ref KafkaProtocolReader r) => r.ReadString()!,
             minElementSize: 2,
             maxCount: MaxMechanismCount);

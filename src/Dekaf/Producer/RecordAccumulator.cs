@@ -72,7 +72,7 @@ internal readonly struct SpinLockGuard : IDisposable
     public SpinLockGuard(ref SpinLock spinLock)
     {
         _lock = spinLock;
-        var taken = false;
+        bool taken = false;
         _lock.Enter(ref taken);
         _taken = taken;
     }
@@ -944,7 +944,7 @@ internal sealed class BatchArena
     internal static ArenaPoolRegistration Register(ArenaPoolLimit limit)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit.PoolSize);
-        var registration = s_limits.Register(limit);
+        ArenaPoolLimits.Registration registration = s_limits.Register(limit);
         try
         {
             ApplyLimits();
@@ -982,8 +982,8 @@ internal sealed class BatchArena
         {
             // Read under the apply lock so concurrent registrations publish the latest limits,
             // and compare with the limit this lock last published.
-            var current = s_limits.Current;
-            var previousBytes = s_appliedRetainedBytes;
+            ArenaPoolLimit current = s_limits.Current;
+            long previousBytes = s_appliedRetainedBytes;
             s_appliedRetainedBytes = current.RetainedBytes;
             s_retainedBytes.SetLimit(current.RetainedBytes);
             Volatile.Write(ref s_missRatchetLimit, Math.Max(current.PoolSize, current.MissRatchetLimit));
@@ -1083,8 +1083,8 @@ internal sealed class BatchArena
 
     private static void MaybeRatchetPoolSize(long missCount)
     {
-        var previousThreshold = Volatile.Read(ref s_lastRatchetMissCount);
-        var nextThreshold = previousThreshold + MissRatchetThreshold;
+        long previousThreshold = Volatile.Read(ref s_lastRatchetMissCount);
+        long nextThreshold = previousThreshold + MissRatchetThreshold;
         if (missCount < nextThreshold)
         {
             return;
@@ -1098,8 +1098,8 @@ internal sealed class BatchArena
             return;
         }
 
-        var currentSize = PoolCapacity;
-        var newSize = ComputeRatchetPoolSize(currentSize, MissRatchetThreshold, MissRatchetLimit);
+        int currentSize = PoolCapacity;
+        int newSize = ComputeRatchetPoolSize(currentSize, MissRatchetThreshold, MissRatchetLimit);
         if (newSize > currentSize)
         {
             RaisePoolSize(newSize);
@@ -1115,12 +1115,12 @@ internal sealed class BatchArena
     internal static void PreWarm(int count, int capacity)
     {
         count = Math.Min(count, Volatile.Read(ref s_maxPoolSize));
-        var missing = Math.Max(0, count - s_pool.ApproximateCount);
-        for (var i = 0; i < missing; i++)
+        int missing = Math.Max(0, count - s_pool.ApproximateCount);
+        for (int i = 0; i < missing; i++)
         {
             // Same protocol as ReturnToPool: a limit reduction between reserving and pooling
             // has already released the pool, so release again rather than keep this arena.
-            var epoch = Volatile.Read(ref s_releaseEpoch);
+            int epoch = Volatile.Read(ref s_releaseEpoch);
             BatchArena? arena;
             try
             {
@@ -1184,7 +1184,7 @@ internal sealed class BatchArena
 
     public static BatchArena RentOrCreate(int capacity, int maxPooledCapacity)
     {
-        var arena = s_pool.Rent();
+        BatchArena arena = s_pool.Rent();
         // A pooled arena releases its reserved bytes; a newly created one has an empty buffer.
         s_retainedBytes.Release(arena._buffer.Length);
         arena.Reset(capacity, maxPooledCapacity);
@@ -1245,8 +1245,8 @@ internal sealed class BatchArena
     {
         arena._position = 0;
 
-        var length = arena._buffer.Length;
-        var epoch = Volatile.Read(ref s_releaseEpoch);
+        int length = arena._buffer.Length;
+        int epoch = Volatile.Read(ref s_releaseEpoch);
         if (length > arena._maxPooledCapacity || !s_retainedBytes.TryReserve(length))
         {
             arena._buffer = null!;
@@ -1305,7 +1305,7 @@ internal sealed class BatchArena
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static ProduceException CreateAllocationFailedException(int capacity, OutOfMemoryException innerException)
     {
-        var message =
+        string message =
             $"Batch arena allocation failed: could not allocate a {capacity}-byte producer batch arena " +
             $"because the GC heap is at its limit (GC heap limit / available memory: " +
             $"{GC.GetGCMemoryInfo().TotalAvailableMemoryBytes} bytes, in use: {System.GC.GetTotalMemory(forceFullCollection: false)} bytes). " +
@@ -1373,8 +1373,8 @@ internal sealed class BatchArena
             return;
         }
 
-        var position = Volatile.Read(ref _position);
-        var expanded = AllocateGrowthBuffer(capacity);
+        int position = Volatile.Read(ref _position);
+        byte[] expanded = AllocateGrowthBuffer(capacity);
         _buffer.AsSpan(0, position).CopyTo(expanded);
         _buffer = expanded;
         _maxPooledCapacity = maxPooledCapacity;
@@ -1406,8 +1406,8 @@ internal sealed class BatchArena
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryAllocate(int size, out Span<byte> span, out int offset)
     {
-        var currentPos = _position;
-        var newPos = currentPos + size;
+        int currentPos = _position;
+        int newPos = currentPos + size;
 
         if (newPos > _buffer.Length)
         {
@@ -1837,7 +1837,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     // A static readonly bool is a JIT-time constant once the type is initialized, so a guarded
     // per-record hook call is removed entirely when the switch is off: production pays nothing.
     private static readonly bool s_perRecordTestHooks =
-        AppContext.TryGetSwitch(PerRecordTestHooksSwitchName, out var enabled) && enabled;
+        AppContext.TryGetSwitch(PerRecordTestHooksSwitchName, out bool enabled) && enabled;
 
     /// <summary>
     /// True after CloseAsync has been called. Used by the sender loop to know
@@ -1919,11 +1919,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         try
         {
-            var errorCode = TransactionErrorClassifier.GetFailedBatchErrorCode(exception);
+            ErrorCode errorCode = TransactionErrorClassifier.GetFailedBatchErrorCode(exception);
             if (!report(recordBatch.ProducerId, recordBatch.ProducerEpoch, errorCode, exception)
                 && exception is FatalTransactionException fatal)
             {
-                var topicPartition = batch.TopicPartition;
+                TopicPartition topicPartition = batch.TopicPartition;
                 return TransactionErrorClassifier.CreateFailureForEarlierProducerEpoch(
                     errorCode, topicPartition.Topic, topicPartition.Partition, fatal.TransactionalId);
             }
@@ -2076,7 +2076,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             recordCount,
             previousBaseSequence,
             state);
-        var entry = tracker.TryRegister(topicPartition, recordCount, ref claim);
+        InflightEntry? entry = tracker.TryRegister(topicPartition, recordCount, ref claim);
         state = claim.State;
         restarted = claim.Restarted;
         return entry;
@@ -2173,7 +2173,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal bool HasStaleSequenceState(TopicPartition topicPartition, ProducerIdAndEpoch state)
     {
-        return _sequenceNumbers.TryGetValue(topicPartition, out var sequence)
+        return _sequenceNumbers.TryGetValue(topicPartition, out PartitionSequence? sequence)
             && !ReferenceEquals(Volatile.Read(ref sequence.ResetState), state);
     }
 
@@ -2198,7 +2198,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         ref ProducerIdAndEpoch? state,
         out bool restarted)
     {
-        var resetState = sequence.ResetState;
+        ProducerIdAndEpoch? resetState = sequence.ResetState;
         restarted = false;
         if (ReferenceEquals(state, Volatile.Read(ref _currentProducerState)))
         {
@@ -2269,9 +2269,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         // Transactional producers claim without a state, so their claims never write a stamp:
         // nothing here races a restart decision.
-        foreach (var kvp in _sequenceNumbers)
+        foreach (KeyValuePair<TopicPartition, PartitionSequence> kvp in _sequenceNumbers)
         {
-            var sequence = kvp.Value;
+            PartitionSequence sequence = kvp.Value;
             Interlocked.Exchange(ref sequence.Next, 0);
             Volatile.Write(ref sequence.ResetState, null);
         }
@@ -2483,7 +2483,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 return null;
             }
 
-            var item = _items[_head]!;
+            ReadyBatch item = _items[_head]!;
             _items[_head] = null;
             _head = (_head + 1) % _items.Length;
             _count--;
@@ -2528,7 +2528,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         /// Only used in diagnostic/orphan-sweep paths, not hot append/drain.</summary>
         public bool Contains(ReadyBatch batch)
         {
-            for (var i = 0; i < _count; i++)
+            for (int i = 0; i < _count; i++)
             {
                 if (ReferenceEquals(_items[(_head + i) % _items.Length], batch))
                 {
@@ -2553,10 +2553,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
 
             // Find insertion position
-            var insertAt = _count;
-            for (var i = 0; i < _count; i++)
+            int insertAt = _count;
+            for (int i = 0; i < _count; i++)
             {
-                var existing = _items[(_head + i) % _items.Length]!;
+                ReadyBatch existing = _items[(_head + i) % _items.Length]!;
                 if (existing.RecordBatch.BaseSequence < 0 ||
                     IsSequenceAtOrAfter(existing.RecordBatch.BaseSequence, batch.RecordBatch.BaseSequence))
                 {
@@ -2575,7 +2575,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             // O(n) shift is acceptable — this path is only taken on idempotent retry reenqueue,
             // and typical deque depth is 1-3 batches.
             EnsureCapacity();
-            for (var i = _count; i > insertAt; i--)
+            for (int i = _count; i > insertAt; i--)
             {
                 _items[(_head + i) % _items.Length] = _items[(_head + i - 1) % _items.Length];
             }
@@ -2593,7 +2593,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
 
             var newItems = new ReadyBatch?[_items.Length * 2];
-            for (var i = 0; i < _count; i++)
+            for (int i = 0; i < _count; i++)
             {
                 newItems[i] = _items[(_head + i) % _items.Length];
             }
@@ -2604,14 +2604,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         private void Shrink()
         {
-            var newCapacity = Math.Max(MinCapacity, _items.Length / 2);
+            int newCapacity = Math.Max(MinCapacity, _items.Length / 2);
             if (newCapacity >= _items.Length)
             {
                 return;
             }
 
             var newItems = new ReadyBatch?[newCapacity];
-            for (var i = 0; i < _count; i++)
+            for (int i = 0; i < _count; i++)
             {
                 newItems[i] = _items[(_head + i) % _items.Length];
             }
@@ -2638,12 +2638,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     internal (int NextCheckDelayMs, bool UnknownLeadersExist) Ready(
         MetadataManager metadataManager, HashSet<int> readyNodes)
     {
-        var unknownLeadersExist = false;
-        var nowTimestamp = Stopwatch.GetTimestamp();
+        bool unknownLeadersExist = false;
+        long nowTimestamp = Stopwatch.GetTimestamp();
 
         // Return all per-node partition lists to the pool and clear the mapping.
         // This runs once per sender cycle (not per message) so the iteration is acceptable.
-        foreach (var (_, list) in _readyPartitionsPerNode)
+        foreach ((_, List<TopicPartition>? list) in _readyPartitionsPerNode)
         {
             list.Clear();
             _partitionListPool.Push(list);
@@ -2655,14 +2655,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // Snapshot the current queue length to avoid infinite loop: partitions that need
         // re-enqueue (backoff, unknown leader) are added back during the loop, but we only
         // process items that were present at the start of this call.
-        var count = _readyPartitions.Count;
+        int count = _readyPartitions.Count;
 
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var dequeued = _readyPartitions.TryDequeue(out var tp);
+            bool dequeued = _readyPartitions.TryDequeue(out TopicPartition tp);
             Debug.Assert(dequeued, "TryDequeue failed despite being the sole consumer of _readyPartitions");
 
-            var pd = _partitionDeques.GetValueOrDefault(tp);
+            PartitionDeque? pd = _partitionDeques.GetValueOrDefault(tp);
             if (pd is null)
             {
                 continue;
@@ -2690,10 +2690,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             // Check retry backoff
             if (head.IsRetry && head.RetryNotBefore > 0)
             {
-                var backoffRemaining = head.RetryNotBefore - nowTimestamp;
+                long backoffRemaining = head.RetryNotBefore - nowTimestamp;
                 if (backoffRemaining > 0)
                 {
-                    var backoffMs = (int)(backoffRemaining * 1000 / Stopwatch.Frequency);
+                    int backoffMs = (int)(backoffRemaining * 1000 / Stopwatch.Frequency);
 
                     // Defer re-enqueue until backoff expires to avoid per-cycle churn.
                     // The timer fires once, re-enqueues the partition, and wakes the sender.
@@ -2704,7 +2704,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
 
             // Find leader for this partition
-            var leader = metadataManager.TryGetCachedPartitionLeader(tp.Topic, tp.Partition);
+            BrokerNode? leader = metadataManager.TryGetCachedPartitionLeader(tp.Topic, tp.Partition);
             if (leader is null)
             {
                 // Sealed batch exists but leader is unknown (e.g., after partition expansion).
@@ -2736,7 +2736,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             // Track which partitions Ready() consumed for each node so Drain can
             // re-enqueue only these specific partitions on leader migration, avoiding
             // the O(n) full _partitionDeques scan (#577).
-            if (!_readyPartitionsPerNode.TryGetValue(leader.NodeId, out var nodePartitions))
+            if (!_readyPartitionsPerNode.TryGetValue(leader.NodeId, out List<TopicPartition>? nodePartitions))
             {
                 // Count check is load-bearing: Stack<T>.Pop() throws on empty stack.
                 nodePartitions = _partitionListPool.Count > 0
@@ -2795,7 +2795,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private void RecoverStrandedSealedBatches(MetadataManager metadataManager, long nowTimestamp)
     {
-        foreach (var (topicPartition, pd) in _partitionDeques)
+        foreach ((TopicPartition topicPartition, PartitionDeque? pd) in _partitionDeques)
         {
             if (IsMuted(pd))
             {
@@ -2829,7 +2829,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 continue;
             }
 
-            var leaderKnown = metadataManager.TryGetCachedPartitionLeader(
+            bool leaderKnown = metadataManager.TryGetCachedPartitionLeader(
                 topicPartition.Topic, topicPartition.Partition) is not null;
             LogStrandedSealedBatchRecovered(
                 topicPartition.Topic,
@@ -2857,10 +2857,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         Dictionary<int, List<ReadyBatch>> result,
         Stack<List<ReadyBatch>> batchListPool)
     {
-        foreach (var nodeId in readyNodes)
+        foreach (int nodeId in readyNodes)
         {
             // Get a list from the pool or create a new one
-            var batches = batchListPool.Count > 0
+            List<ReadyBatch> batches = batchListPool.Count > 0
                 ? batchListPool.Pop()
                 : new List<ReadyBatch>();
 
@@ -2883,7 +2883,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int maxRequestSize,
         List<ReadyBatch> ready)
     {
-        var usingTrackedPartitions = _readyPartitionsPerNode.TryGetValue(nodeId, out var readyPartitionsForNode)
+        bool usingTrackedPartitions = _readyPartitionsPerNode.TryGetValue(nodeId, out List<TopicPartition>? readyPartitionsForNode)
             && readyPartitionsForNode.Count > 0;
         IReadOnlyList<TopicPartition> partitions = usingTrackedPartitions
             ? readyPartitionsForNode!
@@ -2893,9 +2893,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             // Leader migrated between Ready() and Drain(). Re-enqueue only the specific
             // partitions that Ready() consumed for this node — O(k) where k is the number
             // of ready partitions for this node, not O(n) over all partition deques (#577).
-            if (_readyPartitionsPerNode.TryGetValue(nodeId, out var migratedPartitions))
+            if (_readyPartitionsPerNode.TryGetValue(nodeId, out List<TopicPartition>? migratedPartitions))
             {
-                for (var j = 0; j < migratedPartitions.Count; j++)
+                for (int j = 0; j < migratedPartitions.Count; j++)
                 {
                     _readyPartitions.Enqueue(migratedPartitions[j]);
                 }
@@ -2905,27 +2905,27 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        if (!_drainIndex.TryGetValue(nodeId, out var startIndex))
+        if (!_drainIndex.TryGetValue(nodeId, out int startIndex))
         {
             startIndex = 0;
         }
 
-        var size = 0L;
-        var count = partitions.Count;
-        var now = Stopwatch.GetTimestamp();
-        var lastDrainIndex = startIndex;
-        var reenqueueLeaderChanges = false;
+        long size = 0L;
+        int count = partitions.Count;
+        long now = Stopwatch.GetTimestamp();
+        int lastDrainIndex = startIndex;
+        bool reenqueueLeaderChanges = false;
 
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var idx = (startIndex + i) % count;
-            var tp = partitions[idx];
+            int idx = (startIndex + i) % count;
+            TopicPartition tp = partitions[idx];
 
             lastDrainIndex = (startIndex + i + 1) % count;
 
             if (usingTrackedPartitions)
             {
-                var currentLeader = metadataManager.TryGetCachedPartitionLeader(tp.Topic, tp.Partition);
+                BrokerNode? currentLeader = metadataManager.TryGetCachedPartitionLeader(tp.Topic, tp.Partition);
                 if (currentLeader is null || currentLeader.NodeId != nodeId)
                 {
                     // Ready() consumed this partition for nodeId, but leadership changed before
@@ -2936,15 +2936,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 }
             }
 
-            var pd = _partitionDeques.GetValueOrDefault(tp);
+            PartitionDeque? pd = _partitionDeques.GetValueOrDefault(tp);
             if (pd is null || IsMuted(pd))
             {
                 continue;
             }
 
             ReadyBatch? batch;
-            var batchRequestSize = 0;
-            var oversizedBatch = false;
+            int batchRequestSize = 0;
+            bool oversizedBatch = false;
             {
                 using var guard = new SpinLockGuard(ref pd.Lock);
                 batch = pd.PeekFirst();
@@ -3031,7 +3031,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void FailOversizedBatch(ReadyBatch batch, int requestBodySize, int maxRequestSize)
     {
-        var topicPartition = batch.TopicPartition;
+        TopicPartition topicPartition = batch.TopicPartition;
         var exception = new ProduceException(
             ErrorCode.MessageTooLarge,
             $"Encoded ProduceRequest body size {requestBodySize} bytes " +
@@ -3060,7 +3060,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private void ReenqueueSkippedPartitions(
         IReadOnlyList<TopicPartition> partitions, int startIndex, int fromOffset, int count)
     {
-        for (var j = fromOffset; j < count; j++)
+        for (int j = fromOffset; j < count; j++)
         {
             _readyPartitions.Enqueue(partitions[(startIndex + j) % count]);
         }
@@ -3074,7 +3074,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     internal void Reenqueue(ReadyBatch batch, long nowMs)
     {
         batch.Reenqueued(nowMs);
-        var pd = GetOrCreateDeque(batch.TopicPartition);
+        PartitionDeque pd = GetOrCreateDeque(batch.TopicPartition);
         {
             using var guard = new SpinLockGuard(ref pd.Lock);
             if (ProducerId >= 0)
@@ -3129,25 +3129,25 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         PartitionBatch? building = null;
         try
         {
-            var sourceRecordBatch = source.RecordBatch;
-            var records = sourceRecordBatch.GetRecordsForSplit();
-            var topicPartition = source.TopicPartition;
-            var sourceBaseSequence = sourceRecordBatch.BaseSequence;
-            var splitRecordsBudget = source.IsSplitBatch
+            RecordBatch sourceRecordBatch = source.RecordBatch;
+            IReadOnlyList<Record> records = sourceRecordBatch.GetRecordsForSplit();
+            TopicPartition topicPartition = source.TopicPartition;
+            int sourceBaseSequence = sourceRecordBatch.BaseSequence;
+            int splitRecordsBudget = source.IsSplitBatch
                 ? Math.Max(source.MaxRecordSize, Math.Max(1, source.DataSize / 2))
                 : Math.Max(1, _options.BatchSize - RecordBatch.TotalBatchHeaderSize);
-            var splitBatchSizeLimit = checked(RecordBatch.TotalBatchHeaderSize + splitRecordsBudget);
+            int splitBatchSizeLimit = checked(RecordBatch.TotalBatchHeaderSize + splitRecordsBudget);
 
             _compressionRatioEstimator.ResetAfterSplit(
                 topicPartition.Topic,
                 _options.CompressionType,
                 source.ObservedCompressionRatio);
 
-            var recordIndex = 0;
+            int recordIndex = 0;
             while (recordIndex < source.RecordCount)
             {
-                var childStartIndex = recordIndex;
-                var childMaxRecordSize = 0;
+                int childStartIndex = recordIndex;
+                int childMaxRecordSize = 0;
                 building = _batchPool.Rent(topicPartition, partitionCount: 1);
                 building.SetTransactionState(
                     sourceRecordBatch.ProducerId,
@@ -3165,8 +3165,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
                 while (recordIndex < source.RecordCount)
                 {
-                    var record = records[recordIndex];
-                    var result = building.TryAppendSplitRecord(
+                    Record record = records[recordIndex];
+                    RecordAppendResult result = building.TryAppendSplitRecord(
                         sourceRecordBatch.BaseTimestamp + record.TimestampDelta,
                         record,
                         source.GetCompletionSource(recordIndex),
@@ -3185,7 +3185,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     throw new InvalidOperationException("KIP-126 split could not fit its first record.");
                 }
 
-                var child = building.Complete()
+                ReadyBatch child = building.Complete()
                     ?? throw new InvalidOperationException("KIP-126 produced an empty split batch.");
                 _batchPool.Return(building);
                 building = null;
@@ -3235,20 +3235,20 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return null;
         }
 
-        var splitBytes = 0L;
-        foreach (var child in splitBatches)
+        long splitBytes = 0L;
+        foreach (ReadyBatch child in splitBatches)
         {
             splitBytes += child.DataSize;
         }
 
         Interlocked.Add(ref _bufferedBytes, splitBytes);
 
-        var pd = GetOrCreateDeque(splitBatches[0].TopicPartition);
+        PartitionDeque pd = GetOrCreateDeque(splitBatches[0].TopicPartition);
         using (var guard = new SpinLockGuard(ref pd.Lock))
         {
-            for (var i = splitBatches.Count - 1; i >= 0; i--)
+            for (int i = splitBatches.Count - 1; i >= 0; i--)
             {
-                var child = splitBatches[i];
+                ReadyBatch child = splitBatches[i];
                 AttributeUntrackedBudget(
                     child,
                     ResolveAndCacheUnackedBudget(
@@ -3278,7 +3278,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         ReleaseBatchMemory(source);
         ReturnReadyBatch(source);
 
-        foreach (var child in splitBatches)
+        foreach (ReadyBatch child in splitBatches)
         {
             if (reenqueue)
             {
@@ -3301,7 +3301,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private void DiscardUnpublishedSplitBatches(List<ReadyBatch> batches)
     {
-        foreach (var batch in batches)
+        foreach (ReadyBatch batch in batches)
         {
             batch.ClearUnstartedPreSerializationTask();
             batch.TrySetMemoryReleased();
@@ -3312,7 +3312,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     internal void MutePartition(TopicPartition tp)
     {
-        var pd = GetOrCreateDeque(tp);
+        PartitionDeque pd = GetOrCreateDeque(tp);
         lock (_partitionMuteLock)
         {
             Volatile.Write(ref pd.MuteCount, pd.MuteCount + 1);
@@ -3334,7 +3334,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         try
         {
-            var topicPartition = batch.TopicPartition;
+            TopicPartition topicPartition = batch.TopicPartition;
             MutePartition(topicPartition);
 
             if (!batch.TryRegisterLoopExitRecovery())
@@ -3364,14 +3364,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     internal void UnmutePartition(TopicPartition tp)
     {
-        if (!_partitionDeques.TryGetValue(tp, out var pd))
+        if (!_partitionDeques.TryGetValue(tp, out PartitionDeque? pd))
         {
             return;
         }
 
         lock (_partitionMuteLock)
         {
-            var count = pd.MuteCount;
+            int count = pd.MuteCount;
             if (count == 0)
             {
                 return;
@@ -3399,7 +3399,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     internal bool IsMuted(TopicPartition tp)
     {
-        return _partitionDeques.TryGetValue(tp, out var pd) && IsMuted(pd);
+        return _partitionDeques.TryGetValue(tp, out PartitionDeque? pd) && IsMuted(pd);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -3410,7 +3410,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     internal bool HasQueuedBatches(TopicPartition tp)
     {
-        return _partitionDeques.TryGetValue(tp, out var pd) && HasQueuedBatches(pd);
+        return _partitionDeques.TryGetValue(tp, out PartitionDeque? pd) && HasQueuedBatches(pd);
     }
 
     private static bool HasQueuedBatches(PartitionDeque pd)
@@ -3441,7 +3441,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 return;
             }
 
-            var (self, partition) = ((RecordAccumulator, TopicPartition))state!;
+            (RecordAccumulator self, TopicPartition partition) = ((RecordAccumulator, TopicPartition))state!;
             self._readyPartitions.Enqueue(partition);
             self.SignalWakeup();
         }, (this, tp), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -3495,9 +3495,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         Interlocked.Increment(ref _pendingAppendDrainEntryCount);
-        var ownsDrainGuard = true;
-        var drainPassCount = 0;
-        var drainSpinTripwire = 100_000;
+        bool ownsDrainGuard = true;
+        int drainPassCount = 0;
+        int drainSpinTripwire = 100_000;
         t_inPendingAppendDrainScan = true;
         try
         {
@@ -3515,7 +3515,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     drainSpinTripwire *= 10;
                 }
 
-                var drainRequestVersion = Volatile.Read(ref _pendingAppendDrainRequestVersion);
+                long drainRequestVersion = Volatile.Read(ref _pendingAppendDrainRequestVersion);
 
                 // Bail if accumulator is being disposed — DisposeAsync will drain the queue.
                 if (Volatile.Read(ref _disposed) != 0)
@@ -3523,33 +3523,33 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     return true;
                 }
 
-                var madeProgress = false;
+                bool madeProgress = false;
                 lock (_pendingAppendQueueLock)
                 {
                     _pendingAppendScan.Clear();
                     _drainablePendingAppends.Clear();
                     _blockedPendingPartitions.Clear();
 
-                    var remainingToInspect = _pendingAppends.Count;
-                    while (remainingToInspect-- > 0 && _pendingAppends.TryDequeue(out var candidate))
+                    int remainingToInspect = _pendingAppends.Count;
+                    while (remainingToInspect-- > 0 && _pendingAppends.TryDequeue(out QueuedPendingAppend candidate))
                     {
                         _pendingAppendScan.Add(candidate);
                     }
 
-                    var memoryExhausted = false;
-                    foreach (var entry in _pendingAppendScan)
+                    bool memoryExhausted = false;
+                    foreach (QueuedPendingAppend entry in _pendingAppendScan)
                     {
                         // Timeout/cancel/dispose already released this operation's FIFO count.
                         // A generation mismatch is a stale entry for an earlier rental of a pooled
                         // instance; the live rental has its own entry further back in the queue.
-                        var candidate = entry.Operation;
+                        PendingAppend candidate = entry.Operation;
                         if (!candidate.IsPending(entry.Generation))
                         {
                             continue;
                         }
 
-                        var recordSize = candidate.RecordSize;
-                        var maxBufferMemory = (ulong)Volatile.Read(ref _maxBufferMemory);
+                        int recordSize = candidate.RecordSize;
+                        ulong maxBufferMemory = (ulong)Volatile.Read(ref _maxBufferMemory);
                         if ((ulong)recordSize > maxBufferMemory)
                         {
                             (_oversizedPendingAppends ??= []).Add((entry,
@@ -3571,15 +3571,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                             continue;
                         }
 
-                        var candidateDeque = GetOrCreateDeque(candidate.Topic, candidate.Partition);
+                        PartitionDeque candidateDeque = GetOrCreateDeque(candidate.Topic, candidate.Partition);
                         if (!TryReserveForAppend(
                                 candidateDeque,
                                 candidate.Topic,
                                 candidate.Partition,
                                 recordSize,
                                 enforceFifo: false,
-                                out var admissionReservation,
-                                out var brokerBlocked))
+                                out AdmissionReservation admissionReservation,
+                                out bool brokerBlocked))
                         {
                             _pendingAppends.Enqueue(entry);
                             if (brokerBlocked)
@@ -3608,7 +3608,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
                 if (_oversizedPendingAppends is { } oversizedAppends)
                 {
-                    foreach (var oversized in oversizedAppends)
+                    foreach ((QueuedPendingAppend Entry, ProduceException Exception) oversized in oversizedAppends)
                     {
                         oversized.Entry.Operation.TryFail(oversized.Exception, oversized.Entry.Generation);
                     }
@@ -3621,12 +3621,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     AfterPendingAppendDrainReservationForTest?.Invoke();
                 }
 
-                var arenaWaitRequired = false;
-                var arenaChargesFilledBuffer = false;
-                var arenaChargedAtPassStart = _accountsLiveArenas ? Volatile.Read(ref _arenaChargedBytes) : 0;
-                foreach (var drainable in _drainablePendingAppends)
+                bool arenaWaitRequired = false;
+                bool arenaChargesFilledBuffer = false;
+                long arenaChargedAtPassStart = _accountsLiveArenas ? Volatile.Read(ref _arenaChargedBytes) : 0;
+                foreach (DrainablePendingAppend drainable in _drainablePendingAppends)
                 {
-                    var op = drainable.Operation;
+                    PendingAppend op = drainable.Operation;
                     // The pass reserved record bytes for every drainable up front, but each
                     // append that opens a batch over the live-arena allowance also charges a
                     // whole arena. Once arena charges made during this pass have pushed
@@ -3684,7 +3684,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
                     try
                     {
-                        var outcome = AppendPooledAfterReservationCore(
+                        AppendCoreOutcome outcome = AppendPooledAfterReservationCore(
                             drainable.Deque,
                             op.Topic, op.Partition, op.Timestamp,
                             op.Key, op.Value, op.Headers, op.HeaderCount,
@@ -3749,7 +3749,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 // max.block.ms (#3858). One fence per drain pass, slow path only.
                 ownsDrainGuard = false;
                 Interlocked.Exchange(ref _draining, 0);
-                var drainRequested = Volatile.Read(ref _pendingAppendDrainRequestVersion)
+                bool drainRequested = Volatile.Read(ref _pendingAppendDrainRequestVersion)
                     != drainRequestVersion;
 
                 // Re-check: a ReleaseMemory may have arrived while we held the drain lock,
@@ -3797,7 +3797,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         lock (_pendingAppendQueueLock)
         {
-            if (!_pendingAppends.TryPeek(out var head)
+            if (!_pendingAppends.TryPeek(out QueuedPendingAppend head)
                 || !ReferenceEquals(head.Operation, completed))
             {
                 return;
@@ -3820,13 +3820,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         PendingAppend operation,
         in AdmissionReservation reservation)
     {
-        var budget = reservation.Budget;
+        BrokerUnackedByteBudget? budget = reservation.Budget;
         if (budget is null && reservation.Deque is { } deque)
         {
             budget = GetCachedAdmissionBudget(deque, operation.Topic, operation.Partition);
         }
 
-        var waitMilliseconds = MonotonicClock.GetMilliseconds() - operation.StartTicks;
+        long waitMilliseconds = MonotonicClock.GetMilliseconds() - operation.StartTicks;
         budget?.RecordAdmissionWait(waitMilliseconds * Stopwatch.Frequency / 1_000);
     }
 
@@ -3837,7 +3837,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private void RequeuePendingAppendsAtHead()
     {
-        var requeue = _arenaWaitRequeue;
+        List<QueuedPendingAppend>? requeue = _arenaWaitRequeue;
         if (requeue is null || requeue.Count == 0)
         {
             return;
@@ -3846,17 +3846,17 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         lock (_pendingAppendQueueLock)
         {
             _pendingAppendScan.Clear();
-            while (_pendingAppends.TryDequeue(out var queued))
+            while (_pendingAppends.TryDequeue(out QueuedPendingAppend queued))
             {
                 _pendingAppendScan.Add(queued);
             }
 
-            foreach (var entry in requeue)
+            foreach (QueuedPendingAppend entry in requeue)
             {
                 _pendingAppends.Enqueue(entry);
             }
 
-            foreach (var entry in _pendingAppendScan)
+            foreach (QueuedPendingAppend entry in _pendingAppendScan)
             {
                 _pendingAppends.Enqueue(entry);
             }
@@ -3880,7 +3880,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        var prev = Interlocked.Exchange(
+        TaskCompletionSource prev = Interlocked.Exchange(
             ref _bufferSpaceSignal,
             new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         prev.TrySetResult();
@@ -3916,21 +3916,21 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         // Any batch holding an awaited produce seals on the shorter awaited window,
         // so the wait horizon must shrink to it while such a batch is pending.
-        var effectiveLingerMs = Volatile.Read(ref _pendingAwaitedProduceCount) > 0
+        double effectiveLingerMs = Volatile.Read(ref _pendingAwaitedProduceCount) > 0
             ? PartitionBatch.GetAwaitedLingerWindowMilliseconds(_options.LingerMs)
             : _options.LingerMs;
 
-        var oldestTicks = Volatile.Read(ref _oldestBatchCreatedTicks);
+        long oldestTicks = Volatile.Read(ref _oldestBatchCreatedTicks);
         if (oldestTicks == long.MaxValue && HasUnsealedBatches())
         {
             return Math.Max(1, maxWaitMs);
         }
 
-        var elapsedMs = oldestTicks == long.MaxValue
+        double elapsedMs = oldestTicks == long.MaxValue
             ? 0.0
             : Stopwatch.GetElapsedTime(oldestTicks).TotalMilliseconds;
 
-        var remainingMs = effectiveLingerMs - elapsedMs;
+        double remainingMs = effectiveLingerMs - elapsedMs;
         return Math.Clamp((int)Math.Ceiling(remainingMs), 1, Math.Max(1, maxWaitMs));
     }
 
@@ -3950,7 +3950,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     internal long GetPartitionQueueBytes(string topic, int partition)
     {
-        return _partitionDeques.TryGetValue(new TopicPartition(topic, partition), out var pd)
+        return _partitionDeques.TryGetValue(new TopicPartition(topic, partition), out PartitionDeque? pd)
             ? Math.Max(0, Volatile.Read(ref pd.QueueBytes))
             : 0;
     }
@@ -4008,15 +4008,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // and need larger pools than the default 256 designed for 1MB batches.
         // Each size is bounded by what its pool actually keeps idle: pooled batches keep only
         // their completion arrays, and idle arenas live in the process-wide arena pool.
-        var availableMemoryBytes = GetAvailableMemoryBytes();
+        long availableMemoryBytes = GetAvailableMemoryBytes();
         _accountsLiveArenas = options.BufferMemoryAllocationStrategy == BufferMemoryAllocationStrategy.Full;
         if (_accountsLiveArenas)
         {
             LiveArenaBudget.Shared.SetLimitFromAvailableMemory(availableMemoryBytes);
         }
 
-        var arenaPoolSize = ComputePoolSize(options, availableMemoryBytes);
-        var batchPoolSize = ComputeBatchPoolSize(options, options.BufferMemory, availableMemoryBytes);
+        int arenaPoolSize = ComputePoolSize(options, availableMemoryBytes);
+        int batchPoolSize = ComputeBatchPoolSize(options, options.BufferMemory, availableMemoryBytes);
         // Full-arena producers register with the process-wide arena pool last, once nothing
         // else in the constructor can throw, so a failed construction leaves no registration.
         if (options.BufferMemoryAllocationStrategy != BufferMemoryAllocationStrategy.Full)
@@ -4034,7 +4034,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         // PendingAppend pool for the zero-allocation slow path.
         // Pool size scales with max connections × max in-flight.
-        var producerPoolSizes = PoolSizing.ForProducer(options.BufferMemory, options.BatchSize,
+        PoolSizing.ProducerPoolSizes producerPoolSizes = PoolSizing.ForProducer(options.BufferMemory, options.BatchSize,
             options.MaxInFlightRequestsPerConnection, options.MaxConnectionsPerBroker);
         _pendingAppendPool = new PendingAppendPool(producerPoolSizes.PendingAppends);
         _pendingAppendPool.PreWarm(Math.Min(producerPoolSizes.PendingAppends / 4, 32));
@@ -4044,7 +4044,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // ReadyBatch is lightweight (no arena), so warm more of those.
         // Each BatchArena is a ~BatchSize POH buffer, so pre-warm only a handful
         // (e.g., 8 × 1MB = 8MB for default settings).
-        var arenaPreWarmCount = Math.Min(arenaPoolSize / 8, 16);
+        int arenaPreWarmCount = Math.Min(arenaPoolSize / 8, 16);
         _readyBatchPool.PreWarm(Math.Min(batchPoolSize, 32));
         _batchPool.PreWarm(Math.Min(batchPoolSize / 8, 16));
         if (options.BufferMemoryAllocationStrategy != BufferMemoryAllocationStrategy.Full)
@@ -4058,7 +4058,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // Each channel is SingleReader (one worker) but allows multiple writers (caller threads).
         _appendWorkerCount = Math.Clamp(Environment.ProcessorCount, 1, MaxAppendWorkers);
         _appendWorkerChannels = new Channel<AppendWorkItem>[_appendWorkerCount];
-        for (var i = 0; i < _appendWorkerCount; i++)
+        for (int i = 0; i < _appendWorkerCount; i++)
         {
             _appendWorkerChannels[i] = Channel.CreateUnbounded<AppendWorkItem>(
                 new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
@@ -4079,8 +4079,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int preWarmCount,
         long availableMemoryBytes)
     {
-        var limit = CreateArenaPoolLimit(options, options.BufferMemory, poolSize, availableMemoryBytes);
-        var arenaCapacity = ProducerOptions.GetEffectiveArenaCapacity(options.BatchSize, options.ArenaCapacity);
+        ArenaPoolLimit limit = CreateArenaPoolLimit(options, options.BufferMemory, poolSize, availableMemoryBytes);
+        int arenaCapacity = ProducerOptions.GetEffectiveArenaCapacity(options.BatchSize, options.ArenaCapacity);
         // Pre-warming allocates pinned arenas and can run out of memory; the accumulator is then
         // never constructed, so DisposeAsync cannot release the registration.
         return RegisterThen(
@@ -4109,7 +4109,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         Action afterRegistration)
         where TRegistration : IDisposable
     {
-        var registration = register();
+        TRegistration registration = register();
         try
         {
             afterRegistration();
@@ -4168,8 +4168,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // simultaneously. The pool grows lazily on miss, so undersizing causes a few extra
         // allocations during ramp-up but avoids excessive steady-state POH retention.
         // With default 256MB/1MB = 256 batches, pool = max(64, 128) = 128 (DefaultPoolSize floor), ~140MB of arenas.
-        var batchCapacity = (int)Math.Min(bufferMemory / (ulong)Math.Max(options.BatchSize, 1), int.MaxValue);
-        var churnPoolSize = Math.Clamp(batchCapacity / 4, BatchArena.DefaultPoolSize, BatchArena.MaxPoolSizeCap);
+        int batchCapacity = (int)Math.Min(bufferMemory / (ulong)Math.Max(options.BatchSize, 1), int.MaxValue);
+        int churnPoolSize = Math.Clamp(batchCapacity / 4, BatchArena.DefaultPoolSize, BatchArena.MaxPoolSizeCap);
         return Math.Min(churnPoolSize, ComputeMemoryBoundedPoolSize(options, bufferMemory, availableMemoryBytes));
     }
 
@@ -4182,15 +4182,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal static int ComputeBatchPoolSize(ProducerOptions options, ulong bufferMemory, long availableMemoryBytes)
     {
-        var batchCapacity = (int)Math.Min(bufferMemory / (ulong)Math.Max(options.BatchSize, 1), int.MaxValue);
-        var churnPoolSize = Math.Clamp(batchCapacity / 4, BatchArena.DefaultPoolSize, BatchArena.MaxPoolSizeCap);
+        int batchCapacity = (int)Math.Min(bufferMemory / (ulong)Math.Max(options.BatchSize, 1), int.MaxValue);
+        int churnPoolSize = Math.Clamp(batchCapacity / 4, BatchArena.DefaultPoolSize, BatchArena.MaxPoolSizeCap);
         // Each slot can hold two arrays: one in a pooled batch and one in the batch pool's
         // reuse queue (awaited batches hand theirs back through it). No arena floor applies:
         // these pools hold no arenas, whatever the strategy.
         // Arrays grow with the records in a batch, and pools keep them up to MaxRecordArrayLength
         // (longer ones are dropped), so charge each retained array at that length.
-        var completionArrayBytes = (long)ProducerContainerPools.MaxRecordArrayLength * IntPtr.Size;
-        var fitting = ComputeRetainedBudgetBytes(bufferMemory, availableMemoryBytes)
+        long completionArrayBytes = (long)ProducerContainerPools.MaxRecordArrayLength * IntPtr.Size;
+        long fitting = ComputeRetainedBudgetBytes(bufferMemory, availableMemoryBytes)
             / (CompletionArraysPerBatchPoolSlot * completionArrayBytes);
         return (int)Math.Clamp(Math.Min(churnPoolSize, fitting), MinimumPoolSize, BatchArena.MaxPoolSizeCap);
     }
@@ -4227,7 +4227,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return BatchArena.MaxPoolSizeCap;
         }
 
-        var batchCount = (ulong)ComputeRetainedArenaBytes(options, bufferMemory, availableMemoryBytes)
+        ulong batchCount = (ulong)ComputeRetainedArenaBytes(options, bufferMemory, availableMemoryBytes)
             / (ulong)GetPooledArenaCapacity(options);
         return (int)Math.Clamp(batchCount, (ulong)MinimumPoolSize, (ulong)BatchArena.MaxPoolSizeCap);
     }
@@ -4258,7 +4258,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal static long ComputeRetainedBudgetBytes(ulong bufferMemory, long availableMemoryBytes)
     {
-        var retainedBytes = (long)Math.Min(bufferMemory, long.MaxValue);
+        long retainedBytes = (long)Math.Min(bufferMemory, long.MaxValue);
         if (availableMemoryBytes > 0)
         {
             retainedBytes = Math.Min(retainedBytes, availableMemoryBytes / RetainedMemoryDivisor);
@@ -4283,7 +4283,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal bool TryDrainBatch([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ReadyBatch? batch)
     {
-        foreach (var kvp in _partitionDeques)
+        foreach (KeyValuePair<TopicPartition, PartitionDeque> kvp in _partitionDeques)
         {
             if (TryDrainBatch(kvp.Key, out batch))
             {
@@ -4304,7 +4304,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         TopicPartition topicPartition,
         [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ReadyBatch? batch)
     {
-        if (_partitionDeques.TryGetValue(topicPartition, out var pd))
+        if (_partitionDeques.TryGetValue(topicPartition, out PartitionDeque? pd))
         {
             using var guard = new SpinLockGuard(ref pd.Lock);
             batch = pd.PollFirst();
@@ -4326,9 +4326,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal bool TryDrainPublishedBatch([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ReadyBatch? batch)
     {
-        while (_readyPartitions.TryDequeue(out var topicPartition))
+        while (_readyPartitions.TryDequeue(out TopicPartition topicPartition))
         {
-            if (!_partitionDeques.TryGetValue(topicPartition, out var pd))
+            if (!_partitionDeques.TryGetValue(topicPartition, out PartitionDeque? pd))
             {
                 continue;
             }
@@ -4372,7 +4372,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
-        var returnClaimed = false;
+        bool returnClaimed = false;
         try
         {
             returnClaimed = batch.IsSendCompleted && TryClaimReadyBatchReturn(batch);
@@ -4419,7 +4419,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // Claim before publishing completion. If another path already owns the return, it is
         // waiting on the bookkeeping flag and may recycle the object immediately after the
         // volatile write below, so this method must not access batch again in that case.
-        var returnClaimed = TryClaimReadyBatchReturn(batch);
+        bool returnClaimed = TryClaimReadyBatchReturn(batch);
         batch.CompleteTerminalBookkeeping();
 
         if (returnClaimed)
@@ -4506,9 +4506,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // never observes a partially-populated array with null Task entries.
         // The field is volatile, so the assignment is a release-fence store.
         var tasks = new Task[_appendWorkerCount];
-        for (var i = 0; i < _appendWorkerCount; i++)
+        for (int i = 0; i < _appendWorkerCount; i++)
         {
-            var workerIndex = i;
+            int workerIndex = i;
             tasks[i] = Task.Factory.StartNew(
                 () => ProcessAppendWorkerAsync(workerIndex, _appendWorkerCancellationToken),
                 CancellationToken.None,
@@ -4526,8 +4526,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private async Task ProcessAppendWorkerAsync(int workerIndex, CancellationToken cancellationToken)
     {
-        var reader = _appendWorkerChannels[workerIndex].Reader;
-        await foreach (var workItem in reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+        ChannelReader<AppendWorkItem> reader = _appendWorkerChannels[workerIndex].Reader;
+        await foreach (AppendWorkItem workItem in reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
         {
             if (workItem.DeferredAppend is { } deferredAppend)
             {
@@ -4554,7 +4554,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 continue;
             }
 
-            var appendStarted = false;
+            bool appendStarted = false;
             try
             {
                 workItem.CancellationToken.ThrowIfCancellationRequested();
@@ -4586,7 +4586,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
                 BeforeAppendWorkerAppendForTest?.Invoke();
                 appendStarted = true;
-                var appendTask = AppendAsync(
+                ValueTask<bool> appendTask = AppendAsync(
                     workItem.Topic,
                     workItem.Partition,
                     workItem.Timestamp,
@@ -4634,7 +4634,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private void ReleaseAppendWorkItem(in AppendWorkItem workItem, int workerIndex)
     {
-        var pd = GetOrCreateDeque(workItem.Topic, workItem.Partition);
+        PartitionDeque pd = GetOrCreateDeque(workItem.Topic, workItem.Partition);
         Interlocked.Decrement(ref pd.AppendWorkerItemCount);
         // A deferred pending append holds its own FIFO count until it completes.
         if (workItem.DeferredAppend is null)
@@ -4667,7 +4667,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         // Headers keeps deferred tracing headers at the tail so cleanup remains O(1) without
         // clearing every live element in the rented array.
-        var lastHeaderIndex = headerCount - 1;
+        int lastHeaderIndex = headerCount - 1;
         if ((uint)lastHeaderIndex < (uint)headers.Length)
         {
             if (headers[lastHeaderIndex].HasDeferredTraceparent)
@@ -4702,13 +4702,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int? transactionalGeneration = null)
     {
         EnsureAppendWorkersStarted();
-        var workerIndex = (int)((uint)partition % (uint)_appendWorkerCount);
+        int workerIndex = (int)((uint)partition % (uint)_appendWorkerCount);
         var workItem = new AppendWorkItem(topic, partition, partitionCount, timestamp, key, value,
             headers, headerCount, completion,
             transactionalGeneration ?? NoTransactionalGeneration, Volatile.Read(ref _queuePurgeEpoch),
             cancellationToken);
 
-        var pd = GetOrCreateDeque(topic, partition);
+        PartitionDeque pd = GetOrCreateDeque(topic, partition);
         Interlocked.Increment(ref pd.SlowPathAppendCount);
         Interlocked.Increment(ref pd.AppendWorkerItemCount);
         // Counted before the write: a flush that reads this sequence after this call returned
@@ -4745,8 +4745,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int partitionCount = 0,
         int? transactionalGeneration = null)
     {
-        var key = PooledMemory.Null;
-        var value = PooledMemory.Null;
+        PooledMemory key = PooledMemory.Null;
+        PooledMemory value = PooledMemory.Null;
 
         try
         {
@@ -4780,7 +4780,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private PartitionBatch RentBatch(TopicPartition topicPartition, int partitionCount)
     {
-        var batch = _batchPool.Rent(topicPartition, partitionCount);
+        PartitionBatch batch = _batchPool.Rent(topicPartition, partitionCount);
         batch.SetTransactionState(ProducerId, ProducerEpoch, IsTransactional);
         if (_accountsLiveArenas)
         {
@@ -4803,7 +4803,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         try
         {
             arenaFailure = null;
-            var batch = RentBatch(topicPartition, partitionCount);
+            PartitionBatch batch = RentBatch(topicPartition, partitionCount);
             if (s_perRecordTestHooks)
             {
                 AfterRentBatchForTest?.Invoke();
@@ -4863,13 +4863,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private void ChargeLiveArena(PartitionBatch batch)
     {
-        var capacity = batch.ArenaCapacity;
+        int capacity = batch.ArenaCapacity;
         if (capacity == 0)
         {
             return;
         }
 
-        var budget = _liveArenaBudget;
+        LiveArenaBudget budget = _liveArenaBudget;
         Interlocked.Increment(ref _liveArenaCount);
         batch.SetArenaCharge(this, budget, capacity, AcquireLiveArenaBytes(budget, capacity));
     }
@@ -4910,7 +4910,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // Callers run this after the arena is back in the pool (or dropped), so an append
         // retried by the debt release below can rent it.
         Interlocked.Decrement(ref _liveArenaCount);
-        var drainDeferred = false;
+        bool drainDeferred = false;
         if (chargedBytes != 0)
         {
             Interlocked.Add(ref _arenaChargedBytes, -chargedBytes);
@@ -4982,7 +4982,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         // Fill BufferMemory before publishing the debt, so a concurrent release never subtracts
         // bytes that were not added yet.
-        var fill = Math.Max(0, Volatile.Read(ref _maxBufferMemory) - Volatile.Read(ref _bufferedBytes));
+        long fill = Math.Max(0, Volatile.Read(ref _maxBufferMemory) - Volatile.Read(ref _bufferedBytes));
         if (fill > 0)
         {
             Interlocked.Add(ref _bufferedBytes, fill);
@@ -5004,7 +5004,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// <returns>True when debt was released but not drained (<paramref name="drain"/> false).</returns>
     private bool ReleaseArenaDebt(bool drain = true)
     {
-        var debt = Interlocked.Exchange(ref _arenaDebtBytes, 0);
+        long debt = Interlocked.Exchange(ref _arenaDebtBytes, 0);
         if (debt <= 0)
         {
             return false;
@@ -5070,8 +5070,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private PartitionDeque GetOrCreateDeque(string topic, int partition)
     {
-        var cacheIndex = partition & DequeCacheMask;
-        var cached = Volatile.Read(ref _partitionDequeCache[cacheIndex]);
+        int cacheIndex = partition & DequeCacheMask;
+        PartitionDeque? cached = Volatile.Read(ref _partitionDequeCache[cacheIndex]);
         if (Volatile.Read(ref _disposed) == 0
             && cached is not null
             && IsDequeCacheMatch(cached, topic, partition))
@@ -5087,8 +5087,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         if (Volatile.Read(ref _disposed) == 0)
         {
-            var threadCache = t_partitionDequeCache;
-            if (TryGetThreadCacheMatch(threadCache, cacheIndex, topic, partition, out var cached))
+            WeakReference<PartitionDeque>?[]? threadCache = t_partitionDequeCache;
+            if (TryGetThreadCacheMatch(threadCache, cacheIndex, topic, partition, out PartitionDeque cached))
             {
                 return cached;
             }
@@ -5109,7 +5109,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         if (threadCache is not null)
         {
-            var firstIndex = cacheIndex << 1;
+            int firstIndex = cacheIndex << 1;
             if (IsThreadCacheEntryMatch(threadCache[firstIndex], topic, partition, out cached)
                 || IsThreadCacheEntryMatch(threadCache[firstIndex + 1], topic, partition, out cached))
             {
@@ -5162,15 +5162,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             t_partitionDequeCache = threadCache;
         }
 
-        var firstIndex = cacheIndex << 1;
-        var firstEntry = threadCache[firstIndex];
+        int firstIndex = cacheIndex << 1;
+        WeakReference<PartitionDeque>? firstEntry = threadCache[firstIndex];
         if (firstEntry is null)
         {
             threadCache[firstIndex] = new WeakReference<PartitionDeque>(deque);
             return;
         }
 
-        if (!firstEntry.TryGetTarget(out var firstCached))
+        if (!firstEntry.TryGetTarget(out PartitionDeque? firstCached))
         {
             firstEntry.SetTarget(deque);
             return;
@@ -5181,13 +5181,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        var secondIndex = firstIndex + 1;
-        var secondEntry = threadCache[secondIndex];
+        int secondIndex = firstIndex + 1;
+        WeakReference<PartitionDeque>? secondEntry = threadCache[secondIndex];
         if (secondEntry is null)
         {
             threadCache[secondIndex] = new WeakReference<PartitionDeque>(deque);
         }
-        else if (!secondEntry.TryGetTarget(out var secondCached) || !ReferenceEquals(secondCached, deque))
+        else if (!secondEntry.TryGetTarget(out PartitionDeque? secondCached) || !ReferenceEquals(secondCached, deque))
         {
             secondEntry.SetTarget(deque);
         }
@@ -5201,7 +5201,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         WeakReference<PartitionDeque>?[]? threadCache)
     {
         var tp = new TopicPartition(topic, partition);
-        var deque = _partitionDeques.GetOrAdd(
+        PartitionDeque deque = _partitionDeques.GetOrAdd(
             tp,
             static (key, owner) => new PartitionDeque(key, owner),
             this);
@@ -5215,8 +5215,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private void TrackCurrentBatchForLinger(PartitionDeque pd, TopicPartition topicPartition, PartitionBatch batch)
     {
         Volatile.Write(ref pd.LingerDeferred, 0);
-        var observedSweepVersion = Volatile.Read(ref _lingerSweepVersion);
-        var shortensDeadline = TrackOldestBatchCreated(batch.CreatedAtStopwatchTimestamp);
+        int observedSweepVersion = Volatile.Read(ref _lingerSweepVersion);
+        bool shortensDeadline = TrackOldestBatchCreated(batch.CreatedAtStopwatchTimestamp);
         QueueLingerPartition(
             pd,
             topicPartition,
@@ -5227,10 +5227,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private bool TrackOldestBatchCreated(long createdTicks)
     {
-        var current = Volatile.Read(ref _oldestBatchCreatedTicks);
+        long current = Volatile.Read(ref _oldestBatchCreatedTicks);
         while (createdTicks < current)
         {
-            var original = Interlocked.CompareExchange(ref _oldestBatchCreatedTicks, createdTicks, current);
+            long original = Interlocked.CompareExchange(ref _oldestBatchCreatedTicks, createdTicks, current);
             if (original == current)
             {
                 return true;
@@ -5338,7 +5338,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return new ValueTask<bool>(false);
         }
 
-        var pd = GetOrCreateDeque(topic, partition);
+        PartitionDeque pd = GetOrCreateDeque(topic, partition);
         int recordSize;
         try
         {
@@ -5357,9 +5357,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         // Hot path: non-blocking gate check + CAS reservation — no async state machine
         // allocated. An over-budget broker applies the same backpressure as a full buffer.
-        if (TryAdmitAndReserve(pd, topic, partition, recordSize, out var admissionReservation))
+        if (TryAdmitAndReserve(pd, topic, partition, recordSize, out AdmissionReservation admissionReservation))
         {
-            var outcome = AppendPooledAfterReservationCore(pd, topic, partition, timestamp, key, value,
+            AppendCoreOutcome outcome = AppendPooledAfterReservationCore(pd, topic, partition, timestamp, key, value,
                 headers, headerCount, completionSource, callback, recordSize, partitionCount,
                 admissionReservation, transactionalGeneration);
             // ArenaWaitRequired (no arena for a new batch while batches are in flight): the arena
@@ -5408,13 +5408,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         var topicPartition = new TopicPartition(topic, partition);
         ReadyBatch? sealedBatchToEnqueue = null;
-        var sealedBatchBytesToRelease = 0;
+        int sealedBatchBytesToRelease = 0;
         PartitionBatch? rentedBatch = null;
         ProduceException? arenaFailure = null;
-        var ownsRotation = false;
-        var ownsReservation = true;
-        var ownsRecordResources = true;
-        var drainPendingAfterAppend = false;
+        bool ownsRotation = false;
+        bool ownsReservation = true;
+        bool ownsRecordResources = true;
+        bool drainPendingAfterAppend = false;
         var spinner = new SpinWait();
 
         void ReleaseOwnedAppendState()
@@ -5439,7 +5439,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             if (!ownsRotation && sealedBatchToEnqueue is null && sealedBatchBytesToRelease > 0)
             {
-                var bytesToRelease = sealedBatchBytesToRelease;
+                int bytesToRelease = sealedBatchBytesToRelease;
                 sealedBatchBytesToRelease = 0;
                 ReleaseMemory(bytesToRelease);
             }
@@ -5453,15 +5453,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 PartitionBatch? batchToReturn = null;
                 ReadyBatch? batchToPublish = null;
                 ReadyBatch? batchToFail = null;
-                var waitForRotation = false;
-                var needBatch = false;
-                var appendSucceeded = false;
-                var disposed = false;
-                var messageTooLarge = false;
-                var actualBytesAdded = 0;
-                var releaseRotationAfterPublish = false;
-                var releaseRotationAfterFail = false;
-                var arenaUnavailable = false;
+                bool waitForRotation = false;
+                bool needBatch = false;
+                bool appendSucceeded = false;
+                bool disposed = false;
+                bool messageTooLarge = false;
+                int actualBytesAdded = 0;
+                bool releaseRotationAfterPublish = false;
+                bool releaseRotationAfterFail = false;
+                bool arenaUnavailable = false;
 
                 {
                     using var guard = new SpinLockGuard(ref pd.Lock);
@@ -5508,8 +5508,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         if (pd.CurrentBatch is { } currentBatch)
                         {
                             if (TryAppendToBatch(currentBatch, timestamp, key, value, headers, headerCount,
-                                completionSource, callback, recordSize, out var appendedBytes,
-                                out var firstAwaitedProduceInBatch))
+                                completionSource, callback, recordSize, out int appendedBytes,
+                                out bool firstAwaitedProduceInBatch))
                             {
                                 actualBytesAdded = appendedBytes;
                                 drainPendingAfterAppend = CommitAdmissionReservationUnderLock(
@@ -5565,7 +5565,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         }
                         else
                         {
-                            var newBatch = rentedBatch;
+                            PartitionBatch newBatch = rentedBatch;
                             rentedBatch = null;
                             pd.CurrentBatch = newBatch;
                             Interlocked.Increment(ref _unsealedBatchCount);
@@ -5789,7 +5789,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return new ValueTask<bool>(Task.FromException<bool>(new OperationCanceledException(cancellationToken)));
         }
 
-        var maxBufferMemory = (ulong)Volatile.Read(ref _maxBufferMemory);
+        ulong maxBufferMemory = (ulong)Volatile.Read(ref _maxBufferMemory);
         if ((ulong)recordSize > maxBufferMemory)
         {
             key.Return();
@@ -5799,16 +5799,16 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 CreateBufferMemoryExceededException(topic, partition, recordSize, maxBufferMemory)));
         }
 
-        var (startTicks, deadline) = BeginReservationWait(recordSize);
+        (long startTicks, long deadline) = BeginReservationWait(recordSize);
 
-        var op = _pendingAppendPool.Rent();
+        PendingAppend op = _pendingAppendPool.Rent();
         op.Initialize(topic, partition, partitionCount, timestamp, key, value, headers, headerCount,
             completionSource, callback, recordSize, startTicks, deadline,
             this, _pendingAppendPool, cancellationToken);
         op.TransactionalGeneration = transactionalGeneration;
         // Captured before enqueue: nobody can return this rental to the pool until the caller
         // receives the ValueTask below, so the generation still names it here.
-        var generation = op.Generation;
+        int generation = op.Generation;
 
         bool wasQueueEmpty = false;
         bool enqueueRejected;
@@ -5875,7 +5875,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private bool TryEnqueueBehindAppendWorker(string topic, int partition, PendingAppend op, int generation)
     {
-        var workerIndex = (int)((uint)partition % (uint)_appendWorkerCount);
+        int workerIndex = (int)((uint)partition % (uint)_appendWorkerCount);
         var workItem = new AppendWorkItem(topic, partition, op, generation,
             Volatile.Read(ref _queuePurgeEpoch));
         Interlocked.Increment(ref GetOrCreateDeque(topic, partition).AppendWorkerItemCount);
@@ -5947,7 +5947,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
-        var pd = GetOrCreateDeque(topic, partition);
+        PartitionDeque pd = GetOrCreateDeque(topic, partition);
         int recordSize;
         try
         {
@@ -5967,7 +5967,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // Try the admission gate + non-blocking memory reservation. If the buffer is full
         // or the destination broker is over its unacked-byte budget, return false so the
         // caller (ProduceAsync fast path) falls back to the async path.
-        if (!TryAdmitAndReserve(pd, topic, partition, recordSize, out var admissionReservation))
+        if (!TryAdmitAndReserve(pd, topic, partition, recordSize, out AdmissionReservation admissionReservation))
         {
             return false;
         }
@@ -6003,10 +6003,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
-        var pd = GetOrCreateDeque(topic, partition);
-        var keyLength = keyIsNull ? 0 : keyData.Length;
-        var valueLength = valueIsNull ? 0 : valueData.Length;
-        var recordSize = PartitionBatch.EstimateRecordSize(keyLength, valueLength, headers, headerCount);
+        PartitionDeque pd = GetOrCreateDeque(topic, partition);
+        int keyLength = keyIsNull ? 0 : keyData.Length;
+        int valueLength = valueIsNull ? 0 : valueData.Length;
+        int recordSize = PartitionBatch.EstimateRecordSize(keyLength, valueLength, headers, headerCount);
         ThrowIfRecordExceedsMaxRequestSize(
             pd, topic, partition, keyIsNull, keyLength, valueIsNull, valueLength,
             headers, headerCount, recordSize);
@@ -6019,7 +6019,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return true;
         }
 
-        if (!TryAdmitAndReserve(pd, topic, partition, recordSize, out var admissionReservation))
+        if (!TryAdmitAndReserve(pd, topic, partition, recordSize, out AdmissionReservation admissionReservation))
         {
             return false;
         }
@@ -6062,7 +6062,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // the lock after encoding. Rotation and header paths retain the two-phase protocol.
         if (headers is null && headerCount == 0)
         {
-            var appendCommitted = false;
+            bool appendCommitted = false;
             try
             {
                 if (TryAppendFromSpansToCurrentBatchFast(
@@ -6099,13 +6099,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         var topicPartition = new TopicPartition(topic, partition);
         ReadyBatch? sealedBatchToEnqueue = null;
-        var sealedBatchBytesToRelease = 0;
+        int sealedBatchBytesToRelease = 0;
         PartitionBatch? rentedBatch = null;
         ProduceException? arenaFailure = null;
-        var ownsRotation = false;
-        var ownsReservation = true;
-        var ownsHeaderResources = returnHeadersOnFailure;
-        var drainPendingAfterAppend = false;
+        bool ownsRotation = false;
+        bool ownsReservation = true;
+        bool ownsHeaderResources = returnHeadersOnFailure;
+        bool drainPendingAfterAppend = false;
         var spinner = new SpinWait();
 
         void ReleaseOwnedAppendState()
@@ -6128,7 +6128,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             if (!ownsRotation && sealedBatchToEnqueue is null && sealedBatchBytesToRelease > 0)
             {
-                var bytesToRelease = sealedBatchBytesToRelease;
+                int bytesToRelease = sealedBatchBytesToRelease;
                 sealedBatchBytesToRelease = 0;
                 ReleaseMemory(bytesToRelease);
             }
@@ -6154,17 +6154,17 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 ReadyBatch? batchToFail = null;
                 PartitionBatch? reservedAppendBatch = null;
                 PartitionBatch.ReservedRecordAppend reservedAppend = default;
-                var waitForRotation = false;
-                var needBatch = false;
-                var appendReserved = false;
-                var reservedAppendStartedNewBatch = false;
-                var disposed = false;
-                var messageTooLarge = false;
-                var reservedActualBytesAdded = 0;
-                var reservedFirstAwaitedProduceInBatch = false;
-                var releaseRotationAfterPublish = false;
-                var releaseRotationAfterFail = false;
-                var arenaUnavailable = false;
+                bool waitForRotation = false;
+                bool needBatch = false;
+                bool appendReserved = false;
+                bool reservedAppendStartedNewBatch = false;
+                bool disposed = false;
+                bool messageTooLarge = false;
+                int reservedActualBytesAdded = 0;
+                bool reservedFirstAwaitedProduceInBatch = false;
+                bool releaseRotationAfterPublish = false;
+                bool releaseRotationAfterFail = false;
+                bool arenaUnavailable = false;
 
                 {
                     using var guard = new SpinLockGuard(ref pd.Lock);
@@ -6206,7 +6206,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         {
                             if (TryReserveAppendFromSpansToBatch(currentBatch, timestamp, keyData, keyIsNull, valueData, valueIsNull,
                                 headers, headerCount, completionSource, callback, recordSize, out reservedAppend,
-                                out var actualBytesAdded, out var firstAwaitedProduceInBatch))
+                                out int actualBytesAdded, out bool firstAwaitedProduceInBatch))
                             {
                                 pd.AppendInProgress = true;
                                 reservedAppendBatch = currentBatch;
@@ -6245,7 +6245,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         }
                         else
                         {
-                            var newBatch = rentedBatch;
+                            PartitionBatch newBatch = rentedBatch;
                             rentedBatch = null;
                             pd.CurrentBatch = newBatch;
                             Interlocked.Increment(ref _unsealedBatchCount);
@@ -6325,7 +6325,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
                 if (appendReserved)
                 {
-                    var committedReservedAppend = false;
+                    bool committedReservedAppend = false;
 
                     try
                     {
@@ -6342,7 +6342,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                             AfterReservedAppendEncodedForTest?.Invoke();
                         }
 
-                        var disposedAfterReserve = false;
+                        bool disposedAfterReserve = false;
                         {
                             using var guard = new SpinLockGuard(ref pd.Lock);
 
@@ -6523,8 +6523,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         actualBytesAdded = 0;
         firstAwaitedProduceInBatch = false;
-        var estimatedSizeBefore = batch.EstimatedSize;
-        var result = batch.TryAppend(timestamp, key, value, headers, headerCount, completionSource, callback, estimatedSize);
+        int estimatedSizeBefore = batch.EstimatedSize;
+        RecordAppendResult result = batch.TryAppend(timestamp, key, value, headers, headerCount, completionSource, callback, estimatedSize);
 
         if (result.Success)
         {
@@ -6563,9 +6563,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return new ValueTask<bool>(false);
         }
 
-        var pd = GetOrCreateDeque(topic, partition);
-        var keyLength = keyIsNull ? 0 : keyData.Length;
-        var valueLength = valueIsNull ? 0 : valueData.Length;
+        PartitionDeque pd = GetOrCreateDeque(topic, partition);
+        int keyLength = keyIsNull ? 0 : keyData.Length;
+        int valueLength = valueIsNull ? 0 : valueData.Length;
         int recordSize;
         try
         {
@@ -6592,9 +6592,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return new ValueTask<bool>(true);
         }
 
-        if (TryAdmitAndReserve(pd, topic, partition, recordSize, out var admissionReservation))
+        if (TryAdmitAndReserve(pd, topic, partition, recordSize, out AdmissionReservation admissionReservation))
         {
-            var outcome = AppendFromSpansAfterReservationCore(pd, topic, partition, timestamp,
+            AppendCoreOutcome outcome = AppendFromSpansAfterReservationCore(pd, topic, partition, timestamp,
                 keyData, keyIsNull, valueData, valueIsNull, headers, headerCount, completionSource: null,
                 callback, recordSize, partitionCount, returnHeadersOnFailure: true, admissionReservation,
                 transactionalGeneration);
@@ -6608,8 +6608,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         // Cold path: buffer full. Copy spans to PooledMemory BEFORE the await boundary
         // (ReadOnlySpan<byte> cannot survive across async suspension points).
-        var keyPooled = keyIsNull ? PooledMemory.Null : CopySpanToPooledMemory(keyData);
-        var valuePooled = valueIsNull ? PooledMemory.Null : CopySpanToPooledMemory(valueData);
+        PooledMemory keyPooled = keyIsNull ? PooledMemory.Null : CopySpanToPooledMemory(keyData);
+        PooledMemory valuePooled = valueIsNull ? PooledMemory.Null : CopySpanToPooledMemory(valueData);
 
         return AppendSlowPathPooled(topic, partition, timestamp, keyPooled, valuePooled,
             headers, headerCount, completionSource: null, callback, recordSize, cancellationToken,
@@ -6630,14 +6630,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int headerCount,
         int estimatedRecordSize)
     {
-        var maxRequestSize = _options.MaxRequestSize > 0
+        int maxRequestSize = _options.MaxRequestSize > 0
             ? _options.MaxRequestSize
             : ProduceRequestSizeCalculator.DefaultMaxRequestSize;
-        var fixedSize = pd.SingleBatchRequestFixedSize;
-        var estimatedBatchSize = (long)RecordBatch.TotalBatchHeaderSize + estimatedRecordSize;
+        int fixedSize = pd.SingleBatchRequestFixedSize;
+        long estimatedBatchSize = (long)RecordBatch.TotalBatchHeaderSize + estimatedRecordSize;
         if (estimatedBatchSize <= int.MaxValue)
         {
-            var estimatedRequestBodySize = fixedSize +
+            long estimatedRequestBodySize = fixedSize +
                 ProduceRequestSizeCalculator.CompactBytesLengthSize((int)estimatedBatchSize) +
                 estimatedBatchSize;
             if (estimatedRequestBodySize <= maxRequestSize)
@@ -6664,7 +6664,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int maxRequestSize,
         int singleBatchFixedSize)
     {
-        var bodySize = Record.ComputeBodySize(
+        int bodySize = Record.ComputeBodySize(
             timestampDelta: 0,
             offsetDelta: 0,
             keyIsNull,
@@ -6673,9 +6673,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             valueLength,
             headers,
             headerCount);
-        var encodedRecordSize = checked(Record.VarIntSize(bodySize) + bodySize);
-        var encodedBatchSize = checked(RecordBatch.TotalBatchHeaderSize + encodedRecordSize);
-        var encodedRequestBodySize = ProduceRequestSizeCalculator.GetSingleBatchRequestBodySize(
+        int encodedRecordSize = checked(Record.VarIntSize(bodySize) + bodySize);
+        int encodedBatchSize = checked(RecordBatch.TotalBatchHeaderSize + encodedRecordSize);
+        int encodedRequestBodySize = ProduceRequestSizeCalculator.GetSingleBatchRequestBodySize(
             singleBatchFixedSize,
             encodedBatchSize);
         if (encodedRequestBodySize <= maxRequestSize)
@@ -6758,10 +6758,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         PartitionBatch? batchToComplete = null;
         BrokerUnackedByteBudget? leaseBudget = null;
-        var leaseBytes = 0;
+        int leaseBytes = 0;
         long leaseGeneration = 0;
-        var committed = false;
-        var actualBytesAdded = 0;
+        bool committed = false;
+        int actualBytesAdded = 0;
 
         try
         {
@@ -6783,7 +6783,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
             if (_unackedBudgetEnabled)
             {
-                var budget = GetCachedAdmissionBudget(pd, topic, partition);
+                BrokerUnackedByteBudget? budget = GetCachedAdmissionBudget(pd, topic, partition);
                 if (budget is not null && !currentBatch.HasAdmissionCapacity(budget, recordSize))
                 {
                     // The batch's local credit is exhausted: replenish one fixed-size lease so
@@ -6800,7 +6800,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 }
             }
 
-            var result = currentBatch.TryAppendFromSpans(
+            RecordAppendResult result = currentBatch.TryAppendFromSpans(
                 timestamp,
                 keyData,
                 keyIsNull,
@@ -6890,7 +6890,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         appendCommitted = false;
         PartitionBatch? batchToComplete = null;
         int actualBytesAdded;
-        var drainPendingAfterAppend = false;
+        bool drainPendingAfterAppend = false;
 
         {
             using var guard = new SpinLockGuard(ref pd.Lock);
@@ -6905,7 +6905,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 return false;
             }
 
-            var result = currentBatch.TryAppendFromSpans(
+            RecordAppendResult result = currentBatch.TryAppendFromSpans(
                 timestamp,
                 keyData,
                 keyIsNull,
@@ -6964,7 +6964,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private static PooledMemory CopySpanToPooledMemory(ReadOnlySpan<byte> data)
     {
-        var array = ProducerDataPool.BytePool.Rent(data.Length);
+        byte[] array = ProducerDataPool.BytePool.Rent(data.Length);
         data.CopyTo(array);
         return new PooledMemory(array, data.Length);
     }
@@ -6991,7 +6991,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         actualBytesAdded = 0;
         firstAwaitedProduceInBatch = false;
-        var result = batch.TryReserveAppendFromSpans(timestamp, keyData, keyIsNull, valueData, valueIsNull,
+        RecordAppendResult result = batch.TryReserveAppendFromSpans(timestamp, keyData, keyIsNull, valueData, valueIsNull,
             headers, headerCount, completionSource, callback, out reservedAppend);
 
         if (result.Success)
@@ -7038,11 +7038,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         bool releaseMemoryOnFailure = true)
     {
         bytesToRelease = currentBatch.OverestimatedBytes;
-        var completionSourcesCount = currentBatch.CompletionSourcesCount;
-        var pendingAwaitedProduceBatchReleased = false;
+        int completionSourcesCount = currentBatch.CompletionSourcesCount;
+        bool pendingAwaitedProduceBatchReleased = false;
         try
         {
-            var readyBatch = currentBatch.Complete();
+            ReadyBatch? readyBatch = currentBatch.Complete();
             if (readyBatch is not null)
             {
                 ReleasePendingAwaitedProduceBatch(completionSourcesCount, ref pendingAwaitedProduceBatchReleased);
@@ -7148,18 +7148,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private static long SaturatingAdd(long current, int value)
     {
-        var result = current + value;
+        long result = current + value;
         return result < current ? long.MaxValue : result;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void AddPartitionQueueBytes(PartitionDeque pd, int bytes)
     {
-        var current = Volatile.Read(ref pd.QueueBytes);
+        long current = Volatile.Read(ref pd.QueueBytes);
         while (true)
         {
-            var updated = SaturatingAdd(current, bytes);
-            var observed = Interlocked.CompareExchange(ref pd.QueueBytes, updated, current);
+            long updated = SaturatingAdd(current, bytes);
+            long observed = Interlocked.CompareExchange(ref pd.QueueBytes, updated, current);
             if (observed == current)
             {
                 return;
@@ -7172,11 +7172,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool RemovePartitionQueueBytes(PartitionDeque pd, int bytes)
     {
-        var current = Volatile.Read(ref pd.QueueBytes);
+        long current = Volatile.Read(ref pd.QueueBytes);
         while (true)
         {
-            var updated = Math.Max(0, current - bytes);
-            var observed = Interlocked.CompareExchange(ref pd.QueueBytes, updated, current);
+            long updated = Math.Max(0, current - bytes);
+            long observed = Interlocked.CompareExchange(ref pd.QueueBytes, updated, current);
             if (observed == current)
             {
                 return updated == 0;
@@ -7267,7 +7267,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         public void Dispose()
         {
-            var count = Interlocked.Decrement(ref accumulator._bulkProduceScopeCount);
+            int count = Interlocked.Decrement(ref accumulator._bulkProduceScopeCount);
             Debug.Assert(count >= 0, "Bulk produce scope disposed more times than entered; a negative count silently disables the app-limited bypass.");
         }
     }
@@ -7275,7 +7275,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool ShouldDeferPartialBatchSeal(PartitionDeque pd, PartitionBatch batch)
     {
-        var hasPipelineBatch = Volatile.Read(ref pd.QueueBytes) > 0;
+        bool hasPipelineBatch = Volatile.Read(ref pd.QueueBytes) > 0;
         return ShouldDeferPartialBatchSeal(
             IsMuted(pd),
             _serializeBatchesPerPartition,
@@ -7314,7 +7314,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         ReadyBatch? readyBatch;
         ReadyBatch? rejectedBatch = null;
-        var bytesToRelease = 0;
+        int bytesToRelease = 0;
         try
         {
             readyBatch = CompleteDetachedBatch(
@@ -7485,8 +7485,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private static void ClearAdmissionFlushRequestUnderLock(PartitionDeque pd)
     {
-        var budget = pd.AdmissionFlushBudget;
-        var claim = pd.AdmissionFlushClaim;
+        BrokerUnackedByteBudget? budget = pd.AdmissionFlushBudget;
+        long claim = pd.AdmissionFlushClaim;
         pd.AdmissionFlushBudget = null;
         pd.AdmissionFlushClaim = 0;
         Volatile.Write(ref pd.AdmissionFlushRequested, 0);
@@ -7512,7 +7512,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        var bytes = bytesToRelease;
+        int bytes = bytesToRelease;
         bytesToRelease = 0;
         ReleaseMemory(bytes);
     }
@@ -7562,7 +7562,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private Task CreatePreSerializationTask(ReadyBatch readyBatch)
     {
-        var generation = readyBatch.Generation;
+        int generation = readyBatch.Generation;
         return new Task(
             static state =>
             {
@@ -7576,7 +7576,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private Task CreateSenderRetryPreSerializationTask(ReadyBatch readyBatch, Action senderWakeup)
     {
-        var generation = readyBatch.Generation;
+        int generation = readyBatch.Generation;
         return new Task(
             static state =>
             {
@@ -7678,7 +7678,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             Exception? failure = null;
             try
             {
-                var estimatedRatio = _compressionRatioEstimator.Get(
+                double estimatedRatio = _compressionRatioEstimator.Get(
                     readyBatch.TopicPartition.Topic,
                     _options.CompressionType);
                 readyBatch.RecordBatch.PreCompress(_options.CompressionType, _compressionCodecs, estimatedRatio);
@@ -7686,7 +7686,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 if (_options.CompressionType != CompressionType.None
                     && readyBatch.RecordBatch.PreEncodedRecordsLength > 0)
                 {
-                    var observedRatio = (double)readyBatch.RecordBatch.PreCompressedLength
+                    double observedRatio = (double)readyBatch.RecordBatch.PreCompressedLength
                         / readyBatch.RecordBatch.PreEncodedRecordsLength;
                     readyBatch.ObservedCompressionRatio = observedRatio;
                     _compressionRatioEstimator.Update(
@@ -7760,7 +7760,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // so the last-writer-wins outcome still matches the latest logical budget, and
         // the next Register/Unregister will rebalance again if the state changes.
         // Do NOT add "only apply if newer" logic — there is no monotonic version here.
-        var previous = (ulong)Volatile.Read(ref _maxBufferMemory);
+        ulong previous = (ulong)Volatile.Read(ref _maxBufferMemory);
         if (previous == newLimit)
         {
             return;
@@ -7798,18 +7798,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private void ResizeBatchStorage()
     {
-        var availableMemoryBytes = GetAvailableMemoryBytes();
+        long availableMemoryBytes = GetAvailableMemoryBytes();
         lock (_arenaPoolRegistrationLock)
         {
             // Overlapping rebalances can finish out of order. Every writer of _maxBufferMemory
             // enters this lock after its write, so reading it here makes the last resize use
             // the latest BufferMemory instead of whichever notification arrived last.
-            var bufferMemory = (ulong)Volatile.Read(ref _maxBufferMemory);
-            var batchPoolSize = ComputeBatchPoolSize(_options, bufferMemory, availableMemoryBytes);
+            ulong bufferMemory = (ulong)Volatile.Read(ref _maxBufferMemory);
+            int batchPoolSize = ComputeBatchPoolSize(_options, bufferMemory, availableMemoryBytes);
             _batchPool.SetRetentionLimit(batchPoolSize);
             // ReadyBatch objects hold no batch storage, so their pool only grows with the batch
             // pool; the same goes for the incremental chunk pools, which size themselves.
-            var readyBatchPoolSize = batchPoolSize * ReadyBatchPoolSizeRatio;
+            int readyBatchPoolSize = batchPoolSize * ReadyBatchPoolSizeRatio;
             if (readyBatchPoolSize > _readyBatchPool.MaxPoolSize)
             {
                 _readyBatchPool.RatchetMaxPoolSize(readyBatchPoolSize);
@@ -7820,14 +7820,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 IncrementalBatchBuffer.RatchetPoolSize(readyBatchPoolSize, _options.BatchSize);
             }
 
-            var poolSize = ComputePoolSize(_options, bufferMemory, availableMemoryBytes);
+            int poolSize = ComputePoolSize(_options, bufferMemory, availableMemoryBytes);
 
             if (_options.BufferMemoryAllocationStrategy != BufferMemoryAllocationStrategy.Full)
             {
                 return;
             }
 
-            var previous = _arenaPoolRegistration;
+            BatchArena.ArenaPoolRegistration? previous = _arenaPoolRegistration;
             if (previous is null || _arenaPoolReleased)
             {
                 return;
@@ -7835,7 +7835,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
             // Register before releasing the old request, so the effective limit never dips
             // below this producer's need in between (a dip would release pooled arenas).
-            var limit = CreateArenaPoolLimit(_options, bufferMemory, poolSize, availableMemoryBytes);
+            ArenaPoolLimit limit = CreateArenaPoolLimit(_options, bufferMemory, poolSize, availableMemoryBytes);
             Volatile.Write(ref _arenaPoolRegistration, BatchArena.Register(limit));
             previous.Dispose();
         }
@@ -7857,7 +7857,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     internal PendingAppend? PeekPendingAppendForTest()
     {
-        return _pendingAppends.TryPeek(out var head) ? head.Operation : null;
+        return _pendingAppends.TryPeek(out QueuedPendingAppend head) ? head.Operation : null;
     }
 
     internal long PendingAppendDrainEntryCountForTest =>
@@ -7890,8 +7890,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         // Hoisted once per call — rebalancing is rare and one-cycle staleness is acceptable
         // (matches the snapshot semantics already used for _bufferedBytes).
-        var max = (ulong)Volatile.Read(ref _maxBufferMemory);
-        var newValue = Interlocked.Add(ref _bufferedBytes, recordSize);
+        ulong max = (ulong)Volatile.Read(ref _maxBufferMemory);
+        long newValue = Interlocked.Add(ref _bufferedBytes, recordSize);
 
         if ((ulong)newValue <= max)
         {
@@ -7910,17 +7910,17 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private (long StartTicks, long Deadline) BeginReservationWait(int recordSize)
     {
         // Track for adaptive connection scaling
-        var pressureCount = Interlocked.Increment(ref _bufferPressureEvents);
+        long pressureCount = Interlocked.Increment(ref _bufferPressureEvents);
 
         // Dynamic pool ratchet: when sustained cold-path pressure is detected, increase
         // ProducerDataPool bucket capacity to reduce pool misses.
         MaybeRatchetPoolCapacity(pressureCount);
 
-        var currentBufferedBytes = Volatile.Read(ref _bufferedBytes);
-        var currentMaxBufferMemory = (ulong)Volatile.Read(ref _maxBufferMemory);
+        long currentBufferedBytes = Volatile.Read(ref _bufferedBytes);
+        ulong currentMaxBufferMemory = (ulong)Volatile.Read(ref _maxBufferMemory);
         LogBufferMemoryWaiting(recordSize, currentBufferedBytes, currentMaxBufferMemory);
-        var currentTicks = Dekaf.MonotonicClock.GetMilliseconds();
-        var deadline = (long.MaxValue - currentTicks > _options.MaxBlockMs)
+        long currentTicks = Dekaf.MonotonicClock.GetMilliseconds();
+        long deadline = (long.MaxValue - currentTicks > _options.MaxBlockMs)
             ? currentTicks + _options.MaxBlockMs
             : long.MaxValue;
 
@@ -7951,7 +7951,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            var remainingMs = deadline - Dekaf.MonotonicClock.GetMilliseconds();
+            long remainingMs = deadline - Dekaf.MonotonicClock.GetMilliseconds();
             if (remainingMs <= 0)
             {
                 ThrowBufferMemoryTimeout(recordSize, startTicks);
@@ -8001,7 +8001,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return default;
         }
 
-        var (startTicks, deadline) = BeginReservationWait(recordSize);
+        (long startTicks, long deadline) = BeginReservationWait(recordSize);
         return WaitForReservationAsync(recordSize, startTicks, deadline, cancellationToken);
     }
 
@@ -8017,7 +8017,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         const int RatchetThreshold = 1_000;
         const int MaxRatchetCapacity = 4096;
 
-        var lastRatchet = Volatile.Read(ref _lastPoolRatchetPressure);
+        long lastRatchet = Volatile.Read(ref _lastPoolRatchetPressure);
         if (pressureCount - lastRatchet < RatchetThreshold)
         {
             return;
@@ -8029,8 +8029,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        var currentCapacity = ProducerDataPool.CurrentArraysPerBucket;
-        var newCapacity = Math.Min(currentCapacity * 2, MaxRatchetCapacity);
+        int currentCapacity = ProducerDataPool.CurrentArraysPerBucket;
+        int newCapacity = Math.Min(currentCapacity * 2, MaxRatchetCapacity);
         if (newCapacity > currentCapacity)
         {
             ProducerDataPool.RatchetBucketCapacity(newCapacity);
@@ -8074,16 +8074,16 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private string BuildArenaBackpressureMessage()
     {
-        var chargedBytes = ArenaChargedBytes;
-        var debtBytes = ArenaDebtBytes;
-        var allocationFailures = Volatile.Read(ref _arenaAllocationFailures);
+        long chargedBytes = ArenaChargedBytes;
+        long debtBytes = ArenaDebtBytes;
+        long allocationFailures = Volatile.Read(ref _arenaAllocationFailures);
         if (chargedBytes == 0 && debtBytes == 0 && allocationFailures == 0)
         {
             return string.Empty;
         }
 
-        var budget = _liveArenaBudget;
-        var message =
+        LiveArenaBudget budget = _liveArenaBudget;
+        string message =
             $"Batch arenas hold {budget.LiveBytes} bytes against a live-arena limit of {budget.Limit} bytes " +
             $"(1/{LiveArenaBudget.AvailableMemoryDivisor} of the GC heap limit, " +
             $"{GetAvailableMemoryBytes()} bytes); {chargedBytes} bytes of BufferMemory are charged for arenas " +
@@ -8103,7 +8103,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal void ReleaseMemory(int batchSize)
     {
-        var newValue = Interlocked.Add(ref _bufferedBytes, -batchSize);
+        long newValue = Interlocked.Add(ref _bufferedBytes, -batchSize);
         LogBufferMemoryReleased(batchSize, newValue);
 
         // DEFENSIVE: Detect accounting bugs early
@@ -8137,7 +8137,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal void ReleaseBatchMemory(ReadyBatch batch)
     {
-        if (!batch.TryBeginMemoryRelease(out var dataSize))
+        if (!batch.TryBeginMemoryRelease(out int dataSize))
         {
             return;
         }
@@ -8179,7 +8179,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
-        if (_partitionDeques.TryGetValue(new TopicPartition(topic, partition), out var pd))
+        if (_partitionDeques.TryGetValue(new TopicPartition(topic, partition), out PartitionDeque? pd))
         {
             batch = pd.CurrentBatch;
             return batch is not null;
@@ -8195,7 +8195,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal void ClearCurrentBatch(string topic, int partition)
     {
-        if (_partitionDeques.TryGetValue(new TopicPartition(topic, partition), out var pd))
+        if (_partitionDeques.TryGetValue(new TopicPartition(topic, partition), out PartitionDeque? pd))
         {
             using var guard = new SpinLockGuard(ref pd.Lock);
             if (pd.CurrentBatch is not null)
@@ -8243,7 +8243,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         if (Volatile.Read(ref _pendingAwaitedProduceCount) == 0
             && Volatile.Read(ref _lingerReactivationPending) == 0)
         {
-            var oldestTicks = Volatile.Read(ref _oldestBatchCreatedTicks);
+            long oldestTicks = Volatile.Read(ref _oldestBatchCreatedTicks);
             if (oldestTicks == long.MaxValue && _lingerPartitions.IsEmpty)
             {
                 return default;
@@ -8251,7 +8251,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
             if (oldestTicks != long.MaxValue)
             {
-                var millisSinceOldest = (long)Stopwatch.GetElapsedTime(oldestTicks).TotalMilliseconds;
+                long millisSinceOldest = (long)Stopwatch.GetElapsedTime(oldestTicks).TotalMilliseconds;
                 if (millisSinceOldest < _options.LingerMs)
                 {
                     // No batch is old enough to flush yet.
@@ -8288,7 +8288,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         // Still need O(n) scan for sealed-but-not-yet-sent batches (pd.Count > 0)
-        foreach (var kvp in _partitionDeques)
+        foreach (KeyValuePair<TopicPartition, PartitionDeque> kvp in _partitionDeques)
         {
             if (kvp.Value.Count > 0)
             {
@@ -8346,15 +8346,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 Interlocked.Exchange(ref _lingerReactivationPending, 0);
             }
 
-            var now = Stopwatch.GetTimestamp();
-            var newOldestTicks = long.MaxValue;
-            var anySealed = false;
-            var observedOldestTicks = Volatile.Read(ref _oldestBatchCreatedTicks);
-            var sawUnknownDeadline = false;
+            long now = Stopwatch.GetTimestamp();
+            long newOldestTicks = long.MaxValue;
+            bool anySealed = false;
+            long observedOldestTicks = Volatile.Read(ref _oldestBatchCreatedTicks);
+            bool sawUnknownDeadline = false;
 
             if (sealAll)
             {
-                foreach (var kvp in _partitionDeques)
+                foreach (KeyValuePair<TopicPartition, PartitionDeque> kvp in _partitionDeques)
                 {
                     if (TrySealCurrentBatch(kvp.Key, kvp.Value, now, sealAll: true, cancellationToken, ref newOldestTicks, ref sawUnknownDeadline))
                     {
@@ -8366,16 +8366,16 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
             else
             {
-                var count = _lingerPartitions.Count;
+                int count = _lingerPartitions.Count;
                 AfterLingerQueueSnapshotForTest?.Invoke();
-                for (var i = 0; i < count; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    if (!_lingerPartitions.TryDequeue(out var topicPartition))
+                    if (!_lingerPartitions.TryDequeue(out TopicPartition topicPartition))
                     {
                         break;
                     }
 
-                    if (!_partitionDeques.TryGetValue(topicPartition, out var pd))
+                    if (!_partitionDeques.TryGetValue(topicPartition, out PartitionDeque? pd))
                     {
                         continue;
                     }
@@ -8446,12 +8446,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         ref bool sawUnknownDeadline)
     {
         PartitionBatch? batchToComplete = null;
-        var lingerDeferred = false;
+        bool lingerDeferred = false;
         var spinner = new SpinWait();
 
         while (true)
         {
-            var waitForRotation = false;
+            bool waitForRotation = false;
 
             {
                 using var guard = new SpinLockGuard(ref pd.Lock);
@@ -8474,10 +8474,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 // still seal in the append path, and FlushAsync must always seal.
                 else
                 {
-                    var currentBatch = pd.CurrentBatch;
-                    var shouldDefer = !sealAll && ShouldDeferPartialBatchSeal(pd, currentBatch);
-                    var forceSeal = sealAll || IsAdmissionFlushRequiredUnderLock(pd);
-                    var shouldFlush = forceSeal || currentBatch.ShouldFlush(now, _options.LingerMs);
+                    PartitionBatch currentBatch = pd.CurrentBatch;
+                    bool shouldDefer = !sealAll && ShouldDeferPartialBatchSeal(pd, currentBatch);
+                    bool forceSeal = sealAll || IsAdmissionFlushRequiredUnderLock(pd);
+                    bool shouldFlush = forceSeal || currentBatch.ShouldFlush(now, _options.LingerMs);
 
                     if (forceSeal || (shouldFlush && !shouldDefer))
                     {
@@ -8492,7 +8492,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     else
                     {
                         Volatile.Write(ref pd.LingerDeferred, 0);
-                        var batchCreatedTicks = currentBatch.CreatedAtStopwatchTimestamp;
+                        long batchCreatedTicks = currentBatch.CreatedAtStopwatchTimestamp;
                         if (batchCreatedTicks < newOldestTicks)
                         {
                             newOldestTicks = batchCreatedTicks;
@@ -8609,7 +8609,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        var count = Interlocked.Decrement(ref _undeliveredBatchCount);
+        long count = Interlocked.Decrement(ref _undeliveredBatchCount);
         Debug.Assert(count >= 0, $"Undelivered batch count went negative ({count}) — mismatched enter/complete accounting");
     }
 
@@ -8624,7 +8624,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // InFlightBatchListRemove acts as a natural atomic guard: only the first thread to
         // remove the batch proceeds with the decrement. This prevents double-decrement from
         // concurrent cleanup paths (e.g., DisposeAsync racing with SendLoopAsync's finally block).
-        if (!InFlightBatchListRemove(batch, out var newHeadEntrySequence))
+        if (!InFlightBatchListRemove(batch, out long newHeadEntrySequence))
         {
             return false;
         }
@@ -8640,7 +8640,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 unackedBudget.RecordPipelineBatchExited();
             }
 
-            var reservedBytes = batch.UnackedReservedBytes;
+            int reservedBytes = batch.UnackedReservedBytes;
             batch.UnackedReservedBytes = 0;
             batch.AdmissionGeneration = 0;
             unackedBudget.Release(reservedBytes);
@@ -8650,7 +8650,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             SignalBufferSpaceAvailable();
         }
 
-        if (_partitionDeques.TryGetValue(batch.TopicPartition, out var pd)
+        if (_partitionDeques.TryGetValue(batch.TopicPartition, out PartitionDeque? pd)
             && RemovePartitionQueueBytes(pd, batch.DataSize))
         {
             ReactivateDeferredLinger(batch.TopicPartition, pd);
@@ -8661,7 +8661,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             batch.AppendDiag('X');
         }
 
-        var count = Interlocked.Decrement(ref _inFlightBatchCount);
+        long count = Interlocked.Decrement(ref _inFlightBatchCount);
         Debug.Assert(count >= 0, $"In-flight batch count went negative ({count}) — mismatched Enter/Exit calls");
 
         if (count <= 0)
@@ -8701,7 +8701,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        var missingBytes = batch.DataSize - batch.UnackedReservedBytes;
+        int missingBytes = batch.DataSize - batch.UnackedReservedBytes;
         if (missingBytes <= 0)
         {
             return;
@@ -8729,7 +8729,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        var reservedBytes = batch.UnackedReservedBytes;
+        int reservedBytes = batch.UnackedReservedBytes;
         if (reservedBytes > 0)
         {
             newBudget.Charge(reservedBytes);
@@ -8746,11 +8746,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private static void ReleaseUntrackedBudget(ReadyBatch batch)
     {
-        var budget = Interlocked.Exchange(ref batch.UnackedBudget, null);
+        BrokerUnackedByteBudget? budget = Interlocked.Exchange(ref batch.UnackedBudget, null);
         Debug.Assert(
             Volatile.Read(ref batch.UnackedBudgetPipelineTracked) == 0,
             "An untracked budget release cannot own a pipeline batch.");
-        var reservedBytes = batch.UnackedReservedBytes;
+        int reservedBytes = batch.UnackedReservedBytes;
         batch.UnackedReservedBytes = 0;
         batch.AdmissionGeneration = 0;
         budget?.Release(reservedBytes);
@@ -8764,13 +8764,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        if (_partitionDeques.TryGetValue(batch.TopicPartition, out var partitionDeque))
+        if (_partitionDeques.TryGetValue(batch.TopicPartition, out PartitionDeque? partitionDeque))
         {
             Volatile.Write(ref partitionDeque.AdmissionBudget, newBudget);
             Volatile.Write(ref partitionDeque.AdmissionBudgetInitialized, 1);
         }
 
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             _inFlightBatchLock.Enter(ref lockTaken);
@@ -8782,9 +8782,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 return;
             }
 
-            var reservedBytes = batch.UnackedReservedBytes;
+            int reservedBytes = batch.UnackedReservedBytes;
             newBudget.Charge(reservedBytes);
-            var oldBudget = batch.UnackedBudget;
+            BrokerUnackedByteBudget? oldBudget = batch.UnackedBudget;
             batch.UnackedBudget = newBudget;
             batch.AdmissionGeneration = 0;
             newBudget.RecordPipelineBatchEntered();
@@ -8831,9 +8831,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private BrokerUnackedByteBudget CreateBrokerUnackedBudget()
     {
-        var cap = _options.UnackedByteBudgetCapOverride
+        long cap = _options.UnackedByteBudgetCapOverride
             ?? BrokerUnackedByteBudget.ComputeCap(_options.BatchSize, _options.ConnectionsPerBroker);
-        var requestWaveBytes = BrokerUnackedByteBudget.ComputeColdStartBudget(
+        long requestWaveBytes = BrokerUnackedByteBudget.ComputeColdStartBudget(
             _options.BatchSize,
             _options.ConnectionsPerBroker);
         // Bound only the unsampled startup burst. Acknowledgements then open the controller's
@@ -8938,14 +8938,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         BrokerUnackedByteBudget? reservedBudget = null;
         long generation = 0;
-        var leaseBytes = 0;
+        int leaseBytes = 0;
         BrokerUnackedByteBudget? blockedBudget = null;
         try
         {
             using (var guard = new SpinLockGuard(ref partitionDeque.Lock))
             {
-                var currentBatch = partitionDeque.CurrentBatch;
-                var budget = GetCachedAdmissionBudget(partitionDeque, topic, partition);
+                PartitionBatch? currentBatch = partitionDeque.CurrentBatch;
+                BrokerUnackedByteBudget? budget = GetCachedAdmissionBudget(partitionDeque, topic, partition);
                 if (NeedsAdmissionLease(currentBatch, budget, recordSize))
                 {
                     leaseBytes = GetAdmissionLeaseBytes(recordSize);
@@ -8953,7 +8953,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     {
                         // Metadata can move a partition while the cached leader is pressured.
                         // Refresh only on rejection, keeping the normal path dictionary-free.
-                        var refreshedBudget = ResolveAndCacheUnackedBudget(
+                        BrokerUnackedByteBudget? refreshedBudget = ResolveAndCacheUnackedBudget(
                             partitionDeque,
                             topic,
                             partition);
@@ -9105,7 +9105,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             if (partitionDeque.CurrentBatch is null
                 || Volatile.Read(ref partitionDeque.AdmissionFlushRequested) != 0
-                || !budget.TryClaimAdmissionFlush(out var claim))
+                || !budget.TryClaimAdmissionFlush(out long claim))
             {
                 return;
             }
@@ -9141,7 +9141,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         string topic,
         int partition)
     {
-        var budget = ResolveUnackedBudget(topic, partition);
+        BrokerUnackedByteBudget? budget = ResolveUnackedBudget(topic, partition);
         Volatile.Write(ref partitionDeque.AdmissionBudget, budget);
         Volatile.Write(ref partitionDeque.AdmissionBudgetInitialized, 1);
         return budget;
@@ -9154,7 +9154,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return null;
         }
 
-        var leaderId = _resolveLeaderId!(topic, partition);
+        int leaderId = _resolveLeaderId!(topic, partition);
         return leaderId >= 0 ? GetBrokerUnackedBudget(leaderId) : null;
     }
 
@@ -9165,7 +9165,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     internal void DecrementSlowPathAppendCount(string topic, int partition)
     {
-        var remaining = Interlocked.Decrement(
+        int remaining = Interlocked.Decrement(
             ref GetOrCreateDeque(topic, partition).SlowPathAppendCount);
         Debug.Assert(remaining >= 0, "Slow-path append count went negative.");
     }
@@ -9183,7 +9183,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </remarks>
     private void InFlightBatchListAdd(ReadyBatch batch, ReadyBatch? replaces)
     {
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             _inFlightBatchLock.Enter(ref lockTaken);
@@ -9212,7 +9212,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 return;
             }
 
-            var entrySequence = _inFlightEntrySequence + 1;
+            long entrySequence = _inFlightEntrySequence + 1;
             Volatile.Write(ref _inFlightEntrySequence, entrySequence);
             batch.InFlightEntrySequence = entrySequence;
             batch.InFlightPrev = _inFlightBatchTail;
@@ -9249,7 +9249,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private bool InFlightBatchListRemove(ReadyBatch batch, out long newHeadEntrySequence)
     {
         newHeadEntrySequence = long.MinValue;
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             _inFlightBatchLock.Enter(ref lockTaken);
@@ -9300,12 +9300,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private void InFlightBatchListSnapshot(List<ReadyBatch> target)
     {
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             _inFlightBatchLock.Enter(ref lockTaken);
 
-            var current = _inFlightBatchHead;
+            ReadyBatch? current = _inFlightBatchHead;
             while (current is not null)
             {
                 target.Add(current);
@@ -9323,12 +9323,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private void InFlightBatchDiagnosticSnapshot(List<DiagnosticBatchReference> target)
     {
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             _inFlightBatchLock.Enter(ref lockTaken);
 
-            var current = _inFlightBatchHead;
+            ReadyBatch? current = _inFlightBatchHead;
             while (current is not null)
             {
                 target.Add(new DiagnosticBatchReference(current, current.Generation, current.TopicPartition));
@@ -9364,9 +9364,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         if (!_options.EnableDeliveryDiagnostics)
         {
-            var measurementStartedAt = Volatile.Read(ref _produceRequestDiagnosticsStartedAt);
-            var requestCount = Interlocked.Read(ref _produceRequestCount);
-            var elapsedSeconds = Math.Max(
+            long measurementStartedAt = Volatile.Read(ref _produceRequestDiagnosticsStartedAt);
+            long requestCount = Interlocked.Read(ref _produceRequestCount);
+            double elapsedSeconds = Math.Max(
                 0,
                 (Stopwatch.GetTimestamp() - measurementStartedAt) / (double)Stopwatch.Frequency);
             return new ProducerDeliveryDiagnosticsSnapshot
@@ -9384,9 +9384,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         var batches = new List<DiagnosticBatchReference>();
         InFlightBatchDiagnosticSnapshot(batches);
 
-        var startedAt = Volatile.Read(ref _produceRequestDiagnosticsStartedAt);
-        var produceRequestCount = Interlocked.Read(ref _produceRequestCount);
-        var produceRequestElapsedSeconds = Math.Max(
+        long startedAt = Volatile.Read(ref _produceRequestDiagnosticsStartedAt);
+        long produceRequestCount = Interlocked.Read(ref _produceRequestCount);
+        double produceRequestElapsedSeconds = Math.Max(
             0,
             (Stopwatch.GetTimestamp() - startedAt) / (double)Stopwatch.Frequency);
         var snapshot = new ProducerDeliveryDiagnosticsSnapshot
@@ -9404,10 +9404,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             BatchArenaPoolCapacity = BatchArena.PoolCapacity
         };
 
-        var widthCounts = _coalesceWidthCounts!;
-        for (var width = 1; width <= MaxTrackedCoalesceWidth; width++)
+        long[] widthCounts = _coalesceWidthCounts!;
+        for (int width = 1; width <= MaxTrackedCoalesceWidth; width++)
         {
-            var requestCount = Interlocked.Read(ref widthCounts[width]);
+            long requestCount = Interlocked.Read(ref widthCounts[width]);
             if (requestCount > 0)
             {
                 snapshot.CoalesceWidthHistogram.Add(new ProducerCoalesceWidthDiagnostic
@@ -9419,7 +9419,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
         }
 
-        var overflowCount = Interlocked.Read(ref widthCounts[MaxTrackedCoalesceWidth + 1]);
+        long overflowCount = Interlocked.Read(ref widthCounts[MaxTrackedCoalesceWidth + 1]);
         if (overflowCount > 0)
         {
             snapshot.CoalesceWidthHistogram.Add(new ProducerCoalesceWidthDiagnostic
@@ -9430,15 +9430,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             });
         }
 
-        foreach (var (brokerId, counters) in _brokerProduceRequestCounters!.OrderBy(entry => entry.Key))
+        foreach ((int brokerId, ProducerRequestDiagnosticCounters? counters) in _brokerProduceRequestCounters!.OrderBy(entry => entry.Key))
         {
-            var requestCount = Interlocked.Read(ref counters.RequestCount);
+            long requestCount = Interlocked.Read(ref counters.RequestCount);
             if (requestCount == 0)
             {
                 continue;
             }
 
-            var requestBytes = Interlocked.Read(ref counters.RequestBytes);
+            long requestBytes = Interlocked.Read(ref counters.RequestBytes);
             snapshot.BrokerProduceRequests.Add(new ProducerBrokerRequestDiagnostic
             {
                 BrokerId = brokerId,
@@ -9450,11 +9450,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             });
         }
 
-        var capturedAtUtc = snapshot.CapturedAtUtc;
-        foreach (var (brokerId, budget) in _brokerUnackedBudgets)
+        DateTimeOffset capturedAtUtc = snapshot.CapturedAtUtc;
+        foreach ((int brokerId, BrokerUnackedByteBudget? budget) in _brokerUnackedBudgets)
         {
             snapshot.BrokerBudgets.Add(CreateBrokerBudgetDiagnostic(brokerId, budget, capturedAtUtc, includeHistograms: true));
-            foreach (var probeEvent in budget.CopyProbeEvents())
+            foreach (BrokerBudgetProbeEvent probeEvent in budget.CopyProbeEvents())
             {
                 snapshot.BudgetProbeEvents.Add(new ProducerBudgetProbeDiagnostic
                 {
@@ -9480,7 +9480,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             snapshot.BrokerBudgetSamples.AddRange(_brokerBudgetSamples);
         }
 
-        foreach (var batch in batches)
+        foreach (DiagnosticBatchReference batch in batches)
         {
             snapshot.Batches.Add(batch.Batch.CreateDeliveryDiagnostic(batch.Generation, batch.TopicPartition));
         }
@@ -9492,14 +9492,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     internal void RecordProduceRequest(int brokerId, int coalesceWidth, int requestBytes)
     {
         Interlocked.Increment(ref _produceRequestCount);
-        var widthCounts = _coalesceWidthCounts;
+        long[]? widthCounts = _coalesceWidthCounts;
         if (widthCounts is null)
         {
             return;
         }
 
         Interlocked.Increment(ref widthCounts[Math.Min(coalesceWidth, MaxTrackedCoalesceWidth + 1)]);
-        var counters = _brokerProduceRequestCounters!.GetOrAdd(
+        ProducerRequestDiagnosticCounters counters = _brokerProduceRequestCounters!.GetOrAdd(
             brokerId,
             static _ => new ProducerRequestDiagnosticCounters());
         Interlocked.Increment(ref counters.RequestCount);
@@ -9510,24 +9510,24 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         Interlocked.Exchange(ref _produceRequestCount, 0);
         Volatile.Write(ref _produceRequestDiagnosticsStartedAt, Stopwatch.GetTimestamp());
-        var widthCounts = _coalesceWidthCounts;
+        long[]? widthCounts = _coalesceWidthCounts;
         if (widthCounts is null)
         {
             return;
         }
 
-        for (var width = 1; width < widthCounts.Length; width++)
+        for (int width = 1; width < widthCounts.Length; width++)
         {
             Interlocked.Exchange(ref widthCounts[width], 0);
         }
 
-        foreach (var counters in _brokerProduceRequestCounters!.Values)
+        foreach (ProducerRequestDiagnosticCounters counters in _brokerProduceRequestCounters!.Values)
         {
             Interlocked.Exchange(ref counters.RequestCount, 0);
             Interlocked.Exchange(ref counters.RequestBytes, 0);
         }
 
-        foreach (var budget in _brokerUnackedBudgets.Values)
+        foreach (BrokerUnackedByteBudget budget in _brokerUnackedBudgets.Values)
         {
             budget.ResetDiagnostics();
         }
@@ -9585,8 +9585,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        var now = Dekaf.MonotonicClock.GetMilliseconds();
-        var next = Volatile.Read(ref _nextBrokerBudgetDiagnosticTimestampMs);
+        long now = Dekaf.MonotonicClock.GetMilliseconds();
+        long next = Volatile.Read(ref _nextBrokerBudgetDiagnosticTimestampMs);
         if (now < next
             || Interlocked.CompareExchange(
                 ref _nextBrokerBudgetDiagnosticTimestampMs,
@@ -9606,10 +9606,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        var capturedAtUtc = DateTimeOffset.UtcNow;
+        DateTimeOffset capturedAtUtc = DateTimeOffset.UtcNow;
         lock (_deliveryDiagnosticsLock)
         {
-            foreach (var (brokerId, budget) in _brokerUnackedBudgets)
+            foreach ((int brokerId, BrokerUnackedByteBudget? budget) in _brokerUnackedBudgets)
             {
                 if (_brokerBudgetSamples.Count >= MaxBrokerBudgetDiagnosticSamples)
                 {
@@ -9670,13 +9670,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return 0;
         }
 
-        var now = Stopwatch.GetTimestamp();
+        long now = Stopwatch.GetTimestamp();
         // Use 3x delivery timeout for the sweep. BrokerSender.ProcessCompletedResponses
         // handles normal delivery timeout (1x) for batches still tracked in _pendingResponses.
         // The sweep only catches truly orphaned batches — those not in any data structure.
-        var deliveryTimeoutTicks = _options.DeliveryTimeoutTicks * 3;
+        long deliveryTimeoutTicks = _options.DeliveryTimeoutTicks * 3;
         var configured = TimeSpan.FromMilliseconds(_options.DeliveryTimeoutMs * 3);
-        var expiredCount = 0;
+        int expiredCount = 0;
 
         // Snapshot the list to avoid holding the lock during per-batch operations.
         // One List<ReadyBatch> allocation per sweep is acceptable — sweeps run at linger
@@ -9684,9 +9684,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         var snapshot = new List<ReadyBatch>();
         InFlightBatchListSnapshot(snapshot);
 
-        foreach (var batch in snapshot)
+        foreach (ReadyBatch batch in snapshot)
         {
-            var deadlineTicks = batch.StopwatchCreatedTicks + deliveryTimeoutTicks;
+            long deadlineTicks = batch.StopwatchCreatedTicks + deliveryTimeoutTicks;
             if (now < deadlineTicks)
             {
                 continue; // Not yet expired
@@ -9701,13 +9701,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
 
             expiredCount++;
-            var elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(batch.StopwatchCreatedTicks);
 
             // Diagnostic: capture partition state to help identify why batch was orphaned
-            var isMuted = IsMuted(batch.TopicPartition);
-            var inDeque = false;
-            var dequeCount = 0;
-            if (_partitionDeques.TryGetValue(batch.TopicPartition, out var pd))
+            bool isMuted = IsMuted(batch.TopicPartition);
+            bool inDeque = false;
+            int dequeCount = 0;
+            if (_partitionDeques.TryGetValue(batch.TopicPartition, out PartitionDeque? pd))
             {
                 using var guard = new SpinLockGuard(ref pd.Lock);
                 dequeCount = pd.Count;
@@ -9768,7 +9768,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         LogOrphanedBatchesDuringDisposal(snapshot.Count);
         var disposedException = new ObjectDisposedException(nameof(RecordAccumulator));
 
-        foreach (var orphanedBatch in snapshot)
+        foreach (ReadyBatch orphanedBatch in snapshot)
         {
             // OnBatchExitsPipeline uses InFlightBatchListRemove as atomic guard and decrements counter.
             if (!OnBatchExitsPipeline(orphanedBatch))
@@ -9805,7 +9805,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(exception);
 
-        var purgedCount = 0;
+        int purgedCount = 0;
 
         if ((options & PurgeOptions.Queue) != 0)
         {
@@ -9938,18 +9938,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         Volatile.Write(ref _queuePurgeException, exception);
         Interlocked.Increment(ref _queuePurgeEpoch);
 
-        var purgedCount = FailPendingAppendsForPurge(exception);
+        int purgedCount = FailPendingAppendsForPurge(exception);
         List<PartitionBatch>? currentBatches = null;
         List<ReadyBatch>? readyBatches = null;
-        var appendWaitObserved = false;
+        bool appendWaitObserved = false;
 
-        foreach (var kvp in _partitionDeques)
+        foreach (KeyValuePair<TopicPartition, PartitionDeque> kvp in _partitionDeques)
         {
-            var pd = kvp.Value;
+            PartitionDeque pd = kvp.Value;
             var spinner = new SpinWait();
             while (true)
             {
-                var waitForAppend = false;
+                bool waitForAppend = false;
                 {
                     using var guard = new SpinLockGuard(ref pd.Lock);
 
@@ -9998,12 +9998,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         if (currentBatches is not null)
         {
-            foreach (var currentBatch in currentBatches)
+            foreach (PartitionBatch currentBatch in currentBatches)
             {
                 if (!TryCompleteDetachedBatchForCleanup(
                     currentBatch,
-                    out var readyBatch,
-                    out var bytesToRelease))
+                    out ReadyBatch? readyBatch,
+                    out int bytesToRelease))
                 {
                     purgedCount++;
                     continue;
@@ -10030,7 +10030,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return purgedCount;
         }
 
-        foreach (var batch in readyBatches)
+        foreach (ReadyBatch batch in readyBatches)
         {
             FailBatchAndCleanup(
                 batch,
@@ -10057,11 +10057,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // guard is released, as a drain owner does, or the append waits for an unrelated memory
         // release or max.block.ms. The drain runs outside this scan, so it is never a
         // self-request (#2207); it commits or rejects the append at its commit point.
-        var drainRequestVersion = Volatile.Read(ref _pendingAppendDrainRequestVersion);
-        var failedCount = 0;
+        long drainRequestVersion = Volatile.Read(ref _pendingAppendDrainRequestVersion);
+        int failedCount = 0;
         try
         {
-            while (_pendingAppends.TryDequeue(out var entry))
+            while (_pendingAppends.TryDequeue(out QueuedPendingAppend entry))
             {
                 if (entry.Operation.TryFail(exception, entry.Generation))
                 {
@@ -10096,8 +10096,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         var snapshot = new List<ReadyBatch>();
         InFlightBatchListSnapshot(snapshot);
 
-        var purgedCount = 0;
-        foreach (var batch in snapshot)
+        int purgedCount = 0;
+        foreach (ReadyBatch batch in snapshot)
         {
             if (IsBatchStillQueued(batch))
             {
@@ -10123,7 +10123,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private bool IsBatchStillQueued(ReadyBatch batch)
     {
-        if (!_partitionDeques.TryGetValue(batch.TopicPartition, out var pd))
+        if (!_partitionDeques.TryGetValue(batch.TopicPartition, out PartitionDeque? pd))
         {
             return false;
         }
@@ -10240,7 +10240,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // follow a record's path (handoff, open batch, rotation, in flight) and each stage is
         // counted before the previous one is uncounted, so a record moving on between two
         // reads is still seen by the later one.
-        var hasAppendWorkerBacklog = HasAppendWorkerBacklog();
+        bool hasAppendWorkerBacklog = HasAppendWorkerBacklog();
         AfterFlushAppendWorkerBacklogCheckedForTest?.Invoke();
         if (!hasAppendWorkerBacklog
             && !HasUnsealedBatches()
@@ -10255,7 +10255,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private ValueTask FlushAsyncCore(CancellationToken cancellationToken)
     {
-        var inFlightCount = Volatile.Read(ref _inFlightBatchCount);
+        long inFlightCount = Volatile.Read(ref _inFlightBatchCount);
         LogFlushStarted(0, inFlightCount);
         ProducerDebugCounters.RecordFlushCall();
 
@@ -10338,7 +10338,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private long CaptureFinalFlushCheckpoint()
     {
-        var checkpoint = CaptureFlushCheckpoint();
+        long checkpoint = CaptureFlushCheckpoint();
         AfterFlushCheckpointCapturedForTest?.Invoke(checkpoint);
         return checkpoint;
     }
@@ -10358,9 +10358,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         BeforeFlushWaitsForRotationsForTest?.Invoke();
-        foreach (var kvp in _partitionDeques)
+        foreach (KeyValuePair<TopicPartition, PartitionDeque> kvp in _partitionDeques)
         {
-            var pd = kvp.Value;
+            PartitionDeque pd = kvp.Value;
             var spinner = new SpinWait();
             while (Volatile.Read(ref pd.RotationInProgress))
             {
@@ -10395,11 +10395,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     internal bool IsFlushCheckpointReached(long checkpoint)
     {
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             _inFlightBatchLock.Enter(ref lockTaken);
-            var head = _inFlightBatchHead;
+            ReadyBatch? head = _inFlightBatchHead;
             return head is null || head.InFlightEntrySequence > checkpoint;
         }
         finally
@@ -10423,7 +10423,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             // Take the TCS before registering the checkpoint. SignalFlushCheckpointWaiters
             // clears the registration before completing the current TCS, so a registration it
             // clears always belongs to a waiter holding the TCS it then completes.
-            var tcs = Volatile.Read(ref _flushTcs);
+            TaskCompletionSource<bool>? tcs = Volatile.Read(ref _flushTcs);
             if (tcs == null)
             {
                 var newTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -10470,10 +10470,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     private void RegisterFlushCheckpointWake(long checkpoint)
     {
-        var current = Volatile.Read(ref _flushCheckpointWakeSequence);
+        long current = Volatile.Read(ref _flushCheckpointWakeSequence);
         while (checkpoint < current)
         {
-            var observed = Interlocked.CompareExchange(ref _flushCheckpointWakeSequence, checkpoint, current);
+            long observed = Interlocked.CompareExchange(ref _flushCheckpointWakeSequence, checkpoint, current);
             if (observed == current)
             {
                 return;
@@ -10496,9 +10496,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
-        for (var i = 0; i < _appendWorkerCount; i++)
+        for (int i = 0; i < _appendWorkerCount; i++)
         {
-            var slot = i * AppendWorkerSequenceStride;
+            int slot = i * AppendWorkerSequenceStride;
             if (Volatile.Read(ref _appendWorkerProcessedSequences[slot]) < Volatile.Read(ref _appendWorkerQueuedSequences[slot]))
             {
                 return true;
@@ -10519,7 +10519,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return targets;
         }
 
-        for (var i = 0; i < _appendWorkerCount; i++)
+        for (int i = 0; i < _appendWorkerCount; i++)
         {
             targets[i] = Volatile.Read(ref _appendWorkerQueuedSequences[i * AppendWorkerSequenceStride]);
         }
@@ -10532,7 +10532,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private bool HasAppendWorkerBacklog(in AppendWorkerTargets targets)
     {
-        for (var i = 0; i < _appendWorkerCount; i++)
+        for (int i = 0; i < _appendWorkerCount; i++)
         {
             if (Volatile.Read(ref _appendWorkerProcessedSequences[i * AppendWorkerSequenceStride]) < targets[i])
             {
@@ -10559,7 +10559,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             while (true)
             {
-                var tcs = Volatile.Read(ref _flushTcs);
+                TaskCompletionSource<bool>? tcs = Volatile.Read(ref _flushTcs);
                 if (tcs == null)
                 {
                     var newTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -10695,7 +10695,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             }
 
             // Get or create TCS for waiting
-            var tcs = Volatile.Read(ref _flushTcs);
+            TaskCompletionSource<bool>? tcs = Volatile.Read(ref _flushTcs);
             if (tcs == null)
             {
                 // Create new TCS - RunContinuationsAsynchronously prevents stack dives
@@ -10719,7 +10719,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private void CompleteAppendWorkerChannels()
     {
-        foreach (var channel in _appendWorkerChannels)
+        foreach (Channel<AppendWorkItem> channel in _appendWorkerChannels)
         {
             channel.Writer.TryComplete();
         }
@@ -10784,7 +10784,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // worker can stay blocked until the drain below fails its queued items.
         Interlocked.Exchange(ref _flushTcs, null)?.TrySetResult(true);
 
-        var inFlightBatches = Volatile.Read(ref _inFlightBatchCount);
+        long inFlightBatches = Volatile.Read(ref _inFlightBatchCount);
         LogDisposeStarted(_partitionDeques.Count, inFlightBatches);
         // Note: BatchArena.Misses is process-scoped (shared across all producers),
         // while _batchPool and _readyBatchPool misses are per-producer-instance.
@@ -10832,7 +10832,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             lock (_pendingAppendQueueLock)
             {
-                while (_pendingAppends.TryDequeue(out var op))
+                while (_pendingAppends.TryDequeue(out QueuedPendingAppend op))
                 {
                     _pendingAppendScan.Add(op);
                 }
@@ -10840,7 +10840,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
             // TryFail disposes cancellation registrations. Complete outside the queue lock:
             // an in-flight cancellation callback may be waiting to inspect this queue.
-            foreach (var entry in _pendingAppendScan)
+            foreach (QueuedPendingAppend entry in _pendingAppendScan)
             {
                 entry.Operation.TryFail(new ObjectDisposedException(nameof(RecordAccumulator)), entry.Generation);
             }
@@ -10883,9 +10883,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         var disposedException = new ObjectDisposedException(nameof(RecordAccumulator));
 
         // Drain append worker channels and fail any unprocessed work items
-        for (var workerIndex = 0; workerIndex < _appendWorkerChannels.Length; workerIndex++)
+        for (int workerIndex = 0; workerIndex < _appendWorkerChannels.Length; workerIndex++)
         {
-            while (_appendWorkerChannels[workerIndex].Reader.TryRead(out var workItem))
+            while (_appendWorkerChannels[workerIndex].Reader.TryRead(out AppendWorkItem workItem))
             {
                 try
                 {
@@ -10907,16 +10907,16 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         // Fail unsealed current batches and drain sealed batches from partition deques
-        foreach (var kvp in _partitionDeques)
+        foreach (KeyValuePair<TopicPartition, PartitionDeque> kvp in _partitionDeques)
         {
-            var pd = kvp.Value;
-            var appendWaitStartTicks = Stopwatch.GetTimestamp();
+            PartitionDeque pd = kvp.Value;
+            long appendWaitStartTicks = Stopwatch.GetTimestamp();
             var spinner = new SpinWait();
 
             while (true)
             {
-                var waitForAppend = false;
-                var appendWaitTimedOut = false;
+                bool waitForAppend = false;
+                bool appendWaitTimedOut = false;
 
                 {
                     using var guard = new SpinLockGuard(ref pd.Lock);
@@ -10946,8 +10946,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
                                 if (TryCompleteDetachedBatchForCleanup(
                                     current,
-                                    out var readyBatch,
-                                    out var bytesToRelease))
+                                    out ReadyBatch? readyBatch,
+                                    out int bytesToRelease))
                                 {
                                     if (readyBatch is not null)
                                     {
@@ -11004,9 +11004,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         // Final drain: catch any batches that may have been added during our cleanup
-        foreach (var kvp in _partitionDeques)
+        foreach (KeyValuePair<TopicPartition, PartitionDeque> kvp in _partitionDeques)
         {
-            var pd = kvp.Value;
+            PartitionDeque pd = kvp.Value;
             {
                 using var guard = new SpinLockGuard(ref pd.Lock);
                 DrainReadyBatchesForDisposeUnderLock(pd, disposedException);
@@ -11045,7 +11045,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         while (pd.Count > 0)
         {
-            var batch = pd.PollFirst()!;
+            ReadyBatch batch = pd.PollFirst()!;
             batch.Fail(disposedException);
             ReleaseBatchMemory(batch);
             OnBatchExitsPipeline(batch);
@@ -11186,7 +11186,7 @@ internal sealed class PartitionBatchPool
     public void SetRetentionLimit(int limit)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
-        var previous = Interlocked.Exchange(ref _retentionLimit, limit);
+        int previous = Interlocked.Exchange(ref _retentionLimit, limit);
         _arrayReuseQueue.SetRetentionLimit(limit);
         if (limit > MaxPoolSize)
         {
@@ -11221,8 +11221,8 @@ internal sealed class PartitionBatchPool
     /// </summary>
     public void PreWarm(int count)
     {
-        var missing = Math.Min(count, RetentionLimit) - RetainedCount;
-        for (var i = 0; i < missing; i++)
+        int missing = Math.Min(count, RetentionLimit) - RetainedCount;
+        for (int i = 0; i < missing; i++)
         {
             Return(CreateBatch());
         }
@@ -11232,7 +11232,7 @@ internal sealed class PartitionBatchPool
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public PartitionBatch Rent()
     {
-        var batch = _pool.Rent();
+        PartitionBatch batch = _pool.Rent();
         if (batch.ClearPoolRetention())
         {
             Interlocked.Decrement(ref _retainedCount);
@@ -11246,7 +11246,7 @@ internal sealed class PartitionBatchPool
     /// </summary>
     public PartitionBatch Rent(TopicPartition topicPartition, int partitionCount)
     {
-        var batch = Rent();
+        PartitionBatch batch = Rent();
         batch.Reset(topicPartition, partitionCount);
         return batch;
     }
@@ -11260,7 +11260,7 @@ internal sealed class PartitionBatchPool
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Return(PartitionBatch item)
     {
-        var epoch = Volatile.Read(ref _releaseEpoch);
+        int epoch = Volatile.Read(ref _releaseEpoch);
         if (Interlocked.Increment(ref _retainedCount) > Volatile.Read(ref _retentionLimit))
         {
             Interlocked.Decrement(ref _retainedCount);
@@ -11401,7 +11401,7 @@ internal sealed class PartitionBatch
 
     internal bool ClearPoolRetention()
     {
-        var retained = _poolRetained;
+        bool retained = _poolRetained;
         _poolRetained = false;
         return retained;
     }
@@ -11504,7 +11504,7 @@ internal sealed class PartitionBatch
     {
         // Minimum record wire overhead ~64 bytes (conservative for small messages)
         const int minRecordOverhead = 64;
-        var estimated = (uint)Math.Max(batchSize / minRecordOverhead, 64);
+        uint estimated = (uint)Math.Max(batchSize / minRecordOverhead, 64);
         return (int)Math.Min(BitOperations.RoundUpToPowerOf2(estimated), 16384);
     }
 
@@ -11589,7 +11589,7 @@ internal sealed class PartitionBatch
     /// </summary>
     private void ReleaseArena()
     {
-        var arena = _arena;
+        BatchArena? arena = _arena;
         _arena = null;
         if (arena is not null)
         {
@@ -11625,7 +11625,7 @@ internal sealed class PartitionBatch
 
         // Fire-only batches keep their array after Complete; awaited batches handed theirs to
         // the ReadyBatch. Either way, what is left here is owned by this batch alone.
-        var completionSources = _completionSources;
+        PooledValueTaskSource<RecordMetadata>[]? completionSources = _completionSources;
         _completionSources = null;
         if (completionSources is not null)
         {
@@ -11669,7 +11669,7 @@ internal sealed class PartitionBatch
 
         if (_completionSources is null)
         {
-            if (_arrayReuseQueue is not null && _arrayReuseQueue.TryDequeue(out var reusable))
+            if (_arrayReuseQueue is not null && _arrayReuseQueue.TryDequeue(out PooledValueTaskSource<RecordMetadata>[]? reusable))
             {
                 _completionSources = reusable;
             }
@@ -11733,14 +11733,14 @@ internal sealed class PartitionBatch
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void SyncArenaCharge()
     {
-        var owner = _arenaChargeOwner;
+        RecordAccumulator? owner = _arenaChargeOwner;
         if (owner is null)
         {
             return;
         }
 
-        var capacity = _arena?.Capacity ?? 0;
-        var delta = capacity - _arenaLiveBytes;
+        int capacity = _arena?.Capacity ?? 0;
+        int delta = capacity - _arenaLiveBytes;
         if (delta > 0)
         {
             _arenaChargedBytes += owner.AcquireLiveArenaBytes(_arenaChargeBudget!, delta);
@@ -11755,15 +11755,15 @@ internal sealed class PartitionBatch
 
     private void ReleaseArenaCharge()
     {
-        var owner = _arenaChargeOwner;
+        RecordAccumulator? owner = _arenaChargeOwner;
         if (owner is null)
         {
             return;
         }
 
-        var budget = _arenaChargeBudget!;
-        var liveBytes = _arenaLiveBytes;
-        var chargedBytes = _arenaChargedBytes;
+        LiveArenaBudget budget = _arenaChargeBudget!;
+        int liveBytes = _arenaLiveBytes;
+        int chargedBytes = _arenaChargedBytes;
         ClearArenaCharge();
         owner.ReleaseLiveArena(budget, liveBytes, chargedBytes, drainInline: false);
     }
@@ -11801,7 +11801,7 @@ internal sealed class PartitionBatch
             return true;
         }
 
-        var maximumRecordsSize = Math.Max(
+        int maximumRecordsSize = Math.Max(
             0,
             EffectiveBatchSizeLimit - RecordBatch.TotalBatchHeaderSize);
         return (long)_estimatedSize + estimatedSize <= maximumRecordsSize;
@@ -11855,33 +11855,33 @@ internal sealed class PartitionBatch
         ProducerOptions options,
         CompressionRatioEstimator compressionRatioEstimator)
     {
-        var maxRequestSize = options.MaxRequestSize > 0
+        int maxRequestSize = options.MaxRequestSize > 0
             ? options.MaxRequestSize
             : ProduceRequestSizeCalculator.DefaultMaxRequestSize;
-        var maxEncodedBatchSize = ProduceRequestSizeCalculator.GetMaxEncodedBatchSize(
+        int maxEncodedBatchSize = ProduceRequestSizeCalculator.GetMaxEncodedBatchSize(
             maxRequestSize,
             options.TransactionalId,
             topicPartition.Topic ?? string.Empty);
-        var wireBatchSizeLimit = Math.Min(options.BatchSize, maxEncodedBatchSize);
+        int wireBatchSizeLimit = Math.Min(options.BatchSize, maxEncodedBatchSize);
         if (options.CompressionType == CompressionType.None)
         {
             return wireBatchSizeLimit;
         }
 
-        var estimatedRatio = compressionRatioEstimator.Get(
+        double estimatedRatio = compressionRatioEstimator.Get(
             topicPartition.Topic ?? string.Empty,
             options.CompressionType);
-        var compressedRecordsBudget = Math.Max(
+        int compressedRecordsBudget = Math.Max(
             1,
             wireBatchSizeLimit - RecordBatch.TotalBatchHeaderSize);
-        var maximumUncompressedRecordsBudget = Math.Max(
+        long maximumUncompressedRecordsBudget = Math.Max(
             1,
             Math.Min(
                 int.MaxValue - RecordBatch.TotalBatchHeaderSize,
                 (long)Math.Min(options.BufferMemory, (ulong)long.MaxValue)));
-        var estimatedUncompressedRecordsBudget = compressedRecordsBudget
+        double estimatedUncompressedRecordsBudget = compressedRecordsBudget
             / Math.Max(double.Epsilon, estimatedRatio * CompressionRatioEstimator.EstimationFactor);
-        var uncompressedRecordsBudget = (long)Math.Clamp(
+        long uncompressedRecordsBudget = (long)Math.Clamp(
             estimatedUncompressedRecordsBudget,
             1.0,
             maximumUncompressedRecordsBudget);
@@ -11903,7 +11903,7 @@ internal sealed class PartitionBatch
             return;
         }
 
-        var requiredCapacity = GetNormalArenaCapacity(_options);
+        int requiredCapacity = GetNormalArenaCapacity(_options);
         if (_arena is not null && _arena.Capacity >= requiredCapacity)
         {
             _arena.SetMaxPooledCapacity(requiredCapacity);
@@ -11912,7 +11912,7 @@ internal sealed class PartitionBatch
 
         // Rent before returning: if renting throws (e.g. OutOfMemoryException), _arena must
         // still be an arena this batch owns, not one the return pooled or stripped of its buffer.
-        var previous = _arena;
+        BatchArena? previous = _arena;
         _arena = BatchArena.RentOrCreateWithFallback(requiredCapacity, requiredCapacity);
         if (previous is not null)
         {
@@ -11956,7 +11956,7 @@ internal sealed class PartitionBatch
         Action<RecordMetadata, Exception?>? callback,
         int estimatedSize)
     {
-        var result = TryAppendEncoded(
+        RecordAppendResult result = TryAppendEncoded(
             timestamp,
             key.Span,
             key.IsNull,
@@ -11996,7 +11996,7 @@ internal sealed class PartitionBatch
         Action<RecordMetadata, Exception?>? callback,
         int estimatedSize)
     {
-        var result = TryReserveAppendFromSpans(
+        RecordAppendResult result = TryReserveAppendFromSpans(
             timestamp,
             keyData,
             keyIsNull,
@@ -12006,7 +12006,7 @@ internal sealed class PartitionBatch
             headerCount,
             completionSource,
             callback,
-            out var reservedAppend);
+            out ReservedRecordAppend reservedAppend);
 
         if (result.Success)
         {
@@ -12051,8 +12051,8 @@ internal sealed class PartitionBatch
         Action<RecordMetadata, Exception?>? callback,
         out ReservedRecordAppend reservedAppend)
     {
-        var keyLength = keyIsNull ? 0 : keyData.Length;
-        var valueLength = valueIsNull ? 0 : valueData.Length;
+        int keyLength = keyIsNull ? 0 : keyData.Length;
+        int valueLength = valueIsNull ? 0 : valueData.Length;
 
         return TryReserveAppend(
             timestamp,
@@ -12081,7 +12081,7 @@ internal sealed class PartitionBatch
         Action<RecordMetadata, Exception?>? callback,
         int estimatedSize)
     {
-        var result = TryReserveAppend(
+        RecordAppendResult result = TryReserveAppend(
             timestamp,
             keyIsNull,
             keyLength,
@@ -12091,7 +12091,7 @@ internal sealed class PartitionBatch
             headerCount,
             completionSource is not null,
             callback is not null,
-            out var reservedAppend);
+            out ReservedRecordAppend reservedAppend);
 
         if (!result.Success)
         {
@@ -12145,10 +12145,10 @@ internal sealed class PartitionBatch
             return new RecordAppendResult(false);
         }
 
-        var recordIndex = _recordCount;
-        var baseTimestamp = recordIndex == 0 ? timestamp : _baseTimestamp;
-        var timestampDelta = timestamp - baseTimestamp;
-        var bodySize = Record.ComputeBodySize(
+        int recordIndex = _recordCount;
+        long baseTimestamp = recordIndex == 0 ? timestamp : _baseTimestamp;
+        long timestampDelta = timestamp - baseTimestamp;
+        int bodySize = Record.ComputeBodySize(
             timestampDelta,
             recordIndex,
             keyIsNull,
@@ -12157,12 +12157,12 @@ internal sealed class PartitionBatch
             valueLength,
             headers,
             headerCount);
-        var encodedRecordSize = checked(Record.VarIntSize(bodySize) + bodySize);
+        int encodedRecordSize = checked(Record.VarIntSize(bodySize) + bodySize);
 
         // BatchSize and MaxRequestSize are full wire-batch budgets, so records must
         // leave room for the fixed RecordBatch header. A first record may exceed
         // BatchSize via the documented expanded-arena path, but never MaxRequestSize.
-        var maxRecordsSize = Math.Max(0, EffectiveBatchSizeLimit - RecordBatch.TotalBatchHeaderSize);
+        int maxRecordsSize = Math.Max(0, EffectiveBatchSizeLimit - RecordBatch.TotalBatchHeaderSize);
         if ((long)_estimatedSize + encodedRecordSize > maxRecordsSize && recordIndex > 0)
         {
             reservedAppend = default;
@@ -12246,7 +12246,7 @@ internal sealed class PartitionBatch
             encodedOffset,
             logicalOffset);
 
-        var firstCompletionSourceInBatch = hasCompletionSource && _completionSourceCount == 0;
+        bool firstCompletionSourceInBatch = hasCompletionSource && _completionSourceCount == 0;
         return new RecordAppendResult(
             Success: true,
             ActualSizeAdded: encodedRecordSize,
@@ -12274,7 +12274,7 @@ internal sealed class PartitionBatch
         Header[]? headers,
         int headerCount)
     {
-        var encodedRecord = reservedAppend.Buffer.AsSpan(
+        Span<byte> encodedRecord = reservedAppend.Buffer.AsSpan(
             reservedAppend.EncodedOffset,
             reservedAppend.EncodedRecordSize);
 
@@ -12309,7 +12309,7 @@ internal sealed class PartitionBatch
         Action<RecordMetadata, Exception?>? callback,
         int estimatedSize)
     {
-        var recordIndex = reservedAppend.RecordIndex;
+        int recordIndex = reservedAppend.RecordIndex;
 
         if (recordIndex == 0)
         {
@@ -12384,7 +12384,7 @@ internal sealed class PartitionBatch
             _incrementalBuffer = null;
             // Compression-based expansion grows lazily only after the batch fills,
             // keeping idle partitions bounded by BatchSize.
-            var normalCapacity = GetNormalArenaCapacity(options);
+            int normalCapacity = GetNormalArenaCapacity(options);
             _arena = rentFullArenaFromPool
                 ? BatchArena.RentOrCreate(normalCapacity)
                 : new BatchArena(normalCapacity);
@@ -12397,7 +12397,7 @@ internal sealed class PartitionBatch
         PooledValueTaskSource<RecordMetadata>? completionSource,
         Action<RecordMetadata, Exception?>? callback)
     {
-        var result = TryReserveAppend(
+        RecordAppendResult result = TryReserveAppend(
             timestamp,
             record.IsKeyNull,
             record.Key.Length,
@@ -12407,7 +12407,7 @@ internal sealed class PartitionBatch
             record.HeaderCount,
             completionSource is not null,
             callback is not null,
-            out var reservedAppend);
+            out ReservedRecordAppend reservedAppend);
         if (!result.Success)
         {
             return result;
@@ -12440,14 +12440,14 @@ internal sealed class PartitionBatch
 
     private void EnsureArenaCanFitFirstRecord(int encodedRecordSize)
     {
-        var arena = _arena;
+        BatchArena? arena = _arena;
         if (arena is not null && encodedRecordSize <= arena.RemainingCapacity)
         {
             return;
         }
 
-        var normalCapacity = GetNormalArenaCapacity(_options);
-        var capacity = Math.Max(normalCapacity, encodedRecordSize);
+        int normalCapacity = GetNormalArenaCapacity(_options);
+        int capacity = Math.Max(normalCapacity, encodedRecordSize);
 
         // Rent before returning, as in EnsureNormalArenaCapacity: a failed rent leaves the
         // batch holding its own arena rather than one another batch can rent.
@@ -12462,20 +12462,20 @@ internal sealed class PartitionBatch
 
     private void EnsureArenaCanFitNextRecord(int encodedRecordSize)
     {
-        var arena = _arena;
+        BatchArena? arena = _arena;
         if (arena is null || encodedRecordSize <= arena.RemainingCapacity)
         {
             return;
         }
 
-        var maximumCapacity = GetEffectiveArenaCapacity(_options, _effectiveBatchSizeLimit);
-        var requiredCapacity = checked(arena.Position + encodedRecordSize);
+        int maximumCapacity = GetEffectiveArenaCapacity(_options, _effectiveBatchSizeLimit);
+        int requiredCapacity = checked(arena.Position + encodedRecordSize);
         if (requiredCapacity > maximumCapacity)
         {
             return;
         }
 
-        var doubledCapacity = (int)Math.Min((long)arena.Capacity * 2, maximumCapacity);
+        int doubledCapacity = (int)Math.Min((long)arena.Capacity * 2, maximumCapacity);
         GrowArena(arena, Math.Max(requiredCapacity, doubledCapacity));
     }
 
@@ -12508,9 +12508,9 @@ internal sealed class PartitionBatch
         ArrayPool<T> pool,
         bool clearExpandedGap = false)
     {
-        var newSize = Math.Max(checked(array.Length * 2), requiredCapacity);
-        var newArray = pool.Rent(newSize);
-        var copiedCount = Math.Min(count, array.Length);
+        int newSize = Math.Max(checked(array.Length * 2), requiredCapacity);
+        T[] newArray = pool.Rent(newSize);
+        int copiedCount = Math.Min(count, array.Length);
         Array.Copy(array, newArray, copiedCount);
         if (clearExpandedGap && requiredCapacity > copiedCount)
         {
@@ -12574,7 +12574,7 @@ internal sealed class PartitionBatch
             return false;
         }
 
-        var elapsedMs = Stopwatch.GetElapsedTime(_createdStopwatchTimestamp, nowStopwatchTimestamp).TotalMilliseconds;
+        double elapsedMs = Stopwatch.GetElapsedTime(_createdStopwatchTimestamp, nowStopwatchTimestamp).TotalMilliseconds;
 
         // Awaited produces: use a short linger instead of immediate flush. A sub-millisecond
         // threshold seals on the first 1 ms timer tick, making request size depend on host timer
@@ -12615,7 +12615,7 @@ internal sealed class PartitionBatch
             return null;
         }
 
-        var attributes = RecordBatchAttributes.None;
+        RecordBatchAttributes attributes = RecordBatchAttributes.None;
         if (_isTransactional)
         {
             attributes |= RecordBatchAttributes.IsTransactional;
@@ -12626,7 +12626,7 @@ internal sealed class PartitionBatch
         // send loop's epoch bump recovery (ResetSequenceNumbers) that caused
         // OutOfOrderSequenceNumber errors when both threads called
         // GetAndIncrementSequence on the same shared counter.
-        var baseSequence = -1;
+        int baseSequence = -1;
 
         RecordBatch? batch = null;
         ReadyBatch? readyBatch = null;
@@ -12651,7 +12651,7 @@ internal sealed class PartitionBatch
             }
             else
             {
-                var encodedRecords = _arena!.GetMemory(_encodedRecordsStart, _encodedRecordsLength);
+                ReadOnlyMemory<byte> encodedRecords = _arena!.GetMemory(_encodedRecordsStart, _encodedRecordsLength);
                 batch.SetPreEncodedRecords(encodedRecords);
                 batch.Records = LazyRecordList.Create(encodedRecords, _recordCount);
             }
@@ -12663,7 +12663,7 @@ internal sealed class PartitionBatch
             // Initialize with batch data. Fire-only batches retain their unused completion
             // array locally; awaited batches transfer ownership to ReadyBatch.
             // PooledValueTaskSource auto-returns to its pool when GetResult() is called
-            var transfersCompletionSources = _completionSourceCount > 0;
+            bool transfersCompletionSources = _completionSourceCount > 0;
             readyBatch.Initialize(
                 _topicPartition,
                 batch,
@@ -12750,14 +12750,14 @@ internal sealed class PartitionBatch
 
     internal int FailCompleteFailure(Exception exception)
     {
-        var bytesToRelease = _reservedSize;
+        int bytesToRelease = _reservedSize;
         ReleaseAdmissionReservation();
 
         if (_completionSourceCount > 0 && _completionSources is not null)
         {
-            for (var deliveryIndex = 0; deliveryIndex < _completionSourceCount; deliveryIndex++)
+            for (int deliveryIndex = 0; deliveryIndex < _completionSourceCount; deliveryIndex++)
             {
-                var recordIndex = _completionSourceIndexes is null
+                int recordIndex = _completionSourceIndexes is null
                                   || deliveryIndex < _completionSourceDenseCount
                     ? deliveryIndex
                     : _completionSourceIndexes![deliveryIndex - _completionSourceDenseCount];
@@ -12770,12 +12770,12 @@ internal sealed class PartitionBatch
 
         if (_callbackCount > 0 && _callbacks is not null)
         {
-            for (var deliveryIndex = 0; deliveryIndex < _callbackCount; deliveryIndex++)
+            for (int deliveryIndex = 0; deliveryIndex < _callbackCount; deliveryIndex++)
             {
-                var recordIndex = _callbackIndexes is null || deliveryIndex < _callbackDenseCount
+                int recordIndex = _callbackIndexes is null || deliveryIndex < _callbackDenseCount
                     ? deliveryIndex
                     : _callbackIndexes![deliveryIndex - _callbackDenseCount];
-                var callback = _callbacks[recordIndex];
+                Action<RecordMetadata, Exception?>? callback = _callbacks[recordIndex];
                 if (callback is null)
                 {
                     continue;
@@ -12838,8 +12838,8 @@ internal sealed class PartitionBatch
 
     private void ReleaseAdmissionReservation()
     {
-        var budget = _admissionBudget;
-        var bytes = _admissionReservedBytes;
+        BrokerUnackedByteBudget? budget = _admissionBudget;
+        int bytes = _admissionReservedBytes;
         _admissionBudget = null;
         _admissionGeneration = 0;
         _admissionReservedBytes = 0;
@@ -12910,13 +12910,13 @@ internal sealed class PartitionBatch
         // Upper bound for record wrapper/body metadata:
         // record length (5) + attributes (1) + timestamp delta (10) + offset delta (5) +
         // key length (5) + value length (5) + header count (5).
-        var size = 36;
+        int size = 36;
         size += keyLength;
         size += valueLength;
 
         if (headers is not null)
         {
-            for (var i = 0; i < headerCount; i++)
+            for (int i = 0; i < headerCount; i++)
             {
                 size += HeaderProtocol.CalculateSize(in headers[i]);
             }
@@ -12949,7 +12949,7 @@ internal sealed class ReadyBatchPool(
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public new ReadyBatch Rent()
     {
-        var batch = base.Rent();
+        ReadyBatch batch = base.Rent();
         ProducerDebugCounters.RecordReadyBatchRented();
         return batch;
     }
@@ -13010,7 +13010,7 @@ internal sealed class BatchArrayReuseQueue
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         limit = Math.Min(limit, _capacity);
-        var previous = Interlocked.Exchange(ref _retentionLimit, limit);
+        int previous = Interlocked.Exchange(ref _retentionLimit, limit);
         if (limit < previous)
         {
             Interlocked.Increment(ref _releaseEpoch);
@@ -13031,7 +13031,7 @@ internal sealed class BatchArrayReuseQueue
             return;
         }
 
-        var epoch = Volatile.Read(ref _releaseEpoch);
+        int epoch = Volatile.Read(ref _releaseEpoch);
         if (Interlocked.Increment(ref _retainedCount) > Volatile.Read(ref _retentionLimit))
         {
             Interlocked.Decrement(ref _retainedCount);
@@ -13052,7 +13052,7 @@ internal sealed class BatchArrayReuseQueue
     /// </summary>
     public bool TryDequeue([NotNullWhen(true)] out PooledValueTaskSource<RecordMetadata>[]? completionSources)
     {
-        var candidate = _pool.Rent();
+        PooledValueTaskSource<RecordMetadata>[] candidate = _pool.Rent();
         if (candidate.Length == 0)
         {
             completionSources = null;
@@ -13156,7 +13156,7 @@ internal sealed class ReadyBatch
     {
         get
         {
-            var state = RegisterDoneTaskObserver(out var completedResult);
+            DoneTaskState state = RegisterDoneTaskObserver(out bool? completedResult);
             if (completedResult is { } succeeded)
             {
                 return new ValueTask<bool>(succeeded);
@@ -13205,18 +13205,18 @@ internal sealed class ReadyBatch
             return _completionSourcesArray[recordIndex];
         }
 
-        var indexes = _completionSourceIndexes;
+        int[]? indexes = _completionSourceIndexes;
         if (indexes is null)
         {
             return null;
         }
 
-        var low = 0;
-        var high = _completionSourcesCount - _completionSourceDenseCount - 1;
+        int low = 0;
+        int high = _completionSourcesCount - _completionSourceDenseCount - 1;
         while (low <= high)
         {
-            var middle = low + ((high - low) >> 1);
-            var indexedRecord = indexes[middle];
+            int middle = low + ((high - low) >> 1);
+            int indexedRecord = indexes[middle];
             if (indexedRecord == recordIndex)
             {
                 return _completionSourcesArray[recordIndex];
@@ -13340,21 +13340,21 @@ internal sealed class ReadyBatch
     {
         get
         {
-            var len = Volatile.Read(ref _diagTraceLen);
+            int len = Volatile.Read(ref _diagTraceLen);
             if (len <= 0)
             {
                 return "";
             }
 
-            var count = Math.Min(len, _diagTrace.Length);
+            int count = Math.Min(len, _diagTrace.Length);
             if (len <= _diagTrace.Length)
             {
                 return new string(_diagTrace, 0, count);
             }
 
-            var chars = new char[count];
-            var start = len - count;
-            for (var i = 0; i < count; i++)
+            char[] chars = new char[count];
+            int start = len - count;
+            for (int i = 0; i < count; i++)
             {
                 chars[i] = _diagTrace[(start + i) % _diagTrace.Length];
             }
@@ -13368,7 +13368,7 @@ internal sealed class ReadyBatch
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void AppendDiag(char code)
     {
-        var idx = Interlocked.Increment(ref _diagTraceLen) - 1;
+        int idx = Interlocked.Increment(ref _diagTraceLen) - 1;
         _diagTrace[idx % _diagTrace.Length] = code;
     }
 
@@ -13383,16 +13383,16 @@ internal sealed class ReadyBatch
 
         try
         {
-            var recordBatch = _recordBatch;
-            var arena = _arena;
-            var trace = DiagTrace;
-            var pipelineGeneration = PipelineGeneration;
-            var isPreSerialized = IsPreSerialized;
-            var isSendCompleted = IsSendCompleted;
-            var isDoneTaskCompleted = Volatile.Read(ref _completed) != 0;
-            var isMemoryReleased = MemoryReleased;
-            var isReturnedToPool = IsReturnedToPool;
-            var inFlightLinked = InFlightLinked;
+            RecordBatch recordBatch = _recordBatch;
+            BatchArena? arena = _arena;
+            string trace = DiagTrace;
+            int pipelineGeneration = PipelineGeneration;
+            bool isPreSerialized = IsPreSerialized;
+            bool isSendCompleted = IsSendCompleted;
+            bool isDoneTaskCompleted = Volatile.Read(ref _completed) != 0;
+            bool isMemoryReleased = MemoryReleased;
+            bool isReturnedToPool = IsReturnedToPool;
+            bool inFlightLinked = InFlightLinked;
 
             var diagnostic = new ProducerBatchDeliveryDiagnostic
             {
@@ -13575,7 +13575,7 @@ internal sealed class ReadyBatch
 
     internal void StartPreSerializationTask()
     {
-        var task = Volatile.Read(ref _preSerializationTask)
+        Task task = Volatile.Read(ref _preSerializationTask)
             ?? throw new InvalidOperationException("Pre-serialization task was not created.");
 
         task.Start(TaskScheduler.Default);
@@ -13583,7 +13583,7 @@ internal sealed class ReadyBatch
 
     internal void WaitForPreSerializationIfStarted()
     {
-        var task = Volatile.Read(ref _preSerializationTask);
+        Task? task = Volatile.Read(ref _preSerializationTask);
         if (task is null || task.IsCompleted)
         {
             return;
@@ -13876,7 +13876,7 @@ internal sealed class ReadyBatch
                 return false;
             }
 
-            var current = Volatile.Read(ref _activeResourcePins);
+            int current = Volatile.Read(ref _activeResourcePins);
             if (Interlocked.CompareExchange(ref _activeResourcePins, current + 1, current) == current)
             {
                 if (IsCurrentIncarnation(expectedGeneration) && Volatile.Read(ref _cleanedUp) == 0)
@@ -13903,7 +13903,7 @@ internal sealed class ReadyBatch
                 return false;
             }
 
-            var current = Volatile.Read(ref _activeResourcePins);
+            int current = Volatile.Read(ref _activeResourcePins);
             if (Interlocked.CompareExchange(ref _activeResourcePins, current + 1, current) == current)
             {
                 if (IsCurrentIncarnation(expectedGeneration))
@@ -13919,7 +13919,7 @@ internal sealed class ReadyBatch
 
     internal void ReleaseResourcePin()
     {
-        var remaining = Interlocked.Decrement(ref _activeResourcePins);
+        int remaining = Interlocked.Decrement(ref _activeResourcePins);
         Debug.Assert(remaining >= 0, "ReadyBatch resource pin count went negative");
         if (remaining == 0 && Volatile.Read(ref _cleanedUp) != 0)
         {
@@ -14067,16 +14067,16 @@ internal sealed class ReadyBatch
         if (Volatile.Read(ref _cleanedUp) == 0)
         {
             ProducerDebugCounters.RecordBatchFailed();
-            var failedCount = 0;
+            int failedCount = 0;
             if (_completionSourcesCount > 0 && _completionSourcesArray is not null)
             {
                 var orphanedException = new InvalidOperationException(
                     $"Batch recycled without completing delivery — this indicates a bug in the producer pipeline " +
                     $"(tp={_topicPartition}, sendCompleted={Volatile.Read(ref _sendCompleted)}, " +
                     $"completed={Volatile.Read(ref _completed)}, trace={DiagTrace})");
-                for (var deliveryIndex = 0; deliveryIndex < _completionSourcesCount; deliveryIndex++)
+                for (int deliveryIndex = 0; deliveryIndex < _completionSourcesCount; deliveryIndex++)
                 {
-                    var recordIndex = GetCompletionSourceRecordIndex(deliveryIndex);
+                    int recordIndex = GetCompletionSourceRecordIndex(deliveryIndex);
                     if (_completionSourcesArray[recordIndex] is { } source
                         && PooledCompletionSource.TrySetException(source, orphanedException))
                     {
@@ -14111,7 +14111,7 @@ internal sealed class ReadyBatch
         _callbackIndexes = null;
         _arrayReuseQueue = null;
         InflightEntry = null;
-        var orphanedBudget = Interlocked.Exchange(ref UnackedBudget, null);
+        BrokerUnackedByteBudget? orphanedBudget = Interlocked.Exchange(ref UnackedBudget, null);
         if (orphanedBudget is not null
             && Interlocked.Exchange(ref UnackedBudgetPipelineTracked, 0) != 0)
         {
@@ -14185,10 +14185,10 @@ internal sealed class ReadyBatch
 #if DEBUG
                 var completedCount = 0;
 #endif
-                for (var deliveryIndex = 0; deliveryIndex < _completionSourcesCount; deliveryIndex++)
+                for (int deliveryIndex = 0; deliveryIndex < _completionSourcesCount; deliveryIndex++)
                 {
-                    var recordIndex = GetCompletionSourceRecordIndex(deliveryIndex);
-                    var source = _completionSourcesArray[recordIndex];
+                    int recordIndex = GetCompletionSourceRecordIndex(deliveryIndex);
+                    PooledValueTaskSource<RecordMetadata> source = _completionSourcesArray[recordIndex];
                     if (source is not null && PooledCompletionSource.TrySetResult(source, new RecordMetadata
                     {
                         Topic = _topicPartition.Topic,
@@ -14211,10 +14211,10 @@ internal sealed class ReadyBatch
             // Callbacks are invoked on the sender thread, so they must be non-blocking
             if (_callbackCount > 0 && _callbacks is not null)
             {
-                for (var deliveryIndex = 0; deliveryIndex < _callbackCount; deliveryIndex++)
+                for (int deliveryIndex = 0; deliveryIndex < _callbackCount; deliveryIndex++)
                 {
-                    var recordIndex = GetCallbackRecordIndex(deliveryIndex);
-                    var callback = _callbacks[recordIndex];
+                    int recordIndex = GetCallbackRecordIndex(deliveryIndex);
+                    Action<RecordMetadata, Exception?>? callback = _callbacks[recordIndex];
                     if (callback is not null)
                     {
                         try
@@ -14396,7 +14396,7 @@ internal sealed class ReadyBatch
             // no awaiter that will observe this failure, so count them here — otherwise
             // dekaf.producer.send.errors never reflects fire-and-forget delivery failures.
             // ProduceAsync records are excluded: each awaiter increments the counter itself.
-            var unobservedRecords = _recordCount - _completionSourcesCount;
+            int unobservedRecords = _recordCount - _completionSourcesCount;
             Diagnostics.DekafMetrics.RecordUnobservedProduceErrors(_topicPartition.Topic, unobservedRecords);
 
             // Fail per-message completion sources - these throw for ProduceAsync callers
@@ -14405,10 +14405,10 @@ internal sealed class ReadyBatch
 #if DEBUG
                 var failedCount = 0;
 #endif
-                for (var deliveryIndex = 0; deliveryIndex < _completionSourcesCount; deliveryIndex++)
+                for (int deliveryIndex = 0; deliveryIndex < _completionSourcesCount; deliveryIndex++)
                 {
-                    var recordIndex = GetCompletionSourceRecordIndex(deliveryIndex);
-                    var source = _completionSourcesArray[recordIndex];
+                    int recordIndex = GetCompletionSourceRecordIndex(deliveryIndex);
+                    PooledValueTaskSource<RecordMetadata> source = _completionSourcesArray[recordIndex];
                     if (source is not null && PooledCompletionSource.TrySetException(source, exception))
                     {
 #if DEBUG
@@ -14424,10 +14424,10 @@ internal sealed class ReadyBatch
             // Invoke callbacks with exception - NO ThreadPool scheduling
             if (_callbackCount > 0 && _callbacks is not null)
             {
-                for (var deliveryIndex = 0; deliveryIndex < _callbackCount; deliveryIndex++)
+                for (int deliveryIndex = 0; deliveryIndex < _callbackCount; deliveryIndex++)
                 {
-                    var recordIndex = GetCallbackRecordIndex(deliveryIndex);
-                    var callback = _callbacks[recordIndex];
+                    int recordIndex = GetCallbackRecordIndex(deliveryIndex);
+                    Action<RecordMetadata, Exception?>? callback = _callbacks[recordIndex];
                     if (callback is not null)
                     {
                         try
@@ -14459,8 +14459,8 @@ internal sealed class ReadyBatch
 
     private void CompleteDoneTask(bool succeeded)
     {
-        var generation = Generation;
-        var completion = succeeded ? CompletionSucceeded : CompletionFailed;
+        int generation = Generation;
+        int completion = succeeded ? CompletionSucceeded : CompletionFailed;
         if (Interlocked.CompareExchange(ref _completed, completion, 0) != 0)
         {
             return;
@@ -14485,8 +14485,8 @@ internal sealed class ReadyBatch
     private DoneTaskState RegisterDoneTaskObserver(out bool? completedResult)
     {
         completedResult = null;
-        var lockTaken = false;
-        var observerCountIncremented = false;
+        bool lockTaken = false;
+        bool observerCountIncremented = false;
         try
         {
             _doneTaskObserverLock.Enter(ref lockTaken);
@@ -14504,7 +14504,7 @@ internal sealed class ReadyBatch
             // A completion that observed zero registrations publishes its result before
             // checking the count again. Consume that hand-off before releasing the lock so a
             // later lifecycle cannot overwrite it first.
-            if (TryGetDoneTaskCompletion(state.Generation, out var succeeded))
+            if (TryGetDoneTaskCompletion(state.Generation, out bool succeeded))
             {
                 _doneTaskObservers.Remove(state);
                 Interlocked.Decrement(ref _doneTaskObserverCount);
@@ -14534,7 +14534,7 @@ internal sealed class ReadyBatch
 
     private void CompleteDoneTaskObservers(int generation, int completion, bool succeeded)
     {
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             _doneTaskObserverLock.Enter(ref lockTaken);
@@ -14545,9 +14545,9 @@ internal sealed class ReadyBatch
                 return;
             }
 
-            for (var i = _doneTaskObservers.Count - 1; i >= 0; i--)
+            for (int i = _doneTaskObservers.Count - 1; i >= 0; i--)
             {
-                var state = _doneTaskObservers[i];
+                DoneTaskState state = _doneTaskObservers[i];
                 if (state.Generation != generation)
                 {
                     continue;
@@ -14569,8 +14569,8 @@ internal sealed class ReadyBatch
 
     private bool TryGetDoneTaskCompletion(int generation, out bool succeeded)
     {
-        var packedCompletion = Volatile.Read(ref _lastDoneTaskCompletion);
-        var result = unchecked((int)packedCompletion);
+        long packedCompletion = Volatile.Read(ref _lastDoneTaskCompletion);
+        int result = unchecked((int)packedCompletion);
         if (result != 0 && unchecked((int)(packedCompletion >> 32)) == generation)
         {
             succeeded = result == CompletionSucceeded;
@@ -14667,18 +14667,18 @@ internal sealed class ReadyBatch
             return;
         }
 
-        var completionSourcesArray = _completionSourcesArray;
-        var completionSourceIndexes = _completionSourceIndexes;
-        var arrayReuseQueue = _arrayReuseQueue;
-        var arena = _arena;
-        var incrementalBuffer = _incrementalBuffer;
-        var callbacks = _callbacks;
-        var callbackIndexes = _callbackIndexes;
-        var recordBatch = _recordBatch;
-        var arenaChargeOwner = _arenaChargeOwner;
-        var arenaChargeBudget = _arenaChargeBudget;
-        var arenaLiveBytes = _arenaLiveBytes;
-        var arenaChargedBytes = _arenaChargedBytes;
+        PooledValueTaskSource<RecordMetadata>[]? completionSourcesArray = _completionSourcesArray;
+        int[]? completionSourceIndexes = _completionSourceIndexes;
+        BatchArrayReuseQueue? arrayReuseQueue = _arrayReuseQueue;
+        BatchArena? arena = _arena;
+        IncrementalBatchBuffer? incrementalBuffer = _incrementalBuffer;
+        Action<RecordMetadata, Exception?>?[]? callbacks = _callbacks;
+        int[]? callbackIndexes = _callbackIndexes;
+        RecordBatch recordBatch = _recordBatch;
+        RecordAccumulator? arenaChargeOwner = _arenaChargeOwner;
+        LiveArenaBudget? arenaChargeBudget = _arenaChargeBudget;
+        int arenaLiveBytes = _arenaLiveBytes;
+        int arenaChargedBytes = _arenaChargedBytes;
         _arenaChargeOwner = null;
         _arenaChargeBudget = null;
         _arenaLiveBytes = 0;

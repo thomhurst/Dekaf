@@ -49,9 +49,9 @@ public sealed class StreamsGroupDescribeResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
-        var groups = reader.ReadCompactArray(
+        StreamsGroupDescribeGroup[] groups = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => StreamsGroupDescribeGroup.Read(ref r, v),
             version,
             minElementSize: 20,
@@ -169,17 +169,17 @@ public sealed class StreamsGroupDescribeGroup
     public static StreamsGroupDescribeGroup Read(ref KafkaProtocolReader reader, short version)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
-        var groupId = reader.ReadCompactString() ?? string.Empty;
-        var groupState = reader.ReadCompactString() ?? string.Empty;
-        var groupEpoch = reader.ReadInt32();
-        var assignmentEpoch = reader.ReadInt32();
+        string? errorMessage = reader.ReadCompactString();
+        string groupId = reader.ReadCompactString() ?? string.Empty;
+        string groupState = reader.ReadCompactString() ?? string.Empty;
+        int groupEpoch = reader.ReadInt32();
+        int assignmentEpoch = reader.ReadInt32();
         var topology = StreamsGroupDescribeTopology.ReadNullable(ref reader);
-        var members = reader.ReadCompactArray(
+        StreamsGroupDescribeMember[] members = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsGroupDescribeMember.Read(ref r),
             minElementSize: 28,
             maxCount: StreamsGroupDescribeResponse.MaxMemberCount);
-        var authorizedOperations = reader.ReadInt32();
+        int authorizedOperations = reader.ReadInt32();
         StreamsTopologyDescriptionData? topologyDescription = null;
         sbyte topologyDescriptionStatus = 0;
         string? assignorName = null;
@@ -247,14 +247,14 @@ public sealed class StreamsGroupDescribeTopology
 
     public static StreamsGroupDescribeTopology? ReadNullable(ref KafkaProtocolReader reader)
     {
-        var marker = reader.ReadInt8();
+        sbyte marker = reader.ReadInt8();
         if (marker < 0)
         {
             return null;
         }
 
-        var epoch = reader.ReadInt32();
-        var subtopologies = reader.ReadCompactNullableArray(
+        int epoch = reader.ReadInt32();
+        StreamsGroupDescribeSubtopology[]? subtopologies = reader.ReadCompactNullableArray(
             static (ref KafkaProtocolReader r) => StreamsGroupDescribeSubtopology.Read(ref r),
             minElementSize: 6,
             maxCount: StreamsGroupDescribeResponse.MaxSubtopologyCount);
@@ -315,20 +315,20 @@ public sealed class StreamsGroupDescribeSubtopology
 
     public static StreamsGroupDescribeSubtopology Read(ref KafkaProtocolReader reader)
     {
-        var subtopologyId = reader.ReadCompactString() ?? string.Empty;
-        var sourceTopics = reader.ReadCompactArray(
+        string subtopologyId = reader.ReadCompactString() ?? string.Empty;
+        string[] sourceTopics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadCompactString() ?? string.Empty,
             minElementSize: 1,
             maxCount: StreamsGroupDescribeResponse.MaxTopicCount);
-        var repartitionSinkTopics = reader.ReadCompactArray(
+        string[] repartitionSinkTopics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadCompactString() ?? string.Empty,
             minElementSize: 1,
             maxCount: StreamsGroupDescribeResponse.MaxTopicCount);
-        var stateChangelogTopics = reader.ReadCompactArray(
+        StreamsGroupDescribeTopicInfo[] stateChangelogTopics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsGroupDescribeTopicInfo.Read(ref r),
             minElementSize: 9,
             maxCount: StreamsGroupDescribeResponse.MaxTopicCount);
-        var repartitionSourceTopics = reader.ReadCompactArray(
+        StreamsGroupDescribeTopicInfo[] repartitionSourceTopics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsGroupDescribeTopicInfo.Read(ref r),
             minElementSize: 9,
             maxCount: StreamsGroupDescribeResponse.MaxTopicCount);
@@ -381,10 +381,10 @@ public sealed class StreamsGroupDescribeTopicInfo
 
     public static StreamsGroupDescribeTopicInfo Read(ref KafkaProtocolReader reader)
     {
-        var name = reader.ReadCompactString() ?? string.Empty;
-        var partitions = reader.ReadInt32();
-        var replicationFactor = reader.ReadInt16();
-        var topicConfigs = reader.ReadCompactArray(
+        string name = reader.ReadCompactString() ?? string.Empty;
+        int partitions = reader.ReadInt32();
+        short replicationFactor = reader.ReadInt16();
+        StreamsGroupDescribeKeyValue[] topicConfigs = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsGroupDescribeKeyValue.Read(ref r),
             minElementSize: 3,
             maxCount: StreamsGroupDescribeResponse.MaxTopicConfigCount);
@@ -424,8 +424,8 @@ public sealed class StreamsGroupDescribeKeyValue
 
     public static StreamsGroupDescribeKeyValue Read(ref KafkaProtocolReader reader)
     {
-        var key = reader.ReadCompactString() ?? string.Empty;
-        var value = reader.ReadCompactString() ?? string.Empty;
+        string key = reader.ReadCompactString() ?? string.Empty;
+        string value = reader.ReadCompactString() ?? string.Empty;
 
         reader.SkipTaggedFields();
 
@@ -531,30 +531,30 @@ public sealed class StreamsGroupDescribeMember
 
     public static StreamsGroupDescribeMember Read(ref KafkaProtocolReader reader)
     {
-        var memberId = reader.ReadCompactString() ?? string.Empty;
-        var memberEpoch = reader.ReadInt32();
-        var instanceId = reader.ReadCompactString();
-        var rackId = reader.ReadCompactString();
-        var clientId = reader.ReadCompactString() ?? string.Empty;
-        var clientHost = reader.ReadCompactString() ?? string.Empty;
-        var topologyEpoch = reader.ReadInt32();
-        var processId = reader.ReadCompactString() ?? string.Empty;
+        string memberId = reader.ReadCompactString() ?? string.Empty;
+        int memberEpoch = reader.ReadInt32();
+        string? instanceId = reader.ReadCompactString();
+        string? rackId = reader.ReadCompactString();
+        string clientId = reader.ReadCompactString() ?? string.Empty;
+        string clientHost = reader.ReadCompactString() ?? string.Empty;
+        int topologyEpoch = reader.ReadInt32();
+        string processId = reader.ReadCompactString() ?? string.Empty;
         var userEndpoint = StreamsGroupDescribeEndpoint.ReadNullable(ref reader);
-        var clientTags = reader.ReadCompactArray(
+        StreamsGroupDescribeKeyValue[] clientTags = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsGroupDescribeKeyValue.Read(ref r),
             minElementSize: 3,
             maxCount: StreamsGroupDescribeResponse.MaxClientTagCount);
-        var taskOffsets = reader.ReadCompactArray(
+        StreamsGroupDescribeTaskOffset[] taskOffsets = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsGroupDescribeTaskOffset.Read(ref r),
             minElementSize: 14,
             maxCount: StreamsGroupDescribeResponse.MaxTaskCount);
-        var taskEndOffsets = reader.ReadCompactArray(
+        StreamsGroupDescribeTaskOffset[] taskEndOffsets = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsGroupDescribeTaskOffset.Read(ref r),
             minElementSize: 14,
             maxCount: StreamsGroupDescribeResponse.MaxTaskCount);
         var assignment = StreamsGroupDescribeAssignment.Read(ref reader);
         var targetAssignment = StreamsGroupDescribeAssignment.Read(ref reader);
-        var isClassic = reader.ReadBoolean();
+        bool isClassic = reader.ReadBoolean();
 
         reader.SkipTaggedFields();
 
@@ -614,14 +614,14 @@ public sealed class StreamsGroupDescribeEndpoint
 
     public static StreamsGroupDescribeEndpoint? ReadNullable(ref KafkaProtocolReader reader)
     {
-        var marker = reader.ReadInt8();
+        sbyte marker = reader.ReadInt8();
         if (marker < 0)
         {
             return null;
         }
 
-        var host = reader.ReadCompactString() ?? string.Empty;
-        var port = reader.ReadUInt16();
+        string host = reader.ReadCompactString() ?? string.Empty;
+        ushort port = reader.ReadUInt16();
 
         reader.SkipTaggedFields();
 
@@ -661,9 +661,9 @@ public sealed class StreamsGroupDescribeTaskOffset
 
     public static StreamsGroupDescribeTaskOffset Read(ref KafkaProtocolReader reader)
     {
-        var subtopologyId = reader.ReadCompactString() ?? string.Empty;
-        var partition = reader.ReadInt32();
-        var offset = reader.ReadInt64();
+        string subtopologyId = reader.ReadCompactString() ?? string.Empty;
+        int partition = reader.ReadInt32();
+        long offset = reader.ReadInt64();
 
         reader.SkipTaggedFields();
 
@@ -710,15 +710,15 @@ public sealed class StreamsGroupDescribeAssignment
 
     public static StreamsGroupDescribeAssignment Read(ref KafkaProtocolReader reader)
     {
-        var activeTasks = reader.ReadCompactArray(
+        StreamsGroupDescribeTaskIds[] activeTasks = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsGroupDescribeTaskIds.Read(ref r),
             minElementSize: 3,
             maxCount: StreamsGroupDescribeResponse.MaxTaskCount);
-        var standbyTasks = reader.ReadCompactArray(
+        StreamsGroupDescribeTaskIds[] standbyTasks = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsGroupDescribeTaskIds.Read(ref r),
             minElementSize: 3,
             maxCount: StreamsGroupDescribeResponse.MaxTaskCount);
-        var warmupTasks = reader.ReadCompactArray(
+        StreamsGroupDescribeTaskIds[] warmupTasks = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsGroupDescribeTaskIds.Read(ref r),
             minElementSize: 3,
             maxCount: StreamsGroupDescribeResponse.MaxTaskCount);
@@ -759,8 +759,8 @@ public sealed class StreamsGroupDescribeTaskIds
 
     public static StreamsGroupDescribeTaskIds Read(ref KafkaProtocolReader reader)
     {
-        var subtopologyId = reader.ReadCompactString() ?? string.Empty;
-        var partitions = reader.ReadCompactArray(
+        string subtopologyId = reader.ReadCompactString() ?? string.Empty;
+        int[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: StreamsGroupDescribeResponse.MaxPartitionCount);

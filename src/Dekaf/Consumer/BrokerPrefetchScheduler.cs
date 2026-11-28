@@ -20,7 +20,7 @@ internal sealed class BrokerPrefetchScheduler
             return false;
         }
 
-        var task = taskFactory();
+        Task task = taskFactory();
         _inFlight.Add(key, task);
         _singleInFlightTask = _inFlight.Count == 1 ? task : null;
         return true;
@@ -28,7 +28,7 @@ internal sealed class BrokerPrefetchScheduler
 
     public async ValueTask<int> DrainCompletedAsync()
     {
-        foreach (var entry in _inFlight)
+        foreach (KeyValuePair<(int BrokerId, int ConnectionIndex), Task> entry in _inFlight)
         {
             if (entry.Value.IsCompleted)
             {
@@ -38,9 +38,9 @@ internal sealed class BrokerPrefetchScheduler
 
         try
         {
-            for (var i = 0; i < _completed.Count; i++)
+            for (int i = 0; i < _completed.Count; i++)
             {
-                var (key, task) = _completed[i];
+                ((int BrokerId, int ConnectionIndex) key, Task? task) = _completed[i];
                 if (_inFlight.Remove(key))
                 {
                     await task.ConfigureAwait(false);
@@ -66,7 +66,7 @@ internal sealed class BrokerPrefetchScheduler
         {
             if (!task.IsCompleted)
             {
-                var waitTask = task.WaitAsync(cancellationToken);
+                Task waitTask = task.WaitAsync(cancellationToken);
                 await waitTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
                 if (waitTask.IsCanceled && cancellationToken.IsCancellationRequested)
@@ -78,7 +78,7 @@ internal sealed class BrokerPrefetchScheduler
             return;
         }
 
-        var tasks = _inFlight.Values.ToArray();
+        Task[] tasks = _inFlight.Values.ToArray();
         await Task.WhenAny(tasks).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -91,12 +91,12 @@ internal sealed class BrokerPrefetchScheduler
             return null;
         }
 
-        var tasks = _inFlight.Values.ToArray();
+        Task[] tasks = _inFlight.Values.ToArray();
         _inFlight.Clear();
         _singleInFlightTask = null;
         Exception? firstFailure = null;
 
-        for (var i = 0; i < tasks.Length; i++)
+        for (int i = 0; i < tasks.Length; i++)
         {
             try
             {

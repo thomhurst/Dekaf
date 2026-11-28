@@ -24,7 +24,7 @@ internal static class KafkaGuid
     public static void WriteBigEndian(Guid value, Span<byte> destination)
     {
 #if NETSTANDARD2_0
-        var bytes = value.ToByteArray();
+        byte[] bytes = value.ToByteArray();
         destination[0] = bytes[3];
         destination[1] = bytes[2];
         destination[2] = bytes[1];

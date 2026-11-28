@@ -250,7 +250,7 @@ public sealed class FetchRequest : IKafkaRequest<FetchResponse>, IRequestWriteSe
 
         if (version >= 7)
         {
-            var forgottenTopics = ForgottenTopicsData ?? [];
+            IReadOnlyList<ForgottenTopic> forgottenTopics = ForgottenTopicsData ?? [];
             if (IsFlexibleVersion(version))
             {
                 writer.WriteCompactArray(
@@ -287,14 +287,14 @@ public sealed class FetchRequest : IKafkaRequest<FetchResponse>, IRequestWriteSe
 
     private void WriteTaggedFields(ref KafkaProtocolWriter writer, short version)
     {
-        var clusterId = version >= 12 ? ClusterId : null;
-        var replicaState = version >= 15 ? ReplicaState : null;
+        string? clusterId = version >= 12 ? ClusterId : null;
+        ReplicaState? replicaState = version >= 15 ? ReplicaState : null;
         writer.WriteUnsignedVarInt((clusterId is not null ? 1 : 0) + (replicaState is not null ? 1 : 0));
 
         if (clusterId is not null)
         {
-            var byteCount = Encoding.UTF8.GetByteCount(clusterId);
-            var compactSize = checked(GetUnsignedVarIntSize(byteCount + 1) + byteCount);
+            int byteCount = Encoding.UTF8.GetByteCount(clusterId);
+            int compactSize = checked(GetUnsignedVarIntSize(byteCount + 1) + byteCount);
             writer.WriteUnsignedVarInt(0);
             writer.WriteUnsignedVarInt(compactSize);
             writer.WriteCompactString(clusterId);
@@ -485,8 +485,8 @@ public sealed class FetchRequestPartition
             return;
         }
 
-        var hasReplicaDirectoryId = version >= 17 && ReplicaDirectoryId != Guid.Empty;
-        var hasHighWatermark = version >= 18 && HighWatermark != long.MaxValue;
+        bool hasReplicaDirectoryId = version >= 17 && ReplicaDirectoryId != Guid.Empty;
+        bool hasHighWatermark = version >= 18 && HighWatermark != long.MaxValue;
         writer.WriteUnsignedVarInt((hasReplicaDirectoryId ? 1 : 0) + (hasHighWatermark ? 1 : 0));
 
         if (hasReplicaDirectoryId)

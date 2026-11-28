@@ -44,8 +44,8 @@ internal sealed class RetainedByteBudget
             return true;
         }
 
-        var total = Interlocked.Add(ref _retainedBytes, bytes);
-        var limit = Volatile.Read(ref _limit);
+        long total = Interlocked.Add(ref _retainedBytes, bytes);
+        long limit = Volatile.Read(ref _limit);
         if (limit == 0 || total <= limit)
         {
             return true;

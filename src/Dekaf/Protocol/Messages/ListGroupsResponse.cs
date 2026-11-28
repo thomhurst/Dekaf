@@ -37,11 +37,11 @@ public sealed class ListGroupsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         IReadOnlyList<ListGroupsResponseGroup> groups;
-        var minGroupSize = version switch
+        int minGroupSize = version switch
         {
             >= 5 => 5,
             >= 4 => 4,
@@ -103,9 +103,9 @@ public sealed class ListGroupsResponseGroup
 
     public static ListGroupsResponseGroup Read(ref KafkaProtocolReader reader, short version)
     {
-        var groupId = reader.ReadCompactString() ?? string.Empty;
+        string groupId = reader.ReadCompactString() ?? string.Empty;
 
-        var protocolType = reader.ReadCompactString();
+        string? protocolType = reader.ReadCompactString();
 
         string? groupState = null;
         if (version >= 4)

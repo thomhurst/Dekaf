@@ -47,11 +47,11 @@ public sealed class DeleteShareGroupOffsetsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
-        var responses = reader.ReadCompactArray(
+        DeleteShareGroupOffsetsResponseTopic[] responses = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => DeleteShareGroupOffsetsResponseTopic.Read(ref r),
             minElementSize: 21,
             maxCount: MaxTopicCount);
@@ -117,10 +117,10 @@ public sealed class DeleteShareGroupOffsetsResponseTopic
 
     public static DeleteShareGroupOffsetsResponseTopic Read(ref KafkaProtocolReader reader)
     {
-        var topicName = reader.ReadCompactNonNullableString();
-        var topicId = reader.ReadUuid();
+        string topicName = reader.ReadCompactNonNullableString();
+        Guid topicId = reader.ReadUuid();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 

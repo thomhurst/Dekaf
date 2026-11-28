@@ -42,9 +42,9 @@ public sealed class ListClientMetricsResourcesResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var clientMetricsResources = reader.ReadCompactArray(
+        ListClientMetricsResource[] clientMetricsResources = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ListClientMetricsResource.Read(ref r),
             minElementSize: 2,
             maxCount: MaxResourceCount);
@@ -72,7 +72,7 @@ public sealed class ListClientMetricsResource
 
     public static ListClientMetricsResource Read(ref KafkaProtocolReader reader)
     {
-        var name = reader.ReadCompactNonNullableString();
+        string name = reader.ReadCompactNonNullableString();
         reader.SkipTaggedFields();
 
         return new ListClientMetricsResource

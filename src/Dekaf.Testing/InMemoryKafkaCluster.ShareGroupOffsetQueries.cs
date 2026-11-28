@@ -6,7 +6,7 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (_shareGroupOffsets.TryGetValue(groupId, out var offsets))
+            if (_shareGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets))
             {
                 return new(offsets);
             }

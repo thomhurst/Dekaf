@@ -13,8 +13,8 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
         ArgumentNullException.ThrowIfNull(groupSpecs);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
-        var requests = ValidateGroupOffsetQueries(groupSpecs, static spec => spec.TopicPartitions);
-        var opts = options ?? new ListConsumerGroupOffsetsOptions();
+        (string GroupId, TopicPartition[]? Partitions)[] requests = ValidateGroupOffsetQueries(groupSpecs, static spec => spec.TopicPartitions);
+        ListConsumerGroupOffsetsOptions opts = options ?? new ListConsumerGroupOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         if (requests.Length == 0)
         {
@@ -23,9 +23,9 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
 
         return await ExecuteWithTimeoutAsync(async token =>
         {
-            var fetched = await ReadGroupOffsetSnapshotsAsync(requests, opts.RequireStable, token).ConfigureAwait(false);
+            IReadOnlyDictionary<string, StreamsGroupOffsetsResult> fetched = await ReadGroupOffsetSnapshotsAsync(requests, opts.RequireStable, token).ConfigureAwait(false);
             var results = new Dictionary<string, ConsumerGroupOffsetsResult>(requests.Length, StringComparer.Ordinal);
-            foreach (var (groupId, _) in requests)
+            foreach ((string groupId, _) in requests)
             {
                 results.Add(groupId, ConsumerGroupOffsetsResult.FromStreamsResult(fetched[groupId]));
             }
@@ -41,16 +41,16 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
         where TSpec : class
     {
         var requests = new (string GroupId, TopicPartition[]? Partitions)[groupSpecs.Count];
-        var index = 0;
-        foreach (var (groupId, spec) in groupSpecs)
+        int index = 0;
+        foreach ((string groupId, TSpec spec) in groupSpecs)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
             ArgumentNullException.ThrowIfNull(spec);
-            var partitions = selectPartitions(spec)?.ToArray();
+            TopicPartition[]? partitions = selectPartitions(spec)?.ToArray();
             if (partitions is not null)
             {
                 var unique = new HashSet<TopicPartition>();
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     ValidateTopicPartition(partition);
                     if (!unique.Add(partition))
@@ -79,11 +79,11 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
             await ApplyAdminFaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var (groupId, selectedPartitions) in requests)
+        foreach ((string groupId, TopicPartition[]? selectedPartitions) in requests)
         {
             if (selectedPartitions is { Length: > 0 })
             {
-                foreach (var partition in selectedPartitions)
+                foreach (TopicPartition partition in selectedPartitions)
                 {
                     await ApplyAdminFaultAsync(cancellationToken, partition.Topic, partition.Partition, groupId).ConfigureAwait(false);
                 }
@@ -95,7 +95,7 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
 
             if (requireStable)
             {
-                if (!_cluster.TryGetStableGroupOffsetDetails(groupId, selectedPartitions, out var stableOffsets, out var signal))
+                if (!_cluster.TryGetStableGroupOffsetDetails(groupId, selectedPartitions, out Dictionary<TopicPartition, TopicPartitionOffset>? stableOffsets, out Task? signal))
                 {
                     pending ??= [];
                     pending.Add((groupId, selectedPartitions));
@@ -118,11 +118,11 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
                 await changed!.WaitAsync(cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 changed = null;
-                var remaining = 0;
-                for (var i = 0; i < pending.Count; i++)
+                int remaining = 0;
+                for (int i = 0; i < pending.Count; i++)
                 {
-                    var request = pending[i];
-                    if (_cluster.TryGetStableGroupOffsetDetails(request.GroupId, request.Partitions, out var offsets, out var signal))
+                    (string GroupId, TopicPartition[]? Partitions) request = pending[i];
+                    if (_cluster.TryGetStableGroupOffsetDetails(request.GroupId, request.Partitions, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets, out Task? signal))
                     {
                         results.Add(request.GroupId, CreateGroupOffsetsResult(request.GroupId, request.Partitions, offsets));
                     }
@@ -139,7 +139,7 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
             // Ready groups retain their first snapshot while other groups wait. Restore
             // request order after unstable groups complete in a different order.
             var ordered = new Dictionary<string, StreamsGroupOffsetsResult>(requests.Length, StringComparer.Ordinal);
-            foreach (var (groupId, _) in requests)
+            foreach ((string groupId, _) in requests)
             {
                 ordered.Add(groupId, results[groupId]);
             }
@@ -159,15 +159,15 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
         var offsets = new Dictionary<TopicPartition, StreamsGroupOffsetDescription>(selectedPartitions?.Length ?? storedOffsets.Count);
         if (selectedPartitions is not null)
         {
-            foreach (var partition in selectedPartitions)
+            foreach (TopicPartition partition in selectedPartitions)
             {
-                var hasOffset = storedOffsets.TryGetValue(partition, out var offset);
+                bool hasOffset = storedOffsets.TryGetValue(partition, out TopicPartitionOffset offset);
                 offsets.Add(partition, CreateGroupOffsetDescription(partition, hasOffset, offset));
             }
         }
         else
         {
-            foreach (var (partition, offset) in storedOffsets)
+            foreach ((TopicPartition partition, TopicPartitionOffset offset) in storedOffsets)
             {
                 offsets.Add(partition, CreateGroupOffsetDescription(partition, true, offset));
             }
@@ -178,8 +178,8 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
 
     private StreamsGroupOffsetDescription CreateGroupOffsetDescription(TopicPartition partition, bool hasOffset, TopicPartitionOffset offset)
     {
-        var errorCode = _cluster.GetTopicPartitionError(partition);
-        var hasCheckpoint = hasOffset && errorCode == ErrorCode.None;
+        ErrorCode errorCode = _cluster.GetTopicPartitionError(partition);
+        bool hasCheckpoint = hasOffset && errorCode == ErrorCode.None;
         return new()
         {
             TopicPartition = partition,

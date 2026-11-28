@@ -64,7 +64,7 @@ public sealed class AwsMskIamConfig
             return CredentialsProvider;
         }
 
-        var provider = _resolvedCredentialsProvider;
+        IAwsCredentialsProvider? provider = _resolvedCredentialsProvider;
         if (provider is not null)
         {
             return provider;

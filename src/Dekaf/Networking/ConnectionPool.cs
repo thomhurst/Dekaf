@@ -147,7 +147,7 @@ public sealed partial class ConnectionPool :
         _idleReapDrainTimeout = idleReapDrainTimeout ?? DefaultIdleReapDrainTimeout;
         _randomDouble = randomDouble ?? SharedRandomDouble;
         _statusTimestampProvider = static () => Dekaf.MonotonicClock.GetMilliseconds();
-        var bucketCapacity = pipeMemoryBucketCapacity ?? ScaledBucketCapacity(_connectionsPerBroker);
+        int bucketCapacity = pipeMemoryBucketCapacity ?? ScaledBucketCapacity(_connectionsPerBroker);
         _sharedPipeMemoryPool = PipeMemoryPool.Create(maxArraysPerBucket: bucketCapacity);
         _currentPipeMemoryBucketCapacity = bucketCapacity;
         // Tests that drive reap passes explicitly must not race the background timer.
@@ -219,14 +219,14 @@ public sealed partial class ConnectionPool :
 
     int IBrokerThrottleProvider.GetRemainingBrokerThrottleMilliseconds(int brokerId)
     {
-        return _brokerThrottleStates.TryGetValue(brokerId, out var state)
+        return _brokerThrottleStates.TryGetValue(brokerId, out BrokerThrottleState? state)
             ? state.GetRemainingMilliseconds()
             : 0;
     }
 
     private BrokerThrottleState GetBrokerThrottleState(int brokerId, EndpointKey endpoint)
     {
-        var endpointState = _bootstrapThrottleStates.GetOrAdd(
+        BrokerThrottleState endpointState = _bootstrapThrottleStates.GetOrAdd(
             endpoint,
             static (_, collector) => new BrokerThrottleState(collector),
             _telemetryMetricCollector);
@@ -235,7 +235,7 @@ public sealed partial class ConnectionPool :
             return endpointState;
         }
 
-        var brokerState = _brokerThrottleStates.GetOrAdd(brokerId, endpointState);
+        BrokerThrottleState brokerState = _brokerThrottleStates.GetOrAdd(brokerId, endpointState);
         if (!ReferenceEquals(brokerState, endpointState))
         {
             brokerState.MergeFrom(endpointState);
@@ -298,7 +298,7 @@ public sealed partial class ConnectionPool :
 
         // A broker that advertises the bootstrap hostname shares this connection; broker-ID
         // callers must not keep leasing it while it drains.
-        var brokerId = connection.BrokerId;
+        int brokerId = connection.BrokerId;
         if (brokerId >= 0)
         {
             TryRemoveExact(_connectionsById, brokerId, connection);
@@ -358,11 +358,11 @@ public sealed partial class ConnectionPool :
 
     private static void ValidateReconnectBackoff(ConnectionOptions options)
     {
-        var reconnectBackoffMs = ReconnectBackoffValidation.ToMilliseconds(
+        int reconnectBackoffMs = ReconnectBackoffValidation.ToMilliseconds(
             options.ReconnectBackoff,
             nameof(options),
             "Reconnect backoff cannot be negative");
-        var reconnectBackoffMaxMs = ReconnectBackoffValidation.ToMilliseconds(
+        int reconnectBackoffMaxMs = ReconnectBackoffValidation.ToMilliseconds(
             options.ReconnectBackoffMax,
             nameof(options),
             "Maximum reconnect backoff cannot be negative");
@@ -421,10 +421,10 @@ public sealed partial class ConnectionPool :
     public void RegisterBroker(int brokerId, string host, int port)
     {
         var brokerInfo = new BrokerInfo(brokerId, host, port);
-        var endpointChanged = false;
+        bool endpointChanged = false;
         while (true)
         {
-            if (!_brokers.TryGetValue(brokerId, out var previous))
+            if (!_brokers.TryGetValue(brokerId, out BrokerInfo previous))
             {
                 if (_brokers.TryAdd(brokerId, brokerInfo))
                 {
@@ -453,7 +453,7 @@ public sealed partial class ConnectionPool :
             break;
         }
 
-        var runtimeState = GetBrokerConnectionRuntimeState(brokerId);
+        BrokerConnectionRuntimeState runtimeState = GetBrokerConnectionRuntimeState(brokerId);
         if (endpointChanged)
         {
             runtimeState.RecordStateChange();
@@ -470,7 +470,7 @@ public sealed partial class ConnectionPool :
             throw new ObjectDisposedException(nameof(ConnectionPool));
         }
 
-        if (_brokerThrottleStates.TryGetValue(brokerId, out var throttleState))
+        if (_brokerThrottleStates.TryGetValue(brokerId, out BrokerThrottleState? throttleState))
         {
             await throttleState.WaitAsync(cancellationToken, _disposeCts.Token)
                 .ConfigureAwait(false);
@@ -484,19 +484,19 @@ public sealed partial class ConnectionPool :
 
         // Single-connection path (original behavior)
         // Try to get existing connection
-        if (_connectionsById.TryGetValue(brokerId, out var existing) && existing.IsConnected)
+        if (_connectionsById.TryGetValue(brokerId, out IKafkaConnection? existing) && existing.IsConnected)
         {
             LogConnectionAcquired(brokerId);
             return MarkConnectionAcquired(existing);
         }
 
         // Get broker info
-        if (!_brokers.TryGetValue(brokerId, out var brokerInfo))
+        if (!_brokers.TryGetValue(brokerId, out BrokerInfo brokerInfo))
         {
             throw new UnknownBrokerException(brokerId);
         }
 
-        var connection = await GetOrCreateConnectionAsync(brokerId, brokerInfo.Host, brokerInfo.Port, cancellationToken)
+        IKafkaConnection connection = await GetOrCreateConnectionAsync(brokerId, brokerInfo.Host, brokerInfo.Port, cancellationToken)
             .ConfigureAwait(false);
         return MarkConnectionAcquired(connection);
     }
@@ -506,17 +506,17 @@ public sealed partial class ConnectionPool :
         CancellationToken cancellationToken)
     {
         // Get broker info
-        if (!_brokers.TryGetValue(brokerId, out var brokerInfo))
+        if (!_brokers.TryGetValue(brokerId, out BrokerInfo brokerInfo))
         {
             throw new UnknownBrokerException(brokerId);
         }
 
         // Try to get existing connection group
-        if (_connectionGroupsById.TryGetValue(brokerId, out var connections))
+        if (_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? connections))
         {
             // Round-robin selection using thread-local counter (no atomic contention)
-            var index = (uint)(++t_nextConnectionIndex) % (uint)connections.Length;
-            var connection = connections[index];
+            uint index = (uint)(++t_nextConnectionIndex) % (uint)connections.Length;
+            IKafkaConnection connection = connections[index];
 
             if (connection is not null && connection.IsConnected)
             {
@@ -525,12 +525,12 @@ public sealed partial class ConnectionPool :
 
             // Connection at this index is invalid, try to replace it
             LogConnectionReplacement(brokerId, (int)index);
-            var replacement = await ReplaceConnectionInGroupAsync(brokerId, brokerInfo, (int)index, cancellationToken).ConfigureAwait(false);
+            IKafkaConnection replacement = await ReplaceConnectionInGroupAsync(brokerId, brokerInfo, (int)index, cancellationToken).ConfigureAwait(false);
             return MarkConnectionAcquired(replacement);
         }
 
         // Need to create new connection group
-        var created = await CreateConnectionGroupAsync(
+        IKafkaConnection created = await CreateConnectionGroupAsync(
                 brokerId,
                 brokerInfo,
                 _connectionsPerBroker,
@@ -544,7 +544,7 @@ public sealed partial class ConnectionPool :
         int index,
         IKafkaConnection connection)
     {
-        return _connectionGroupsById.TryGetValue(brokerId, out var group)
+        return _connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? group)
         && (uint)index < (uint)group.Length
         && ReferenceEquals(Volatile.Read(ref group[index]), connection);
     }
@@ -552,14 +552,14 @@ public sealed partial class ConnectionPool :
     void IConnectionRetirementPool.RetireConnection(int brokerId, IKafkaConnection connection)
     {
         // Exact removal throughout: a sibling that already replaced the connection keeps its own.
-        var removed = TryRemoveExact(_connectionsById, brokerId, connection);
+        bool removed = TryRemoveExact(_connectionsById, brokerId, connection);
         removed |= TryRemoveExact(
             _connectionsByEndpoint,
             new EndpointKey(connection.Host, connection.Port),
             connection);
 
         // An emptied slot is rebuilt by the next acquisition for that index.
-        if (_connectionGroupsById.TryGetValue(brokerId, out var group)
+        if (_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? group)
             && TryClearGroupSlots(group, connection))
         {
             removed = true;
@@ -582,8 +582,8 @@ public sealed partial class ConnectionPool :
 
     private static bool TryClearGroupSlots(IKafkaConnection[] group, IKafkaConnection connection)
     {
-        var cleared = false;
-        for (var i = 0; i < group.Length; i++)
+        bool cleared = false;
+        for (int i = 0; i < group.Length; i++)
         {
             cleared |= Interlocked.CompareExchange(ref group[i], null!, connection) == connection;
         }
@@ -605,7 +605,7 @@ public sealed partial class ConnectionPool :
 
         try
         {
-            if (_connectionGroupsById.TryGetValue(brokerId, out var group))
+            if (_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? group))
             {
                 TryClearGroupSlots(group, connection);
             }
@@ -623,7 +623,7 @@ public sealed partial class ConnectionPool :
             throw new ObjectDisposedException(nameof(ConnectionPool));
         }
 
-        if (_brokerThrottleStates.TryGetValue(brokerId, out var throttleState))
+        if (_brokerThrottleStates.TryGetValue(brokerId, out BrokerThrottleState? throttleState))
         {
             await throttleState.WaitAsync(cancellationToken, _disposeCts.Token)
                 .ConfigureAwait(false);
@@ -632,7 +632,7 @@ public sealed partial class ConnectionPool :
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfEqual(index, int.MaxValue);
 
-        if (!_brokers.TryGetValue(brokerId, out var brokerInfo))
+        if (!_brokers.TryGetValue(brokerId, out BrokerInfo brokerInfo))
         {
             throw new UnknownBrokerException(brokerId);
         }
@@ -643,7 +643,7 @@ public sealed partial class ConnectionPool :
         // configured count. Without this, a producer configured with 1 connection that
         // adaptively scaled up would have every index silently resolve to the same
         // single connection — serializing all sends on one socket.
-        if (!_connectionGroupsById.TryGetValue(brokerId, out var connections))
+        if (!_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? connections))
         {
             if (_connectionsPerBroker <= 1 && index == 0)
             {
@@ -676,14 +676,14 @@ public sealed partial class ConnectionPool :
             }
         }
 
-        var connection = connections[index];
+        IKafkaConnection connection = connections[index];
 
         if (connection is not null && connection.IsConnected)
         {
             return MarkConnectionAcquired(connection);
         }
 
-        var replacement = await ReplaceConnectionInGroupAsync(brokerId, brokerInfo, index, cancellationToken).ConfigureAwait(false);
+        IKafkaConnection replacement = await ReplaceConnectionInGroupAsync(brokerId, brokerInfo, index, cancellationToken).ConfigureAwait(false);
         return MarkConnectionAcquired(replacement);
     }
 
@@ -695,7 +695,7 @@ public sealed partial class ConnectionPool :
     {
         // Use a per-broker semaphore to ensure only one caller creates the group.
         // Without this, concurrent callers can create duplicate groups and leak connections.
-        var groupLock = _groupCreationLocks.GetOrAdd(brokerId, static _ => new SemaphoreSlim(1, 1));
+        SemaphoreSlim groupLock = _groupCreationLocks.GetOrAdd(brokerId, static _ => new SemaphoreSlim(1, 1));
 
         await groupLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -703,7 +703,7 @@ public sealed partial class ConnectionPool :
             // Re-check after acquiring lock: another caller may have already created the group.
             // No need to validate individual connections — GetConnectionFromGroupAsync handles
             // per-slot reconnection via ReplaceConnectionInGroupAsync.
-            if (_connectionGroupsById.TryGetValue(brokerId, out var existingGroup))
+            if (_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? existingGroup))
             {
                 return existingGroup[0];
             }
@@ -730,16 +730,16 @@ public sealed partial class ConnectionPool :
         var setupKey = new ConnectionSetupKey(brokerId, brokerInfo.Host, brokerInfo.Port);
         // KIP-601 progression is per broker setup round, not per physical connection.
         // Every sibling uses one jittered snapshot; the outer catch advances it once.
-        var setupTimeout = GetConnectionSetupTimeout(setupKey);
-        using var setupRoundCts = CreateSetupTokenSource(cancellationToken);
-        var setupRoundToken = setupRoundCts.Token;
+        TimeSpan setupTimeout = GetConnectionSetupTimeout(setupKey);
+        using CancellationTokenSource setupRoundCts = CreateSetupTokenSource(cancellationToken);
+        CancellationToken setupRoundToken = setupRoundCts.Token;
 
-        var success = false;
+        bool success = false;
         try
         {
-            for (var i = 0; i < initialCount; i++)
+            for (int i = 0; i < initialCount; i++)
             {
-                var index = i;
+                int index = i;
                 tasks[i] = CreateConnectionForGroupAsync(
                     brokerId,
                     brokerInfo.Host,
@@ -761,7 +761,7 @@ public sealed partial class ConnectionPool :
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            for (var i = 0; i < initialCount; i++)
+            for (int i = 0; i < initialCount; i++)
             {
                 connections[i] = await tasks[i].ConfigureAwait(false);
                 ThrowIfGroupConnectionDisconnected(connections[i], brokerId);
@@ -808,7 +808,7 @@ public sealed partial class ConnectionPool :
     /// </summary>
     private static async ValueTask DisposeCompletedTaskConnectionsAsync(Task<IKafkaConnection>[] tasks)
     {
-        foreach (var task in tasks)
+        foreach (Task<IKafkaConnection> task in tasks)
         {
             if (task is not null && task.Status == TaskStatus.RanToCompletion)
             {
@@ -863,7 +863,7 @@ public sealed partial class ConnectionPool :
         int port,
         CancellationToken cancellationToken)
     {
-        var setups = Task.WhenAll(tasks);
+        Task<IKafkaConnection[]> setups = Task.WhenAll(tasks);
         try
         {
             // The round token carries pool disposal as well as the caller's cancellation, so
@@ -915,13 +915,13 @@ public sealed partial class ConnectionPool :
             throw new ObjectDisposedException(nameof(ConnectionPool));
         }
 
-        if (!_brokers.TryGetValue(brokerId, out var brokerInfo))
+        if (!_brokers.TryGetValue(brokerId, out BrokerInfo brokerInfo))
         {
             throw new UnknownBrokerException(brokerId);
         }
 
         // Check current group size without locking
-        if (_connectionGroupsById.TryGetValue(brokerId, out var currentGroup) && currentGroup.Length >= newCount)
+        if (_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? currentGroup) && currentGroup.Length >= newCount)
         {
             return currentGroup.Length;
         }
@@ -936,19 +936,19 @@ public sealed partial class ConnectionPool :
                 return currentGroup.Length;
             }
 
-            var existingCount = currentGroup?.Length ?? 0;
-            var additionalCount = newCount - existingCount;
+            int existingCount = currentGroup?.Length ?? 0;
+            int additionalCount = newCount - existingCount;
             var setupKey = new ConnectionSetupKey(brokerId, brokerInfo.Host, brokerInfo.Port);
             // Scale-up is one logical setup round even when it creates several siblings.
-            var setupTimeout = GetConnectionSetupTimeout(setupKey);
-            using var setupRoundCts = CreateSetupTokenSource(cancellationToken);
-            var setupRoundToken = setupRoundCts.Token;
+            TimeSpan setupTimeout = GetConnectionSetupTimeout(setupKey);
+            using CancellationTokenSource setupRoundCts = CreateSetupTokenSource(cancellationToken);
+            CancellationToken setupRoundToken = setupRoundCts.Token;
 
             var tasks = new Task<IKafkaConnection>[additionalCount];
 
-            for (var i = 0; i < additionalCount; i++)
+            for (int i = 0; i < additionalCount; i++)
             {
-                var index = existingCount + i;
+                int index = existingCount + i;
                 tasks[i] = CreateConnectionForGroupAsync(
                     brokerId,
                     brokerInfo.Host,
@@ -971,9 +971,9 @@ public sealed partial class ConnectionPool :
                         brokerInfo.Port,
                         cancellationToken)
                     .ConfigureAwait(false);
-                for (var i = 0; i < additionalCount; i++)
+                for (int i = 0; i < additionalCount; i++)
                 {
-                    var connection = await tasks[i].ConfigureAwait(false);
+                    IKafkaConnection connection = await tasks[i].ConfigureAwait(false);
                     ThrowIfGroupConnectionDisconnected(connection, brokerId);
                 }
             }
@@ -997,7 +997,7 @@ public sealed partial class ConnectionPool :
                 Array.Copy(currentGroup, newGroup, existingCount);
             }
 
-            for (var i = 0; i < additionalCount; i++)
+            for (int i = 0; i < additionalCount; i++)
             {
                 newGroup[existingCount + i] = tasks[i].Result;
             }
@@ -1005,7 +1005,7 @@ public sealed partial class ConnectionPool :
             // Swap the group only against the array this scale-up extended: a group created
             // for another endpoint meanwhile must survive. A broker that moved retires the
             // published group.
-            var published = currentGroup is null
+            bool published = currentGroup is null
                 ? _connectionGroupsById.TryAdd(brokerId, newGroup)
                 : _connectionGroupsById.TryUpdate(brokerId, newGroup, currentGroup);
             if (!published)
@@ -1039,7 +1039,7 @@ public sealed partial class ConnectionPool :
         ArgumentOutOfRangeException.ThrowIfLessThan(newCount, 1);
 
         // Check current group size without locking
-        if (!_connectionGroupsById.TryGetValue(brokerId, out var currentGroup) || currentGroup.Length <= newCount)
+        if (!_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? currentGroup) || currentGroup.Length <= newCount)
         {
             return null;
         }
@@ -1055,7 +1055,7 @@ public sealed partial class ConnectionPool :
             }
 
             // Remove the last connection from the group
-            var removedConnection = currentGroup[^1];
+            IKafkaConnection removedConnection = currentGroup[^1];
             if (removedConnection is IRetirableKafkaConnection retirableConnection)
             {
                 retirableConnection.BeginRetirement();
@@ -1100,8 +1100,8 @@ public sealed partial class ConnectionPool :
                 return false;
             }
 
-            var key = (brokerId, connectionIndex);
-            _connectionGroupRetainers.TryGetValue(key, out var retainers);
+            (int brokerId, int connectionIndex) key = (brokerId, connectionIndex);
+            _connectionGroupRetainers.TryGetValue(key, out int retainers);
             _connectionGroupRetainers[key] = retainers + 1;
             return true;
         }
@@ -1111,8 +1111,8 @@ public sealed partial class ConnectionPool :
     {
         lock (_connectionGroupRetentionLock)
         {
-            var key = (brokerId, connectionIndex);
-            if (!_connectionGroupRetainers.TryGetValue(key, out var retainers))
+            (int brokerId, int connectionIndex) key = (brokerId, connectionIndex);
+            if (!_connectionGroupRetainers.TryGetValue(key, out int retainers))
             {
                 return;
             }
@@ -1130,10 +1130,10 @@ public sealed partial class ConnectionPool :
 
     private async ValueTask<IKafkaConnection> ReplaceConnectionInGroupAsync(int brokerId, BrokerInfo brokerInfo, int index, CancellationToken cancellationToken)
     {
-        var timeout = _connectionOptions.ConnectionTimeoutMax;
+        TimeSpan timeout = _connectionOptions.ConnectionTimeoutMax;
         using var timeoutCts = new CancellationTokenSource(timeout);
         // Pool disposal ends the replacement like a caller cancel (see GetOrCreateConnectionAsync).
-        using var linkedCts = CreateSetupTokenSource(cancellationToken, timeoutCts.Token);
+        using CancellationTokenSource linkedCts = CreateSetupTokenSource(cancellationToken, timeoutCts.Token);
         try
         {
             return await ReplaceConnectionInGroupCoreAsync(
@@ -1165,7 +1165,7 @@ public sealed partial class ConnectionPool :
         // capturing a caller-scoped CancellationToken that gets disposed in the caller's finally block.
         // The adaptive setup attempt creates its timeout CTS only after this lock is acquired,
         // so lock contention does not consume the socket setup deadline.
-        var replacementLock = _connectionReplacementLocks.GetOrAdd(
+        SemaphoreSlim replacementLock = _connectionReplacementLocks.GetOrAdd(
             (brokerId, index),
             static _ => new SemaphoreSlim(1, 1));
 
@@ -1173,7 +1173,7 @@ public sealed partial class ConnectionPool :
         try
         {
             // Re-check: another caller may have already replaced this connection
-            if (_connectionGroupsById.TryGetValue(brokerId, out var currentConnections)
+            if (_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? currentConnections)
                 && index < currentConnections.Length
                 && currentConnections[index] is not null
                 && currentConnections[index].IsConnected)
@@ -1181,7 +1181,7 @@ public sealed partial class ConnectionPool :
                 return currentConnections[index];
             }
 
-            var connection = await CreateConnectionForGroupAsync(
+            IKafkaConnection connection = await CreateConnectionForGroupAsync(
                 brokerId,
                 brokerInfo.Host,
                 brokerInfo.Port,
@@ -1197,7 +1197,7 @@ public sealed partial class ConnectionPool :
                 }
                 catch { /* best-effort cleanup of a disconnected replacement */ }
 
-                var exception = CreateDisconnectedGroupConnectionException(brokerId);
+                Errors.KafkaException exception = CreateDisconnectedGroupConnectionException(brokerId);
                 RecordReconnectFailure(
                     new ConnectionSetupKey(brokerId, brokerInfo.Host, brokerInfo.Port),
                     brokerId,
@@ -1226,7 +1226,7 @@ public sealed partial class ConnectionPool :
                 throw;
             }
 
-            var endpointChanged = false;
+            bool endpointChanged = false;
             BrokerInfo currentBroker = default;
             IKafkaConnection[]? storedGroup = null;
             try
@@ -1237,7 +1237,7 @@ public sealed partial class ConnectionPool :
                 endpointChanged = HasBrokerEndpointChanged(
                     brokerId, brokerInfo.Host, brokerInfo.Port, out currentBroker);
                 if (!endpointChanged
-                    && _connectionGroupsById.TryGetValue(brokerId, out var connections)
+                    && _connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? connections)
                     && index < connections.Length)
                 {
                     // Capture old connection for disposal — it still holds Pipe buffers,
@@ -1294,7 +1294,7 @@ public sealed partial class ConnectionPool :
             // idempotent, which covers a scan that ran after the store and retired it already.
             if (HasBrokerEndpointChanged(brokerId, brokerInfo.Host, brokerInfo.Port, out currentBroker))
             {
-                if (_connectionGroupsById.TryGetValue(brokerId, out var publishedGroup)
+                if (_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? publishedGroup)
                     && ReferenceEquals(publishedGroup, storedGroup))
                 {
                     RetireBrokerConnections(brokerId, brokerInfo);
@@ -1368,7 +1368,7 @@ public sealed partial class ConnectionPool :
         {
             if (_connectionFactory is not null)
             {
-                var factoryConnection = await _connectionFactory(brokerId, host, port, index, cancellationToken).ConfigureAwait(false);
+                IKafkaConnection factoryConnection = await _connectionFactory(brokerId, host, port, index, cancellationToken).ConfigureAwait(false);
                 Interlocked.Increment(ref _connectionCreationTotal);
                 LogCreatedConnectionForGroup(index, brokerId, host, port);
                 return factoryConnection;
@@ -1417,19 +1417,19 @@ public sealed partial class ConnectionPool :
         }
 
         var endpoint = new EndpointKey(host, port);
-        if (_bootstrapThrottleStates.TryGetValue(endpoint, out var throttleState))
+        if (_bootstrapThrottleStates.TryGetValue(endpoint, out BrokerThrottleState? throttleState))
         {
             await throttleState.WaitAsync(cancellationToken, _disposeCts.Token)
                 .ConfigureAwait(false);
         }
 
         // Try to get existing connection
-        if (_connectionsByEndpoint.TryGetValue(endpoint, out var existing) && existing.IsConnected)
+        if (_connectionsByEndpoint.TryGetValue(endpoint, out IKafkaConnection? existing) && existing.IsConnected)
         {
             return MarkConnectionAcquired(existing);
         }
 
-        var connection = await GetOrCreateConnectionAsync(-1, host, port, cancellationToken).ConfigureAwait(false);
+        IKafkaConnection connection = await GetOrCreateConnectionAsync(-1, host, port, cancellationToken).ConfigureAwait(false);
         return MarkConnectionAcquired(connection);
     }
 
@@ -1439,13 +1439,13 @@ public sealed partial class ConnectionPool :
         int port,
         CancellationToken cancellationToken)
     {
-        var timeout = _connectionOptions.ConnectionTimeoutMax;
+        TimeSpan timeout = _connectionOptions.ConnectionTimeoutMax;
         using var timeoutCts = new CancellationTokenSource(timeout);
         // Pool disposal ends the setup as if the caller had cancelled it. Admin and metadata
         // callers pass CancellationToken.None and would otherwise stay parked in a setup the
         // disposed pool no longer tracks. Setup attempts treat disposal as caller cancellation
         // (IsSetupCallerGone), so they neither record a failure nor make disposal wait for them.
-        using var linkedCts = CreateSetupTokenSource(cancellationToken, timeoutCts.Token);
+        using CancellationTokenSource linkedCts = CreateSetupTokenSource(cancellationToken, timeoutCts.Token);
         try
         {
             return await GetOrCreateConnectionCoreAsync(
@@ -1523,20 +1523,20 @@ public sealed partial class ConnectionPool :
         // so lock contention does not consume the socket setup deadline.
         // This replaces the previous Lazy<ValueTask> pattern which violated the ValueTask
         // contract (multiple awaiters) and captured a caller-scoped CTS that could be disposed.
-        var creationLock = _connectionCreationLocks.GetOrAdd(endpoint, static _ => new SemaphoreSlim(1, 1));
+        SemaphoreSlim creationLock = _connectionCreationLocks.GetOrAdd(endpoint, static _ => new SemaphoreSlim(1, 1));
 
         await WaitForConnectionLockAsync(creationLock, cancellationToken).ConfigureAwait(false);
         try
         {
-            for (var attempt = 0; attempt < MaxRetries; attempt++)
+            for (int attempt = 0; attempt < MaxRetries; attempt++)
             {
                 // Re-check after acquiring lock: another caller may have already created the connection.
                 // The endpoint was resolved before the lock wait; a broker that moved meanwhile
                 // must not be served its previous endpoint (a bootstrap socket may still be cached
                 // there), so the caller retries against the current registration instead.
-                if (_connectionsByEndpoint.TryGetValue(endpoint, out var existing) && existing.IsConnected)
+                if (_connectionsByEndpoint.TryGetValue(endpoint, out IKafkaConnection? existing) && existing.IsConnected)
                 {
-                    if (HasBrokerEndpointChanged(brokerId, host, port, out var current))
+                    if (HasBrokerEndpointChanged(brokerId, host, port, out BrokerInfo current))
                     {
                         throw new BrokerEndpointChangedException(brokerId, host, port, current.Host, current.Port);
                     }
@@ -1574,7 +1574,7 @@ public sealed partial class ConnectionPool :
                     catch { /* best-effort cleanup */ }
                 }
 
-                var connection = await CreateConnectionAsync(
+                IKafkaConnection connection = await CreateConnectionAsync(
                         brokerId,
                         host,
                         port,
@@ -1628,7 +1628,7 @@ public sealed partial class ConnectionPool :
     {
         var endpoint = new EndpointKey(host, port);
         var setupKey = new ConnectionSetupKey(brokerId, host, port);
-        var connection = await RunWithReconnectBackoffAsync(
+        IKafkaConnection connection = await RunWithReconnectBackoffAsync(
             setupKey,
             brokerId,
             host,
@@ -1674,7 +1674,7 @@ public sealed partial class ConnectionPool :
             throw new ObjectDisposedException(nameof(ConnectionPool));
         }
 
-        if (HasBrokerEndpointChanged(brokerId, host, port, out var current))
+        if (HasBrokerEndpointChanged(brokerId, host, port, out BrokerInfo current))
         {
             // RegisterBroker's retirement scan may have run before this publish landed.
             // Exact removal keeps a sibling's connection for the current endpoint intact.
@@ -1701,7 +1701,7 @@ public sealed partial class ConnectionPool :
         {
             if (_connectionFactory is not null)
             {
-                var factoryConnection = await _connectionFactory(brokerId, host, port, 0, cancellationToken).ConfigureAwait(false);
+                IKafkaConnection factoryConnection = await _connectionFactory(brokerId, host, port, 0, cancellationToken).ConfigureAwait(false);
                 Interlocked.Increment(ref _connectionCreationTotal);
                 LogCreatedConnection(brokerId, host, port);
                 return factoryConnection;
@@ -1753,7 +1753,7 @@ public sealed partial class ConnectionPool :
         bool recordFailure = true)
     {
         var setupKey = new ConnectionSetupKey(brokerId, host, port);
-        var timeout = setupTimeoutOverride ?? GetConnectionSetupTimeout(setupKey);
+        TimeSpan timeout = setupTimeoutOverride ?? GetConnectionSetupTimeout(setupKey);
         _connectionSetupTimeoutObserver?.Invoke(timeout);
         using var timeoutCts = new CancellationTokenSource(timeout);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
@@ -1764,7 +1764,7 @@ public sealed partial class ConnectionPool :
         try
         {
             connectionTask = createConnection(timeout, linkedCts.Token).AsTask();
-            var connection = await connectionTask
+            IKafkaConnection connection = await connectionTask
                 .WaitAsync(timeout, operationCancellationToken)
                 .ConfigureAwait(false);
             if (!connection.IsConnected && recordFailure)
@@ -1778,7 +1778,7 @@ public sealed partial class ConnectionPool :
         {
             timeoutCts.Cancel();
             ObserveLateConnectionSetup(connectionTask);
-            var exception = CreateConnectionSetupTimeoutException(timeout, brokerId, host, port);
+            Errors.KafkaException exception = CreateConnectionSetupTimeoutException(timeout, brokerId, host, port);
             if (recordFailure)
             {
                 RecordConnectionAttemptFailure(setupKey, brokerId, host, port, exception.Message);
@@ -1789,7 +1789,7 @@ public sealed partial class ConnectionPool :
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !IsSetupCallerGone(callerCancellationToken))
         {
             ObserveLateConnectionSetup(connectionTask);
-            var exception = CreateConnectionSetupTimeoutException(timeout, brokerId, host, port);
+            Errors.KafkaException exception = CreateConnectionSetupTimeoutException(timeout, brokerId, host, port);
             if (recordFailure)
             {
                 RecordConnectionAttemptFailure(setupKey, brokerId, host, port, exception.Message);
@@ -1841,7 +1841,7 @@ public sealed partial class ConnectionPool :
         SemaphoreSlim connectionLock,
         CancellationToken cancellationToken)
     {
-        var lockTimeout = _connectionOptions.ConnectionTimeoutMax;
+        TimeSpan lockTimeout = _connectionOptions.ConnectionTimeoutMax;
         using var timeoutCts = new CancellationTokenSource(lockTimeout);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
@@ -1889,7 +1889,7 @@ public sealed partial class ConnectionPool :
             return;
         }
 
-        var disposalTask = DisposeLateConnectionSetupAsync(connectionTask);
+        Task disposalTask = DisposeLateConnectionSetupAsync(connectionTask);
         if (trackDisposal)
         {
             TrackConnectionDisposal(disposalTask);
@@ -1900,7 +1900,7 @@ public sealed partial class ConnectionPool :
     {
         try
         {
-            var connection = await connectionTask.ConfigureAwait(false);
+            IKafkaConnection connection = await connectionTask.ConfigureAwait(false);
             await connection.DisposeAsync().ConfigureAwait(false);
         }
         catch
@@ -1911,7 +1911,7 @@ public sealed partial class ConnectionPool :
 
     private TimeSpan GetConnectionSetupTimeout(ConnectionSetupKey setupKey)
     {
-        if (!_connectionSetupTimeouts.TryGetValue(setupKey, out var state))
+        if (!_connectionSetupTimeouts.TryGetValue(setupKey, out ConnectionSetupTimeoutState? state))
         {
             return CalculateConnectionSetupTimeout(failureCount: 0);
         }
@@ -1924,7 +1924,7 @@ public sealed partial class ConnectionPool :
 
     private void RecordConnectionSetupFailure(ConnectionSetupKey setupKey)
     {
-        var state = _connectionSetupTimeouts.GetOrAdd(setupKey, static _ => new ConnectionSetupTimeoutState());
+        ConnectionSetupTimeoutState state = _connectionSetupTimeouts.GetOrAdd(setupKey, static _ => new ConnectionSetupTimeoutState());
         lock (state.Sync)
         {
             state.FailureCount = Math.Min(state.FailureCount + 1, 30);
@@ -1949,15 +1949,15 @@ public sealed partial class ConnectionPool :
 
     internal TimeSpan CalculateConnectionSetupTimeout(int failureCount)
     {
-        var initialMs = _connectionOptions.ConnectionTimeout.TotalMilliseconds;
-        var maxMs = _connectionOptions.ConnectionTimeoutMax.TotalMilliseconds;
+        double initialMs = _connectionOptions.ConnectionTimeout.TotalMilliseconds;
+        double maxMs = _connectionOptions.ConnectionTimeoutMax.TotalMilliseconds;
         if (maxMs <= initialMs)
         {
             return TimeSpan.FromMilliseconds(initialMs);
         }
 
         // KIP-601 applies jitter from attempt zero and hard-caps the final timeout.
-        var timeoutMs = ExponentialRetryBackoff.CalculateHardCappedDelayMilliseconds(
+        double timeoutMs = ExponentialRetryBackoff.CalculateHardCappedDelayMilliseconds(
             initialMs,
             maxMs,
             failureCount,
@@ -1973,7 +1973,7 @@ public sealed partial class ConnectionPool :
         Func<ValueTask<IKafkaConnection>> createConnection,
         CancellationToken cancellationToken)
     {
-        if (_reconnectBackoffs.TryGetValue(setupKey, out var state) && state.TryAddRef())
+        if (_reconnectBackoffs.TryGetValue(setupKey, out ReconnectBackoffState? state) && state.TryAddRef())
         {
             try
             {
@@ -2005,14 +2005,14 @@ public sealed partial class ConnectionPool :
         int port,
         CancellationToken cancellationToken)
     {
-        while (_reconnectBackoffs.TryGetValue(setupKey, out var currentState)
+        while (_reconnectBackoffs.TryGetValue(setupKey, out ReconnectBackoffState? currentState)
                && ReferenceEquals(currentState, state))
         {
             TimeSpan delay;
             int failureCount;
             lock (state.Sync)
             {
-                var retryAfterTicks = state.NextAttemptTimestamp - GetTimestamp();
+                long retryAfterTicks = state.NextAttemptTimestamp - GetTimestamp();
                 if (state.FailureCount == 0 || retryAfterTicks <= 0)
                 {
                     return;
@@ -2041,7 +2041,7 @@ public sealed partial class ConnectionPool :
         int port,
         string error)
     {
-        var failureSequence = Interlocked.Increment(ref _connectionFailureSequence);
+        long failureSequence = Interlocked.Increment(ref _connectionFailureSequence);
         if (brokerId >= 0)
         {
             GetBrokerConnectionRuntimeState(brokerId).RecordFailure(error, failureSequence);
@@ -2051,7 +2051,7 @@ public sealed partial class ConnectionPool :
             GetEndpointConnectionRuntimeState(new EndpointKey(host, port)).RecordFailure(error, failureSequence);
         }
 
-        var state = _reconnectBackoffs.GetOrAdd(setupKey, static _ => new ReconnectBackoffState());
+        ReconnectBackoffState state = _reconnectBackoffs.GetOrAdd(setupKey, static _ => new ReconnectBackoffState());
 
         TimeSpan delay;
         int failureCount;
@@ -2076,7 +2076,7 @@ public sealed partial class ConnectionPool :
 
     private bool RemoveReconnectBackoff(ConnectionSetupKey setupKey)
     {
-        if (!_reconnectBackoffs.TryRemove(setupKey, out var state))
+        if (!_reconnectBackoffs.TryRemove(setupKey, out ReconnectBackoffState? state))
         {
             return false;
         }
@@ -2093,9 +2093,9 @@ public sealed partial class ConnectionPool :
 
     internal TimeSpan CalculateReconnectBackoffDelay(int failureCount)
     {
-        var minMs = _connectionOptions.ReconnectBackoff.TotalMilliseconds;
-        var maxMs = _connectionOptions.ReconnectBackoffMax.TotalMilliseconds;
-        var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+        double minMs = _connectionOptions.ReconnectBackoff.TotalMilliseconds;
+        double maxMs = _connectionOptions.ReconnectBackoffMax.TotalMilliseconds;
+        double delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
             minMs,
             maxMs,
             failureCount,
@@ -2133,10 +2133,10 @@ public sealed partial class ConnectionPool :
                 return 0;
             }
 
-            var now = Dekaf.MonotonicClock.GetMilliseconds();
-            var reaped = 0;
+            long now = Dekaf.MonotonicClock.GetMilliseconds();
+            int reaped = 0;
 
-            foreach (var (endpoint, connection) in _connectionsByEndpoint.ToArray())
+            foreach ((EndpointKey endpoint, IKafkaConnection? connection) in _connectionsByEndpoint.ToArray())
             {
                 if (await TryReapEndpointConnectionAsync(endpoint, connection, now).ConfigureAwait(false))
                 {
@@ -2144,12 +2144,12 @@ public sealed partial class ConnectionPool :
                 }
             }
 
-            foreach (var (brokerId, group) in _connectionGroupsById.ToArray())
+            foreach ((int brokerId, IKafkaConnection[]? group) in _connectionGroupsById.ToArray())
             {
-                var connectedCount = CountConnected(group);
-                for (var i = 0; i < group.Length; i++)
+                int connectedCount = CountConnected(group);
+                for (int i = 0; i < group.Length; i++)
                 {
-                    var connection = group[i];
+                    IKafkaConnection connection = group[i];
                     if (connection is not null
                         && await TryReapGroupConnectionAsync(
                             brokerId, group, i, connection, connectedCount, now).ConfigureAwait(false))
@@ -2180,10 +2180,10 @@ public sealed partial class ConnectionPool :
             return false;
         }
 
-        var removedByBrokerId = connection.BrokerId >= 0
+        bool removedByBrokerId = connection.BrokerId >= 0
             && TryRemoveExact(_connectionsById, connection.BrokerId, connection);
 
-        var result = await DisposeIdleConnectionAsync(connection, connectionIndex: 0, now).ConfigureAwait(false);
+        IdleConnectionDisposalResult result = await DisposeIdleConnectionAsync(connection, connectionIndex: 0, now).ConfigureAwait(false);
         if (!result.Reaped)
         {
             if (result.CanRestore && connection.IsConnected)
@@ -2229,7 +2229,7 @@ public sealed partial class ConnectionPool :
             }
         }
 
-        var result = await DisposeIdleConnectionAsync(connection, index, now).ConfigureAwait(false);
+        IdleConnectionDisposalResult result = await DisposeIdleConnectionAsync(connection, index, now).ConfigureAwait(false);
         if (!result.Reaped && result.CanRestore && connection.IsConnected)
         {
             Interlocked.CompareExchange(ref group[index], connection, null!);
@@ -2253,13 +2253,13 @@ public sealed partial class ConnectionPool :
         int brokerId,
         EndpointKey endpoint)
     {
-        var runtimeState = brokerId >= 0
+        BrokerConnectionRuntimeState runtimeState = brokerId >= 0
             ? GetBrokerConnectionRuntimeState(brokerId)
             : GetEndpointConnectionRuntimeState(endpoint);
         if (connection is IKafkaConnectionStatusSource statusSource)
         {
             runtimeState.RecordSuccessfulRequest(statusSource.LastSuccessfulRequestTimestampMs);
-            var timestampMs = statusSource.LastConnectionStateChangeTimestampMs;
+            long timestampMs = statusSource.LastConnectionStateChangeTimestampMs;
             if (timestampMs > 0)
             {
                 runtimeState.RecordStateChange(timestampMs);
@@ -2272,7 +2272,7 @@ public sealed partial class ConnectionPool :
 
     private BrokerConnectionRuntimeState GetBrokerConnectionRuntimeState(int brokerId)
     {
-        if (_brokerConnectionRuntimeStates.TryGetValue(brokerId, out var runtimeState))
+        if (_brokerConnectionRuntimeStates.TryGetValue(brokerId, out BrokerConnectionRuntimeState? runtimeState))
         {
             return runtimeState;
         }
@@ -2287,7 +2287,7 @@ public sealed partial class ConnectionPool :
 
     private BrokerConnectionRuntimeState GetEndpointConnectionRuntimeState(EndpointKey endpoint)
     {
-        if (_endpointConnectionRuntimeStates.TryGetValue(endpoint, out var runtimeState))
+        if (_endpointConnectionRuntimeStates.TryGetValue(endpoint, out BrokerConnectionRuntimeState? runtimeState))
         {
             return runtimeState;
         }
@@ -2325,7 +2325,7 @@ public sealed partial class ConnectionPool :
             return new IdleConnectionDisposalResult(Reaped: false, CanRestore: true);
         }
 
-        var retirementBegun = false;
+        bool retirementBegun = false;
         try
         {
             if (connection is IRetirableKafkaConnection retirableConnection)
@@ -2334,7 +2334,7 @@ public sealed partial class ConnectionPool :
                 retirementBegun = true;
             }
 
-            var drainTask = DrainAndRecordIdleConnectionAsync(connection, connectionIndex, now);
+            Task drainTask = DrainAndRecordIdleConnectionAsync(connection, connectionIndex, now);
             try
             {
                 await drainTask.WaitAsync(_idleReapDrainTimeout).ConfigureAwait(false);
@@ -2366,7 +2366,7 @@ public sealed partial class ConnectionPool :
 
         if (connection is IIdleTrackedKafkaConnection idleState)
         {
-            var idleDurationMs = now - idleState.LastUsedTimestampMs;
+            long idleDurationMs = now - idleState.LastUsedTimestampMs;
             LogReapedIdleConnection(
                 connection.BrokerId,
                 connection.Host,
@@ -2393,13 +2393,13 @@ public sealed partial class ConnectionPool :
         lock (_connectionReapDiagnosticsLock)
         {
             var snapshot = new List<ConnectionReapDiagnostic>(_connectionReapEventCount);
-            var startIndex = _connectionReapEventCount == MaxConnectionReapDiagnosticEvents
+            int startIndex = _connectionReapEventCount == MaxConnectionReapDiagnosticEvents
                 ? _nextConnectionReapEventIndex
                 : 0;
 
-            for (var i = 0; i < _connectionReapEventCount; i++)
+            for (int i = 0; i < _connectionReapEventCount; i++)
             {
-                var index = (startIndex + i) % MaxConnectionReapDiagnosticEvents;
+                int index = (startIndex + i) % MaxConnectionReapDiagnosticEvents;
                 snapshot.Add(_connectionReapEvents[index]!);
             }
 
@@ -2414,13 +2414,13 @@ public sealed partial class ConnectionPool :
 
     int IConnectionPoolDiagnostics.GetMaxObservedBrokerThrottleTimeMs()
     {
-        var maximum = 0;
-        foreach (var state in _brokerThrottleStates.Values)
+        int maximum = 0;
+        foreach (BrokerThrottleState state in _brokerThrottleStates.Values)
         {
             maximum = Math.Max(maximum, state.MaxObservedThrottleTimeMs);
         }
 
-        foreach (var state in _bootstrapThrottleStates.Values)
+        foreach (BrokerThrottleState state in _bootstrapThrottleStates.Values)
         {
             maximum = Math.Max(maximum, state.MaxObservedThrottleTimeMs);
         }
@@ -2430,14 +2430,14 @@ public sealed partial class ConnectionPool :
 
     IReadOnlyList<BrokerConnectionStatus> IConnectionPoolStatusSource.GetBrokerConnectionStatus()
     {
-        var capturedAtUtc = DateTimeOffset.UtcNow;
-        var capturedAtTimestampMs = _statusTimestampProvider();
-        var brokerIds = Volatile.Read(ref _brokerStatusSnapshot);
+        DateTimeOffset capturedAtUtc = DateTimeOffset.UtcNow;
+        long capturedAtTimestampMs = _statusTimestampProvider();
+        int[]? brokerIds = Volatile.Read(ref _brokerStatusSnapshot);
         var result = new List<BrokerConnectionStatus>(brokerIds?.Length ?? _brokers.Count);
 
         if (brokerIds is null)
         {
-            foreach (var broker in _brokers.Values)
+            foreach (BrokerInfo broker in _brokers.Values)
             {
                 result.Add(CaptureBrokerConnectionStatus(
                     broker, capturedAtTimestampMs, capturedAtUtc));
@@ -2445,9 +2445,9 @@ public sealed partial class ConnectionPool :
         }
         else
         {
-            for (var i = 0; i < brokerIds.Length; i++)
+            for (int i = 0; i < brokerIds.Length; i++)
             {
-                if (_brokers.TryGetValue(brokerIds[i], out var broker))
+                if (_brokers.TryGetValue(brokerIds[i], out BrokerInfo broker))
                 {
                     result.Add(CaptureBrokerConnectionStatus(
                         broker, capturedAtTimestampMs, capturedAtUtc));
@@ -2462,28 +2462,28 @@ public sealed partial class ConnectionPool :
     IReadOnlyList<BrokerConnectionStatus> IConnectionPoolStatusSource.GetEndpointConnectionStatus(
         IReadOnlyList<ConnectionStatusEndpoint> endpoints)
     {
-        var capturedAtUtc = DateTimeOffset.UtcNow;
-        var capturedAtTimestampMs = _statusTimestampProvider();
+        DateTimeOffset capturedAtUtc = DateTimeOffset.UtcNow;
+        long capturedAtTimestampMs = _statusTimestampProvider();
         var result = new List<BrokerConnectionStatus>(endpoints.Count);
-        for (var i = 0; i < endpoints.Count; i++)
+        for (int i = 0; i < endpoints.Count; i++)
         {
-            var endpoint = endpoints[i];
+            ConnectionStatusEndpoint endpoint = endpoints[i];
             var endpointKey = new EndpointKey(endpoint.Host, endpoint.Port);
             var connections = default(ConnectionStatusAccumulator);
-            if (_connectionsByEndpoint.TryGetValue(endpointKey, out var connection))
+            if (_connectionsByEndpoint.TryGetValue(endpointKey, out IKafkaConnection? connection))
             {
                 AccumulateConnectionStatus(connection, ref connections);
             }
 
-            _endpointConnectionRuntimeStates.TryGetValue(endpointKey, out var runtimeState);
+            _endpointConnectionRuntimeStates.TryGetValue(endpointKey, out BrokerConnectionRuntimeState? runtimeState);
             AccumulateRuntimeState(runtimeState, ref connections);
-            var lastFailure = runtimeState?.LastFailure;
-            var aliases = endpoint.ConnectionAliases;
+            FailureInfo? lastFailure = runtimeState?.LastFailure;
+            IReadOnlyList<ConnectionStatusEndpointAlias>? aliases = endpoint.ConnectionAliases;
             if (aliases is not null)
             {
-                for (var aliasIndex = 0; aliasIndex < aliases.Count; aliasIndex++)
+                for (int aliasIndex = 0; aliasIndex < aliases.Count; aliasIndex++)
                 {
-                    var alias = aliases[aliasIndex];
+                    ConnectionStatusEndpointAlias alias = aliases[aliasIndex];
                     var aliasKey = new EndpointKey(alias.Host, alias.Port);
                     if (aliasKey == endpointKey || AliasAlreadyVisited(aliases, aliasIndex, aliasKey))
                     {
@@ -2495,7 +2495,7 @@ public sealed partial class ConnectionPool :
                         AccumulateConnectionStatus(connection, ref connections);
                     }
 
-                    _endpointConnectionRuntimeStates.TryGetValue(aliasKey, out var aliasRuntimeState);
+                    _endpointConnectionRuntimeStates.TryGetValue(aliasKey, out BrokerConnectionRuntimeState? aliasRuntimeState);
                     AccumulateRuntimeState(aliasRuntimeState, ref connections);
                     lastFailure = GetLaterFailure(aliasRuntimeState?.LastFailure, lastFailure);
                 }
@@ -2524,9 +2524,9 @@ public sealed partial class ConnectionPool :
         int currentIndex,
         EndpointKey endpoint)
     {
-        for (var i = 0; i < currentIndex; i++)
+        for (int i = 0; i < currentIndex; i++)
         {
-            var alias = aliases[i];
+            ConnectionStatusEndpointAlias alias = aliases[i];
             if (new EndpointKey(alias.Host, alias.Port) == endpoint)
             {
                 return true;
@@ -2566,12 +2566,12 @@ public sealed partial class ConnectionPool :
     {
         var connections = default(ConnectionStatusAccumulator);
 
-        _connectionGroupsById.TryGetValue(broker.BrokerId, out var group);
+        _connectionGroupsById.TryGetValue(broker.BrokerId, out IKafkaConnection[]? group);
         if (group is not null)
         {
-            for (var i = 0; i < group.Length; i++)
+            for (int i = 0; i < group.Length; i++)
             {
-                var groupedConnection = Volatile.Read(ref group[i]);
+                IKafkaConnection groupedConnection = Volatile.Read(ref group[i]);
                 if (groupedConnection is not null)
                 {
                     AccumulateConnectionStatus(groupedConnection, ref connections);
@@ -2579,7 +2579,7 @@ public sealed partial class ConnectionPool :
             }
         }
 
-        if (_connectionsById.TryGetValue(broker.BrokerId, out var connection)
+        if (_connectionsById.TryGetValue(broker.BrokerId, out IKafkaConnection? connection)
             && !ContainsReference(group, connection))
         {
             AccumulateConnectionStatus(connection, ref connections);
@@ -2600,7 +2600,7 @@ public sealed partial class ConnectionPool :
         BrokerConnectionRuntimeState? runtimeState = null,
         FailureInfo? lastFailure = null)
     {
-        runtimeState ??= _brokerConnectionRuntimeStates.TryGetValue(broker.BrokerId, out var brokerRuntimeState)
+        runtimeState ??= _brokerConnectionRuntimeStates.TryGetValue(broker.BrokerId, out BrokerConnectionRuntimeState? brokerRuntimeState)
             ? brokerRuntimeState
             : null;
         lastFailure ??= runtimeState?.LastFailure;
@@ -2688,7 +2688,7 @@ public sealed partial class ConnectionPool :
             return false;
         }
 
-        for (var i = 0; i < connections.Length; i++)
+        for (int i = 0; i < connections.Length; i++)
         {
             if (ReferenceEquals(connections[i], candidate))
             {
@@ -2709,7 +2709,7 @@ public sealed partial class ConnectionPool :
             return null;
         }
 
-        var elapsedMs = Math.Max(capturedAtTimestampMs - timestampMs, 0);
+        long elapsedMs = Math.Max(capturedAtTimestampMs - timestampMs, 0);
         return capturedAtUtc - TimeSpan.FromMilliseconds(elapsedMs);
     }
 
@@ -2736,8 +2736,8 @@ public sealed partial class ConnectionPool :
 
     private static int CountConnected(IKafkaConnection[] group)
     {
-        var count = 0;
-        foreach (var connection in group)
+        int count = 0;
+        foreach (IKafkaConnection connection in group)
         {
             if (connection is not null && connection.IsConnected)
             {
@@ -2750,7 +2750,7 @@ public sealed partial class ConnectionPool :
 
     private static bool HasPendingRequests(IKafkaConnection[] group)
     {
-        foreach (var connection in group)
+        foreach (IKafkaConnection connection in group)
         {
             if (connection is IIdleTrackedKafkaConnection { PendingRequestCount: > 0 })
             {
@@ -2772,7 +2772,7 @@ public sealed partial class ConnectionPool :
 
     private void RetireBrokerConnections(int brokerId, BrokerInfo previous)
     {
-        if (_connectionsById.TryGetValue(brokerId, out var connection)
+        if (_connectionsById.TryGetValue(brokerId, out IKafkaConnection? connection)
             && ConnectionMatchesBroker(connection, previous)
             && TryRemoveExact(_connectionsById, brokerId, connection))
         {
@@ -2784,21 +2784,21 @@ public sealed partial class ConnectionPool :
             RetireConnection(connection);
         }
 
-        if (!_connectionGroupsById.TryGetValue(brokerId, out var group)
+        if (!_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? group)
             || !ConnectionGroupMatchesBroker(group, previous)
             || !TryRemoveExact(_connectionGroupsById, brokerId, group))
         {
             return;
         }
 
-        for (var i = 0; i < group.Length; i++)
+        for (int i = 0; i < group.Length; i++)
         {
             _connectionReplacementLocks.TryRemove((brokerId, i), out _);
         }
 
         _groupCreationLocks.TryRemove(brokerId, out _);
 
-        foreach (var groupedConnection in group)
+        foreach (IKafkaConnection groupedConnection in group)
         {
             if (groupedConnection is not null)
             {
@@ -2839,13 +2839,13 @@ public sealed partial class ConnectionPool :
     {
         while (!_connectionsById.TryAdd(brokerId, connection))
         {
-            if (!_connectionsById.TryGetValue(brokerId, out var existing))
+            if (!_connectionsById.TryGetValue(brokerId, out IKafkaConnection? existing))
             {
                 continue;
             }
 
             if (existing.IsConnected
-                && _brokers.TryGetValue(brokerId, out var registered)
+                && _brokers.TryGetValue(brokerId, out BrokerInfo registered)
                 && ConnectionMatchesBroker(existing, registered))
             {
                 return;
@@ -2865,8 +2865,8 @@ public sealed partial class ConnectionPool :
     /// </summary>
     private void RetirePublishedConnection(int brokerId, EndpointKey endpoint, IKafkaConnection connection)
     {
-        var removedById = brokerId >= 0 && TryRemoveExact(_connectionsById, brokerId, connection);
-        var removedByEndpoint = TryRemoveExact(_connectionsByEndpoint, endpoint, connection);
+        bool removedById = brokerId >= 0 && TryRemoveExact(_connectionsById, brokerId, connection);
+        bool removedByEndpoint = TryRemoveExact(_connectionsByEndpoint, endpoint, connection);
         if (removedById || removedByEndpoint)
         {
             RetireConnection(connection);
@@ -2883,7 +2883,7 @@ public sealed partial class ConnectionPool :
     /// </summary>
     private void ThrowIfBrokerMovedAfterPublish(int brokerId, string host, int port)
     {
-        if (!HasBrokerEndpointChanged(brokerId, host, port, out var current))
+        if (!HasBrokerEndpointChanged(brokerId, host, port, out BrokerInfo current))
         {
             return;
         }
@@ -2898,7 +2898,7 @@ public sealed partial class ConnectionPool :
     /// </summary>
     private KafkaException CreateGroupPublishLostException(int brokerId, string host, int port)
     {
-        if (HasBrokerEndpointChanged(brokerId, host, port, out var current))
+        if (HasBrokerEndpointChanged(brokerId, host, port, out BrokerInfo current))
         {
             return new BrokerEndpointChangedException(brokerId, host, port, current.Host, current.Port);
         }
@@ -2940,7 +2940,7 @@ public sealed partial class ConnectionPool :
 
     private static bool ConnectionGroupMatchesBroker(IKafkaConnection[] group, BrokerInfo brokerInfo)
     {
-        foreach (var connection in group)
+        foreach (IKafkaConnection connection in group)
         {
             if (connection is not null && ConnectionMatchesBroker(connection, brokerInfo))
             {
@@ -3033,7 +3033,7 @@ public sealed partial class ConnectionPool :
         try
         {
             using var timer = new PeriodicTimer(GetIdleReaperInterval(_connectionOptions.ConnectionsMaxIdleMs));
-            using var cancellationRegistration = cancellationToken.UnsafeRegister(
+            using CancellationTokenRegistration cancellationRegistration = cancellationToken.UnsafeRegister(
                 static state => ((PeriodicTimer)state!).Dispose(),
                 timer);
 
@@ -3055,15 +3055,15 @@ public sealed partial class ConnectionPool :
 
     public async ValueTask RemoveConnectionAsync(int brokerId)
     {
-        if (_connectionsById.TryRemove(brokerId, out var connection))
+        if (_connectionsById.TryRemove(brokerId, out IKafkaConnection? connection))
         {
-            var runtimeState = GetBrokerConnectionRuntimeState(brokerId);
+            BrokerConnectionRuntimeState runtimeState = GetBrokerConnectionRuntimeState(brokerId);
             PreserveSuccessfulRequest(connection, runtimeState);
             runtimeState.RecordStateChange();
             var endpoint = new EndpointKey(connection.Host, connection.Port);
-            if (_connectionsByEndpoint.TryRemove(endpoint, out var endpointConnection))
+            if (_connectionsByEndpoint.TryRemove(endpoint, out IKafkaConnection? endpointConnection))
             {
-                var endpointRuntimeState = GetEndpointConnectionRuntimeState(endpoint);
+                BrokerConnectionRuntimeState endpointRuntimeState = GetEndpointConnectionRuntimeState(endpoint);
                 PreserveSuccessfulRequest(endpointConnection, endpointRuntimeState);
                 endpointRuntimeState.RecordStateChange();
             }
@@ -3073,10 +3073,10 @@ public sealed partial class ConnectionPool :
             LogRemovedConnection(brokerId);
         }
 
-        if (_connectionGroupsById.TryRemove(brokerId, out var group))
+        if (_connectionGroupsById.TryRemove(brokerId, out IKafkaConnection[]? group))
         {
-            var runtimeState = GetBrokerConnectionRuntimeState(brokerId);
-            for (var i = 0; i < group.Length; i++)
+            BrokerConnectionRuntimeState runtimeState = GetBrokerConnectionRuntimeState(brokerId);
+            for (int i = 0; i < group.Length; i++)
             {
                 if (group[i] is not null)
                 {
@@ -3088,7 +3088,7 @@ public sealed partial class ConnectionPool :
 
             // Iterate the group's actual size: adaptive scaling can grow a group beyond
             // the configured ConnectionsPerBroker.
-            for (var i = 0; i < group.Length; i++)
+            for (int i = 0; i < group.Length; i++)
             {
                 // Intentionally not disposed: a concurrent ReplaceConnectionInGroupAsync
                 // may be holding or waiting on it (see CloseAllAsync).
@@ -3098,7 +3098,7 @@ public sealed partial class ConnectionPool :
             // Same reasoning: a concurrent CreateConnectionGroupAsync may hold a reference.
             _groupCreationLocks.TryRemove(brokerId, out _);
 
-            foreach (var conn in group)
+            foreach (IKafkaConnection conn in group)
             {
                 if (conn is not null)
                 {
@@ -3117,9 +3117,9 @@ public sealed partial class ConnectionPool :
         {
             LogClosingAllConnections();
 
-            foreach (var (brokerId, connection) in _connectionsById)
+            foreach ((int brokerId, IKafkaConnection? connection) in _connectionsById)
             {
-                var runtimeState = GetBrokerConnectionRuntimeState(brokerId);
+                BrokerConnectionRuntimeState runtimeState = GetBrokerConnectionRuntimeState(brokerId);
                 PreserveSuccessfulRequest(connection, runtimeState);
                 runtimeState.RecordStateChange();
             }
@@ -3130,21 +3130,21 @@ public sealed partial class ConnectionPool :
             // _connectionsPerBroker == 1). A pool configured for one connection can hold
             // BOTH a single connection and a connection group for the same broker once
             // adaptive scaling creates a group — both collections are disposed below.
-            foreach (var (endpoint, connection) in _connectionsByEndpoint)
+            foreach ((EndpointKey endpoint, IKafkaConnection? connection) in _connectionsByEndpoint)
             {
-                var runtimeState = GetEndpointConnectionRuntimeState(endpoint);
+                BrokerConnectionRuntimeState runtimeState = GetEndpointConnectionRuntimeState(endpoint);
                 PreserveSuccessfulRequest(connection, runtimeState);
                 runtimeState.RecordStateChange();
                 tasks.Add(connection.DisposeAsync());
             }
 
             // Close connection groups (used when _connectionsPerBroker > 1)
-            foreach (var (brokerId, connectionGroup) in _connectionGroupsById)
+            foreach ((int brokerId, IKafkaConnection[]? connectionGroup) in _connectionGroupsById)
             {
-                var runtimeState = GetBrokerConnectionRuntimeState(brokerId);
-                var recordStateChange = !_connectionsById.ContainsKey(brokerId);
+                BrokerConnectionRuntimeState runtimeState = GetBrokerConnectionRuntimeState(brokerId);
+                bool recordStateChange = !_connectionsById.ContainsKey(brokerId);
 
-                foreach (var connection in connectionGroup)
+                foreach (IKafkaConnection connection in connectionGroup)
                 {
                     if (connection is not null)
                     {
@@ -3171,7 +3171,7 @@ public sealed partial class ConnectionPool :
                 try
                 {
                     var allTasks = new Task[tasks.Count];
-                    for (var i = 0; i < tasks.Count; i++)
+                    for (int i = 0; i < tasks.Count; i++)
                     {
                         allTasks[i] = tasks[i].AsTask();
                     }
@@ -3193,7 +3193,7 @@ public sealed partial class ConnectionPool :
                 }
             }
 
-            foreach (var state in _reconnectBackoffs.Values)
+            foreach (ReconnectBackoffState state in _reconnectBackoffs.Values)
             {
                 state.MarkRemoved();
             }
@@ -3238,7 +3238,7 @@ public sealed partial class ConnectionPool :
 
         await CloseAllAsync().ConfigureAwait(false);
 
-        var retiredConnectionDisposals = _retiredConnectionDisposalTasks.Keys.ToArray();
+        Task[] retiredConnectionDisposals = _retiredConnectionDisposalTasks.Keys.ToArray();
         if (retiredConnectionDisposals.Length > 0)
         {
             await Task.WhenAll(retiredConnectionDisposals).ConfigureAwait(false);
@@ -3337,7 +3337,7 @@ public sealed partial class ConnectionPool :
                     return false;
                 }
 
-                var activeUsers = Volatile.Read(ref _activeUsers);
+                int activeUsers = Volatile.Read(ref _activeUsers);
                 if (Interlocked.CompareExchange(ref _activeUsers, activeUsers + 1, activeUsers) != activeUsers)
                 {
                     continue;
@@ -3405,10 +3405,10 @@ public sealed partial class ConnectionPool :
 
         public void RecordSuccessfulRequest(long timestampMs)
         {
-            var current = Volatile.Read(ref _lastSuccessfulRequestTimestampMs);
+            long current = Volatile.Read(ref _lastSuccessfulRequestTimestampMs);
             while (timestampMs > current)
             {
-                var observed = Interlocked.CompareExchange(
+                long observed = Interlocked.CompareExchange(
                     ref _lastSuccessfulRequestTimestampMs,
                     timestampMs,
                     current);
@@ -3423,10 +3423,10 @@ public sealed partial class ConnectionPool :
 
         public void RecordStateChange(long timestampMs)
         {
-            var current = Volatile.Read(ref _lastStateChangeTimestampMs);
+            long current = Volatile.Read(ref _lastStateChangeTimestampMs);
             while (timestampMs > current)
             {
-                var observed = Interlocked.CompareExchange(
+                long observed = Interlocked.CompareExchange(
                     ref _lastStateChangeTimestampMs,
                     timestampMs,
                     current);
@@ -3442,10 +3442,10 @@ public sealed partial class ConnectionPool :
         public void RecordFailure(string error, long sequence)
         {
             var failure = new FailureInfo(error, _timestampProvider(), sequence);
-            var current = Volatile.Read(ref _lastFailure);
+            FailureInfo? current = Volatile.Read(ref _lastFailure);
             while (current is null || sequence > current.Sequence)
             {
-                var observed = Interlocked.CompareExchange(ref _lastFailure, failure, current);
+                FailureInfo? observed = Interlocked.CompareExchange(ref _lastFailure, failure, current);
                 if (ReferenceEquals(observed, current))
                 {
                     return;

@@ -71,20 +71,20 @@ public sealed class DekafOutboxPublisher : IOutboxPublisher
         // background, so its header memory stays referenced after this method returns.
         var tasks = new Task<RecordMetadata>[messages.Count];
         Activity?[]? activities = null;
-        var startedCount = 0;
+        int startedCount = 0;
         Exception? firstError = null;
-        for (var i = 0; i < messages.Count; i++)
+        for (int i = 0; i < messages.Count; i++)
         {
-            var message = messages[i];
+            OutboxMessage message = messages[i];
             Activity? activity = null;
             try
             {
                 // Remove drops any caller-supplied header colliding with the reserved dedup
                 // name, so the stamped message id is always the one consumers read. In-place
                 // mutation is safe: Decode builds a fresh Headers per call.
-                var headers = OutboxHeaderCodec.Decode(message.Headers)?.Remove(messageIdHeaderName)
+                Headers headers = OutboxHeaderCodec.Decode(message.Headers)?.Remove(messageIdHeaderName)
                     ?? new Headers(1);
-                var messageIdUtf8 = new byte[36];
+                byte[] messageIdUtf8 = new byte[36];
                 message.MessageId.TryFormat(messageIdUtf8, out _, "D");
                 headers.Add(messageIdHeaderName, messageIdUtf8);
 
@@ -92,9 +92,9 @@ public sealed class DekafOutboxPublisher : IOutboxPublisher
                 // directly to the stored context, so a filtered relay span cannot drop the
                 // trace. StartActivity also makes the relay span Activity.Current; the
                 // finally restores the relay loop's own context.
-                var previousActivity = Activity.Current;
-                var previousSendParent = DekafDiagnostics.SendParentContext.Value;
-                var hasStoredContext = TryReadStoredTraceContext(headers, out var storedContext);
+                Activity? previousActivity = Activity.Current;
+                ActivityContext previousSendParent = DekafDiagnostics.SendParentContext.Value;
+                bool hasStoredContext = TryReadStoredTraceContext(headers, out ActivityContext storedContext);
                 if (hasStoredContext)
                 {
                     activity = StartRelayActivity(message, storedContext);
@@ -152,10 +152,10 @@ public sealed class DekafOutboxPublisher : IOutboxPublisher
 
         // Awaiting each already-started task waits for all of them and observes every
         // exception, so no fault can surface as an unobserved task exception.
-        var ackedCount = 0;
-        for (var i = 0; i < startedCount; i++)
+        int ackedCount = 0;
+        for (int i = 0; i < startedCount; i++)
         {
-            var activity = activities?[i];
+            Activity? activity = activities?[i];
             try
             {
                 await tasks[i].ConfigureAwait(false);
@@ -206,9 +206,9 @@ public sealed class DekafOutboxPublisher : IOutboxPublisher
 
         string? traceparent = null;
         string? tracestate = null;
-        for (var i = 0; i < headers.Count; i++)
+        for (int i = 0; i < headers.Count; i++)
         {
-            var header = headers[i];
+            Header header = headers[i];
             if (header.Key == TraceContextPropagator.TraceparentHeader)
             {
                 traceparent = header.GetValueAsString();
@@ -234,7 +234,7 @@ public sealed class DekafOutboxPublisher : IOutboxPublisher
     /// </summary>
     private static Activity? StartRelayActivity(OutboxMessage message, ActivityContext storedContext)
     {
-        var activity = DekafDiagnostics.Source.StartActivity(
+        Activity? activity = DekafDiagnostics.Source.StartActivity(
             string.Concat("outbox relay ", message.Topic), ActivityKind.Internal, storedContext);
         if (activity is null)
         {

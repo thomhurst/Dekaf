@@ -89,7 +89,7 @@ public static class AspireDekafProducerExtensions
         Action<DekafProducerSettings>? configureSettings,
         Action<IServiceProvider, ProducerBuilder<TKey, TValue>>? configureBuilder)
     {
-        var (settings, native) = DekafAspireRegistration.ReadSettings(
+        (DekafProducerSettings settings, Configuration.IConfiguration native) = DekafAspireRegistration.ReadSettings(
             builder, Role, connectionName, configureSettings, DekafAspireRegistration.BrokerConnectionPaths);
 
         void Configure(IServiceProvider services, ProducerBuilder<TKey, TValue> producer)

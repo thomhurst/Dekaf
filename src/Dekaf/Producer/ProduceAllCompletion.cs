@@ -52,7 +52,7 @@ internal sealed class ProduceAllCompletion : IValueTaskSource<RecordMetadata[]>
     /// </summary>
     public static ProduceAllCompletion Rent(int count)
     {
-        var completion = s_pool.Rent();
+        ProduceAllCompletion completion = s_pool.Rent();
         completion._results = new RecordMetadata[count];
         // count operations plus a registration guard that WaitAsync drops, so an early inline
         // completion can never observe zero mid-registration. Pre-counting keeps the
@@ -68,7 +68,7 @@ internal sealed class ProduceAllCompletion : IValueTaskSource<RecordMetadata[]>
     /// </summary>
     public void Register(int index, in ValueTask<RecordMetadata> pending)
     {
-        var awaiter = pending.ConfigureAwait(false).GetAwaiter();
+        ConfiguredValueTaskAwaitable<RecordMetadata>.ConfiguredValueTaskAwaiter awaiter = pending.ConfigureAwait(false).GetAwaiter();
         if (awaiter.IsCompleted)
         {
             Harvest(index, in awaiter);
@@ -101,8 +101,8 @@ internal sealed class ProduceAllCompletion : IValueTaskSource<RecordMetadata[]>
     /// </summary>
     private static bool ShouldReplace(Exception current, int currentIndex, Exception candidate, int candidateIndex)
     {
-        var currentIsCancellation = current is OperationCanceledException;
-        var candidateIsCancellation = candidate is OperationCanceledException;
+        bool currentIsCancellation = current is OperationCanceledException;
+        bool candidateIsCancellation = candidate is OperationCanceledException;
 
         if (currentIsCancellation != candidateIsCancellation)
         {
@@ -128,7 +128,7 @@ internal sealed class ProduceAllCompletion : IValueTaskSource<RecordMetadata[]>
     /// </summary>
     public ValueTask<RecordMetadata[]> WaitAsync()
     {
-        var version = _core.Version;
+        short version = _core.Version;
         OnOperationCompleted(); // drop the registration guard
         return new ValueTask<RecordMetadata[]>(this, version);
     }
@@ -157,7 +157,7 @@ internal sealed class ProduceAllCompletion : IValueTaskSource<RecordMetadata[]>
         // Last completion (or registration guard when everything finished inline).
         // The Interlocked.Decrement fences make all _results writes and RecordFailure
         // updates visible here.
-        var exception = _firstException;
+        Exception? exception = _firstException;
         if (exception is not null)
         {
             _core.SetException(exception);

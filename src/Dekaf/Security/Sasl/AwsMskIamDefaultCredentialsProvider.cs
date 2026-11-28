@@ -54,7 +54,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
     /// <inheritdoc />
     public async ValueTask<AwsCredentials> GetCredentialsAsync(CancellationToken cancellationToken = default)
     {
-        var cached = _cachedCredentials;
+        CachedCredentials? cached = _cachedCredentials;
         if (cached is not null && _utcNow() < cached.RefreshAt)
         {
             return cached.Credentials;
@@ -64,13 +64,13 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
         try
         {
             cached = _cachedCredentials;
-            var now = _utcNow();
+            DateTimeOffset now = _utcNow();
             if (cached is not null && now < cached.RefreshAt)
             {
                 return cached.Credentials;
             }
 
-            var credentials =
+            AwsCredentials? credentials =
                 TryGetEnvironmentCredentials() ??
                 await TryGetWebIdentityCredentialsAsync(cancellationToken).ConfigureAwait(false) ??
                 TryGetProfileCredentials() ??
@@ -83,7 +83,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
                     "Unable to resolve AWS credentials for AWS_MSK_IAM. Checked environment variables, web identity, shared AWS profiles, ECS credentials, and EC2 instance metadata.");
             }
 
-            var refreshAt = credentials.Expiration is { } expiration
+            DateTimeOffset refreshAt = credentials.Expiration is { } expiration
                 ? expiration - CacheRefreshInterval
                 : now + CacheRefreshInterval;
             _cachedCredentials = new CachedCredentials(credentials, refreshAt);
@@ -110,8 +110,8 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
     private static AwsCredentials? TryGetEnvironmentCredentials()
     {
-        var accessKeyId = Environment.GetEnvironmentVariable("AWS_ACCESS_KEY_ID");
-        var secretAccessKey = Environment.GetEnvironmentVariable("AWS_SECRET_ACCESS_KEY");
+        string? accessKeyId = Environment.GetEnvironmentVariable("AWS_ACCESS_KEY_ID");
+        string? secretAccessKey = Environment.GetEnvironmentVariable("AWS_SECRET_ACCESS_KEY");
 
         if (string.IsNullOrWhiteSpace(accessKeyId) || string.IsNullOrWhiteSpace(secretAccessKey))
         {
@@ -126,17 +126,17 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
     private async Task<AwsCredentials?> TryGetWebIdentityCredentialsAsync(CancellationToken cancellationToken)
     {
-        var roleArn = Environment.GetEnvironmentVariable("AWS_ROLE_ARN");
-        var tokenFile = Environment.GetEnvironmentVariable("AWS_WEB_IDENTITY_TOKEN_FILE");
+        string? roleArn = Environment.GetEnvironmentVariable("AWS_ROLE_ARN");
+        string? tokenFile = Environment.GetEnvironmentVariable("AWS_WEB_IDENTITY_TOKEN_FILE");
 
         if (string.IsNullOrWhiteSpace(roleArn) || string.IsNullOrWhiteSpace(tokenFile) || !File.Exists(tokenFile))
         {
             return null;
         }
 
-        var webIdentityToken = await File.ReadAllTextAsync(tokenFile, cancellationToken).ConfigureAwait(false);
-        var sessionName = Environment.GetEnvironmentVariable("AWS_ROLE_SESSION_NAME") ?? _webIdentitySessionName;
-        var endpoint = BuildStsEndpoint(ResolveStsRegion());
+        string webIdentityToken = await File.ReadAllTextAsync(tokenFile, cancellationToken).ConfigureAwait(false);
+        string sessionName = Environment.GetEnvironmentVariable("AWS_ROLE_SESSION_NAME") ?? _webIdentitySessionName;
+        Uri endpoint = BuildStsEndpoint(ResolveStsRegion());
 
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
@@ -153,12 +153,12 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
         try
         {
-            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
 
-            var xml = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            string xml = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             var document = XDocument.Parse(xml);
-            var credentials = document.Descendants().FirstOrDefault(element => element.Name.LocalName == "Credentials");
+            XElement? credentials = document.Descendants().FirstOrDefault(element => element.Name.LocalName == "Credentials");
             if (credentials is null)
             {
                 throw new InvalidOperationException("STS AssumeRoleWithWebIdentity response did not contain credentials");
@@ -182,21 +182,21 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
     private AwsCredentials? TryGetProfileCredentials()
     {
-        var profileName = _profileName ?? Environment.GetEnvironmentVariable("AWS_PROFILE") ?? "default";
+        string profileName = _profileName ?? Environment.GetEnvironmentVariable("AWS_PROFILE") ?? "default";
 
-        foreach (var path in GetProfilePaths())
+        foreach (string path in GetProfilePaths())
         {
             if (!File.Exists(path))
             {
                 continue;
             }
 
-            var profiles = ReadProfileFile(path);
-            if (TryGetProfile(profiles, profileName, out var profile) &&
-                profile.TryGetValue("aws_access_key_id", out var accessKeyId) &&
-                profile.TryGetValue("aws_secret_access_key", out var secretAccessKey))
+            Dictionary<string, Dictionary<string, string>> profiles = ReadProfileFile(path);
+            if (TryGetProfile(profiles, profileName, out Dictionary<string, string> profile) &&
+                profile.TryGetValue("aws_access_key_id", out string? accessKeyId) &&
+                profile.TryGetValue("aws_secret_access_key", out string? secretAccessKey))
             {
-                profile.TryGetValue("aws_session_token", out var sessionToken);
+                profile.TryGetValue("aws_session_token", out string? sessionToken);
                 return new AwsCredentials(accessKeyId, secretAccessKey, sessionToken);
             }
         }
@@ -219,15 +219,15 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
     private async Task<AwsCredentials?> TryGetContainerCredentialsAsync(CancellationToken cancellationToken)
     {
-        var fullUri = Environment.GetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_FULL_URI");
-        var relativeUri = Environment.GetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI");
+        string? fullUri = Environment.GetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_FULL_URI");
+        string? relativeUri = Environment.GetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI");
 
         Uri? endpoint = null;
         if (!string.IsNullOrWhiteSpace(relativeUri))
         {
             endpoint = new Uri("http://169.254.170.2" + relativeUri);
         }
-        else if (!string.IsNullOrWhiteSpace(fullUri) && Uri.TryCreate(fullUri, UriKind.Absolute, out var parsedFullUri))
+        else if (!string.IsNullOrWhiteSpace(fullUri) && Uri.TryCreate(fullUri, UriKind.Absolute, out Uri? parsedFullUri))
         {
             endpoint = IsTrustedContainerCredentialsFullUri(parsedFullUri) ? parsedFullUri : null;
         }
@@ -242,13 +242,13 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
             using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
             ApplyContainerAuthorization(request);
 
-            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 return null;
             }
 
-            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             return ParseJsonCredentials(json);
         }
         catch (HttpRequestException)
@@ -292,13 +292,13 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
         try
         {
-            var token = await TryGetImdsTokenAsync(cancellationToken).ConfigureAwait(false);
+            string? token = await TryGetImdsTokenAsync(cancellationToken).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(token))
             {
                 return null;
             }
 
-            var roleName = await GetImdsStringAsync("http://169.254.169.254/latest/meta-data/iam/security-credentials/", token, cancellationToken)
+            string? roleName = await GetImdsStringAsync("http://169.254.169.254/latest/meta-data/iam/security-credentials/", token, cancellationToken)
                 .ConfigureAwait(false);
 
             if (string.IsNullOrWhiteSpace(roleName))
@@ -309,7 +309,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
             roleName = roleName!.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                 .Select(static line => line.Trim())
                 .First(static line => line.Length > 0);
-            var json = await GetImdsStringAsync(
+            string? json = await GetImdsStringAsync(
                 "http://169.254.169.254/latest/meta-data/iam/security-credentials/" + Uri.EscapeDataString(roleName),
                 token,
                 cancellationToken).ConfigureAwait(false);
@@ -333,7 +333,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
         try
         {
-            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
             return response.IsSuccessStatusCode
                 ? await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)
                 : null;
@@ -355,7 +355,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
             request.Headers.Add("X-aws-ec2-metadata-token", token);
         }
 
-        using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
         return response.IsSuccessStatusCode
             ? await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)
             : null;
@@ -363,8 +363,8 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
     private static void ApplyContainerAuthorization(HttpRequestMessage request)
     {
-        var token = Environment.GetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN");
-        var tokenFile = Environment.GetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE");
+        string? token = Environment.GetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN");
+        string? tokenFile = Environment.GetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE");
 
         if (!string.IsNullOrWhiteSpace(tokenFile))
         {
@@ -401,8 +401,8 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
     private IEnumerable<string> GetProfilePaths()
     {
-        var home = _userProfileDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var sharedCredentialsFile = Environment.GetEnvironmentVariable("AWS_SHARED_CREDENTIALS_FILE");
+        string home = _userProfileDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string? sharedCredentialsFile = Environment.GetEnvironmentVariable("AWS_SHARED_CREDENTIALS_FILE");
         if (!string.IsNullOrWhiteSpace(sharedCredentialsFile))
         {
             yield return sharedCredentialsFile;
@@ -412,7 +412,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
             yield return Path.Combine(home, ".aws", "credentials");
         }
 
-        var configFile = Environment.GetEnvironmentVariable("AWS_CONFIG_FILE");
+        string? configFile = Environment.GetEnvironmentVariable("AWS_CONFIG_FILE");
         if (!string.IsNullOrWhiteSpace(configFile))
         {
             yield return configFile;
@@ -428,9 +428,9 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
         var profiles = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         Dictionary<string, string>? currentProfile = null;
 
-        foreach (var rawLine in File.ReadLines(path))
+        foreach (string rawLine in File.ReadLines(path))
         {
-            var line = rawLine.Trim();
+            string line = rawLine.Trim();
             if (line.Length == 0 || line[0] is '#' or ';')
             {
                 continue;
@@ -438,7 +438,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
             if (line[0] == '[' && line[^1] == ']')
             {
-                var section = line[1..^1].Trim();
+                string section = line[1..^1].Trim();
                 currentProfile = profiles.GetValueOrDefault(section);
                 if (currentProfile is null)
                 {
@@ -454,7 +454,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
                 continue;
             }
 
-            var equalsIndex = line.IndexOf('=');
+            int equalsIndex = line.IndexOf('=');
             if (equalsIndex <= 0)
             {
                 continue;
@@ -469,7 +469,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
     private static AwsCredentials ParseJsonCredentials(string json)
     {
         using var document = JsonDocument.Parse(json);
-        var root = document.RootElement;
+        JsonElement root = document.RootElement;
 
         return new AwsCredentials(
             RequiredProperty(root, "AccessKeyId"),
@@ -480,21 +480,21 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
 
     private static string RequiredProperty(JsonElement root, string name)
     {
-        return root.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String
+        return root.TryGetProperty(name, out JsonElement property) && property.ValueKind == JsonValueKind.String
             ? property.GetString()!
             : throw new InvalidOperationException($"AWS credentials response did not contain {name}");
     }
 
     private static string? TryGetProperty(JsonElement root, string name)
     {
-        return root.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String
+        return root.TryGetProperty(name, out JsonElement property) && property.ValueKind == JsonValueKind.String
             ? property.GetString()
             : null;
     }
 
     private static DateTimeOffset? TryParseExpiration(string? value)
     {
-        return DateTimeOffset.TryParse(value, null, System.Globalization.DateTimeStyles.AssumeUniversal, out var expiration)
+        return DateTimeOffset.TryParse(value, null, System.Globalization.DateTimeStyles.AssumeUniversal, out DateTimeOffset expiration)
             ? expiration
             : null;
     }

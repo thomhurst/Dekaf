@@ -47,7 +47,7 @@ public static class ValueTaskSourcePool
     /// away when tracking is off.
     /// </summary>
     internal static readonly bool TrackRetainedCount =
-        AppContext.TryGetSwitch(TrackRetainedCountSwitchName, out var enabled) && enabled;
+        AppContext.TryGetSwitch(TrackRetainedCountSwitchName, out bool enabled) && enabled;
 }
 
 /// <summary>
@@ -118,7 +118,7 @@ public sealed class ValueTaskSourcePool<T> : IAsyncDisposable
             throw new ObjectDisposedException(nameof(ValueTaskSourcePool<T>));
         }
 
-        var source = _pool.Rent();
+        PooledValueTaskSource<T> source = _pool.Rent();
         TrackRetained(-1);
         return source;
     }

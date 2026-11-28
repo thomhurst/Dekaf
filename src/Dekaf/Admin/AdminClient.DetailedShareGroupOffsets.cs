@@ -12,9 +12,9 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         cancellationToken.ThrowIfCancellationRequested();
-        var timeout = options?.TimeoutMs ?? 30000;
+        int timeout = options?.TimeoutMs ?? 30000;
         ArgumentOutOfRangeException.ThrowIfNegative(timeout);
-        var items = SnapshotShareGroupOffsetAlterations(offsets);
+        List<ShareGroupOffsetAlteration> items = SnapshotShareGroupOffsetAlterations(offsets);
         return ExecuteDetailedMutationAsync<TopicPartition, ShareGroupOffsetAlteration, AlterShareGroupOffsetsRequest, AlterShareGroupOffsetsResponse>(
             items, static item => item.TopicPartition,
             new(ApiKey.AlterShareGroupOffsets, AlterShareGroupOffsetsRequest.LowestSupportedVersion,
@@ -28,9 +28,9 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
                 }
 
                 var results = new Dictionary<TopicPartition, AdminMutationResult>(pending.Count);
-                foreach (var topic in response.Responses)
+                foreach (AlterShareGroupOffsetsResponseTopic topic in response.Responses)
                 {
-                    foreach (var partition in topic.Partitions)
+                    foreach (AlterShareGroupOffsetsResponsePartition partition in topic.Partitions)
                     {
                         AddMutationResult(results, new(topic.TopicName, partition.PartitionIndex),
                             AdminMutationResult.FromResponse(partition.ErrorCode, partition.ErrorMessage));
@@ -48,9 +48,9 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         cancellationToken.ThrowIfCancellationRequested();
-        var timeout = options?.TimeoutMs ?? 30000;
+        int timeout = options?.TimeoutMs ?? 30000;
         ArgumentOutOfRangeException.ThrowIfNegative(timeout);
-        var items = SnapshotMutationKeys(topics, nameof(topics), static topic => ArgumentException.ThrowIfNullOrWhiteSpace(topic, nameof(topics)));
+        List<string> items = SnapshotMutationKeys(topics, nameof(topics), static topic => ArgumentException.ThrowIfNullOrWhiteSpace(topic, nameof(topics)));
         return ExecuteDetailedMutationAsync<string, string, DeleteShareGroupOffsetsRequest, DeleteShareGroupOffsetsResponse>(
             items, static item => item,
             new(ApiKey.DeleteShareGroupOffsets, DeleteShareGroupOffsetsRequest.LowestSupportedVersion,
@@ -67,7 +67,7 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
         ArgumentNullException.ThrowIfNull(offsets);
         var items = new List<ShareGroupOffsetAlteration>();
         var keys = new HashSet<TopicPartition>();
-        foreach (var item in offsets)
+        foreach (ShareGroupOffsetAlteration item in offsets)
         {
             ArgumentNullException.ThrowIfNull(item);
             ValidateTopicPartition(item.TopicPartition);
@@ -85,9 +85,9 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
     private static AlterShareGroupOffsetsRequest BuildDetailedShareOffsetAlteration(string groupId, List<ShareGroupOffsetAlteration> items)
     {
         var topics = new Dictionary<string, List<AlterShareGroupOffsetsRequestPartition>>(StringComparer.Ordinal);
-        foreach (var item in items)
+        foreach (ShareGroupOffsetAlteration item in items)
         {
-            if (!topics.TryGetValue(item.TopicPartition.Topic, out var partitions))
+            if (!topics.TryGetValue(item.TopicPartition.Topic, out List<AlterShareGroupOffsetsRequestPartition>? partitions))
             {
                 topics.Add(item.TopicPartition.Topic, partitions = new());
             }
@@ -96,7 +96,7 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
         }
 
         var requests = new List<AlterShareGroupOffsetsRequestTopic>(topics.Count);
-        foreach (var topic in topics)
+        foreach (KeyValuePair<string, List<AlterShareGroupOffsetsRequestPartition>> topic in topics)
         {
             requests.Add(new() { TopicName = topic.Key, Partitions = topic.Value });
         }
@@ -108,7 +108,7 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
         Func<TItem, TKey> key, ErrorCode error, string? message) where TKey : notnull
     {
         var results = new Dictionary<TKey, AdminMutationResult>(items.Count);
-        foreach (var item in items)
+        foreach (TItem item in items)
         {
             results.Add(key(item), AdminMutationResult.FromResponse(error, message));
         }

@@ -169,8 +169,8 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
             return true;
         }
 
-        var left = GetBytes(x.Value!);
-        var right = GetBytes(y.Value!);
+        ReadOnlySpan<byte> left = GetBytes(x.Value!);
+        ReadOnlySpan<byte> right = GetBytes(y.Value!);
         if (left.SequenceEqual(right))
         {
             return true;
@@ -186,10 +186,10 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
         // lifetime of a healthy dispatcher. Only its single coordinator uses this comparer.
         if (UsesSampledHashing && leftLength > 64 && leftLength == rightLength)
         {
-            var state = _state ??= CollisionStatePool.Instance.Rent();
+            CollisionState state = _state ??= CollisionStatePool.Instance.Rent();
             if (state.Count < CollisionThreshold)
             {
-                var keys = state.Keys ??= new PartitionMessageKey<TKey>[CollisionThreshold];
+                PartitionMessageKey<TKey>[] keys = state.Keys ??= new PartitionMessageKey<TKey>[CollisionThreshold];
                 keys[state.Count++] = key;
             }
         }
@@ -228,20 +228,20 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
             return 0;
         }
 
-        var bytes = GetBytes(obj.Value!);
+        ReadOnlySpan<byte> bytes = GetBytes(obj.Value!);
         sampled = bytes.Length > 64 && UsesSampledHashing;
         return sampled ? HashSample(bytes) : unchecked((int)XxHash3.HashToUInt64(bytes));
     }
 
     internal void AddSampledLane()
     {
-        var state = _state ??= CollisionStatePool.Instance.Rent();
+        CollisionState state = _state ??= CollisionStatePool.Instance.Rent();
         state.SampledLanes--;
     }
 
     internal void EnableFullHashing()
     {
-        var state = _state ??= CollisionStatePool.Instance.Rent();
+        CollisionState state = _state ??= CollisionStatePool.Instance.Rent();
         if (state.SampledLanes < 0)
         {
             state.SampledLanes = ~state.SampledLanes;
@@ -250,7 +250,7 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
 
     internal PartitionMessageKey<TKey>[] TakeCollisionKeys(out int count)
     {
-        var state = _state!;
+        CollisionState state = _state!;
         count = state.Count;
         // Migration performs dictionary probes. They must not reset these keys
         // before the dispatcher has visited the captured collision group.
@@ -295,7 +295,7 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
             return false;
         }
 
-        var bytes = GetBytes(key.Value!);
+        ReadOnlySpan<byte> bytes = GetBytes(key.Value!);
         if (bytes.Length <= 64)
         {
             return false;

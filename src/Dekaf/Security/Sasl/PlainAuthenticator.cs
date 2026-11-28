@@ -41,13 +41,13 @@ public sealed class PlainAuthenticator : ISaslAuthenticator
         // authcid = authentication identity (username)
         // passwd = password
         // Write directly to buffer to avoid string interpolation allocation
-        var authzid = _authorizationId ?? string.Empty;
-        var totalBytes = Encoding.UTF8.GetByteCount(authzid) + 1 +
+        string authzid = _authorizationId ?? string.Empty;
+        int totalBytes = Encoding.UTF8.GetByteCount(authzid) + 1 +
                          Encoding.UTF8.GetByteCount(_username) + 1 +
                          Encoding.UTF8.GetByteCount(_password);
 
-        var result = new byte[totalBytes];
-        var offset = 0;
+        byte[] result = new byte[totalBytes];
+        int offset = 0;
 
         offset += Encoding.UTF8.GetBytes(authzid, result.AsSpan(offset));
         result[offset++] = 0; // NUL separator

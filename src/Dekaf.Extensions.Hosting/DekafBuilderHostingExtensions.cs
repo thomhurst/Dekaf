@@ -312,7 +312,7 @@ public static class DekafBuilderHostingExtensions
                 DekafConsumerRegistrationKeys.DeadLetterOptionsKey<TKey, TValue>(serviceKey)));
         }
 
-        var service = ActivatorUtilities.CreateInstance<TService>(serviceProvider, [.. explicitArguments]);
+        TService service = ActivatorUtilities.CreateInstance<TService>(serviceProvider, [.. explicitArguments]);
 
         if (deadLetterConfigured && service.ConfiguredDeadLetterOptions is null)
         {

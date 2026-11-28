@@ -33,7 +33,7 @@ internal static class ServiceRestartPolicy
 
     private static bool AllCanRestart(AggregateException aggregate)
     {
-        foreach (var inner in aggregate.InnerExceptions)
+        foreach (Exception inner in aggregate.InnerExceptions)
         {
             if (!CanRestartAfter(inner))
             {
@@ -47,7 +47,7 @@ internal static class ServiceRestartPolicy
     /// <summary>Doubles <paramref name="initialDelay"/> per consecutive failure, capped at <paramref name="maxDelay"/>.</summary>
     public static TimeSpan GetDelay(TimeSpan initialDelay, TimeSpan maxDelay, int restartAttempt)
     {
-        var shift = Math.Clamp(restartAttempt - 1, 0, 62);
+        int shift = Math.Clamp(restartAttempt - 1, 0, 62);
         return initialDelay.Ticks > maxDelay.Ticks >> shift
             ? maxDelay
             : TimeSpan.FromTicks(initialDelay.Ticks << shift);

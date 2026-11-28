@@ -36,8 +36,8 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
         ClientTelemetryMetricSnapshot metrics,
         bool terminating)
     {
-        var now = Math.Max(1, _unixNanoClock());
-        var startTime = metrics.DeltaTemporality
+        long now = Math.Max(1, _unixNanoClock());
+        long startTime = metrics.DeltaTemporality
             ? Interlocked.Exchange(ref _lastCollectionTimeUnixNano, now)
             : _startTimeUnixNano;
 
@@ -46,7 +46,7 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
             return ReadOnlyMemory<byte>.Empty;
         }
 
-        var payload = EncodeMetricsData(metrics, (ulong)Math.Max(1, startTime), (ulong)now);
+        ArrayBufferWriter<byte> payload = EncodeMetricsData(metrics, (ulong)Math.Max(1, startTime), (ulong)now);
         var compressionType = (CompressionType)subscription.CompressionType;
         if (compressionType == CompressionType.None)
         {
@@ -70,7 +70,7 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
             WriteResource(resourceMetrics, snapshot.ResourceAttributes);
             WriteMessage(resourceMetrics, 2, scopeMetrics =>
             {
-                foreach (var metric in snapshot.Metrics)
+                foreach (ClientTelemetryMetric metric in snapshot.Metrics)
                 {
                     WriteMetric(scopeMetrics, metric, startTimeUnixNano, timeUnixNano, snapshot.DeltaTemporality);
                 }
@@ -81,7 +81,7 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
 
     private static void WriteResource(IBufferWriter<byte> writer, ClientTelemetryResourceAttributes attributes)
     {
-        var size = ResourceAttributeSize("client_rack", attributes.ClientRack) +
+        int size = ResourceAttributeSize("client_rack", attributes.ClientRack) +
             ResourceAttributeSize("group_id", attributes.GroupId) +
             ResourceAttributeSize("group_instance_id", attributes.GroupInstanceId) +
             ResourceAttributeSize("group_member_id", attributes.GroupMemberId) +
@@ -109,15 +109,15 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
             return 0;
         }
 
-        var anyValueSize = LengthDelimitedSize(Encoding.UTF8.GetByteCount(value));
-        var keyValueSize = LengthDelimitedSize(Encoding.UTF8.GetByteCount(name)) + LengthDelimitedSize(anyValueSize);
+        int anyValueSize = LengthDelimitedSize(Encoding.UTF8.GetByteCount(value));
+        int keyValueSize = LengthDelimitedSize(Encoding.UTF8.GetByteCount(name)) + LengthDelimitedSize(anyValueSize);
         return LengthDelimitedSize(keyValueSize);
     }
 
     private static int LengthDelimitedSize(int payloadSize)
     {
-        var lengthSize = 1;
-        for (var remaining = (uint)payloadSize; remaining >= 128; remaining >>= 7)
+        int lengthSize = 1;
+        for (uint remaining = (uint)payloadSize; remaining >= 128; remaining >>= 7)
         {
             lengthSize++;
         }
@@ -132,8 +132,8 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
             return;
         }
 
-        var anyValueSize = LengthDelimitedSize(Encoding.UTF8.GetByteCount(value));
-        var keyValueSize = LengthDelimitedSize(Encoding.UTF8.GetByteCount(name)) + LengthDelimitedSize(anyValueSize);
+        int anyValueSize = LengthDelimitedSize(Encoding.UTF8.GetByteCount(value));
+        int keyValueSize = LengthDelimitedSize(Encoding.UTF8.GetByteCount(name)) + LengthDelimitedSize(anyValueSize);
         WriteTag(writer, 1, WireLengthDelimited); // Resource.attributes
         WriteVarint(writer, (ulong)keyValueSize);
         WriteString(writer, 1, name);
@@ -191,7 +191,7 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
         WriteFixed64Field(writer, 3, timeUnixNano);
         WriteDoubleField(writer, 4, metric.Value);
 
-        foreach (var attribute in metric.Attributes)
+        foreach (ClientTelemetryMetricAttribute attribute in metric.Attributes)
         {
             WriteMessage(writer, 7, keyValue =>
             {
@@ -215,11 +215,11 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
 
     private static void WriteString(IBufferWriter<byte> writer, int fieldNumber, string value)
     {
-        var byteCount = System.Text.Encoding.UTF8.GetByteCount(value);
+        int byteCount = System.Text.Encoding.UTF8.GetByteCount(value);
         WriteTag(writer, fieldNumber, WireLengthDelimited);
         WriteVarint(writer, (ulong)byteCount);
-        var span = writer.GetSpan(byteCount);
-        var written = Encoding.UTF8.GetBytes(value, span);
+        Span<byte> span = writer.GetSpan(byteCount);
+        int written = Encoding.UTF8.GetBytes(value, span);
         writer.Advance(written);
     }
 
@@ -232,7 +232,7 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
     private static void WriteFixed64Field(IBufferWriter<byte> writer, int fieldNumber, ulong value)
     {
         WriteTag(writer, fieldNumber, WireFixed64);
-        var span = writer.GetSpan(sizeof(ulong));
+        Span<byte> span = writer.GetSpan(sizeof(ulong));
         BinaryPrimitives.WriteUInt64LittleEndian(span, value);
         writer.Advance(sizeof(ulong));
     }
@@ -260,21 +260,21 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
 
     private static void WriteByte(IBufferWriter<byte> writer, byte value)
     {
-        var span = writer.GetSpan(1);
+        Span<byte> span = writer.GetSpan(1);
         span[0] = value;
         writer.Advance(1);
     }
 
     private static void WriteBytes(IBufferWriter<byte> writer, ReadOnlySpan<byte> value)
     {
-        var span = writer.GetSpan(value.Length);
+        Span<byte> span = writer.GetSpan(value.Length);
         value.CopyTo(span);
         writer.Advance(value.Length);
     }
 
     private static long GetUnixTimeNanoseconds()
     {
-        var ticksSinceUnixEpoch = DateTimeOffset.UtcNow.UtcTicks - UnixEpochTicks;
+        long ticksSinceUnixEpoch = DateTimeOffset.UtcNow.UtcTicks - UnixEpochTicks;
         return checked(ticksSinceUnixEpoch * 100);
     }
 }

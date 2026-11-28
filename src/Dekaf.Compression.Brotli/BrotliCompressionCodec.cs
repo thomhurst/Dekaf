@@ -58,7 +58,7 @@ public sealed class BrotliCompressionCodec : ICompressionCodec
         using var outputStream = new BufferWriterStream(destination);
         using var brotliStream = new BrotliStream(outputStream, _compressionLevel, leaveOpen: true);
 
-        foreach (var segment in source)
+        foreach (ReadOnlyMemory<byte> segment in source)
         {
             brotliStream.Write(segment.Span);
         }

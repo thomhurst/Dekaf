@@ -154,7 +154,7 @@ public static class DekafDiagnostics
     /// </summary>
     internal static void RecordException(Activity activity, Exception ex)
     {
-        var exceptionType = ex.GetType().FullName;
+        string? exceptionType = ex.GetType().FullName;
         activity.SetStatus(ActivityStatusCode.Error, ex.Message);
         activity.SetTag(ErrorType, exceptionType);
         activity.AddEvent(new ActivityEvent("exception",

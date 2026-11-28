@@ -220,7 +220,7 @@ public sealed class SchemaRegistryRuleContext
         Schema? targetSchema = null,
         SchemaRuleMode? ruleMode = null)
     {
-        var context = t_primary;
+        SchemaRegistryRuleContext? context = t_primary;
         if (context is null)
         {
             context = new SchemaRegistryRuleContext
@@ -281,7 +281,7 @@ public sealed class SchemaRegistryRuleContext
         Schema? targetSchema = null,
         SchemaRuleMode? ruleMode = null)
     {
-        var context = Rent(
+        SchemaRegistryRuleContext context = Rent(
             topic,
             component,
             schemaId,
@@ -639,7 +639,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         ArgumentNullException.ThrowIfNull(actions);
 
         var dictionary = new Dictionary<string, ISchemaRegistryRuleHandler>(StringComparer.OrdinalIgnoreCase);
-        foreach (var handler in handlers)
+        foreach (ISchemaRegistryRuleHandler handler in handlers)
         {
             ArgumentNullException.ThrowIfNull(handler);
             if (string.IsNullOrWhiteSpace(handler.Type))
@@ -656,7 +656,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         _handlers = dictionary.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
         var actionDictionary = new Dictionary<RuleActionName, ISchemaRegistryRuleAction>();
-        foreach (var action in actions)
+        foreach (ISchemaRegistryRuleAction action in actions)
         {
             ArgumentNullException.ThrowIfNull(action);
             if (string.IsNullOrWhiteSpace(action.Type))
@@ -728,7 +728,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             validationRules!.ValidateRules(payload, schemaId, validationRulesFailFast);
         }
 
-        var ruleSet = context.Schema?.RuleSet;
+        SchemaRuleSet? ruleSet = context.Schema?.RuleSet;
         if (ruleSet is null || !ruleSet.HasDomainOrEncodingRules)
         {
             validator?.Validate(payload.Span, schemaId);
@@ -759,7 +759,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
 
         if (ruleSet.HasFixedRuleCollections)
         {
-            var plan = _executionPlans.GetValue(ruleSet, _createExecutionPlan);
+            RuleExecutionPlan plan = _executionPlans.GetValue(ruleSet, _createExecutionPlan);
             payload = ApplyRules(
                 payload,
                 context,
@@ -855,30 +855,30 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var ruleSet = context.Schema?.RuleSet;
-        var rules = ruleSet?.MigrationRules;
+        SchemaRuleSet? ruleSet = context.Schema?.RuleSet;
+        IReadOnlyList<SchemaRule>? rules = ruleSet?.MigrationRules;
         if (rules is null || rules.Count == 0 || !ShouldExecute(ruleSet!))
         {
             return SchemaRegistryMigrationTransformResult.None;
         }
 
-        var isUpgrade = mode == SchemaRuleMode.Upgrade;
-        var index = isUpgrade ? 0 : rules.Count - 1;
-        var end = isUpgrade ? rules.Count : -1;
-        var step = isUpgrade ? 1 : -1;
-        var direction = isUpgrade ? SchemaRegistryRuleDirection.Write : SchemaRegistryRuleDirection.Read;
-        var payloadWasTransformed = false;
-        var payloadTransformFailed = false;
+        bool isUpgrade = mode == SchemaRuleMode.Upgrade;
+        int index = isUpgrade ? 0 : rules.Count - 1;
+        int end = isUpgrade ? rules.Count : -1;
+        int step = isUpgrade ? 1 : -1;
+        SchemaRegistryRuleDirection direction = isUpgrade ? SchemaRegistryRuleDirection.Write : SchemaRegistryRuleDirection.Read;
+        bool payloadWasTransformed = false;
+        bool payloadTransformFailed = false;
         for (; index != end; index += step)
         {
-            var rule = rules[index];
+            SchemaRule rule = rules[index];
             if (!IsActiveMigrationRule(rule, mode))
             {
                 continue;
             }
 
-            _handlers.TryGetValue(rule.Type, out var handler);
-            var ruleSucceeded = ApplyRule(ref payload, context, rule, handler, direction);
+            _handlers.TryGetValue(rule.Type, out ISchemaRegistryRuleHandler? handler);
+            bool ruleSucceeded = ApplyRule(ref payload, context, rule, handler, direction);
             if (rule.Kind == SchemaRuleKind.Transform)
             {
                 payloadWasTransformed |= ruleSucceeded;
@@ -909,15 +909,15 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             return false;
         }
 
-        var rules = ruleSet.MigrationRules;
+        IReadOnlyList<SchemaRule>? rules = ruleSet.MigrationRules;
         if (rules is null)
         {
             return false;
         }
 
-        for (var i = 0; i < rules.Count; i++)
+        for (int i = 0; i < rules.Count; i++)
         {
-            var rule = rules[i];
+            SchemaRule rule = rules[i];
             if (IsActiveMigrationRule(rule, mode))
             {
                 return true;
@@ -934,7 +934,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var ruleSet = context.Schema?.RuleSet;
+        SchemaRuleSet? ruleSet = context.Schema?.RuleSet;
         if (ruleSet is null || !ruleSet.HasDomainOrEncodingRules || !ShouldExecute(ruleSet))
         {
             return payload;
@@ -942,9 +942,9 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
 
         if (ruleSet.HasFixedRuleCollections)
         {
-            var plan = _executionPlans.GetValue(ruleSet, _createExecutionPlan);
-            var start = useEncodingRules ? 0 : plan.ReadEncodingStepCount;
-            var count = useEncodingRules
+            RuleExecutionPlan plan = _executionPlans.GetValue(ruleSet, _createExecutionPlan);
+            int start = useEncodingRules ? 0 : plan.ReadEncodingStepCount;
+            int count = useEncodingRules
                 ? plan.ReadEncodingStepCount
                 : plan.ReadSteps.Length - plan.ReadEncodingStepCount;
             return ApplyRules(
@@ -970,7 +970,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var ruleSet = context.Schema?.RuleSet;
+        SchemaRuleSet? ruleSet = context.Schema?.RuleSet;
         if (ruleSet is null || !ruleSet.HasDomainOrEncodingRules || !ShouldExecute(ruleSet))
         {
             return payload;
@@ -978,9 +978,9 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
 
         if (ruleSet.HasFixedRuleCollections)
         {
-            var plan = _executionPlans.GetValue(ruleSet, _createExecutionPlan);
-            var start = useEncodingRules ? plan.WriteDomainStepCount : 0;
-            var count = useEncodingRules
+            RuleExecutionPlan plan = _executionPlans.GetValue(ruleSet, _createExecutionPlan);
+            int start = useEncodingRules ? plan.WriteDomainStepCount : 0;
+            int count = useEncodingRules
                 ? plan.WriteSteps.Length - plan.WriteDomainStepCount
                 : plan.WriteDomainStepCount;
             return ApplyRules(
@@ -1007,7 +1007,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         ArgumentNullException.ThrowIfNull(context);
 
         payloadWasTransformed = false;
-        var ruleSet = context.Schema?.RuleSet;
+        SchemaRuleSet? ruleSet = context.Schema?.RuleSet;
         if (ruleSet is null || !ruleSet.HasDomainOrEncodingRules || !ShouldExecute(ruleSet))
         {
             return payload;
@@ -1015,7 +1015,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
 
         if (ruleSet.HasFixedRuleCollections)
         {
-            var plan = _executionPlans.GetValue(ruleSet, _createExecutionPlan);
+            RuleExecutionPlan plan = _executionPlans.GetValue(ruleSet, _createExecutionPlan);
             return ApplyRulesWithTransformResult(
                 payload,
                 context,
@@ -1041,7 +1041,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var ruleSet = context.Schema?.RuleSet;
+        SchemaRuleSet? ruleSet = context.Schema?.RuleSet;
         if (ruleSet is null || !ruleSet.HasDomainOrEncodingRules)
         {
             return payload;
@@ -1054,7 +1054,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
 
         if (ruleSet.HasFixedRuleCollections)
         {
-            var plan = _executionPlans.GetValue(ruleSet, _createExecutionPlan);
+            RuleExecutionPlan plan = _executionPlans.GetValue(ruleSet, _createExecutionPlan);
             return ApplyRules(
                 payload,
                 context,
@@ -1062,8 +1062,8 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
                 direction);
         }
 
-        var domainRules = ruleSet.DomainRules;
-        var encodingRules = ruleSet.EncodingRules;
+        IReadOnlyList<SchemaRule>? domainRules = ruleSet.DomainRules;
+        IReadOnlyList<SchemaRule>? encodingRules = ruleSet.EncodingRules;
         if (direction == SchemaRegistryRuleDirection.Write)
         {
             payload = ApplyRules(payload, context, domainRules, direction);
@@ -1085,25 +1085,25 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             return payload;
         }
 
-        var isWrite = direction == SchemaRegistryRuleDirection.Write;
-        var index = isWrite ? 0 : rules.Count - 1;
-        var end = isWrite ? rules.Count : -1;
-        var step = isWrite ? 1 : -1;
+        bool isWrite = direction == SchemaRegistryRuleDirection.Write;
+        int index = isWrite ? 0 : rules.Count - 1;
+        int end = isWrite ? rules.Count : -1;
+        int step = isWrite ? 1 : -1;
 
         for (; index != end; index += step)
         {
-            var rule = rules[index];
+            SchemaRule rule = rules[index];
             if (!IsActiveRule(rule, direction))
             {
                 continue;
             }
 
-            var handlerContext = RentHandlerContext(context, rule, direction);
+            SchemaRegistryRuleHandlerContext handlerContext = RentHandlerContext(context, rule, direction);
             try
             {
                 SchemaRegistryRuleException? failure = null;
-                var transformedPayload = payload;
-                if (!_handlers.TryGetValue(rule.Type, out var handler))
+                ReadOnlyMemory<byte> transformedPayload = payload;
+                if (!_handlers.TryGetValue(rule.Type, out ISchemaRegistryRuleHandler? handler))
                 {
                     failure = new SchemaRegistryRuleException(
                         $"No Schema Registry rule handler is registered for rule type '{rule.Type}' (rule '{rule.Name}').");
@@ -1160,21 +1160,21 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             return payload;
         }
 
-        var input = payload;
-        var requiresContentComparison = false;
-        var isWrite = direction == SchemaRegistryRuleDirection.Write;
-        var index = isWrite ? 0 : rules.Count - 1;
-        var end = isWrite ? rules.Count : -1;
-        var step = isWrite ? 1 : -1;
+        ReadOnlyMemory<byte> input = payload;
+        bool requiresContentComparison = false;
+        bool isWrite = direction == SchemaRegistryRuleDirection.Write;
+        int index = isWrite ? 0 : rules.Count - 1;
+        int end = isWrite ? rules.Count : -1;
+        int step = isWrite ? 1 : -1;
         for (; index != end; index += step)
         {
-            var rule = rules[index];
+            SchemaRule rule = rules[index];
             if (!IsActiveRule(rule, direction))
             {
                 continue;
             }
 
-            _handlers.TryGetValue(rule.Type, out var handler);
+            _handlers.TryGetValue(rule.Type, out ISchemaRegistryRuleHandler? handler);
             if (ApplyRule(
                     ref payload,
                     context,
@@ -1182,7 +1182,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
                     handler,
                     direction,
                     trackPayloadChange: true,
-                    out var payloadChanged) &&
+                    out bool? payloadChanged) &&
                 rule.Kind == SchemaRuleKind.Transform)
             {
                 if (payloadChanged is { } changed)
@@ -1221,10 +1221,10 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         int count,
         SchemaRegistryRuleDirection direction)
     {
-        var end = start + count;
-        for (var i = start; i < end; i++)
+        int end = start + count;
+        for (int i = start; i < end; i++)
         {
-            ref readonly var step = ref steps[i];
+            ref readonly RuleExecutionStep step = ref steps[i];
             payload = ApplyRule(payload, context, step.Rule, step.Handler, direction);
         }
 
@@ -1241,12 +1241,12 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         out bool payloadWasTransformed)
     {
         payloadWasTransformed = false;
-        var input = payload;
-        var requiresContentComparison = false;
-        var end = start + count;
-        for (var i = start; i < end; i++)
+        ReadOnlyMemory<byte> input = payload;
+        bool requiresContentComparison = false;
+        int end = start + count;
+        for (int i = start; i < end; i++)
         {
-            ref readonly var step = ref steps[i];
+            ref readonly RuleExecutionStep step = ref steps[i];
             if (ApplyRule(
                     ref payload,
                     context,
@@ -1254,7 +1254,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
                     step.Handler,
                     direction,
                     trackPayloadChange: true,
-                    out var payloadChanged) &&
+                    out bool? payloadChanged) &&
                 step.Rule.Kind == SchemaRuleKind.Transform)
             {
                 if (payloadChanged is { } changed)
@@ -1314,11 +1314,11 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         out bool? payloadChanged)
     {
         payloadChanged = null;
-        var handlerContext = RentHandlerContext(context, rule, direction);
+        SchemaRegistryRuleHandlerContext handlerContext = RentHandlerContext(context, rule, direction);
         try
         {
             SchemaRegistryRuleException? failure = null;
-            var transformedPayload = payload;
+            ReadOnlyMemory<byte> transformedPayload = payload;
             if (handler is null)
             {
                 failure = new SchemaRegistryRuleException(
@@ -1337,7 +1337,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
                             transformedPayload = resultHandler.TransformDeserializedPayload(
                                 payload,
                                 handlerContext,
-                                out var changed);
+                                out bool changed);
                             payloadChanged = changed;
                         }
                         else
@@ -1395,12 +1395,12 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
     {
         var writeSteps = new List<RuleExecutionStep>();
         AddExecutionSteps(writeSteps, ruleSet.DomainRules, SchemaRegistryRuleDirection.Write, reverse: false);
-        var writeDomainStepCount = writeSteps.Count;
+        int writeDomainStepCount = writeSteps.Count;
         AddExecutionSteps(writeSteps, ruleSet.EncodingRules, SchemaRegistryRuleDirection.Write, reverse: false);
 
         var readSteps = new List<RuleExecutionStep>();
         AddExecutionSteps(readSteps, ruleSet.EncodingRules, SchemaRegistryRuleDirection.Read, reverse: true);
-        var readEncodingStepCount = readSteps.Count;
+        int readEncodingStepCount = readSteps.Count;
         AddExecutionSteps(readSteps, ruleSet.DomainRules, SchemaRegistryRuleDirection.Read, reverse: true);
         return new RuleExecutionPlan(
             [.. writeSteps],
@@ -1420,18 +1420,18 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             return;
         }
 
-        var index = reverse ? rules.Count - 1 : 0;
-        var end = reverse ? -1 : rules.Count;
-        var step = reverse ? -1 : 1;
+        int index = reverse ? rules.Count - 1 : 0;
+        int end = reverse ? -1 : rules.Count;
+        int step = reverse ? -1 : 1;
         for (; index != end; index += step)
         {
-            var rule = rules[index];
+            SchemaRule rule = rules[index];
             if (!IsActiveRule(rule, direction))
             {
                 continue;
             }
 
-            _handlers.TryGetValue(rule.Type, out var handler);
+            _handlers.TryGetValue(rule.Type, out ISchemaRegistryRuleHandler? handler);
             destination.Add(new RuleExecutionStep(rule, handler));
         }
     }
@@ -1441,7 +1441,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         SchemaRule rule,
         SchemaRegistryRuleDirection direction)
     {
-        var context = t_handlerContextPool;
+        SchemaRegistryRuleHandlerContext? context = t_handlerContextPool;
         if (context is null)
         {
             return new SchemaRegistryRuleHandlerContext
@@ -1472,7 +1472,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         SchemaRegistryRuleHandlerContext context,
         SchemaRegistryRuleException? exception)
     {
-        var actionName = GetActionName(configuredAction, context.Rule.Mode, context.Direction);
+        RuleActionName? actionName = GetActionName(configuredAction, context.Rule.Mode, context.Direction);
         if (actionName is null && defaultAction is not null)
         {
             actionName = new RuleActionName(defaultAction);
@@ -1494,7 +1494,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
                 $"Schema Registry rule '{context.Rule.Name}' configured the ERROR action after success.");
         }
 
-        if (!_actions.TryGetValue(resolvedActionName, out var action))
+        if (!_actions.TryGetValue(resolvedActionName, out ISchemaRegistryRuleAction? action))
         {
             throw new SchemaRegistryRuleException(
                 $"No Schema Registry rule action is registered for action type '{resolvedActionName}' (rule '{context.Rule.Name}').");
@@ -1527,7 +1527,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             return new RuleActionName(configuredAction);
         }
 
-        var separator = configuredAction.IndexOf(',');
+        int separator = configuredAction.IndexOf(',');
         if (separator < 0)
         {
             return new RuleActionName(configuredAction);
@@ -1538,9 +1538,9 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             return new RuleActionName(configuredAction, 0, separator);
         }
 
-        var start = separator + 1;
-        var nextSeparator = configuredAction.IndexOf(',', start);
-        var length = nextSeparator < 0 ? configuredAction.Length - start : nextSeparator - start;
+        int start = separator + 1;
+        int nextSeparator = configuredAction.IndexOf(',', start);
+        int length = nextSeparator < 0 ? configuredAction.Length - start : nextSeparator - start;
         return new RuleActionName(configuredAction, start, length);
     }
 

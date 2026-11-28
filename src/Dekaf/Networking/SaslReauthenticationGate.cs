@@ -23,10 +23,10 @@ internal sealed class SaslReauthenticationGate
 
     private bool TryEnter()
     {
-        var active = Volatile.Read(ref _active);
+        int active = Volatile.Read(ref _active);
         while (active >= 0)
         {
-            var observed = Interlocked.CompareExchange(ref _active, active + 1, active);
+            int observed = Interlocked.CompareExchange(ref _active, active + 1, active);
             if (observed == active)
             {
                 return true;
@@ -44,7 +44,7 @@ internal sealed class SaslReauthenticationGate
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed) != 0, this);
             cancellationToken.ThrowIfCancellationRequested();
-            var resumed = Volatile.Read(ref _resumed);
+            TaskCompletionSource<bool>? resumed = Volatile.Read(ref _resumed);
             if (TryEnter())
             {
                 return;
@@ -62,10 +62,10 @@ internal sealed class SaslReauthenticationGate
         var drained = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         Volatile.Write(ref _drained, drained);
         Volatile.Write(ref _resumed, new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
-        var active = Volatile.Read(ref _active);
+        int active = Volatile.Read(ref _active);
         while (true)
         {
-            var observed = Interlocked.CompareExchange(ref _active, active | int.MinValue, active);
+            int observed = Interlocked.CompareExchange(ref _active, active | int.MinValue, active);
             if (observed == active)
             {
                 break;
@@ -85,10 +85,10 @@ internal sealed class SaslReauthenticationGate
     public void Resume()
     {
         // Pause may be cancelled while old requests are still draining. Preserve their count.
-        var active = Volatile.Read(ref _active);
+        int active = Volatile.Read(ref _active);
         while (true)
         {
-            var observed = Interlocked.CompareExchange(ref _active, active & int.MaxValue, active);
+            int observed = Interlocked.CompareExchange(ref _active, active & int.MaxValue, active);
             if (observed == active)
             {
                 break;

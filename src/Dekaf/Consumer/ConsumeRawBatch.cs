@@ -268,7 +268,7 @@ public sealed class ConsumeRawBatch : IEnumerable<ConsumeRawRecord>
                 headerCount: record.HeaderCount,
                 leaderEpoch: pending.CurrentPartitionLeaderEpoch);
 
-            var iterationStatus = _batch._iterationGuard.GetStatusAfterRead(
+            BatchIterationStatus iterationStatus = _batch._iterationGuard.GetStatusAfterRead(
                 pending.TopicPartition,
                 ref _observedVersion);
             if (iterationStatus != BatchIterationStatus.Continue)

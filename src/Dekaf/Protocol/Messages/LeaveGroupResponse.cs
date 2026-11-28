@@ -24,10 +24,10 @@ public sealed class LeaveGroupResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = LeaveGroupRequest.IsFlexibleVersion(version);
-        var throttleTimeMs = reader.ReadInt32();
+        bool flexible = LeaveGroupRequest.IsFlexibleVersion(version);
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var members = flexible
+        LeaveGroupResponseMember[] members = flexible
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => LeaveGroupResponseMember.Read(ref r, v),
                 version,
@@ -73,11 +73,11 @@ public sealed class LeaveGroupResponseMember
 
     public static LeaveGroupResponseMember Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = LeaveGroupRequest.IsFlexibleVersion(version);
-        var memberId = flexible
+        bool flexible = LeaveGroupRequest.IsFlexibleVersion(version);
+        string memberId = flexible
             ? reader.ReadCompactNonNullableString()
             : reader.ReadString() ?? string.Empty;
-        var groupInstanceId = flexible ? reader.ReadCompactString() : reader.ReadString();
+        string? groupInstanceId = flexible ? reader.ReadCompactString() : reader.ReadString();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         if (flexible)

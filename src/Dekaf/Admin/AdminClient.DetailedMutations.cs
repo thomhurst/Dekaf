@@ -32,8 +32,8 @@ public sealed partial class AdminClient
             return results;
         }
 
-        using var ownedDeadline = sharedDeadline is null ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
-        var deadline = sharedDeadline ?? ownedDeadline!;
+        using CancellationTokenSource? ownedDeadline = sharedDeadline is null ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
+        CancellationTokenSource deadline = sharedDeadline ?? ownedDeadline!;
         if (ownedDeadline is not null)
         {
             if (timeoutMs == 0)
@@ -46,8 +46,8 @@ public sealed partial class AdminClient
             }
         }
 
-        var token = deadline.Token;
-        var pending = items;
+        CancellationToken token = deadline.Token;
+        List<TItem> pending = items;
         try
         {
             // token already carries this call's deadline, so the retry loop runs without a budget or
@@ -80,17 +80,17 @@ public sealed partial class AdminClient
                 {
                     // Discovery can expose a broker before the pool registers its ID.
                     // Lease failures have not dispatched this mutation; retain prior outcomes.
-                    var failure = MutationFailure(exception, deadline, timeoutMs, protocol.Operation, cancellationToken);
+                    Exception failure = MutationFailure(exception, deadline, timeoutMs, protocol.Operation, cancellationToken);
                     AddNotAttemptedMutations(pending, getKey, results, failure);
                     return;
                 }
 
-                using var lease = acquiredLease;
-                var version = _metadataManager.GetNegotiatedApiVersion(
+                using KafkaConnectionLease lease = acquiredLease;
+                short version = _metadataManager.GetNegotiatedApiVersion(
                     lease.Connection, protocol.ApiKey, protocol.MinimumVersion, protocol.MaximumVersion);
                 // Builders can record per-entity preflight failures and remove those
                 // items. Only the remaining entities cross the ambiguous send boundary.
-                var request = createRequest(pending, version, results);
+                TRequest request = createRequest(pending, version, results);
                 if (pending.Count == 0)
                 {
                     return;
@@ -108,8 +108,8 @@ public sealed partial class AdminClient
                     // SendAsync does not expose an authoritative "not sent" boundary.
                     // Transport readiness guards also use InvalidOperationException.
                     // Do not replay an ambiguous mutation or reinterpret a later "exists" as success.
-                    var failure = MutationFailure(exception, deadline, timeoutMs, protocol.Operation, cancellationToken);
-                    foreach (var item in pending)
+                    Exception failure = MutationFailure(exception, deadline, timeoutMs, protocol.Operation, cancellationToken);
+                    foreach (TItem item in pending)
                     {
                         results[getKey(item)] = AdminMutationResult.Unconfirmed(
                             AdminMutationOutcome.Unknown, "The mutation may have applied; no definitive response was received.", failure);
@@ -118,13 +118,13 @@ public sealed partial class AdminClient
                     return;
                 }
 
-                var responseResults = readResponse(pending, response);
+                Dictionary<TKey, AdminMutationResult> responseResults = readResponse(pending, response);
                 List<TItem>? retry = null;
                 KafkaException? retryFailure = null;
-                foreach (var item in pending)
+                foreach (TItem item in pending)
                 {
-                    var key = getKey(item);
-                    var result = responseResults.TryGetValue(key, out var received) ? received
+                    TKey key = getKey(item);
+                    AdminMutationResult result = responseResults.TryGetValue(key, out AdminMutationResult? received) ? received
                         : AdminMutationResult.Unconfirmed(AdminMutationOutcome.Unknown, "The response omitted this requested entity.");
                     results[key] = result;
                     if (protocol.GroupId is null ? AdminMutationResult.IsSafeControllerRetry(result)
@@ -144,7 +144,7 @@ public sealed partial class AdminClient
         }
         catch (Exception exception) when (IsDetailedMutationFailure(exception))
         {
-            var failure = MutationFailure(exception, deadline, timeoutMs, protocol.Operation, cancellationToken);
+            Exception failure = MutationFailure(exception, deadline, timeoutMs, protocol.Operation, cancellationToken);
             AddNotAttemptedMutations(items, getKey, results, failure);
         }
 
@@ -154,9 +154,9 @@ public sealed partial class AdminClient
     private static void AddNotAttemptedMutations<TKey, TItem>(List<TItem> items, Func<TItem, TKey> getKey,
         Dictionary<TKey, AdminMutationResult> results, Exception failure) where TKey : notnull
     {
-        foreach (var item in items)
+        foreach (TItem item in items)
         {
-            var key = getKey(item);
+            TKey key = getKey(item);
             // Retain confirmed rejection even if discovery or cancellation prevents its retry.
             if (!results.ContainsKey(key))
             {
@@ -174,7 +174,7 @@ public sealed partial class AdminClient
         }
 
         // Capture one identity for validation and leasing.
-        var controllerId = _metadataManager.Metadata.ControllerId;
+        int controllerId = _metadataManager.Metadata.ControllerId;
         if (controllerId < 0)
         {
             throw new ControllerUnavailableException();
@@ -185,7 +185,7 @@ public sealed partial class AdminClient
 
     private async ValueTask<KafkaConnectionLease> LeaseDetailedGroupCoordinatorAsync(string groupId, CancellationToken token)
     {
-        var coordinator = await FindGroupCoordinatorAsync(groupId, token).ConfigureAwait(false);
+        int coordinator = await FindGroupCoordinatorAsync(groupId, token).ConfigureAwait(false);
         return await _connectionPool.LeaseConnectionAsync(coordinator, token).ConfigureAwait(false);
     }
 
@@ -204,7 +204,7 @@ public sealed partial class AdminClient
             // The retry loop runs on this deadline's token and reports the deadline ending its
             // wait as a cancellation that carries the last failure it saw. That failure is the
             // cause, as in a timeout the retry wrapper raises for a budget it owns.
-            var cause = exception is OperationCanceledException { InnerException: { } lastFailure }
+            Exception cause = exception is OperationCanceledException { InnerException: { } lastFailure }
                 ? lastFailure
                 : exception;
             var timeout = TimeSpan.FromMilliseconds(timeoutMs);
@@ -221,7 +221,7 @@ public sealed partial class AdminClient
         Func<TResponse, ErrorCode> code, Func<TResponse, string?> message) where TKey : notnull
     {
         var results = new Dictionary<TKey, AdminMutationResult>(responses.Count);
-        foreach (var response in responses)
+        foreach (TResponse response in responses)
         {
             AddMutationResult(results, key(response), AdminMutationResult.FromResponse(code(response), message(response)));
         }

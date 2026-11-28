@@ -12,7 +12,7 @@ internal static class ProducerCallbackContext
         RecordMetadata metadata,
         Exception? exception)
     {
-        var previous = t_isInDeliveryCallback;
+        bool previous = t_isInDeliveryCallback;
         t_isInDeliveryCallback = true;
         try
         {

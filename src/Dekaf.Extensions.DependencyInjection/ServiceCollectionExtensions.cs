@@ -108,7 +108,7 @@ public sealed class DekafBuilder
         ArgumentNullException.ThrowIfNull(interceptorType);
         _globalProducerInterceptorFactories.Add((serviceProvider, keyType, valueType) =>
         {
-            var closedType = interceptorType.IsGenericTypeDefinition
+            Type closedType = interceptorType.IsGenericTypeDefinition
                 ? interceptorType.MakeGenericType(keyType, valueType)
                 : interceptorType;
             return ActivatorUtilities.CreateInstance(serviceProvider, closedType);
@@ -193,7 +193,7 @@ public sealed class DekafBuilder
         ArgumentNullException.ThrowIfNull(interceptorType);
         _globalConsumerInterceptorFactories.Add((serviceProvider, keyType, valueType) =>
         {
-            var closedType = interceptorType.IsGenericTypeDefinition
+            Type closedType = interceptorType.IsGenericTypeDefinition
                 ? interceptorType.MakeGenericType(keyType, valueType)
                 : interceptorType;
             return ActivatorUtilities.CreateInstance(serviceProvider, closedType);
@@ -345,7 +345,7 @@ public sealed class DekafBuilder
         bool isKeyed,
         Func<IServiceProvider, ProducerBuilder<TKey, TValue>> builderFactory)
     {
-        var globalFactories = _globalProducerInterceptorFactories;
+        List<Func<IServiceProvider, Type, Type, object?>> globalFactories = _globalProducerInterceptorFactories;
 
         if (isKeyed)
         {
@@ -605,8 +605,8 @@ public sealed class DekafBuilder
         Action<IServiceProvider, ConsumerBuilder<TKey, TValue>> configure,
         Action<DeadLetterQueueBuilder>? configureDeadLetterQueue)
     {
-        var stateKey = new object();
-        var globalFactories = _globalConsumerInterceptorFactories;
+        object stateKey = new object();
+        List<Func<IServiceProvider, Type, Type, object?>> globalFactories = _globalConsumerInterceptorFactories;
         _services.AddKeyedSingleton<ProviderConfiguredConsumerState<TKey, TValue>>(
             stateKey,
             (_, _) => new ProviderConfiguredConsumerState<TKey, TValue>(
@@ -656,7 +656,7 @@ public sealed class DekafBuilder
         var builder = new ConsumerBuilder<TKey, TValue>();
         configure(builder);
 
-        var globalFactories = _globalConsumerInterceptorFactories;
+        List<Func<IServiceProvider, Type, Type, object?>> globalFactories = _globalConsumerInterceptorFactories;
 
         if (isKeyed)
         {
@@ -683,13 +683,13 @@ public sealed class DekafBuilder
             var dlqBuilder = new DeadLetterQueueBuilder();
             configureDeadLetterQueue(dlqBuilder);
 
-            var bootstrapServers = builder.BootstrapServersString;
+            string? bootstrapServers = builder.BootstrapServersString;
             if (bootstrapServers is not null)
             {
                 dlqBuilder.WithDefaultBootstrapServers(bootstrapServers);
             }
 
-            var dlqOptions = dlqBuilder.Build();
+            DeadLetterOptions dlqOptions = dlqBuilder.Build();
 
             // Keyed-only registration ties the options to this specific consumer registration.
             // AddConsumerService resolves this key and passes the options to the service's
@@ -768,7 +768,7 @@ public sealed class DekafBuilder
 
         _services.AddSingleton<IAdminClient>(sp =>
         {
-            var loggerFactory = sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>();
+            ILoggerFactory? loggerFactory = sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>();
             return builder.Build(loggerFactory);
         });
 
@@ -798,7 +798,7 @@ public sealed class DekafBuilder
         {
             var builder = new AdminClientServiceBuilder();
             configure(serviceProvider, builder);
-            var loggerFactory = serviceProvider.GetService<ILoggerFactory>();
+            ILoggerFactory? loggerFactory = serviceProvider.GetService<ILoggerFactory>();
             return builder.Build(loggerFactory);
         }
 
@@ -901,15 +901,15 @@ public sealed class DekafBuilder
         ProducerBuilder<TKey, TValue> builder,
         IReadOnlyList<Func<IServiceProvider, Type, Type, object?>> globalFactories)
     {
-        var loggerFactory = serviceProvider.GetService<ILoggerFactory>();
+        ILoggerFactory? loggerFactory = serviceProvider.GetService<ILoggerFactory>();
 
         List<IProducerInterceptor<TKey, TValue>>? globalInterceptors = null;
         if (globalFactories.Count > 0)
         {
             globalInterceptors = new List<IProducerInterceptor<TKey, TValue>>(globalFactories.Count);
-            foreach (var factory in globalFactories)
+            foreach (Func<IServiceProvider, Type, Type, object?> factory in globalFactories)
             {
-                var interceptor = factory(serviceProvider, typeof(TKey), typeof(TValue));
+                object? interceptor = factory(serviceProvider, typeof(TKey), typeof(TValue));
                 if (interceptor is null)
                 {
                     continue;
@@ -933,15 +933,15 @@ public sealed class DekafBuilder
         ConsumerBuilder<TKey, TValue> builder,
         IReadOnlyList<Func<IServiceProvider, Type, Type, object?>> globalFactories)
     {
-        var loggerFactory = serviceProvider.GetService<ILoggerFactory>();
+        ILoggerFactory? loggerFactory = serviceProvider.GetService<ILoggerFactory>();
 
         List<IConsumerInterceptor<TKey, TValue>>? globalInterceptors = null;
         if (globalFactories.Count > 0)
         {
             globalInterceptors = new List<IConsumerInterceptor<TKey, TValue>>(globalFactories.Count);
-            foreach (var factory in globalFactories)
+            foreach (Func<IServiceProvider, Type, Type, object?> factory in globalFactories)
             {
-                var interceptor = factory(serviceProvider, typeof(TKey), typeof(TValue));
+                object? interceptor = factory(serviceProvider, typeof(TKey), typeof(TValue));
                 if (interceptor is null)
                 {
                     continue;
@@ -973,7 +973,7 @@ public sealed class DekafBuilder
         {
             var builder = new ConsumerBuilder<TKey, TValue>();
             configure(serviceProvider, builder);
-            var consumer = DekafBuilder.BuildConsumer(serviceProvider, builder, globalFactories);
+            IKafkaConsumer<TKey, TValue> consumer = DekafBuilder.BuildConsumer(serviceProvider, builder, globalFactories);
             Volatile.Write(ref _builder, builder);
             return consumer;
         }
@@ -984,7 +984,7 @@ public sealed class DekafBuilder
                 ? serviceProvider.GetRequiredKeyedService<IKafkaConsumer<TKey, TValue>>(serviceKey!)
                 : serviceProvider.GetRequiredService<IKafkaConsumer<TKey, TValue>>();
 
-            var consumerBuilder = Volatile.Read(ref _builder) ??
+            ConsumerBuilder<TKey, TValue> consumerBuilder = Volatile.Read(ref _builder) ??
                 throw new InvalidOperationException("Consumer builder was not configured.");
             var deadLetterQueueBuilder = new DeadLetterQueueBuilder();
             configureDeadLetterQueue!(deadLetterQueueBuilder);
@@ -1222,7 +1222,7 @@ internal static partial class DekafOptionsBinding
 
         builder.WithMetricsPush(options.EnableMetricsPush);
 
-        foreach (var metric in options.ApplicationMetrics)
+        foreach (ApplicationTelemetryMetric metric in options.ApplicationMetrics)
         {
             builder.RegisterMetricForSubscription(metric);
         }
@@ -1275,7 +1275,7 @@ internal static partial class DekafOptionsBinding
 
         if (options.AutoOffsetResetNewPartitions == AutoOffsetReset.ByDuration)
         {
-            var duration = options.AutoOffsetResetNewPartitionsDuration
+            TimeSpan duration = options.AutoOffsetResetNewPartitionsDuration
                 ?? throw new InvalidOperationException(
                     $"{nameof(ConsumerOptions.AutoOffsetResetNewPartitionsDuration)} is required when " +
                     $"{nameof(ConsumerOptions.AutoOffsetResetNewPartitions)} is {nameof(AutoOffsetReset.ByDuration)}.");
@@ -1387,7 +1387,7 @@ internal static partial class DekafOptionsBinding
 
         builder.WithMetricsPush(options.EnableMetricsPush);
 
-        foreach (var metric in options.ApplicationMetrics)
+        foreach (ApplicationTelemetryMetric metric in options.ApplicationMetrics)
         {
             builder.RegisterMetricForSubscription(metric);
         }
@@ -1474,7 +1474,7 @@ internal static partial class DekafOptionsBinding
         builder.WithClientDnsLookup(options.ClientDnsLookup);
         builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(options.BootstrapResolveTimeoutMs));
         builder.WithMetricsPush(options.EnableMetricsPush);
-        foreach (var metric in options.ApplicationMetrics)
+        foreach (ApplicationTelemetryMetric metric in options.ApplicationMetrics)
         {
             builder.RegisterMetricForSubscription(metric);
         }
@@ -1574,7 +1574,7 @@ internal static partial class DekafOptionsBinding
             return;
         }
 
-        foreach (var interceptor in interceptors)
+        foreach (object interceptor in interceptors)
         {
             if (interceptor is IProducerInterceptor<TKey, TValue> typedInterceptor)
             {
@@ -1596,7 +1596,7 @@ internal static partial class DekafOptionsBinding
             return;
         }
 
-        foreach (var interceptor in interceptors)
+        foreach (object interceptor in interceptors)
         {
             if (interceptor is IConsumerInterceptor<TKey, TValue> typedInterceptor)
             {
@@ -1626,82 +1626,82 @@ internal static class DekafConfigurationBinding
         IConfiguration configuration,
         ProducerBuilder<TKey, TValue> builder)
     {
-        if (TryGetBootstrapServers(configuration, out var bootstrapServers))
+        if (TryGetBootstrapServers(configuration, out string[] bootstrapServers))
         {
             builder.WithBootstrapServers(bootstrapServers);
         }
 
-        if (TryGetValue<string>(configuration, nameof(ProducerOptions.ClientId), out var clientId))
+        if (TryGetValue<string>(configuration, nameof(ProducerOptions.ClientId), out string clientId))
         {
             builder.WithClientId(clientId);
         }
 
-        if (TryGetValue<Acks>(configuration, nameof(ProducerOptions.Acks), out var acks))
+        if (TryGetValue<Acks>(configuration, nameof(ProducerOptions.Acks), out Acks acks))
         {
             builder.WithAcks(acks);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.LingerMs), out var lingerMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.LingerMs), out int lingerMs))
         {
             builder.WithLinger(TimeSpan.FromMilliseconds(lingerMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.BatchSize), out var batchSize))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.BatchSize), out int batchSize))
         {
             builder.WithBatchSize(batchSize);
         }
 
-        if (TryGetValue<ulong>(configuration, nameof(ProducerOptions.BufferMemory), out var bufferMemory))
+        if (TryGetValue<ulong>(configuration, nameof(ProducerOptions.BufferMemory), out ulong bufferMemory))
         {
             builder.WithBufferMemory(bufferMemory);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.MaxInFlightRequestsPerConnection), out var maxInFlight))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.MaxInFlightRequestsPerConnection), out int maxInFlight))
         {
             builder.WithMaxInFlightRequestsPerConnection(maxInFlight);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.Retries), out var retries))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.Retries), out int retries))
         {
             builder.WithRetries(retries);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.RetryBackoffMs), out var retryBackoffMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.RetryBackoffMs), out int retryBackoffMs))
         {
             builder.WithRetryBackoff(TimeSpan.FromMilliseconds(retryBackoffMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.RetryBackoffMaxMs), out var retryBackoffMaxMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.RetryBackoffMaxMs), out int retryBackoffMaxMs))
         {
             builder.WithRetryBackoffMax(TimeSpan.FromMilliseconds(retryBackoffMaxMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.MaxBlockMs), out var maxBlockMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.MaxBlockMs), out int maxBlockMs))
         {
             builder.WithMaxBlock(TimeSpan.FromMilliseconds(maxBlockMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.DeliveryLatencyTargetMs), out var deliveryLatencyTargetMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.DeliveryLatencyTargetMs), out int deliveryLatencyTargetMs))
         {
             builder.WithDeliveryLatencyTarget(TimeSpan.FromMilliseconds(deliveryLatencyTargetMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.DeliveryTimeoutMs), out var deliveryTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.DeliveryTimeoutMs), out int deliveryTimeoutMs))
         {
             builder.WithDeliveryTimeout(TimeSpan.FromMilliseconds(deliveryTimeoutMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.RequestTimeoutMs), out var requestTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.RequestTimeoutMs), out int requestTimeoutMs))
         {
             builder.WithRequestTimeout(TimeSpan.FromMilliseconds(requestTimeoutMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ReconnectBackoffMs), out var reconnectBackoffMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ReconnectBackoffMs), out int reconnectBackoffMs))
         {
             builder.WithReconnectBackoff(TimeSpan.FromMilliseconds(reconnectBackoffMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ReconnectBackoffMaxMs), out var reconnectBackoffMaxMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ReconnectBackoffMaxMs), out int reconnectBackoffMaxMs))
         {
             builder.WithReconnectBackoffMax(TimeSpan.FromMilliseconds(reconnectBackoffMaxMs));
         }
@@ -1711,138 +1711,138 @@ internal static class DekafConfigurationBinding
             builder.WithConnectionTimeout,
             enabled => builder.WithTcpKeepAlive(enabled),
             (time, interval, retryCount) => builder.WithTcpKeepAlive(time, interval, retryCount));
-        if (TryGetValue<TimeSpan>(configuration, nameof(ProducerOptions.ConnectionTimeoutMax), out var connectionTimeoutMax))
+        if (TryGetValue<TimeSpan>(configuration, nameof(ProducerOptions.ConnectionTimeoutMax), out TimeSpan connectionTimeoutMax))
         {
             builder.WithConnectionTimeoutMax(connectionTimeoutMax);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.EnableIdempotence), out var enableIdempotence))
+        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.EnableIdempotence), out bool enableIdempotence))
         {
             builder.WithIdempotence(enableIdempotence);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ConnectionsPerBroker), out var connectionsPerBroker))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ConnectionsPerBroker), out int connectionsPerBroker))
         {
             builder.WithConnectionsPerBroker(connectionsPerBroker);
         }
 
-        if (TryGetValue<string>(configuration, nameof(ProducerOptions.TransactionalId), out var transactionalId))
+        if (TryGetValue<string>(configuration, nameof(ProducerOptions.TransactionalId), out string transactionalId))
         {
             builder.WithTransactionalId(transactionalId);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.TransactionTimeoutMs), out var transactionTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.TransactionTimeoutMs), out int transactionTimeoutMs))
         {
             builder.WithTransactionTimeout(TimeSpan.FromMilliseconds(transactionTimeoutMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.CloseTimeoutMs), out var closeTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.CloseTimeoutMs), out int closeTimeoutMs))
         {
             builder.WithCloseTimeout(TimeSpan.FromMilliseconds(closeTimeoutMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.MaxRequestSize), out var maxRequestSize))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.MaxRequestSize), out int maxRequestSize))
         {
             builder.WithMaxRequestSize(maxRequestSize);
         }
 
-        if (TryGetValue<CompressionType>(configuration, nameof(ProducerOptions.CompressionType), out var compressionType))
+        if (TryGetValue<CompressionType>(configuration, nameof(ProducerOptions.CompressionType), out CompressionType compressionType))
         {
             builder.UseCompression(compressionType);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.CompressionLevel), out var compressionLevel))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.CompressionLevel), out int compressionLevel))
         {
             builder.WithCompressionLevel(compressionLevel);
         }
 
-        if (TryGetValue<PartitionerType>(configuration, nameof(ProducerOptions.Partitioner), out var partitioner))
+        if (TryGetValue<PartitionerType>(configuration, nameof(ProducerOptions.Partitioner), out PartitionerType partitioner))
         {
             builder.WithPartitioner(partitioner);
         }
 
-        if (TryGetValue<string>(configuration, nameof(ProducerOptions.ClientRack), out var clientRack))
+        if (TryGetValue<string>(configuration, nameof(ProducerOptions.ClientRack), out string clientRack))
         {
             builder.WithClientRack(clientRack);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.EnableRackAwarePartitioning), out var enableRackAwarePartitioning))
+        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.EnableRackAwarePartitioning), out bool enableRackAwarePartitioning))
         {
             builder.WithRackAwarePartitioning(enableRackAwarePartitioning);
         }
 
         ApplyTls(configuration, () => builder.UseTls(), tlsConfig => builder.UseTls(tlsConfig));
-        if (TryReadSasl(configuration, out var mechanism, out var username, out var password, out var gssapi, out var oauth, out var awsMskIam, out var saslScramTokenAuth))
+        if (TryReadSasl(configuration, out SaslMechanism mechanism, out string? username, out string? password, out GssapiConfig? gssapi, out OAuthBearerConfig? oauth, out AwsMskIamConfig? awsMskIam, out bool saslScramTokenAuth))
         {
             builder.WithSaslOptions(mechanism, username, password, gssapi, oauth, awsMskIam, saslScramTokenAuth: saslScramTokenAuth);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.SaslScramMaxIterations), out var maxScramIterations))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.SaslScramMaxIterations), out int maxScramIterations))
         {
             builder.WithSaslScramMaxIterations(maxScramIterations);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.SocketSendBufferBytes), out var sendBuffer))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.SocketSendBufferBytes), out int sendBuffer))
         {
             builder.WithSocketSendBufferBytes(sendBuffer);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.SocketReceiveBufferBytes), out var receiveBuffer))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.SocketReceiveBufferBytes), out int receiveBuffer))
         {
             builder.WithSocketReceiveBufferBytes(receiveBuffer);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ValueTaskSourcePoolSize), out var poolSize))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ValueTaskSourcePoolSize), out int poolSize))
         {
             builder.WithValueTaskSourcePoolSize(poolSize);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ArenaCapacity), out var arenaCapacity))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.ArenaCapacity), out int arenaCapacity))
         {
             builder.WithArenaCapacity(arenaCapacity);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.InitialBatchRecordCapacity), out var initialBatchRecordCapacity))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.InitialBatchRecordCapacity), out int initialBatchRecordCapacity))
         {
             builder.WithInitialBatchRecordCapacity(initialBatchRecordCapacity);
         }
 
-        if (TryGetValue<BufferMemoryAllocationStrategy>(configuration, nameof(ProducerOptions.BufferMemoryAllocationStrategy), out var allocationStrategy))
+        if (TryGetValue<BufferMemoryAllocationStrategy>(configuration, nameof(ProducerOptions.BufferMemoryAllocationStrategy), out BufferMemoryAllocationStrategy allocationStrategy))
         {
             builder.WithBufferMemoryAllocationStrategy(allocationStrategy);
         }
 
-        if (TryGetValue<MetadataRecoveryStrategy>(configuration, nameof(ProducerOptions.MetadataRecoveryStrategy), out var metadataRecoveryStrategy))
+        if (TryGetValue<MetadataRecoveryStrategy>(configuration, nameof(ProducerOptions.MetadataRecoveryStrategy), out MetadataRecoveryStrategy metadataRecoveryStrategy))
         {
             builder.WithMetadataRecoveryStrategy(metadataRecoveryStrategy);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.MetadataClusterCheckEnabled), out var metadataClusterCheckEnabled))
+        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.MetadataClusterCheckEnabled), out bool metadataClusterCheckEnabled))
         {
             builder.WithMetadataClusterCheck(metadataClusterCheckEnabled);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.EnableMetricsPush), out var enableMetricsPush))
+        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.EnableMetricsPush), out bool enableMetricsPush))
         {
             builder.WithMetricsPush(enableMetricsPush);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.AllowAutoCreateTopics), out var allowAutoCreateTopics))
+        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.AllowAutoCreateTopics), out bool allowAutoCreateTopics))
         {
             builder.WithAllowAutoCreateTopics(allowAutoCreateTopics);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.MetadataRecoveryRebootstrapTriggerMs), out var rebootstrapMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.MetadataRecoveryRebootstrapTriggerMs), out int rebootstrapMs))
         {
             builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(rebootstrapMs));
         }
 
-        if (TryGetValue<ClientDnsLookup>(configuration, nameof(ProducerOptions.ClientDnsLookup), out var clientDnsLookup))
+        if (TryGetValue<ClientDnsLookup>(configuration, nameof(ProducerOptions.ClientDnsLookup), out ClientDnsLookup clientDnsLookup))
         {
             builder.WithClientDnsLookup(clientDnsLookup);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ProducerOptions.BootstrapResolveTimeoutMs), out var bootstrapResolveTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ProducerOptions.BootstrapResolveTimeoutMs), out int bootstrapResolveTimeoutMs))
         {
             builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(bootstrapResolveTimeoutMs));
         }
@@ -1859,47 +1859,47 @@ internal static class DekafConfigurationBinding
         IConfiguration configuration,
         ConsumerBuilder<TKey, TValue> builder)
     {
-        if (TryGetBootstrapServers(configuration, out var bootstrapServers))
+        if (TryGetBootstrapServers(configuration, out string[] bootstrapServers))
         {
             builder.WithBootstrapServers(bootstrapServers);
         }
 
-        if (TryGetValue<string>(configuration, nameof(ConsumerOptions.ClientId), out var clientId))
+        if (TryGetValue<string>(configuration, nameof(ConsumerOptions.ClientId), out string clientId))
         {
             builder.WithClientId(clientId);
         }
 
-        if (TryGetValue<string>(configuration, nameof(ConsumerOptions.GroupId), out var groupId))
+        if (TryGetValue<string>(configuration, nameof(ConsumerOptions.GroupId), out string groupId))
         {
             builder.WithGroupId(groupId);
         }
 
-        if (TryGetValue<string>(configuration, nameof(ConsumerOptions.GroupInstanceId), out var groupInstanceId))
+        if (TryGetValue<string>(configuration, nameof(ConsumerOptions.GroupInstanceId), out string groupInstanceId))
         {
             builder.WithGroupInstanceId(groupInstanceId);
         }
 
-        if (TryGetValue<string>(configuration, nameof(ConsumerOptions.GroupRemoteAssignor), out var groupRemoteAssignor))
+        if (TryGetValue<string>(configuration, nameof(ConsumerOptions.GroupRemoteAssignor), out string groupRemoteAssignor))
         {
             builder.WithGroupRemoteAssignor(groupRemoteAssignor);
         }
 
-        if (TryGetValue<OffsetCommitMode>(configuration, nameof(ConsumerOptions.OffsetCommitMode), out var offsetCommitMode))
+        if (TryGetValue<OffsetCommitMode>(configuration, nameof(ConsumerOptions.OffsetCommitMode), out OffsetCommitMode offsetCommitMode))
         {
             builder.WithOffsetCommitMode(offsetCommitMode);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.AutoCommitIntervalMs), out var autoCommitIntervalMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.AutoCommitIntervalMs), out int autoCommitIntervalMs))
         {
             builder.WithAutoCommitInterval(TimeSpan.FromMilliseconds(autoCommitIntervalMs));
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.EnableAutoOffsetStore), out var enableAutoOffsetStore))
+        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.EnableAutoOffsetStore), out bool enableAutoOffsetStore))
         {
             builder.WithAutoOffsetStore(enableAutoOffsetStore);
         }
 
-        if (TryGetValue<OffsetStoreTiming>(configuration, nameof(ConsumerOptions.OffsetStoreTiming), out var offsetStoreTiming))
+        if (TryGetValue<OffsetStoreTiming>(configuration, nameof(ConsumerOptions.OffsetStoreTiming), out OffsetStoreTiming offsetStoreTiming))
         {
             builder.WithOffsetStoreTiming(offsetStoreTiming);
         }
@@ -1908,8 +1908,8 @@ internal static class DekafConfigurationBinding
                 configuration,
                 nameof(ConsumerOptions.AutoOffsetReset),
                 nameof(ConsumerOptions.AutoOffsetResetDuration),
-                out var autoOffsetReset,
-                out var autoOffsetResetDuration))
+                out AutoOffsetReset autoOffsetReset,
+                out TimeSpan? autoOffsetResetDuration))
         {
             if (autoOffsetReset == AutoOffsetReset.ByDuration)
             {
@@ -1925,8 +1925,8 @@ internal static class DekafConfigurationBinding
                 configuration,
                 nameof(ConsumerOptions.AutoOffsetResetNewPartitions),
                 nameof(ConsumerOptions.AutoOffsetResetNewPartitionsDuration),
-                out var newPartitionAutoOffsetReset,
-                out var newPartitionAutoOffsetResetDuration))
+                out AutoOffsetReset newPartitionAutoOffsetReset,
+                out TimeSpan? newPartitionAutoOffsetResetDuration))
         {
             if (newPartitionAutoOffsetReset == AutoOffsetReset.ByDuration)
             {
@@ -1938,87 +1938,87 @@ internal static class DekafConfigurationBinding
             }
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.FetchMinBytes), out var fetchMinBytes))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.FetchMinBytes), out int fetchMinBytes))
         {
             builder.WithFetchMinBytes(fetchMinBytes);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.FetchMaxBytes), out var fetchMaxBytes))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.FetchMaxBytes), out int fetchMaxBytes))
         {
             builder.WithFetchMaxBytes(fetchMaxBytes);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.MaxPartitionFetchBytes), out var maxPartitionFetchBytes))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.MaxPartitionFetchBytes), out int maxPartitionFetchBytes))
         {
             builder.WithMaxPartitionFetchBytes(maxPartitionFetchBytes);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.FetchMaxWaitMs), out var fetchMaxWaitMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.FetchMaxWaitMs), out int fetchMaxWaitMs))
         {
             builder.WithFetchMaxWait(TimeSpan.FromMilliseconds(fetchMaxWaitMs));
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.EnableFetchSessions), out var enableFetchSessions))
+        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.EnableFetchSessions), out bool enableFetchSessions))
         {
             builder.WithFetchSessions(enableFetchSessions);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.MaxPollRecords), out var maxPollRecords))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.MaxPollRecords), out int maxPollRecords))
         {
             builder.WithMaxPollRecords(maxPollRecords);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.MaxPollIntervalMs), out var maxPollIntervalMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.MaxPollIntervalMs), out int maxPollIntervalMs))
         {
             builder.WithMaxPollInterval(TimeSpan.FromMilliseconds(maxPollIntervalMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.SessionTimeoutMs), out var sessionTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.SessionTimeoutMs), out int sessionTimeoutMs))
         {
             builder.WithSessionTimeout(TimeSpan.FromMilliseconds(sessionTimeoutMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.HeartbeatIntervalMs), out var heartbeatIntervalMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.HeartbeatIntervalMs), out int heartbeatIntervalMs))
         {
             builder.WithHeartbeatInterval(TimeSpan.FromMilliseconds(heartbeatIntervalMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.RebalanceTimeoutMs), out var rebalanceTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.RebalanceTimeoutMs), out int rebalanceTimeoutMs))
         {
             builder.WithRebalanceTimeout(TimeSpan.FromMilliseconds(rebalanceTimeoutMs));
         }
 
-        if (TryGetValue<IsolationLevel>(configuration, nameof(ConsumerOptions.IsolationLevel), out var isolationLevel))
+        if (TryGetValue<IsolationLevel>(configuration, nameof(ConsumerOptions.IsolationLevel), out IsolationLevel isolationLevel))
         {
             builder.WithIsolationLevel(isolationLevel);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.RequestTimeoutMs), out var requestTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.RequestTimeoutMs), out int requestTimeoutMs))
         {
             builder.WithRequestTimeout(TimeSpan.FromMilliseconds(requestTimeoutMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.DefaultApiTimeoutMs), out var defaultApiTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.DefaultApiTimeoutMs), out int defaultApiTimeoutMs))
         {
             builder.WithDefaultApiTimeout(TimeSpan.FromMilliseconds(defaultApiTimeoutMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.RetryBackoffMs), out var retryBackoffMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.RetryBackoffMs), out int retryBackoffMs))
         {
             builder.WithRetryBackoff(TimeSpan.FromMilliseconds(retryBackoffMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.RetryBackoffMaxMs), out var retryBackoffMaxMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.RetryBackoffMaxMs), out int retryBackoffMaxMs))
         {
             builder.WithRetryBackoffMax(TimeSpan.FromMilliseconds(retryBackoffMaxMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.ReconnectBackoffMs), out var reconnectBackoffMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.ReconnectBackoffMs), out int reconnectBackoffMs))
         {
             builder.WithReconnectBackoff(TimeSpan.FromMilliseconds(reconnectBackoffMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.ReconnectBackoffMaxMs), out var reconnectBackoffMaxMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.ReconnectBackoffMaxMs), out int reconnectBackoffMaxMs))
         {
             builder.WithReconnectBackoffMax(TimeSpan.FromMilliseconds(reconnectBackoffMaxMs));
         }
@@ -2028,93 +2028,93 @@ internal static class DekafConfigurationBinding
             builder.WithConnectionTimeout,
             enabled => builder.WithTcpKeepAlive(enabled),
             (time, interval, retryCount) => builder.WithTcpKeepAlive(time, interval, retryCount));
-        if (TryGetValue<TimeSpan>(configuration, nameof(ConsumerOptions.ConnectionTimeoutMax), out var connectionTimeoutMax))
+        if (TryGetValue<TimeSpan>(configuration, nameof(ConsumerOptions.ConnectionTimeoutMax), out TimeSpan connectionTimeoutMax))
         {
             builder.WithConnectionTimeoutMax(connectionTimeoutMax);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.CheckCrcs), out var checkCrcs))
+        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.CheckCrcs), out bool checkCrcs))
         {
             builder.WithCheckCrcs(checkCrcs);
         }
 
         ApplyTls(configuration, () => builder.UseTls(), tlsConfig => builder.UseTls(tlsConfig));
-        if (TryReadSasl(configuration, out var mechanism, out var username, out var password, out var gssapi, out var oauth, out var awsMskIam, out var saslScramTokenAuth))
+        if (TryReadSasl(configuration, out SaslMechanism mechanism, out string? username, out string? password, out GssapiConfig? gssapi, out OAuthBearerConfig? oauth, out AwsMskIamConfig? awsMskIam, out bool saslScramTokenAuth))
         {
             builder.WithSaslOptions(mechanism, username, password, gssapi, oauth, awsMskIam, saslScramTokenAuth: saslScramTokenAuth);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.SaslScramMaxIterations), out var maxScramIterations))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.SaslScramMaxIterations), out int maxScramIterations))
         {
             builder.WithSaslScramMaxIterations(maxScramIterations);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.EnablePartitionEof), out var enablePartitionEof))
+        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.EnablePartitionEof), out bool enablePartitionEof))
         {
             builder.WithPartitionEof(enablePartitionEof);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.SocketSendBufferBytes), out var sendBuffer))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.SocketSendBufferBytes), out int sendBuffer))
         {
             builder.WithSocketSendBufferBytes(sendBuffer);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.SocketReceiveBufferBytes), out var receiveBuffer))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.SocketReceiveBufferBytes), out int receiveBuffer))
         {
             builder.WithSocketReceiveBufferBytes(receiveBuffer);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.QueuedMinMessages), out var queuedMinMessages))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.QueuedMinMessages), out int queuedMinMessages))
         {
             builder.WithQueuedMinMessages(queuedMinMessages);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.QueuedMaxMessagesKbytes), out var queuedMaxMessagesKbytes))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.QueuedMaxMessagesKbytes), out int queuedMaxMessagesKbytes))
         {
             builder.WithQueuedMaxMessagesKbytes(queuedMaxMessagesKbytes);
         }
 
-        if (TryGetValue<MetadataRecoveryStrategy>(configuration, nameof(ConsumerOptions.MetadataRecoveryStrategy), out var metadataRecoveryStrategy))
+        if (TryGetValue<MetadataRecoveryStrategy>(configuration, nameof(ConsumerOptions.MetadataRecoveryStrategy), out MetadataRecoveryStrategy metadataRecoveryStrategy))
         {
             builder.WithMetadataRecoveryStrategy(metadataRecoveryStrategy);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.MetadataClusterCheckEnabled), out var metadataClusterCheckEnabled))
+        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.MetadataClusterCheckEnabled), out bool metadataClusterCheckEnabled))
         {
             builder.WithMetadataClusterCheck(metadataClusterCheckEnabled);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.EnableMetricsPush), out var enableMetricsPush))
+        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.EnableMetricsPush), out bool enableMetricsPush))
         {
             builder.WithMetricsPush(enableMetricsPush);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.AllowAutoCreateTopics), out var allowAutoCreateTopics))
+        if (TryGetValue<bool>(configuration, nameof(ConsumerOptions.AllowAutoCreateTopics), out bool allowAutoCreateTopics))
         {
             builder.WithAllowAutoCreateTopics(allowAutoCreateTopics);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.MetadataRecoveryRebootstrapTriggerMs), out var rebootstrapMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.MetadataRecoveryRebootstrapTriggerMs), out int rebootstrapMs))
         {
             builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(rebootstrapMs));
         }
 
-        if (TryGetValue<ClientDnsLookup>(configuration, nameof(ConsumerOptions.ClientDnsLookup), out var clientDnsLookup))
+        if (TryGetValue<ClientDnsLookup>(configuration, nameof(ConsumerOptions.ClientDnsLookup), out ClientDnsLookup clientDnsLookup))
         {
             builder.WithClientDnsLookup(clientDnsLookup);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.BootstrapResolveTimeoutMs), out var bootstrapResolveTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.BootstrapResolveTimeoutMs), out int bootstrapResolveTimeoutMs))
         {
             builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(bootstrapResolveTimeoutMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.PrefetchPipelineDepth), out var prefetchPipelineDepth))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.PrefetchPipelineDepth), out int prefetchPipelineDepth))
         {
             builder.WithPrefetchPipelineDepth(prefetchPipelineDepth);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.ConnectionsPerBroker), out var connectionsPerBroker))
+        if (TryGetValue<int>(configuration, nameof(ConsumerOptions.ConnectionsPerBroker), out int connectionsPerBroker))
         {
             builder.WithConnectionsPerBroker(connectionsPerBroker);
         }
@@ -2130,42 +2130,42 @@ internal static class DekafConfigurationBinding
 
     public static void ApplyAdmin(IConfiguration configuration, AdminClientBuilder builder)
     {
-        if (TryGetBootstrapServers(configuration, out var bootstrapServers))
+        if (TryGetBootstrapServers(configuration, out string[] bootstrapServers))
         {
             builder.WithBootstrapServers(bootstrapServers);
         }
 
-        if (TryGetServerList(configuration, nameof(AdminClientOptions.BootstrapControllers), out var bootstrapControllers))
+        if (TryGetServerList(configuration, nameof(AdminClientOptions.BootstrapControllers), out string[] bootstrapControllers))
         {
             builder.WithBootstrapControllers(bootstrapControllers);
         }
 
-        if (TryGetValue<string>(configuration, nameof(AdminClientOptions.ClientId), out var clientId))
+        if (TryGetValue<string>(configuration, nameof(AdminClientOptions.ClientId), out string clientId))
         {
             builder.WithClientId(clientId);
         }
 
-        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.RequestTimeoutMs), out var requestTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.RequestTimeoutMs), out int requestTimeoutMs))
         {
             builder.WithRequestTimeout(TimeSpan.FromMilliseconds(requestTimeoutMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.RetryBackoffMs), out var retryBackoffMs))
+        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.RetryBackoffMs), out int retryBackoffMs))
         {
             builder.WithRetryBackoff(TimeSpan.FromMilliseconds(retryBackoffMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.RetryBackoffMaxMs), out var retryBackoffMaxMs))
+        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.RetryBackoffMaxMs), out int retryBackoffMaxMs))
         {
             builder.WithRetryBackoffMax(TimeSpan.FromMilliseconds(retryBackoffMaxMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.ReconnectBackoffMs), out var reconnectBackoffMs))
+        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.ReconnectBackoffMs), out int reconnectBackoffMs))
         {
             builder.WithReconnectBackoff(TimeSpan.FromMilliseconds(reconnectBackoffMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.ReconnectBackoffMaxMs), out var reconnectBackoffMaxMs))
+        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.ReconnectBackoffMaxMs), out int reconnectBackoffMaxMs))
         {
             builder.WithReconnectBackoffMax(TimeSpan.FromMilliseconds(reconnectBackoffMaxMs));
         }
@@ -2175,48 +2175,48 @@ internal static class DekafConfigurationBinding
             builder.WithConnectionTimeout,
             enabled => builder.WithTcpKeepAlive(enabled),
             (time, interval, retryCount) => builder.WithTcpKeepAlive(time, interval, retryCount));
-        if (TryGetValue<TimeSpan>(configuration, nameof(AdminClientOptions.ConnectionTimeoutMax), out var connectionTimeoutMax))
+        if (TryGetValue<TimeSpan>(configuration, nameof(AdminClientOptions.ConnectionTimeoutMax), out TimeSpan connectionTimeoutMax))
         {
             builder.WithConnectionTimeoutMax(connectionTimeoutMax);
         }
 
         ApplyTls(configuration, () => builder.UseTls(), tlsConfig => builder.UseTls(tlsConfig));
-        if (TryReadSasl(configuration, out var mechanism, out var username, out var password, out var gssapi, out var oauth, out var awsMskIam, out var saslScramTokenAuth))
+        if (TryReadSasl(configuration, out SaslMechanism mechanism, out string? username, out string? password, out GssapiConfig? gssapi, out OAuthBearerConfig? oauth, out AwsMskIamConfig? awsMskIam, out bool saslScramTokenAuth))
         {
             builder.WithSaslOptions(mechanism, username, password, gssapi, oauth, awsMskIam, saslScramTokenAuth: saslScramTokenAuth);
         }
 
-        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.SaslScramMaxIterations), out var maxScramIterations))
+        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.SaslScramMaxIterations), out int maxScramIterations))
         {
             builder.WithSaslScramMaxIterations(maxScramIterations);
         }
 
-        if (TryGetValue<MetadataRecoveryStrategy>(configuration, nameof(AdminClientOptions.MetadataRecoveryStrategy), out var metadataRecoveryStrategy))
+        if (TryGetValue<MetadataRecoveryStrategy>(configuration, nameof(AdminClientOptions.MetadataRecoveryStrategy), out MetadataRecoveryStrategy metadataRecoveryStrategy))
         {
             builder.WithMetadataRecoveryStrategy(metadataRecoveryStrategy);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(AdminClientOptions.MetadataClusterCheckEnabled), out var metadataClusterCheckEnabled))
+        if (TryGetValue<bool>(configuration, nameof(AdminClientOptions.MetadataClusterCheckEnabled), out bool metadataClusterCheckEnabled))
         {
             builder.WithMetadataClusterCheck(metadataClusterCheckEnabled);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(AdminClientOptions.EnableMetricsPush), out var enableMetricsPush))
+        if (TryGetValue<bool>(configuration, nameof(AdminClientOptions.EnableMetricsPush), out bool enableMetricsPush))
         {
             builder.WithMetricsPush(enableMetricsPush);
         }
 
-        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.MetadataRecoveryRebootstrapTriggerMs), out var rebootstrapMs))
+        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.MetadataRecoveryRebootstrapTriggerMs), out int rebootstrapMs))
         {
             builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(rebootstrapMs));
         }
 
-        if (TryGetValue<ClientDnsLookup>(configuration, nameof(AdminClientOptions.ClientDnsLookup), out var clientDnsLookup))
+        if (TryGetValue<ClientDnsLookup>(configuration, nameof(AdminClientOptions.ClientDnsLookup), out ClientDnsLookup clientDnsLookup))
         {
             builder.WithClientDnsLookup(clientDnsLookup);
         }
 
-        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.BootstrapResolveTimeoutMs), out var bootstrapResolveTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(AdminClientOptions.BootstrapResolveTimeoutMs), out int bootstrapResolveTimeoutMs))
         {
             builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(bootstrapResolveTimeoutMs));
         }
@@ -2226,17 +2226,17 @@ internal static class DekafConfigurationBinding
         IConfiguration configuration,
         ShareConsumerBuilder<TKey, TValue> builder)
     {
-        if (TryGetBootstrapServers(configuration, out var bootstrapServers))
+        if (TryGetBootstrapServers(configuration, out string[] bootstrapServers))
         {
             builder.WithBootstrapServers(bootstrapServers);
         }
 
-        if (TryGetValue<string>(configuration, nameof(ShareConsumerOptions.ClientId), out var clientId))
+        if (TryGetValue<string>(configuration, nameof(ShareConsumerOptions.ClientId), out string clientId))
         {
             builder.WithClientId(clientId);
         }
 
-        if (TryGetValue<string>(configuration, nameof(ShareConsumerOptions.GroupId), out var groupId))
+        if (TryGetValue<string>(configuration, nameof(ShareConsumerOptions.GroupId), out string groupId))
         {
             builder.WithGroupId(groupId);
         }
@@ -2245,8 +2245,8 @@ internal static class DekafConfigurationBinding
                 configuration,
                 nameof(ShareConsumerOptions.AutoOffsetReset),
                 nameof(ShareConsumerOptions.AutoOffsetResetDuration),
-                out var autoOffsetReset,
-                out var autoOffsetResetDuration))
+                out AutoOffsetReset autoOffsetReset,
+                out TimeSpan? autoOffsetResetDuration))
         {
             if (autoOffsetReset == AutoOffsetReset.ByDuration)
             {
@@ -2266,88 +2266,88 @@ internal static class DekafConfigurationBinding
                 $"{nameof(ShareConsumerOptions.AutoOffsetReset)} {nameof(AutoOffsetReset.ByDuration)}.");
         }
 
-        TryGetValue<string>(configuration, nameof(ShareConsumerOptions.DeadLetterQueueTopic), out var deadLetterQueueTopic);
+        TryGetValue<string>(configuration, nameof(ShareConsumerOptions.DeadLetterQueueTopic), out string deadLetterQueueTopic);
         builder.WithDeadLetterQueueOptions(
             deadLetterQueueTopic,
-            TryGetValue<bool>(configuration, nameof(ShareConsumerOptions.DeadLetterQueueCopyRecord), out var copyRecord)
+            TryGetValue<bool>(configuration, nameof(ShareConsumerOptions.DeadLetterQueueCopyRecord), out bool copyRecord)
                 ? copyRecord
                 : null);
-        if (TryGetValue<string>(configuration, nameof(ShareConsumerOptions.RackId), out var rackId))
+        if (TryGetValue<string>(configuration, nameof(ShareConsumerOptions.RackId), out string rackId))
         {
             builder.WithRackId(rackId);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.FetchMinBytes), out var fetchMinBytes))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.FetchMinBytes), out int fetchMinBytes))
         {
             builder.WithFetchMinBytes(fetchMinBytes);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.FetchMaxBytes), out var fetchMaxBytes))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.FetchMaxBytes), out int fetchMaxBytes))
         {
             builder.WithFetchMaxBytes(fetchMaxBytes);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.MaxPartitionFetchBytes), out var maxPartitionFetchBytes))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.MaxPartitionFetchBytes), out int maxPartitionFetchBytes))
         {
             builder.WithMaxPartitionFetchBytes(maxPartitionFetchBytes);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.FetchMaxWaitMs), out var fetchMaxWaitMs))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.FetchMaxWaitMs), out int fetchMaxWaitMs))
         {
             builder.WithFetchMaxWaitMs(fetchMaxWaitMs);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.MaxPollRecords), out var maxPollRecords))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.MaxPollRecords), out int maxPollRecords))
         {
             builder.WithMaxPollRecords(maxPollRecords);
         }
 
-        if (TryGetValue<ShareAcknowledgementMode>(configuration, nameof(ShareConsumerOptions.AcknowledgementMode), out var acknowledgementMode))
+        if (TryGetValue<ShareAcknowledgementMode>(configuration, nameof(ShareConsumerOptions.AcknowledgementMode), out ShareAcknowledgementMode acknowledgementMode))
         {
             builder.WithAcknowledgementMode(acknowledgementMode);
         }
 
-        if (TryGetValue<ShareAcquireMode>(configuration, nameof(ShareConsumerOptions.ShareAcquireMode), out var shareAcquireMode))
+        if (TryGetValue<ShareAcquireMode>(configuration, nameof(ShareConsumerOptions.ShareAcquireMode), out ShareAcquireMode shareAcquireMode))
         {
             builder.WithShareAcquireMode(shareAcquireMode);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.SessionTimeoutMs), out var sessionTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.SessionTimeoutMs), out int sessionTimeoutMs))
         {
             builder.WithSessionTimeoutMs(sessionTimeoutMs);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.HeartbeatIntervalMs), out var heartbeatIntervalMs))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.HeartbeatIntervalMs), out int heartbeatIntervalMs))
         {
             builder.WithHeartbeatIntervalMs(heartbeatIntervalMs);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.RequestTimeoutMs), out var requestTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.RequestTimeoutMs), out int requestTimeoutMs))
         {
             builder.WithRequestTimeoutMs(requestTimeoutMs);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.RetryBackoffMs), out var retryBackoffMs))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.RetryBackoffMs), out int retryBackoffMs))
         {
             builder.WithRetryBackoff(TimeSpan.FromMilliseconds(retryBackoffMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.RetryBackoffMaxMs), out var retryBackoffMaxMs))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.RetryBackoffMaxMs), out int retryBackoffMaxMs))
         {
             builder.WithRetryBackoffMax(TimeSpan.FromMilliseconds(retryBackoffMaxMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.ReconnectBackoffMs), out var reconnectBackoffMs))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.ReconnectBackoffMs), out int reconnectBackoffMs))
         {
             builder.WithReconnectBackoff(TimeSpan.FromMilliseconds(reconnectBackoffMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.ReconnectBackoffMaxMs), out var reconnectBackoffMaxMs))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.ReconnectBackoffMaxMs), out int reconnectBackoffMaxMs))
         {
             builder.WithReconnectBackoffMax(TimeSpan.FromMilliseconds(reconnectBackoffMaxMs));
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.ConnectionsMaxIdleMs), out var connectionsMaxIdleMs))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.ConnectionsMaxIdleMs), out int connectionsMaxIdleMs))
         {
             builder.WithConnectionsMaxIdle(connectionsMaxIdleMs < 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(connectionsMaxIdleMs));
         }
@@ -2357,53 +2357,53 @@ internal static class DekafConfigurationBinding
             builder.WithConnectionTimeout,
             enabled => builder.WithTcpKeepAlive(enabled),
             (time, interval, retryCount) => builder.WithTcpKeepAlive(time, interval, retryCount));
-        if (TryGetValue<TimeSpan>(configuration, nameof(ShareConsumerOptions.ConnectionTimeoutMax), out var connectionTimeoutMax))
+        if (TryGetValue<TimeSpan>(configuration, nameof(ShareConsumerOptions.ConnectionTimeoutMax), out TimeSpan connectionTimeoutMax))
         {
             builder.WithConnectionTimeoutMax(connectionTimeoutMax);
         }
 
         ApplyTls(configuration, () => builder.WithTls(), tlsConfig => builder.WithTlsConfig(tlsConfig));
-        if (TryReadSasl(configuration, out var mechanism, out var username, out var password, out var gssapi, out var oauth, out var awsMskIam, out var saslScramTokenAuth))
+        if (TryReadSasl(configuration, out SaslMechanism mechanism, out string? username, out string? password, out GssapiConfig? gssapi, out OAuthBearerConfig? oauth, out AwsMskIamConfig? awsMskIam, out bool saslScramTokenAuth))
         {
             builder.WithSaslOptions(mechanism, username, password, gssapi, oauth, awsMskIam, saslScramTokenAuth: saslScramTokenAuth);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.SaslScramMaxIterations), out var maxScramIterations))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.SaslScramMaxIterations), out int maxScramIterations))
         {
             builder.WithSaslScramMaxIterations(maxScramIterations);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.SocketSendBufferBytes), out var sendBuffer))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.SocketSendBufferBytes), out int sendBuffer))
         {
             builder.WithSocketSendBufferBytes(sendBuffer);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.SocketReceiveBufferBytes), out var receiveBuffer))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.SocketReceiveBufferBytes), out int receiveBuffer))
         {
             builder.WithSocketReceiveBufferBytes(receiveBuffer);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.ConnectionsPerBroker), out var connectionsPerBroker))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.ConnectionsPerBroker), out int connectionsPerBroker))
         {
             builder.WithConnectionsPerBroker(connectionsPerBroker);
         }
 
-        if (TryGetValue<ClientDnsLookup>(configuration, nameof(ShareConsumerOptions.ClientDnsLookup), out var clientDnsLookup))
+        if (TryGetValue<ClientDnsLookup>(configuration, nameof(ShareConsumerOptions.ClientDnsLookup), out ClientDnsLookup clientDnsLookup))
         {
             builder.WithClientDnsLookup(clientDnsLookup);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ShareConsumerOptions.MetadataClusterCheckEnabled), out var metadataClusterCheckEnabled))
+        if (TryGetValue<bool>(configuration, nameof(ShareConsumerOptions.MetadataClusterCheckEnabled), out bool metadataClusterCheckEnabled))
         {
             builder.WithMetadataClusterCheck(metadataClusterCheckEnabled);
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ShareConsumerOptions.EnableMetricsPush), out var enableMetricsPush))
+        if (TryGetValue<bool>(configuration, nameof(ShareConsumerOptions.EnableMetricsPush), out bool enableMetricsPush))
         {
             builder.WithMetricsPush(enableMetricsPush);
         }
 
-        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.BootstrapResolveTimeoutMs), out var bootstrapResolveTimeoutMs))
+        if (TryGetValue<int>(configuration, nameof(ShareConsumerOptions.BootstrapResolveTimeoutMs), out int bootstrapResolveTimeoutMs))
         {
             builder.WithBootstrapResolveTimeout(TimeSpan.FromMilliseconds(bootstrapResolveTimeoutMs));
         }
@@ -2414,13 +2414,13 @@ internal static class DekafConfigurationBinding
         Func<TBuilder> useTls,
         Func<TlsConfig, TBuilder> useTlsConfig)
     {
-        if (TryGetValue<TlsConfig>(configuration, nameof(ProducerOptions.TlsConfig), out var tlsConfig))
+        if (TryGetValue<TlsConfig>(configuration, nameof(ProducerOptions.TlsConfig), out TlsConfig tlsConfig))
         {
             useTlsConfig(tlsConfig);
             return;
         }
 
-        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.UseTls), out var useTlsValue) && useTlsValue)
+        if (TryGetValue<bool>(configuration, nameof(ProducerOptions.UseTls), out bool useTlsValue) && useTlsValue)
         {
             useTls();
         }
@@ -2432,33 +2432,33 @@ internal static class DekafConfigurationBinding
         Func<bool, TBuilder> withTcpKeepAliveEnabled,
         Func<TimeSpan, TimeSpan, int, TBuilder> withTcpKeepAlive)
     {
-        if (TryGetValue<TimeSpan>(configuration, nameof(ProducerOptions.ConnectionTimeout), out var connectionTimeout))
+        if (TryGetValue<TimeSpan>(configuration, nameof(ProducerOptions.ConnectionTimeout), out TimeSpan connectionTimeout))
         {
             withConnectionTimeout(connectionTimeout);
         }
 
-        var hasEnableTcpKeepAlive = TryGetValue<bool>(
+        bool hasEnableTcpKeepAlive = TryGetValue<bool>(
             configuration,
             nameof(ProducerOptions.EnableTcpKeepAlive),
-            out var enableTcpKeepAlive);
+            out bool enableTcpKeepAlive);
         if (hasEnableTcpKeepAlive && !enableTcpKeepAlive)
         {
             withTcpKeepAliveEnabled(false);
             return;
         }
 
-        var hasKeepAliveTime = TryGetValue<TimeSpan>(
+        bool hasKeepAliveTime = TryGetValue<TimeSpan>(
             configuration,
             nameof(ProducerOptions.TcpKeepAliveTime),
-            out var keepAliveTime);
-        var hasKeepAliveInterval = TryGetValue<TimeSpan>(
+            out TimeSpan keepAliveTime);
+        bool hasKeepAliveInterval = TryGetValue<TimeSpan>(
             configuration,
             nameof(ProducerOptions.TcpKeepAliveInterval),
-            out var keepAliveInterval);
-        var hasKeepAliveRetryCount = TryGetValue<int>(
+            out TimeSpan keepAliveInterval);
+        bool hasKeepAliveRetryCount = TryGetValue<int>(
             configuration,
             nameof(ProducerOptions.TcpKeepAliveRetryCount),
-            out var keepAliveRetryCount);
+            out int keepAliveRetryCount);
 
         if (hasKeepAliveTime || hasKeepAliveInterval || hasKeepAliveRetryCount)
         {
@@ -2480,8 +2480,8 @@ internal static class DekafConfigurationBinding
         Func<int, TBuilder> withAdaptiveConnections,
         Func<TBuilder> withoutAdaptiveConnections)
     {
-        var hasEnabled = TryGetValue<bool>(configuration, enabledKey, out var enabled);
-        var hasMax = TryGetValue<int>(configuration, maxKey, out var maxConnections);
+        bool hasEnabled = TryGetValue<bool>(configuration, enabledKey, out bool enabled);
+        bool hasMax = TryGetValue<int>(configuration, maxKey, out int maxConnections);
 
         if (hasEnabled && !enabled)
         {
@@ -2499,11 +2499,11 @@ internal static class DekafConfigurationBinding
         IConfiguration configuration,
         ConsumerBuilder<TKey, TValue> builder)
     {
-        var hasEnabled = TryGetValue<bool>(configuration, nameof(ConsumerOptions.EnableAdaptiveFetchSizing), out var enabled);
-        var hasOptions = TryGetValue<AdaptiveFetchSizingOptions>(
+        bool hasEnabled = TryGetValue<bool>(configuration, nameof(ConsumerOptions.EnableAdaptiveFetchSizing), out bool enabled);
+        bool hasOptions = TryGetValue<AdaptiveFetchSizingOptions>(
             configuration,
             nameof(ConsumerOptions.AdaptiveFetchSizingOptions),
-            out var options);
+            out AdaptiveFetchSizingOptions options);
 
         if ((hasEnabled && enabled) || (!hasEnabled && hasOptions))
         {
@@ -2521,13 +2521,13 @@ internal static class DekafConfigurationBinding
         out AwsMskIamConfig? awsMskIamConfig,
         out bool saslScramTokenAuth)
     {
-        var hasMechanism = TryGetValue<SaslMechanism>(configuration, nameof(ProducerOptions.SaslMechanism), out mechanism);
-        var hasUsername = TryGetValue<string>(configuration, nameof(ProducerOptions.SaslUsername), out username);
-        var hasPassword = TryGetValue<string>(configuration, nameof(ProducerOptions.SaslPassword), out password);
-        var hasSaslScramTokenAuth = TryGetValue<bool>(configuration, nameof(ProducerOptions.SaslScramTokenAuth), out saslScramTokenAuth);
-        var hasGssapi = TryGetValue<GssapiConfig>(configuration, nameof(ProducerOptions.GssapiConfig), out gssapiConfig);
-        var hasOAuth = TryGetValue<OAuthBearerConfig>(configuration, nameof(ProducerOptions.OAuthBearerConfig), out oauthConfig);
-        var hasAwsMskIam = TryGetValue<AwsMskIamConfig>(configuration, nameof(ProducerOptions.AwsMskIamConfig), out awsMskIamConfig);
+        bool hasMechanism = TryGetValue<SaslMechanism>(configuration, nameof(ProducerOptions.SaslMechanism), out mechanism);
+        bool hasUsername = TryGetValue<string>(configuration, nameof(ProducerOptions.SaslUsername), out username);
+        bool hasPassword = TryGetValue<string>(configuration, nameof(ProducerOptions.SaslPassword), out password);
+        bool hasSaslScramTokenAuth = TryGetValue<bool>(configuration, nameof(ProducerOptions.SaslScramTokenAuth), out saslScramTokenAuth);
+        bool hasGssapi = TryGetValue<GssapiConfig>(configuration, nameof(ProducerOptions.GssapiConfig), out gssapiConfig);
+        bool hasOAuth = TryGetValue<OAuthBearerConfig>(configuration, nameof(ProducerOptions.OAuthBearerConfig), out oauthConfig);
+        bool hasAwsMskIam = TryGetValue<AwsMskIamConfig>(configuration, nameof(ProducerOptions.AwsMskIamConfig), out awsMskIamConfig);
 
         if (!hasMechanism)
         {
@@ -2568,7 +2568,7 @@ internal static class DekafConfigurationBinding
 
     private static bool TryGetServerList(IConfiguration configuration, string key, out string[] servers)
     {
-        var section = configuration.GetSection(key);
+        IConfigurationSection section = configuration.GetSection(key);
         if (!section.Exists())
         {
             servers = [];
@@ -2596,14 +2596,14 @@ internal static class DekafConfigurationBinding
 
     private static bool TryGetValue<T>(IConfiguration configuration, string key, out T value)
     {
-        var section = configuration.GetSection(key);
+        IConfigurationSection section = configuration.GetSection(key);
         if (!section.Exists())
         {
             value = default!;
             return false;
         }
 
-        var bound = section.Get<T>();
+        T? bound = section.Get<T>();
         if (bound is null)
         {
             value = default!;
@@ -2623,14 +2623,14 @@ internal static class DekafConfigurationBinding
     {
         duration = null;
 
-        var section = configuration.GetSection(policyKey);
+        IConfigurationSection section = configuration.GetSection(policyKey);
         if (!section.Exists())
         {
             autoOffsetReset = default;
             return false;
         }
 
-        var rawValue = section.Value;
+        string? rawValue = section.Value;
         if (rawValue is not null &&
             rawValue.StartsWith("by_duration:", StringComparison.OrdinalIgnoreCase))
         {
@@ -2642,7 +2642,7 @@ internal static class DekafConfigurationBinding
         }
 
         if (rawValue is not null &&
-            Enum.TryParse<AutoOffsetReset>(rawValue, ignoreCase: true, out var parsed))
+            Enum.TryParse<AutoOffsetReset>(rawValue, ignoreCase: true, out AutoOffsetReset parsed))
         {
             autoOffsetReset = parsed;
         }
@@ -2653,7 +2653,7 @@ internal static class DekafConfigurationBinding
 
         if (autoOffsetReset == AutoOffsetReset.ByDuration)
         {
-            var durationSection = configuration.GetSection(durationKey);
+            IConfigurationSection durationSection = configuration.GetSection(durationKey);
             if (!durationSection.Exists())
             {
                 throw new InvalidOperationException(
@@ -2674,13 +2674,13 @@ internal static class DekafConfigurationBinding
         }
 
         value = value.Trim();
-        if (TryParseHoursMinutesSeconds(value, out var hoursMinutesSeconds))
+        if (TryParseHoursMinutesSeconds(value, out TimeSpan hoursMinutesSeconds))
         {
             AutoOffsetResetStrategy.ValidateDuration(hoursMinutesSeconds);
             return hoursMinutesSeconds;
         }
 
-        if (TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var timeSpan))
+        if (TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out TimeSpan timeSpan))
         {
             AutoOffsetResetStrategy.ValidateDuration(timeSpan);
             return timeSpan;
@@ -2704,7 +2704,7 @@ internal static class DekafConfigurationBinding
     {
         duration = default;
 
-        var parts = value.Split(':');
+        string[] parts = value.Split(':');
         if (parts.Length != 3 ||
             parts[0].Contains('.', StringComparison.Ordinal) ||
             parts[0].Contains(',', StringComparison.Ordinal))
@@ -2712,9 +2712,9 @@ internal static class DekafConfigurationBinding
             return false;
         }
 
-        if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var hours) ||
-            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) ||
-            !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) ||
+        if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int hours) ||
+            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minutes) ||
+            !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) ||
             (uint)minutes > 59 ||
             (uint)seconds > 59)
         {

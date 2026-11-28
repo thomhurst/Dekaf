@@ -29,8 +29,8 @@ public sealed class DescribeTopicPartitionsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
-        var topics = reader.ReadCompactArray(
+        int throttleTimeMs = reader.ReadInt32();
+        DescribeTopicPartitionsResponseTopic[] topics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => DescribeTopicPartitionsResponseTopic.Read(ref r),
             minElementSize: 26,
             maxCount: MaxTopicCount);
@@ -77,14 +77,14 @@ public sealed class DescribeTopicPartitionsResponseTopic
     public static DescribeTopicPartitionsResponseTopic Read(ref KafkaProtocolReader reader)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var name = reader.ReadCompactString();
-        var topicId = reader.ReadUuid();
-        var isInternal = reader.ReadBoolean();
-        var partitions = reader.ReadCompactArray(
+        string? name = reader.ReadCompactString();
+        Guid topicId = reader.ReadUuid();
+        bool isInternal = reader.ReadBoolean();
+        DescribeTopicPartitionsResponsePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => DescribeTopicPartitionsResponsePartition.Read(ref r),
             minElementSize: 20,
             maxCount: DescribeTopicPartitionsResponse.MaxPartitionCount);
-        var topicAuthorizedOperations = reader.ReadInt32();
+        int topicAuthorizedOperations = reader.ReadInt32();
 
         reader.SkipTaggedFields();
 
@@ -142,26 +142,26 @@ public sealed class DescribeTopicPartitionsResponsePartition
     public static DescribeTopicPartitionsResponsePartition Read(ref KafkaProtocolReader reader)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var partitionIndex = reader.ReadInt32();
-        var leaderId = reader.ReadInt32();
-        var leaderEpoch = reader.ReadInt32();
-        var replicaNodes = reader.ReadCompactArray(
+        int partitionIndex = reader.ReadInt32();
+        int leaderId = reader.ReadInt32();
+        int leaderEpoch = reader.ReadInt32();
+        int[] replicaNodes = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: DescribeTopicPartitionsResponse.MaxReplicaCount);
-        var isrNodes = reader.ReadCompactArray(
+        int[] isrNodes = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: DescribeTopicPartitionsResponse.MaxReplicaCount);
-        var eligibleLeaderReplicas = reader.ReadCompactNullableArray(
+        int[]? eligibleLeaderReplicas = reader.ReadCompactNullableArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: DescribeTopicPartitionsResponse.MaxReplicaCount);
-        var lastKnownElr = reader.ReadCompactNullableArray(
+        int[]? lastKnownElr = reader.ReadCompactNullableArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: DescribeTopicPartitionsResponse.MaxReplicaCount);
-        var offlineReplicas = reader.ReadCompactArray(
+        int[] offlineReplicas = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: DescribeTopicPartitionsResponse.MaxReplicaCount);
@@ -196,14 +196,14 @@ public sealed class DescribeTopicPartitionsResponseCursor
 
     public static DescribeTopicPartitionsResponseCursor? ReadNullable(ref KafkaProtocolReader reader)
     {
-        var marker = reader.ReadInt8();
+        sbyte marker = reader.ReadInt8();
         if (marker < 0)
         {
             return null;
         }
 
-        var topicName = reader.ReadCompactString() ?? string.Empty;
-        var partitionIndex = reader.ReadInt32();
+        string topicName = reader.ReadCompactString() ?? string.Empty;
+        int partitionIndex = reader.ReadInt32();
         reader.SkipTaggedFields();
 
         return new DescribeTopicPartitionsResponseCursor

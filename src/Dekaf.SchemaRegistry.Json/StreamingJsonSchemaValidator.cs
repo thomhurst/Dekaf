@@ -78,7 +78,7 @@ public sealed class StreamingJsonSchemaValidatorFactory : IJsonSchemaValidatorFa
     private IJsonSchemaValidator CreateValidator(RegistrySchema schema)
     {
         using var compiler = new SchemaCompiler(_schemaRegistry, _options);
-        var root = compiler.Compile(schema, RootRetrievalUri);
+        CompiledSchemaNode root = compiler.Compile(schema, RootRetrievalUri);
         return new StreamingJsonSchemaValidator(root, compiler.ValidationRulesDeclarationError);
     }
 }
@@ -108,7 +108,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 ThrowFailure(schemaId, "$parse", "$", null);
             }
 
-            if (!ValidateNode(ref reader, payload, root, ref path, schemaId, out var failure))
+            if (!ValidateNode(ref reader, payload, root, ref path, schemaId, out JsonSchemaValidationException? failure))
             {
                 while (reader.Read())
                 {
@@ -148,7 +148,7 @@ internal sealed class StreamingJsonSchemaValidator(
         });
         var path = new ValidationPathBuilder();
         List<ValidationRuleError>? violations = null;
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         CompiledValidationRule.BeginMemberResolution();
         var compositionMatches = new ValidationCompositionMatchCache(payload.Span);
         var valueSlice = new ValidationValueSlice();
@@ -159,7 +159,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 ThrowFailure(schemaId, "$parse", "$", null);
             }
 
-            var completed = WalkValidationRules(
+            bool completed = WalkValidationRules(
                 ref reader,
                 payload,
                 root,
@@ -214,12 +214,12 @@ internal sealed class StreamingJsonSchemaValidator(
         scoped ref ValidationValueSlice valueSlice,
         int referenceDepth = 0)
     {
-        var rules = node.ValidationRules;
+        CompiledValidationRule[] rules = node.ValidationRules;
         if (reader.TokenType != JsonTokenType.Null && rules.Length != 0)
         {
-            var value = valueSlice.GetOrCreate(ref reader, payload);
-            var memberCount = node.ValidationRuleMembers?.Count ?? 0;
-            var memberValues = memberCount == 0
+            ReadOnlyMemory<byte> value = valueSlice.GetOrCreate(ref reader, payload);
+            int memberCount = node.ValidationRuleMembers?.Count ?? 0;
+            ValidationCelMemberValues memberValues = memberCount == 0
                 ? default
                 : node.SharesValidationRuleMembers
                     ? CompiledValidationRule.GetOrResolveMemberValues(
@@ -228,24 +228,24 @@ internal sealed class StreamingJsonSchemaValidator(
                         checked((int)reader.TokenStartIndex),
                         value)
                     : ResolveMembers(node.ValidationRuleMembers!, memberCount, value);
-            var sizes = node.ValidationRulesUseSize
+            ValidationCelSizeValues sizes = node.ValidationRulesUseSize
                 ? node.SharesValidationRuleSizes
                     ? valueSlice.GetOrCreateSizes(memberCount + 1)
                     : CompiledValidationRule.GetSizeValues(memberCount + 1)
                 : default;
-            var equalityGeneration = node.ValidationRulesUseCachedEquality
+            uint equalityGeneration = node.ValidationRulesUseCachedEquality
                 ? valueSlice.GetOrCreateEqualityGeneration()
                 : 0;
 
             ValidationCelStrings.Begin(memberCount + 1, value.Length);
             try
             {
-                for (var index = 0; index < rules.Length; index++)
+                for (int index = 0; index < rules.Length; index++)
                 {
-                    var compiledRule = rules[index];
+                    CompiledValidationRule compiledRule = rules[index];
                     try
                     {
-                        var result = compiledRule.Evaluate(
+                        ValidationResult result = compiledRule.Evaluate(
                             value,
                             now,
                             memberValues,
@@ -299,7 +299,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 throw new SchemaRegistryRuleException("Inline validation reference depth exceeded 128.");
             }
 
-            var referencedReader = reader;
+            Utf8JsonReader referencedReader = reader;
             if (!WalkValidationRules(
                     ref referencedReader,
                     payload,
@@ -323,14 +323,14 @@ internal sealed class StreamingJsonSchemaValidator(
             }
         }
 
-        var hasValueTraversal = node.Properties is not null || node.AdditionalProperties is not null ||
+        bool hasValueTraversal = node.Properties is not null || node.AdditionalProperties is not null ||
             node.Items is not null || node.PrefixItems.Length != 0;
         if (node.AllOf is { Length: > 0 } allOf)
         {
-            var traversedReader = reader;
-            for (var index = 0; index < allOf.Length; index++)
+            Utf8JsonReader traversedReader = reader;
+            for (int index = 0; index < allOf.Length; index++)
             {
-                var branchReader = reader;
+                Utf8JsonReader branchReader = reader;
                 if (!WalkValidationRules(
                         ref branchReader,
                         payload,
@@ -438,11 +438,11 @@ internal sealed class StreamingJsonSchemaValidator(
     {
         if (!compositionMatches.HasPendingMatches && !requiresCompositionMatchCache)
         {
-            var directMatchingBranch = -1;
-            var directTraversedReader = reader;
-            for (var index = 0; index < branches.Length; index++)
+            int directMatchingBranch = -1;
+            Utf8JsonReader directTraversedReader = reader;
+            for (int index = 0; index < branches.Length; index++)
             {
-                var branchReader = reader;
+                Utf8JsonReader branchReader = reader;
                 if (!MatchesValidationShapeLastPropertyWins(
                         ref branchReader,
                         branches[index],
@@ -516,8 +516,8 @@ internal sealed class StreamingJsonSchemaValidator(
                     ref path);
             }
 
-            var directSelectedReader = reader;
-            var directCompleted = WalkValidationRules(
+            Utf8JsonReader directSelectedReader = reader;
+            bool directCompleted = WalkValidationRules(
                 ref directSelectedReader,
                 payload,
                 branches[directMatchingBranch],
@@ -540,11 +540,11 @@ internal sealed class StreamingJsonSchemaValidator(
         if (!compositionMatches.HasPendingMatches)
         {
             compositionMatches.Reset();
-            for (var index = 0; index < branches.Length; index++)
+            for (int index = 0; index < branches.Length; index++)
             {
-                var matchIndex = compositionMatches.BeginBranch(index);
-                var branchReader = reader;
-                var matched = MatchesValidationShapeAndRecordCompositionMatches(
+                int matchIndex = compositionMatches.BeginBranch(index);
+                Utf8JsonReader branchReader = reader;
+                bool matched = MatchesValidationShapeAndRecordCompositionMatches(
                     ref branchReader,
                     branches[index],
                     referenceDepth,
@@ -555,13 +555,13 @@ internal sealed class StreamingJsonSchemaValidator(
             compositionMatches.BeginRead();
         }
 
-        var matchingBranch = -1;
-        var selectedMatchIndex = -1;
-        var traversedReader = reader;
-        var compositionEnd = compositionMatches.ReadIndex;
-        for (var index = 0; index < branches.Length; index++)
+        int matchingBranch = -1;
+        int selectedMatchIndex = -1;
+        Utf8JsonReader traversedReader = reader;
+        int compositionEnd = compositionMatches.ReadIndex;
+        for (int index = 0; index < branches.Length; index++)
         {
-            var match = compositionMatches.ReadBranch(index, out var matchIndex);
+            ValidationCompositionBranchMatch match = compositionMatches.ReadBranch(index, out int matchIndex);
             compositionEnd = match.EndIndex;
             if (match.Matched)
             {
@@ -583,7 +583,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     matchingBranch = index;
 
-                    var branchReader = reader;
+                    Utf8JsonReader branchReader = reader;
                     if (!WalkValidationRules(
                             ref branchReader,
                             payload,
@@ -636,8 +636,8 @@ internal sealed class StreamingJsonSchemaValidator(
         }
 
         compositionMatches.SkipTo(selectedMatchIndex + 1);
-        var selectedReader = reader;
-        var completed = WalkValidationRules(
+        Utf8JsonReader selectedReader = reader;
+        bool completed = WalkValidationRules(
             ref selectedReader,
             payload,
             branches[matchingBranch],
@@ -680,7 +680,7 @@ internal sealed class StreamingJsonSchemaValidator(
         scoped ref ValidationCompositionMatchCache compositionMatches)
     {
         var path = new JsonPathBuilder();
-        var lastPropertyWins = compositionMatches.LastPropertyWins;
+        bool lastPropertyWins = compositionMatches.LastPropertyWins;
         compositionMatches.LastPropertyWins = true;
         try
         {
@@ -707,7 +707,7 @@ internal sealed class StreamingJsonSchemaValidator(
         scoped ref ValidationCompositionMatchCache compositionMatches)
     {
         var path = new JsonPathBuilder();
-        var lastPropertyWins = compositionMatches.LastPropertyWins;
+        bool lastPropertyWins = compositionMatches.LastPropertyWins;
         compositionMatches.LastPropertyWins = true;
         try
         {
@@ -738,9 +738,9 @@ internal sealed class StreamingJsonSchemaValidator(
         scoped ref ValidationCompositionMatchCache compositionMatches,
         int referenceDepth)
     {
-        var objectReader = reader;
+        Utf8JsonReader objectReader = reader;
         JsonObjectPropertyIndex finalProperties = default;
-        var hasFinalProperties = false;
+        bool hasFinalProperties = false;
         try
         {
             while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
@@ -761,9 +761,9 @@ internal sealed class StreamingJsonSchemaValidator(
                     continue;
                 }
 
-                var pathMark = path.Length;
-                var propertyReader = reader;
-                var property = node.Properties?.Find(ref reader);
+                int pathMark = path.Length;
+                Utf8JsonReader propertyReader = reader;
+                CompiledProperty? property = node.Properties?.Find(ref reader);
                 if (property is not null)
                 {
                     path.AppendProperty(property.Name);
@@ -778,15 +778,15 @@ internal sealed class StreamingJsonSchemaValidator(
                     return true;
                 }
 
-                var child = property?.IsDeclared == true ? property.Schema : node.AdditionalProperties;
+                CompiledSchemaNode? child = property?.IsDeclared == true ? property.Schema : node.AdditionalProperties;
                 if (child is not null)
                 {
                     var childValueSlice = new ValidationValueSlice();
-                    var validationReader = reader;
-                    var validationPathMark = path.Length;
-                    var compositionCheckpoint = compositionMatches.CaptureCheckpoint();
+                    Utf8JsonReader validationReader = reader;
+                    int validationPathMark = path.Length;
+                    ValidationCompositionMatchCheckpoint compositionCheckpoint = compositionMatches.CaptureCheckpoint();
                     compositionMatches.CollectViolations = false;
-                    var isValid = WalkValidationRules(
+                    bool isValid = WalkValidationRules(
                             ref validationReader,
                             payload,
                             child,
@@ -808,12 +808,12 @@ internal sealed class StreamingJsonSchemaValidator(
                     else
                     {
                         compositionMatches.Restore(compositionCheckpoint);
-                        var valueEndReader = reader;
+                        Utf8JsonReader valueEndReader = reader;
                         valueEndReader.Skip();
-                        var collectCurrentViolations = true;
+                        bool collectCurrentViolations = true;
                         if (!hasFinalProperties)
                         {
-                            var lookahead = FindLaterProperty(
+                            AggregatePropertyLookahead lookahead = FindLaterProperty(
                                 ref valueEndReader,
                                 ref propertyReader,
                                 property,
@@ -881,15 +881,15 @@ internal sealed class StreamingJsonSchemaValidator(
         CompiledPropertyTable? properties,
         ReadOnlySpan<byte> source)
     {
-        var scan = reader;
-        for (var inspected = 0; scan.Read() && scan.TokenType != JsonTokenType.EndObject; inspected++)
+        Utf8JsonReader scan = reader;
+        for (int inspected = 0; scan.Read() && scan.TokenType != JsonTokenType.EndObject; inspected++)
         {
             if (scan.TokenType != JsonTokenType.PropertyName)
             {
                 return AggregatePropertyLookahead.NotFound;
             }
 
-            var matches = property is not null
+            bool matches = property is not null
                 ? ReferenceEquals(property, properties!.Find(ref scan))
                 : JsonObjectPropertyIndex.NamesEqual(source, ref propertyReader, ref scan);
             if (matches)
@@ -925,11 +925,11 @@ internal sealed class StreamingJsonSchemaValidator(
         scoped ref ValidationCompositionMatchCache compositionMatches,
         int referenceDepth)
     {
-        var index = 0;
+        int index = 0;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
         {
-            var child = index < node.PrefixItems.Length ? node.PrefixItems[index] : node.Items;
-            var pathMark = path.Length;
+            CompiledSchemaNode? child = index < node.PrefixItems.Length ? node.PrefixItems[index] : node.Items;
+            int pathMark = path.Length;
             path.AppendIndex(index);
             if (child is not null)
             {
@@ -966,8 +966,8 @@ internal sealed class StreamingJsonSchemaValidator(
         ref Utf8JsonReader reader,
         ReadOnlyMemory<byte> payload)
     {
-        var start = checked((int)reader.TokenStartIndex);
-        var endReader = reader;
+        int start = checked((int)reader.TokenStartIndex);
+        Utf8JsonReader endReader = reader;
         endReader.Skip();
         return payload.Slice(start, checked((int)endReader.BytesConsumed) - start);
     }
@@ -978,7 +978,7 @@ internal sealed class StreamingJsonSchemaValidator(
         int memberCount,
         ReadOnlyMemory<byte> value)
     {
-        var memberValues = CompiledValidationRule.GetMemberValues(memberCount);
+        ValidationCelMemberValues memberValues = CompiledValidationRule.GetMemberValues(memberCount);
         memberTable.Resolve(value, memberValues);
         return memberValues;
     }
@@ -1094,7 +1094,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 return Fail(schemaId, "$ref", ref path, out failure);
             }
 
-            var referencedReader = reader;
+            Utf8JsonReader referencedReader = reader;
             if (!ValidateNodeCore(
                     ref referencedReader,
                     node.Reference,
@@ -1115,9 +1115,9 @@ internal sealed class StreamingJsonSchemaValidator(
             }
         }
 
-        for (var index = 0; index < node.AllOf.Length; index++)
+        for (int index = 0; index < node.AllOf.Length; index++)
         {
-            var branchReader = reader;
+            Utf8JsonReader branchReader = reader;
             if (!ValidateNodeCore(
                     ref branchReader,
                     node.AllOf[index],
@@ -1134,15 +1134,15 @@ internal sealed class StreamingJsonSchemaValidator(
 
         if (node.HasAnyOf)
         {
-            var matched = false;
-            var pathMark = path.Length;
-            for (var index = 0; index < node.AnyOf.Length; index++)
+            bool matched = false;
+            int pathMark = path.Length;
+            for (int index = 0; index < node.AnyOf.Length; index++)
             {
-                var matchIndex = recordCompositionMatches
+                int matchIndex = recordCompositionMatches
                     ? compositionMatches.BeginBranch(index)
                     : -1;
-                var branchReader = reader;
-                var branchMatched = ValidateNodeCore(
+                Utf8JsonReader branchReader = reader;
+                bool branchMatched = ValidateNodeCore(
                         ref branchReader,
                         node.AnyOf[index],
                         ref path,
@@ -1172,15 +1172,15 @@ internal sealed class StreamingJsonSchemaValidator(
 
         if (node.HasOneOf)
         {
-            var matches = 0;
-            var pathMark = path.Length;
-            for (var index = 0; index < node.OneOf.Length; index++)
+            int matches = 0;
+            int pathMark = path.Length;
+            for (int index = 0; index < node.OneOf.Length; index++)
             {
-                var matchIndex = recordCompositionMatches
+                int matchIndex = recordCompositionMatches
                     ? compositionMatches.BeginBranch(index)
                     : -1;
-                var branchReader = reader;
-                var matched = ValidateNodeCore(
+                Utf8JsonReader branchReader = reader;
+                bool matched = ValidateNodeCore(
                         ref branchReader,
                         node.OneOf[index],
                         ref path,
@@ -1254,14 +1254,14 @@ internal sealed class StreamingJsonSchemaValidator(
         bool recordCompositionMatches,
         int referenceDepth)
     {
-        var lastPropertyWins = compositionMatches.LastPropertyWins;
-        var requiredWordCount = (node.RequiredCount + 63) >> 6;
+        bool lastPropertyWins = compositionMatches.LastPropertyWins;
+        int requiredWordCount = (node.RequiredCount + 63) >> 6;
         Span<ulong> seenRequired = requiredWordCount == 0
             ? default
             : stackalloc ulong[requiredWordCount];
         seenRequired.Clear();
-        var missingRequired = node.RequiredCount;
-        var propertyCount = 0;
+        int missingRequired = node.RequiredCount;
+        int propertyCount = 0;
         JsonObjectPropertyIndex properties = default;
         if (lastPropertyWins)
         {
@@ -1311,9 +1311,9 @@ internal sealed class StreamingJsonSchemaValidator(
                 }
 
                 propertyCount++;
-                var property = node.Properties?.Find(ref reader);
-                var pathMark = path.Length;
-                var pathAppended = property is not null ||
+                CompiledProperty? property = node.Properties?.Find(ref reader);
+                int pathMark = path.Length;
+                bool pathAppended = property is not null ||
                     !node.AllowsAdditionalProperties ||
                     node.AdditionalProperties is not null;
                 if (property is not null)
@@ -1327,8 +1327,8 @@ internal sealed class StreamingJsonSchemaValidator(
 
                 if (property is { RequiredIndex: >= 0 })
                 {
-                    var word = property.RequiredIndex >> 6;
-                    var bit = 1UL << (property.RequiredIndex & 63);
+                    int word = property.RequiredIndex >> 6;
+                    ulong bit = 1UL << (property.RequiredIndex & 63);
                     if ((seenRequired[word] & bit) == 0)
                     {
                         seenRequired[word] |= bit;
@@ -1341,8 +1341,8 @@ internal sealed class StreamingJsonSchemaValidator(
                     return Fail(schemaId, "$parse", ref path, out failure);
                 }
 
-                var declaredProperty = property?.IsDeclared == true;
-                var propertySchema = declaredProperty ? property!.Schema : node.AdditionalProperties;
+                bool declaredProperty = property?.IsDeclared == true;
+                CompiledSchemaNode? propertySchema = declaredProperty ? property!.Schema : node.AdditionalProperties;
                 if (!declaredProperty && !node.AllowsAdditionalProperties)
                 {
                     return Fail(schemaId, "additionalProperties", ref path, out failure);
@@ -1395,7 +1395,7 @@ internal sealed class StreamingJsonSchemaValidator(
         bool recordCompositionMatches,
         int referenceDepth)
     {
-        var index = 0;
+        int index = 0;
         while (reader.Read())
         {
             if (reader.TokenType == JsonTokenType.EndArray)
@@ -1414,10 +1414,10 @@ internal sealed class StreamingJsonSchemaValidator(
                 return true;
             }
 
-            var itemSchema = index < node.PrefixItems.Length
+            CompiledSchemaNode? itemSchema = index < node.PrefixItems.Length
                 ? node.PrefixItems[index]
                 : node.Items;
-            var pathMark = path.Length;
+            int pathMark = path.Length;
             path.AppendIndex(index);
             if (itemSchema is not null)
             {
@@ -1459,7 +1459,7 @@ internal sealed class StreamingJsonSchemaValidator(
             return true;
         }
 
-        var length = GetStringScalarCount(ref reader);
+        int length = GetStringScalarCount(ref reader);
         if (length < node.MinLength)
         {
             return Fail(schemaId, "minLength", ref path, out failure);
@@ -1490,7 +1490,7 @@ internal sealed class StreamingJsonSchemaValidator(
         var value = new JsonNumberView(reader.ValueSpan);
         if (node.Minimum is { } minimum)
         {
-            var comparison = value.CompareTo(minimum);
+            int comparison = value.CompareTo(minimum);
             if (comparison < 0 || (node.ExclusiveMinimum && comparison == 0))
             {
                 return Fail(schemaId, node.ExclusiveMinimum ? "exclusiveMinimum" : "minimum", ref path, out failure);
@@ -1499,7 +1499,7 @@ internal sealed class StreamingJsonSchemaValidator(
 
         if (node.Maximum is { } maximum)
         {
-            var comparison = value.CompareTo(maximum);
+            int comparison = value.CompareTo(maximum);
             if (comparison > 0 || (node.ExclusiveMaximum && comparison == 0))
             {
                 return Fail(schemaId, node.ExclusiveMaximum ? "exclusiveMaximum" : "maximum", ref path, out failure);
@@ -1537,8 +1537,8 @@ internal sealed class StreamingJsonSchemaValidator(
 
     private static bool IsInteger(ref Utf8JsonReader reader)
     {
-        var token = reader.ValueSpan;
-        for (var i = 0; i < token.Length; i++)
+        ReadOnlySpan<byte> token = reader.ValueSpan;
+        for (int i = 0; i < token.Length; i++)
         {
             if (token[i] is (byte)'.' or (byte)'e' or (byte)'E')
             {
@@ -1557,14 +1557,14 @@ internal sealed class StreamingJsonSchemaValidator(
             return CountUtf8Scalars(reader.ValueSpan);
         }
 
-        var maximumLength = reader.ValueSpan.Length;
+        int maximumLength = reader.ValueSpan.Length;
         byte[]? rented = null;
         Span<byte> decoded = maximumLength <= 512
             ? stackalloc byte[maximumLength]
             : (rented = ArrayPool<byte>.Shared.Rent(maximumLength));
         try
         {
-            var written = reader.CopyString(decoded);
+            int written = reader.CopyString(decoded);
             return CountUtf8Scalars(decoded[..written]);
         }
         finally
@@ -1578,10 +1578,10 @@ internal sealed class StreamingJsonSchemaValidator(
 
     private static int CountUtf8Scalars(ReadOnlySpan<byte> value)
     {
-        var count = 0;
+        int count = 0;
         while (!value.IsEmpty)
         {
-            var status = Rune.DecodeFromUtf8(value, out _, out var consumed);
+            OperationStatus status = Rune.DecodeFromUtf8(value, out _, out int consumed);
             if (status != OperationStatus.Done)
             {
                 throw new JsonException("Invalid UTF-8 JSON string.");
@@ -1680,7 +1680,7 @@ internal sealed class StreamingJsonSchemaValidator(
 
         internal ValidationCompositionMatchCheckpoint CaptureCheckpoint()
         {
-            var depth = _checkpointDepth++;
+            int depth = _checkpointDepth++;
             if (_rentedMatches is not null)
             {
                 _currentStorageCheckpointReferences++;
@@ -1714,7 +1714,7 @@ internal sealed class StreamingJsonSchemaValidator(
         internal int BeginBranch(int branchIndex)
         {
             EnsureCapacity();
-            var matchIndex = _count++;
+            int matchIndex = _count++;
             if (_rentedMatches is null)
             {
                 Unsafe.AsRef(in _initialMatches[matchIndex]).BranchIndex = branchIndex;
@@ -1731,7 +1731,7 @@ internal sealed class StreamingJsonSchemaValidator(
         {
             if (_rentedMatches is null)
             {
-                ref var match = ref Unsafe.AsRef(in _initialMatches[matchIndex]);
+                ref ValidationCompositionBranchMatch match = ref Unsafe.AsRef(in _initialMatches[matchIndex]);
                 match.Matched = matched;
                 match.EndIndex = _count;
             }
@@ -1756,7 +1756,7 @@ internal sealed class StreamingJsonSchemaValidator(
             }
 
             matchIndex = _readIndex++;
-            var match = _rentedMatches is null
+            ValidationCompositionBranchMatch match = _rentedMatches is null
                 ? _initialMatches[matchIndex]
                 : _rentedMatches[matchIndex];
             if (match.BranchIndex != expectedBranchIndex)
@@ -1782,9 +1782,9 @@ internal sealed class StreamingJsonSchemaValidator(
 
         internal void Dispose()
         {
-            for (var index = 0; index < _retainedStorageCount; index++)
+            for (int index = 0; index < _retainedStorageCount; index++)
             {
-                var matches = GetRetainedStorage(index).Matches;
+                ValidationCompositionBranchMatch[]? matches = GetRetainedStorage(index).Matches;
                 if (matches is not null)
                 {
                     ArrayPool<ValidationCompositionBranchMatch>.Shared.Return(matches);
@@ -1806,13 +1806,13 @@ internal sealed class StreamingJsonSchemaValidator(
 
         private void EnsureCapacity()
         {
-            var capacity = _rentedMatches?.Length ?? InitialCompositionMatchCapacity;
+            int capacity = _rentedMatches?.Length ?? InitialCompositionMatchCapacity;
             if (_count < capacity)
             {
                 return;
             }
 
-            var rentedMatches = ArrayPool<ValidationCompositionBranchMatch>.Shared.Rent(
+            ValidationCompositionBranchMatch[] rentedMatches = ArrayPool<ValidationCompositionBranchMatch>.Shared.Rent(
                 capacity * 2);
             if (_rentedMatches is null)
             {
@@ -1855,9 +1855,9 @@ internal sealed class StreamingJsonSchemaValidator(
                 return;
             }
 
-            for (var index = 0; index < _retainedStorageCount; index++)
+            for (int index = 0; index < _retainedStorageCount; index++)
             {
-                ref var retained = ref GetRetainedStorage(index);
+                ref RetainedValidationCompositionStorage retained = ref GetRetainedStorage(index);
                 if (!ReferenceEquals(retained.Matches, checkpoint.RentedMatches))
                 {
                     continue;
@@ -1869,7 +1869,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 }
 
                 ArrayPool<ValidationCompositionBranchMatch>.Shared.Return(checkpoint.RentedMatches);
-                var lastIndex = --_retainedStorageCount;
+                int lastIndex = --_retainedStorageCount;
                 if (index != lastIndex)
                 {
                     retained = GetRetainedStorage(lastIndex);
@@ -1894,14 +1894,14 @@ internal sealed class StreamingJsonSchemaValidator(
 
         private void EnsureRetainedStorageCapacity()
         {
-            var capacity = _rentedRetainedStorage?.Length ?? InitialRetainedCompositionStorageCapacity;
+            int capacity = _rentedRetainedStorage?.Length ?? InitialRetainedCompositionStorageCapacity;
             if (_retainedStorageCount < capacity)
             {
                 return;
             }
 
-            var storage = ArrayPool<RetainedValidationCompositionStorage>.Shared.Rent(capacity * 2);
-            for (var index = 0; index < _retainedStorageCount; index++)
+            RetainedValidationCompositionStorage[] storage = ArrayPool<RetainedValidationCompositionStorage>.Shared.Rent(capacity * 2);
+            for (int index = 0; index < _retainedStorageCount; index++)
             {
                 storage[index] = GetRetainedStorage(index);
             }
@@ -1937,7 +1937,7 @@ internal sealed class StreamingJsonSchemaValidator(
             return false;
         }
 
-        var jsonPath = path.ToString();
+        string jsonPath = path.ToString();
         failure = new JsonSchemaValidationException(
             schemaId.Value,
             keyword,
@@ -1999,10 +1999,10 @@ internal sealed class SchemaCompiler : IDisposable
 
     internal CompiledSchemaNode Compile(RegistrySchema schema, Uri retrievalUri)
     {
-        var root = AddDocument(schema, retrievalUri);
+        SchemaDocument root = AddDocument(schema, retrievalUri);
         var visited = new HashSet<SchemaReferenceKey>();
         RegisterReferences(root, schema, visited);
-        var compiled = CompileNode(
+        CompiledSchemaNode compiled = CompileNode(
             root,
             root.Document.RootElement,
             string.Empty,
@@ -2016,7 +2016,7 @@ internal sealed class SchemaCompiler : IDisposable
 
     public void Dispose()
     {
-        for (var i = 0; i < _documents.Count; i++)
+        for (int i = 0; i < _documents.Count; i++)
         {
             _documents[i].Dispose();
         }
@@ -2035,9 +2035,9 @@ internal sealed class SchemaCompiler : IDisposable
         }
 
         _documents.Add(document);
-        var effectiveBaseUri = GetEffectiveBaseUri(document.RootElement, retrievalUri);
+        Uri effectiveBaseUri = GetEffectiveBaseUri(document.RootElement, retrievalUri);
         var schemaDocument = new SchemaDocument(_nextDocumentId++, document, effectiveBaseUri);
-        var dialect = GetDialect(document.RootElement, SchemaDialect.Draft7);
+        SchemaDialect dialect = GetDialect(document.RootElement, SchemaDialect.Draft7);
         var root = new SchemaResource(
             schemaDocument,
             document.RootElement,
@@ -2054,30 +2054,30 @@ internal sealed class SchemaCompiler : IDisposable
         RegistrySchema schema,
         HashSet<SchemaReferenceKey> visited)
     {
-        var references = schema.References;
+        IReadOnlyList<SchemaReference>? references = schema.References;
         if (references is null)
         {
             return;
         }
 
-        for (var i = 0; i < references.Count; i++)
+        for (int i = 0; i < references.Count; i++)
         {
-            var reference = references[i];
-            var referenceUri = ResolveUri(parent.EffectiveBaseUri, reference.Name);
+            SchemaReference reference = references[i];
+            Uri referenceUri = ResolveUri(parent.EffectiveBaseUri, reference.Name);
             var key = new SchemaReferenceKey(reference.Subject, reference.Version, referenceUri.AbsoluteUri);
             if (!visited.Add(key))
             {
                 continue;
             }
 
-            var registered = ResolveReference(reference);
+            RegisteredSchema registered = ResolveReference(reference);
             if (registered.Schema.SchemaType != SchemaType.Json)
             {
                 throw new InvalidOperationException(
                     $"JSON Schema reference '{reference.Name}' resolved to {registered.Schema.SchemaType}.");
             }
 
-            var child = AddDocument(registered.Schema, referenceUri);
+            SchemaDocument child = AddDocument(registered.Schema, referenceUri);
             RegisterReferences(child, registered.Schema, visited);
         }
     }
@@ -2121,7 +2121,7 @@ internal sealed class SchemaCompiler : IDisposable
             return;
         }
 
-        var declaresResource = schema.TryGetProperty("$id", out _);
+        bool declaresResource = schema.TryGetProperty("$id", out _);
         baseUri = GetEffectiveBaseUri(schema, baseUri);
         dialect = GetDialect(schema, dialect);
         if (pointer.Length == 0 || declaresResource)
@@ -2170,7 +2170,7 @@ internal sealed class SchemaCompiler : IDisposable
         }
 
         var target = new ReferenceTarget(document, schema, pointer, baseUri, dialect);
-        if (schema.TryGetProperty("$anchor", out var anchor))
+        if (schema.TryGetProperty("$anchor", out JsonElement anchor))
         {
             AddAnchor(target, "$anchor", anchor, isDynamic: false);
         }
@@ -2178,13 +2178,13 @@ internal sealed class SchemaCompiler : IDisposable
         // Dynamic anchors are counted per distinct resource URI, so a document registered under two
         // reference names still counts once when deciding whether a dynamic reference is static.
         if (dialect == SchemaDialect.Draft202012 &&
-            schema.TryGetProperty("$dynamicAnchor", out var dynamicAnchor))
+            schema.TryGetProperty("$dynamicAnchor", out JsonElement dynamicAnchor))
         {
             AddAnchor(target, "$dynamicAnchor", dynamicAnchor, isDynamic: true);
         }
 
         if (dialect == SchemaDialect.Draft201909 &&
-            schema.TryGetProperty("$recursiveAnchor", out var recursiveAnchor) &&
+            schema.TryGetProperty("$recursiveAnchor", out JsonElement recursiveAnchor) &&
             recursiveAnchor.ValueKind == JsonValueKind.True)
         {
             _recursiveAnchorResources.Add(WithoutFragment(baseUri).AbsoluteUri);
@@ -2193,10 +2193,10 @@ internal sealed class SchemaCompiler : IDisposable
 
     private void AddAnchor(ReferenceTarget target, string keyword, JsonElement anchor, bool isDynamic)
     {
-        var name = anchor.GetString()
+        string name = anchor.GetString()
             ?? throw new InvalidOperationException($"JSON Schema {keyword} must be a string.");
-        var key = WithoutFragment(target.BaseUri).AbsoluteUri + "#" + name;
-        var exists = _anchorsByUri.TryGetValue(key, out var existing);
+        string key = WithoutFragment(target.BaseUri).AbsoluteUri + "#" + name;
+        bool exists = _anchorsByUri.TryGetValue(key, out SchemaAnchor existing);
         if (!exists)
         {
             existing = new SchemaAnchor(target, false);
@@ -2218,13 +2218,13 @@ internal sealed class SchemaCompiler : IDisposable
         Uri baseUri,
         SchemaDialect dialect)
     {
-        if (!schema.TryGetProperty(keyword, out var map) || map.ValueKind != JsonValueKind.Object)
+        if (!schema.TryGetProperty(keyword, out JsonElement map) || map.ValueKind != JsonValueKind.Object)
         {
             return;
         }
 
-        var mapPointer = AppendPointer(pointer, keyword);
-        foreach (var property in map.EnumerateObject())
+        string mapPointer = AppendPointer(pointer, keyword);
+        foreach (JsonProperty property in map.EnumerateObject())
         {
             IndexSchemaResources(
                 document,
@@ -2243,7 +2243,7 @@ internal sealed class SchemaCompiler : IDisposable
         Uri baseUri,
         SchemaDialect dialect)
     {
-        if (!schema.TryGetProperty(keyword, out var value))
+        if (!schema.TryGetProperty(keyword, out JsonElement value))
         {
             return;
         }
@@ -2265,14 +2265,14 @@ internal sealed class SchemaCompiler : IDisposable
         Uri baseUri,
         SchemaDialect dialect)
     {
-        if (!schema.TryGetProperty(keyword, out var values) || values.ValueKind != JsonValueKind.Array)
+        if (!schema.TryGetProperty(keyword, out JsonElement values) || values.ValueKind != JsonValueKind.Array)
         {
             return;
         }
 
-        var arrayPointer = AppendPointer(pointer, keyword);
-        var index = 0;
-        foreach (var value in values.EnumerateArray())
+        string arrayPointer = AppendPointer(pointer, keyword);
+        int index = 0;
+        foreach (JsonElement value in values.EnumerateArray())
         {
             IndexSchemaResources(
                 document,
@@ -2299,7 +2299,7 @@ internal sealed class SchemaCompiler : IDisposable
         }
 
         var key = new NodeKey(document.Id, pointer);
-        if (_compiledNodes.TryGetValue(key, out var existing))
+        if (_compiledNodes.TryGetValue(key, out CompiledSchemaNode? existing))
         {
             return existing;
         }
@@ -2330,11 +2330,11 @@ internal sealed class SchemaCompiler : IDisposable
         }
 
         dialect = GetDialect(schema, dialect);
-        if (schema.TryGetProperty("$ref", out var referenceElement))
+        if (schema.TryGetProperty("$ref", out JsonElement referenceElement))
         {
-            var referenceText = referenceElement.GetString()
+            string referenceText = referenceElement.GetString()
                 ?? throw new InvalidOperationException("JSON Schema $ref must be a string.");
-            var target = ResolveTarget(baseUri, referenceText);
+            ReferenceTarget target = ResolveTarget(baseUri, referenceText);
             node.Reference = CompileNode(
                 target.Document,
                 target.Element,
@@ -2353,9 +2353,9 @@ internal sealed class SchemaCompiler : IDisposable
 
         node.ValidationRules = CompileValidationRules(
             schema,
-            out var validationRuleMemberIndexes,
-            out var validationRulesUseSize,
-            out var validationRulesUseCachedEquality);
+            out int[] validationRuleMemberIndexes,
+            out bool validationRulesUseSize,
+            out bool validationRulesUseCachedEquality);
         node.ValidationRuleMemberIndexes = validationRuleMemberIndexes;
         node.ValidationRulesUseSize = validationRulesUseSize;
         node.ValidationRulesUseCachedEquality = validationRulesUseCachedEquality;
@@ -2424,17 +2424,17 @@ internal sealed class SchemaCompiler : IDisposable
     // declares a $dynamicAnchor with the same name. Then it behaves exactly like $ref.
     private CompiledSchemaNode? CompileDynamicReference(JsonElement schema, Uri baseUri, int depth)
     {
-        if (!schema.TryGetProperty("$dynamicRef", out var referenceElement))
+        if (!schema.TryGetProperty("$dynamicRef", out JsonElement referenceElement))
         {
             return null;
         }
 
-        var referenceText = referenceElement.GetString()
+        string referenceText = referenceElement.GetString()
             ?? throw new InvalidOperationException("JSON Schema $dynamicRef must be a string.");
-        var target = ResolveTarget(baseUri, referenceText, out var isDynamicAnchor);
+        ReferenceTarget target = ResolveTarget(baseUri, referenceText, out bool isDynamicAnchor);
         if (isDynamicAnchor)
         {
-            var name = Uri.UnescapeDataString(ResolveUri(baseUri, referenceText).Fragment)[1..];
+            string name = Uri.UnescapeDataString(ResolveUri(baseUri, referenceText).Fragment)[1..];
             if (_dynamicAnchorCounts[name] > 1)
             {
                 throw new NotSupportedException(
@@ -2450,21 +2450,21 @@ internal sealed class SchemaCompiler : IDisposable
     // root unless that root sets $recursiveAnchor and another resource also sets it.
     private CompiledSchemaNode? CompileRecursiveReference(JsonElement schema, Uri baseUri, int depth)
     {
-        if (!schema.TryGetProperty("$recursiveRef", out var referenceElement))
+        if (!schema.TryGetProperty("$recursiveRef", out JsonElement referenceElement))
         {
             return null;
         }
 
-        var referenceText = referenceElement.GetString()
+        string referenceText = referenceElement.GetString()
             ?? throw new InvalidOperationException("JSON Schema $recursiveRef must be a string.");
         if (referenceText != "#")
         {
             throw new NotSupportedException($"JSON Schema $recursiveRef '{referenceText}' is not supported; only '#' is defined.");
         }
 
-        var target = ResolveTarget(baseUri, referenceText);
+        ReferenceTarget target = ResolveTarget(baseUri, referenceText);
         if (_recursiveAnchorResources.Count > 1 &&
-            target.Element.TryGetProperty("$recursiveAnchor", out var recursiveAnchor) &&
+            target.Element.TryGetProperty("$recursiveAnchor", out JsonElement recursiveAnchor) &&
             recursiveAnchor.ValueKind == JsonValueKind.True)
         {
             throw new NotSupportedException(
@@ -2477,7 +2477,7 @@ internal sealed class SchemaCompiler : IDisposable
 
     private static bool ContainsCompositionTraversal(CompiledSchemaNode[] nodes)
     {
-        for (var index = 0; index < nodes.Length; index++)
+        for (int index = 0; index < nodes.Length; index++)
         {
             if (nodes[index].ContainsCompositionTraversal)
             {
@@ -2497,7 +2497,7 @@ internal sealed class SchemaCompiler : IDisposable
         SchemaDialect dialect,
         int depth)
     {
-        if (!schema.TryGetProperty(keyword, out var elements))
+        if (!schema.TryGetProperty(keyword, out JsonElement elements))
         {
             return [];
         }
@@ -2508,8 +2508,8 @@ internal sealed class SchemaCompiler : IDisposable
         }
 
         var compiled = new List<CompiledSchemaNode>();
-        var index = 0;
-        foreach (var element in elements.EnumerateArray())
+        int index = 0;
+        foreach (JsonElement element in elements.EnumerateArray())
         {
             compiled.Add(CompileNode(
                 document,
@@ -2533,7 +2533,7 @@ internal sealed class SchemaCompiler : IDisposable
         memberIndexes = [];
         usesSize = false;
         usesCachedEquality = false;
-        if (!schema.TryGetProperty("confluent:rules", out var rules))
+        if (!schema.TryGetProperty("confluent:rules", out JsonElement rules))
         {
             return [];
         }
@@ -2544,7 +2544,7 @@ internal sealed class SchemaCompiler : IDisposable
             return [];
         }
 
-        foreach (var element in rules.EnumerateArray())
+        foreach (JsonElement element in rules.EnumerateArray())
         {
             if (element.ValueKind != JsonValueKind.Object)
             {
@@ -2556,7 +2556,7 @@ internal sealed class SchemaCompiler : IDisposable
 
         var compiled = new List<CompiledValidationRule>();
         var usedMemberIndexes = new HashSet<int>();
-        foreach (var element in rules.EnumerateArray())
+        foreach (JsonElement element in rules.EnumerateArray())
         {
             var rule = new ValidationRule
             {
@@ -2586,7 +2586,7 @@ internal sealed class SchemaCompiler : IDisposable
 
         static string? GetOptionalString(JsonElement owner, string name)
         {
-            return owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            return owner.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
                 ? value.GetString()
                 : null;
         }
@@ -2594,18 +2594,18 @@ internal sealed class SchemaCompiler : IDisposable
 
     private void AssignValidationRuleMemberTables()
     {
-        var parents = CreateValidationMemberParents();
+        int[] parents = CreateValidationMemberParents();
         UnionValidationMemberNodes(parents);
-        var membersByRoot = CollectValidationMembers(parents, out var memberNodeCounts);
-        var tablesByRoot = CreateValidationMemberTables(membersByRoot);
-        var sizeNodeCounts = CountValidationSizeNodes(parents);
+        Dictionary<int, HashSet<int>> membersByRoot = CollectValidationMembers(parents, out Dictionary<int, int> memberNodeCounts);
+        Dictionary<int, ValidationCelMemberTable> tablesByRoot = CreateValidationMemberTables(membersByRoot);
+        int[] sizeNodeCounts = CountValidationSizeNodes(parents);
         ApplyValidationMemberTables(parents, memberNodeCounts, tablesByRoot, sizeNodeCounts);
     }
 
     private int[] CreateValidationMemberParents()
     {
-        var parents = new int[_compiledNodeList.Count];
-        for (var index = 0; index < parents.Length; index++)
+        int[] parents = new int[_compiledNodeList.Count];
+        for (int index = 0; index < parents.Length; index++)
         {
             parents[index] = index;
         }
@@ -2615,9 +2615,9 @@ internal sealed class SchemaCompiler : IDisposable
 
     private void UnionValidationMemberNodes(int[] parents)
     {
-        for (var index = 0; index < _compiledNodeList.Count; index++)
+        for (int index = 0; index < _compiledNodeList.Count; index++)
         {
-            var node = _compiledNodeList[index];
+            CompiledSchemaNode node = _compiledNodeList[index];
             UnionValidationMemberNode(parents, index, node.Reference);
             UnionValidationMemberNodes(parents, index, node.AllOf);
             UnionValidationMemberNodes(parents, index, node.AnyOf);
@@ -2641,7 +2641,7 @@ internal sealed class SchemaCompiler : IDisposable
         int index,
         CompiledSchemaNode[] others)
     {
-        for (var otherIndex = 0; otherIndex < others.Length; otherIndex++)
+        for (int otherIndex = 0; otherIndex < others.Length; otherIndex++)
         {
             UnionValidationMemberIndexes(parents, index, others[otherIndex].CompilationIndex);
         }
@@ -2653,16 +2653,16 @@ internal sealed class SchemaCompiler : IDisposable
     {
         var membersByRoot = new Dictionary<int, HashSet<int>>();
         memberNodeCounts = new Dictionary<int, int>();
-        for (var index = 0; index < _compiledNodeList.Count; index++)
+        for (int index = 0; index < _compiledNodeList.Count; index++)
         {
-            var localMembers = _compiledNodeList[index].ValidationRuleMemberIndexes;
+            int[] localMembers = _compiledNodeList[index].ValidationRuleMemberIndexes;
             if (localMembers.Length == 0)
             {
                 continue;
             }
 
-            var root = FindValidationMemberRoot(parents, index);
-            if (!membersByRoot.TryGetValue(root, out var groupMembers))
+            int root = FindValidationMemberRoot(parents, index);
+            if (!membersByRoot.TryGetValue(root, out HashSet<int>? groupMembers))
             {
                 membersByRoot.Add(root, groupMembers = []);
             }
@@ -2678,9 +2678,9 @@ internal sealed class SchemaCompiler : IDisposable
         Dictionary<int, HashSet<int>> membersByRoot)
     {
         var tablesByRoot = new Dictionary<int, ValidationCelMemberTable>(membersByRoot.Count);
-        foreach (var (root, members) in membersByRoot)
+        foreach ((int root, HashSet<int> members) in membersByRoot)
         {
-            var indexes = members.ToArray();
+            int[] indexes = members.ToArray();
             Array.Sort(indexes);
             tablesByRoot.Add(
                 root,
@@ -2695,8 +2695,8 @@ internal sealed class SchemaCompiler : IDisposable
 
     private int[] CountValidationSizeNodes(int[] parents)
     {
-        var counts = new int[parents.Length];
-        for (var index = 0; index < _compiledNodeList.Count; index++)
+        int[] counts = new int[parents.Length];
+        for (int index = 0; index < _compiledNodeList.Count; index++)
         {
             if (_compiledNodeList[index].ValidationRulesUseSize)
             {
@@ -2713,12 +2713,12 @@ internal sealed class SchemaCompiler : IDisposable
         Dictionary<int, ValidationCelMemberTable> tablesByRoot,
         int[] sizeNodeCounts)
     {
-        for (var index = 0; index < _compiledNodeList.Count; index++)
+        for (int index = 0; index < _compiledNodeList.Count; index++)
         {
-            var node = _compiledNodeList[index];
-            var root = FindValidationMemberRoot(parents, index);
+            CompiledSchemaNode node = _compiledNodeList[index];
+            int root = FindValidationMemberRoot(parents, index);
             if (node.ValidationRuleMemberIndexes.Length != 0 &&
-                tablesByRoot.TryGetValue(root, out var table))
+                tablesByRoot.TryGetValue(root, out ValidationCelMemberTable? table))
             {
                 node.ValidationRuleMembers = table;
                 node.SharesValidationRuleMembers = memberNodeCounts[root] > 1;
@@ -2732,7 +2732,7 @@ internal sealed class SchemaCompiler : IDisposable
 
     private static int FindValidationMemberRoot(int[] parents, int index)
     {
-        var root = index;
+        int root = index;
         while (parents[root] != root)
         {
             root = parents[root];
@@ -2740,7 +2740,7 @@ internal sealed class SchemaCompiler : IDisposable
 
         while (parents[index] != index)
         {
-            var parent = parents[index];
+            int parent = parents[index];
             parents[index] = root;
             index = parent;
         }
@@ -2750,8 +2750,8 @@ internal sealed class SchemaCompiler : IDisposable
 
     private static void UnionValidationMemberIndexes(int[] parents, int left, int right)
     {
-        var leftRoot = FindValidationMemberRoot(parents, left);
-        var rightRoot = FindValidationMemberRoot(parents, right);
+        int leftRoot = FindValidationMemberRoot(parents, left);
+        int rightRoot = FindValidationMemberRoot(parents, right);
         if (leftRoot != rightRoot)
         {
             parents[rightRoot] = leftRoot;
@@ -2768,7 +2768,7 @@ internal sealed class SchemaCompiler : IDisposable
         CompiledSchemaNode node)
     {
         HashSet<string>? required = null;
-        if (schema.TryGetProperty("required", out var requiredElement))
+        if (schema.TryGetProperty("required", out JsonElement requiredElement))
         {
             if (requiredElement.ValueKind != JsonValueKind.Array)
             {
@@ -2776,9 +2776,9 @@ internal sealed class SchemaCompiler : IDisposable
             }
 
             required = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var item in requiredElement.EnumerateArray())
+            foreach (JsonElement item in requiredElement.EnumerateArray())
             {
-                var name = item.GetString()
+                string name = item.GetString()
                     ?? throw new InvalidOperationException("JSON Schema required names must be strings.");
                 if (!required.Add(name))
                 {
@@ -2794,16 +2794,16 @@ internal sealed class SchemaCompiler : IDisposable
         }
 
         var entries = new List<CompiledProperty>();
-        if (schema.TryGetProperty("properties", out var propertiesElement))
+        if (schema.TryGetProperty("properties", out JsonElement propertiesElement))
         {
             if (propertiesElement.ValueKind != JsonValueKind.Object)
             {
                 throw new InvalidOperationException($"JSON Schema 'properties' at '{pointer}' must be an object.");
             }
 
-            foreach (var property in propertiesElement.EnumerateObject())
+            foreach (JsonProperty property in propertiesElement.EnumerateObject())
             {
-                var propertyPointer = AppendPointer(AppendPointer(pointer, "properties"), property.Name);
+                string propertyPointer = AppendPointer(AppendPointer(pointer, "properties"), property.Name);
                 entries.Add(new CompiledProperty(
                     property.Name,
                     CompileNode(document, property.Value, propertyPointer, baseUri, dialect, depth + 1)));
@@ -2812,10 +2812,10 @@ internal sealed class SchemaCompiler : IDisposable
 
         if (required is not null)
         {
-            foreach (var name in required)
+            foreach (string name in required)
             {
-                var found = false;
-                for (var i = 0; i < entries.Count; i++)
+                bool found = false;
+                for (int i = 0; i < entries.Count; i++)
                 {
                     if (entries[i].Name == name)
                     {
@@ -2830,8 +2830,8 @@ internal sealed class SchemaCompiler : IDisposable
                 }
             }
 
-            var requiredIndex = 0;
-            for (var i = 0; i < entries.Count; i++)
+            int requiredIndex = 0;
+            for (int i = 0; i < entries.Count; i++)
             {
                 if (required.Contains(entries[i].Name))
                 {
@@ -2847,7 +2847,7 @@ internal sealed class SchemaCompiler : IDisposable
             node.Properties = new CompiledPropertyTable(entries);
         }
 
-        if (!schema.TryGetProperty("additionalProperties", out var additionalProperties))
+        if (!schema.TryGetProperty("additionalProperties", out JsonElement additionalProperties))
         {
             return;
         }
@@ -2876,8 +2876,8 @@ internal sealed class SchemaCompiler : IDisposable
         int depth,
         CompiledSchemaNode node)
     {
-        var hasPrefixItems = schema.TryGetProperty("prefixItems", out var prefixItems);
-        var hasItems = schema.TryGetProperty("items", out var items);
+        bool hasPrefixItems = schema.TryGetProperty("prefixItems", out JsonElement prefixItems);
+        bool hasItems = schema.TryGetProperty("items", out JsonElement items);
         // Draft 2019-09 is always declared explicitly and defines no 'prefixItems', so the keyword is
         // ignored there. Elsewhere the mix is ambiguous (an undeclared schema defaults to draft 7).
         if (hasPrefixItems && hasItems && items.ValueKind == JsonValueKind.Array &&
@@ -2895,8 +2895,8 @@ internal sealed class SchemaCompiler : IDisposable
             }
 
             var prefixNodes = new CompiledSchemaNode[prefixItems.GetArrayLength()];
-            var index = 0;
-            foreach (var item in prefixItems.EnumerateArray())
+            int index = 0;
+            foreach (JsonElement item in prefixItems.EnumerateArray())
             {
                 prefixNodes[index] = CompileNode(
                     document,
@@ -2922,8 +2922,8 @@ internal sealed class SchemaCompiler : IDisposable
                 }
 
                 var itemNodes = new CompiledSchemaNode[items.GetArrayLength()];
-                var index = 0;
-                foreach (var item in items.EnumerateArray())
+                int index = 0;
+                foreach (JsonElement item in items.EnumerateArray())
                 {
                     itemNodes[index] = CompileNode(
                         document,
@@ -2952,13 +2952,13 @@ internal sealed class SchemaCompiler : IDisposable
     private ReferenceTarget ResolveTarget(Uri baseUri, string reference, out bool isDynamicAnchor)
     {
         isDynamicAnchor = false;
-        var targetUri = ResolveUri(baseUri, reference);
-        if (!_resourcesByUri.TryGetValue(WithoutFragment(targetUri).AbsoluteUri, out var resource))
+        Uri targetUri = ResolveUri(baseUri, reference);
+        if (!_resourcesByUri.TryGetValue(WithoutFragment(targetUri).AbsoluteUri, out SchemaResource resource))
         {
             throw new InvalidOperationException($"JSON Schema reference '{reference}' was not registered.");
         }
 
-        var pointer = Uri.UnescapeDataString(targetUri.Fragment);
+        string pointer = Uri.UnescapeDataString(targetUri.Fragment);
         if (pointer.Length == 0)
         {
             return new ReferenceTarget(
@@ -2988,7 +2988,7 @@ internal sealed class SchemaCompiler : IDisposable
         if (pointer[0] != '/')
         {
             if (resource.Dialect == SchemaDialect.Draft7 ||
-                !_anchorsByUri.TryGetValue(WithoutFragment(resource.BaseUri).AbsoluteUri + "#" + pointer, out var anchor))
+                !_anchorsByUri.TryGetValue(WithoutFragment(resource.BaseUri).AbsoluteUri + "#" + pointer, out SchemaAnchor anchor))
             {
                 throw new NotSupportedException($"JSON Schema anchor reference '{reference}' is not supported.");
             }
@@ -2997,16 +2997,16 @@ internal sealed class SchemaCompiler : IDisposable
             return anchor.Target;
         }
 
-        var current = resource.Element;
-        var currentBase = resource.BaseUri;
-        var currentDialect = resource.Dialect;
-        var absolutePointer = resource.Pointer;
-        var position = 1;
+        JsonElement current = resource.Element;
+        Uri currentBase = resource.BaseUri;
+        SchemaDialect currentDialect = resource.Dialect;
+        string absolutePointer = resource.Pointer;
+        int position = 1;
         while (position <= pointer.Length)
         {
-            var separator = pointer.IndexOf('/', position);
-            var end = separator < 0 ? pointer.Length : separator;
-            var segment = pointer[position..end]
+            int separator = pointer.IndexOf('/', position);
+            int end = separator < 0 ? pointer.Length : separator;
+            string segment = pointer[position..end]
                 .Replace("~1", "/", StringComparison.Ordinal)
                 .Replace("~0", "~", StringComparison.Ordinal);
             if (current.ValueKind == JsonValueKind.Object)
@@ -3017,7 +3017,7 @@ internal sealed class SchemaCompiler : IDisposable
                 }
             }
             else if (current.ValueKind == JsonValueKind.Array &&
-                     int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out var index) &&
+                     int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out int index) &&
                      index >= 0 && index < current.GetArrayLength())
             {
                 current = current[index];
@@ -3043,7 +3043,7 @@ internal sealed class SchemaCompiler : IDisposable
 
     private static JsonSchemaType ParseTypes(JsonElement schema)
     {
-        if (!schema.TryGetProperty("type", out var typeElement))
+        if (!schema.TryGetProperty("type", out JsonElement typeElement))
         {
             return JsonSchemaType.Any;
         }
@@ -3058,8 +3058,8 @@ internal sealed class SchemaCompiler : IDisposable
             throw new InvalidOperationException("JSON Schema 'type' must be a string or array.");
         }
 
-        var types = JsonSchemaType.None;
-        foreach (var item in typeElement.EnumerateArray())
+        JsonSchemaType types = JsonSchemaType.None;
+        foreach (JsonElement item in typeElement.EnumerateArray())
         {
             types |= ParseType(item.GetString() ?? throw new InvalidOperationException("JSON Schema types must be strings."));
         }
@@ -3084,17 +3084,17 @@ internal sealed class SchemaCompiler : IDisposable
 
     private static void ParseNumericAssertions(JsonElement schema, CompiledSchemaNode node)
     {
-        if (schema.TryGetProperty("minimum", out var minimum))
+        if (schema.TryGetProperty("minimum", out JsonElement minimum))
         {
             SetMinimum(node, CompiledJsonNumber.Parse(minimum), exclusive: false);
         }
 
-        if (schema.TryGetProperty("maximum", out var maximum))
+        if (schema.TryGetProperty("maximum", out JsonElement maximum))
         {
             SetMaximum(node, CompiledJsonNumber.Parse(maximum), exclusive: false);
         }
 
-        if (schema.TryGetProperty("exclusiveMinimum", out var exclusiveMinimum))
+        if (schema.TryGetProperty("exclusiveMinimum", out JsonElement exclusiveMinimum))
         {
             if (exclusiveMinimum.ValueKind == JsonValueKind.Number)
             {
@@ -3106,7 +3106,7 @@ internal sealed class SchemaCompiler : IDisposable
             }
         }
 
-        if (schema.TryGetProperty("exclusiveMaximum", out var exclusiveMaximum))
+        if (schema.TryGetProperty("exclusiveMaximum", out JsonElement exclusiveMaximum))
         {
             if (exclusiveMaximum.ValueKind == JsonValueKind.Number)
             {
@@ -3118,7 +3118,7 @@ internal sealed class SchemaCompiler : IDisposable
             }
         }
 
-        if (schema.TryGetProperty("multipleOf", out var multipleOf))
+        if (schema.TryGetProperty("multipleOf", out JsonElement multipleOf))
         {
             var compiled = CompiledJsonNumber.Parse(multipleOf, requireCoefficient: true);
             if (compiled.Sign <= 0)
@@ -3142,7 +3142,7 @@ internal sealed class SchemaCompiler : IDisposable
             return;
         }
 
-        var comparison = candidate.CompareTo(current);
+        int comparison = candidate.CompareTo(current);
         if (comparison > 0)
         {
             node.Minimum = candidate;
@@ -3163,7 +3163,7 @@ internal sealed class SchemaCompiler : IDisposable
             return;
         }
 
-        var comparison = candidate.CompareTo(current);
+        int comparison = candidate.CompareTo(current);
         if (comparison < 0)
         {
             node.Maximum = candidate;
@@ -3177,7 +3177,7 @@ internal sealed class SchemaCompiler : IDisposable
 
     private static void RejectUnsupportedAssertions(JsonElement schema, string pointer)
     {
-        foreach (var property in schema.EnumerateObject()
+        foreach (JsonProperty property in schema.EnumerateObject()
                      .Where(static property => UnsupportedAssertions.Contains(property.Name)))
         {
             throw new NotSupportedException(
@@ -3205,12 +3205,12 @@ internal sealed class SchemaCompiler : IDisposable
 
     private static int GetNonNegativeInt32(JsonElement schema, string propertyName, int defaultValue)
     {
-        if (!schema.TryGetProperty(propertyName, out var value))
+        if (!schema.TryGetProperty(propertyName, out JsonElement value))
         {
             return defaultValue;
         }
 
-        if (!value.TryGetInt32(out var result) || result < 0)
+        if (!value.TryGetInt32(out int result) || result < 0)
         {
             throw new InvalidOperationException($"JSON Schema '{propertyName}' must be a non-negative integer.");
         }
@@ -3220,9 +3220,9 @@ internal sealed class SchemaCompiler : IDisposable
 
     private static Uri GetEffectiveBaseUri(JsonElement schema, Uri baseUri)
     {
-        if (schema.ValueKind == JsonValueKind.Object && schema.TryGetProperty("$id", out var id))
+        if (schema.ValueKind == JsonValueKind.Object && schema.TryGetProperty("$id", out JsonElement id))
         {
-            var idText = id.GetString() ?? throw new InvalidOperationException("JSON Schema $id must be a string.");
+            string idText = id.GetString() ?? throw new InvalidOperationException("JSON Schema $id must be a string.");
             return ResolveUri(baseUri, idText);
         }
 
@@ -3232,12 +3232,12 @@ internal sealed class SchemaCompiler : IDisposable
     private static SchemaDialect GetDialect(JsonElement schema, SchemaDialect inherited)
     {
         if (schema.ValueKind != JsonValueKind.Object ||
-            !schema.TryGetProperty("$schema", out var declaration))
+            !schema.TryGetProperty("$schema", out JsonElement declaration))
         {
             return inherited;
         }
 
-        var value = declaration.GetString()
+        string value = declaration.GetString()
             ?? throw new InvalidOperationException("JSON Schema $schema must be a string.");
         if (value.Contains("draft-04", StringComparison.OrdinalIgnoreCase) ||
             value.Contains("draft-06", StringComparison.OrdinalIgnoreCase) ||
@@ -3261,7 +3261,7 @@ internal sealed class SchemaCompiler : IDisposable
 
     private static Uri ResolveUri(Uri baseUri, string value)
     {
-        if (Uri.TryCreate(value, UriKind.Absolute, out var absolute))
+        if (Uri.TryCreate(value, UriKind.Absolute, out Uri? absolute))
         {
             return absolute;
         }
@@ -3526,9 +3526,9 @@ internal struct ValidationPathBuilder
         EnsureCapacity((name.Length * 6) + 4);
         _buffer[Length++] = '[';
         _buffer[Length++] = '"';
-        for (var index = 0; index < name.Length; index++)
+        for (int index = 0; index < name.Length; index++)
         {
-            var character = name[index];
+            char character = name[index];
             switch (character)
             {
                 case '\\' or '"':
@@ -3586,7 +3586,7 @@ internal struct ValidationPathBuilder
             return false;
         }
 
-        for (var index = 1; index < name.Length; index++)
+        for (int index = 1; index < name.Length; index++)
         {
             if (!IsAsciiIdentifierStart(name[index]) && name[index] is not (>= '0' and <= '9'))
             {
@@ -3604,14 +3604,14 @@ internal struct ValidationPathBuilder
 
     internal void AppendMapKey(ref Utf8JsonReader reader)
     {
-        var maximumLength = reader.ValueSpan.Length;
+        int maximumLength = reader.ValueSpan.Length;
         EnsureCapacity(maximumLength + 4);
         _buffer[Length++] = '[';
         _buffer[Length++] = '"';
-        var contentStart = Length;
+        int contentStart = Length;
         // ValueSpan excludes the JSON string delimiters but retains its escapes. Transcoding
         // directly keeps the path valid without a second decode-and-re-escape pass.
-        var written = Encoding.UTF8.GetChars(
+        int written = Encoding.UTF8.GetChars(
             reader.ValueSpan,
             _buffer.AsSpan(contentStart, maximumLength));
         Length = contentStart + written;
@@ -3623,7 +3623,7 @@ internal struct ValidationPathBuilder
     {
         EnsureCapacity(13);
         _buffer[Length++] = '[';
-        _ = index.TryFormat(_buffer.AsSpan(Length), out var written, provider: CultureInfo.InvariantCulture);
+        _ = index.TryFormat(_buffer.AsSpan(Length), out int written, provider: CultureInfo.InvariantCulture);
         Length += written;
         _buffer[Length++] = ']';
     }
@@ -3645,7 +3645,7 @@ internal struct ValidationPathBuilder
             return;
         }
 
-        var expanded = new char[Math.Max(Length + additionalLength, _buffer.Length * 2)];
+        char[] expanded = new char[Math.Max(Length + additionalLength, _buffer.Length * 2)];
         _buffer.AsSpan(0, Length).CopyTo(expanded);
         _buffer = expanded;
         t_buffer = expanded;
@@ -3686,11 +3686,11 @@ internal readonly struct CompiledJsonNumber
             throw new InvalidOperationException("JSON Schema numeric assertions must be numbers.");
         }
 
-        var utf8 = Encoding.UTF8.GetBytes(element.GetRawText());
+        byte[] utf8 = Encoding.UTF8.GetBytes(element.GetRawText());
         var value = new JsonNumberView(utf8);
-        var digits = new byte[value.DigitCount];
+        byte[] digits = new byte[value.DigitCount];
         value.CopyDigitsTo(digits);
-        var hasCoefficient = TryParseCoefficient(digits, out var coefficient);
+        bool hasCoefficient = TryParseCoefficient(digits, out UInt128 coefficient);
         if (requireCoefficient && !hasCoefficient)
         {
             throw new NotSupportedException(
@@ -3712,7 +3712,7 @@ internal readonly struct CompiledJsonNumber
             return 0;
         }
 
-        var comparison = JsonNumberMath.CompareMagnitude(
+        int comparison = JsonNumberMath.CompareMagnitude(
             Digits,
             Exponent,
             other.Digits,
@@ -3723,9 +3723,9 @@ internal readonly struct CompiledJsonNumber
     private static bool TryParseCoefficient(ReadOnlySpan<byte> digits, out UInt128 coefficient)
     {
         coefficient = 0;
-        for (var i = 0; i < digits.Length; i++)
+        for (int i = 0; i < digits.Length; i++)
         {
-            var digit = (uint)(digits[i] - (byte)'0');
+            uint digit = (uint)(digits[i] - (byte)'0');
             if (coefficient > (UInt128.MaxValue - digit) / 10)
             {
                 return false;
@@ -3747,16 +3747,16 @@ internal readonly ref struct JsonNumberView
     internal JsonNumberView(ReadOnlySpan<byte> value)
     {
         _value = value;
-        var mantissaStart = value[0] == (byte)'-' ? 1 : 0;
-        var mantissaEnd = value.Length;
-        var decimalPoint = -1;
-        var exponent = 0L;
-        var firstDigit = -1;
-        var lastDigit = -1;
-        var significantLength = 0;
-        var digitCount = 0;
+        int mantissaStart = value[0] == (byte)'-' ? 1 : 0;
+        int mantissaEnd = value.Length;
+        int decimalPoint = -1;
+        long exponent = 0L;
+        int firstDigit = -1;
+        int lastDigit = -1;
+        int significantLength = 0;
+        int digitCount = 0;
 
-        for (var i = mantissaStart; i < value.Length; i++)
+        for (int i = mantissaStart; i < value.Length; i++)
         {
             if (value[i] == (byte)'.')
             {
@@ -3791,8 +3791,8 @@ internal readonly ref struct JsonNumberView
             return;
         }
 
-        var fractionalDigits = decimalPoint < 0 ? 0 : mantissaEnd - decimalPoint - 1;
-        var trailingZeros = significantLength - digitCount;
+        int fractionalDigits = decimalPoint < 0 ? 0 : mantissaEnd - decimalPoint - 1;
+        int trailingZeros = significantLength - digitCount;
 
         Sign = mantissaStart == 0 ? 1 : -1;
         DigitCount = digitCount;
@@ -3828,17 +3828,17 @@ internal readonly ref struct JsonNumberView
             return 0;
         }
 
-        var order = JsonNumberMath.SaturatingAdd(Exponent, DigitCount);
-        var otherOrder = JsonNumberMath.SaturatingAdd(other.Exponent, other.Digits.Length);
-        var comparison = order.CompareTo(otherOrder);
+        long order = JsonNumberMath.SaturatingAdd(Exponent, DigitCount);
+        long otherOrder = JsonNumberMath.SaturatingAdd(other.Exponent, other.Digits.Length);
+        int comparison = order.CompareTo(otherOrder);
         if (comparison == 0)
         {
-            var digits = GetDigits();
-            var count = Math.Max(DigitCount, other.Digits.Length);
-            for (var i = 0; i < count; i++)
+            JsonDigitEnumerator digits = GetDigits();
+            int count = Math.Max(DigitCount, other.Digits.Length);
+            for (int i = 0; i < count; i++)
             {
-                var digit = i < DigitCount && digits.MoveNext() ? digits.Current : (byte)'0';
-                var otherDigit = i < other.Digits.Length ? other.Digits[i] : (byte)'0';
+                byte digit = i < DigitCount && digits.MoveNext() ? digits.Current : (byte)'0';
+                byte otherDigit = i < other.Digits.Length ? other.Digits[i] : (byte)'0';
                 comparison = digit.CompareTo(otherDigit);
                 if (comparison != 0)
                 {
@@ -3862,14 +3862,14 @@ internal readonly ref struct JsonNumberView
             return false;
         }
 
-        var modulus = divisor.Coefficient;
+        UInt128 modulus = divisor.Coefficient;
         if (modulus == 1)
         {
             return true;
         }
 
         var remainder = (UInt128)0;
-        var digits = GetDigits();
+        JsonDigitEnumerator digits = GetDigits();
         while (digits.MoveNext())
         {
             remainder = JsonNumberMath.MultiplyByTenModulo(remainder, modulus);
@@ -3884,15 +3884,15 @@ internal readonly ref struct JsonNumberView
             return true;
         }
 
-        var exponentDifference = JsonNumberMath.PositiveDifference(Exponent, divisor.Exponent);
-        var power = JsonNumberMath.Pow10Modulo(exponentDifference, modulus);
+        long exponentDifference = JsonNumberMath.PositiveDifference(Exponent, divisor.Exponent);
+        UInt128 power = JsonNumberMath.Pow10Modulo(exponentDifference, modulus);
         return JsonNumberMath.MultiplyModulo(remainder, power, modulus) == 0;
     }
 
     internal void CopyDigitsTo(Span<byte> destination)
     {
-        var digits = GetDigits();
-        var index = 0;
+        JsonDigitEnumerator digits = GetDigits();
+        int index = 0;
         while (digits.MoveNext())
         {
             destination[index++] = digits.Current;
@@ -3906,12 +3906,12 @@ internal readonly ref struct JsonNumberView
 
     private static long ParseExponent(ReadOnlySpan<byte> value)
     {
-        var negative = value[0] == (byte)'-';
-        var position = value[0] is (byte)'+' or (byte)'-' ? 1 : 0;
-        var result = 0L;
+        bool negative = value[0] == (byte)'-';
+        int position = value[0] is (byte)'+' or (byte)'-' ? 1 : 0;
+        long result = 0L;
         for (; position < value.Length; position++)
         {
-            var digit = value[position] - (byte)'0';
+            int digit = value[position] - (byte)'0';
             if (result > (long.MaxValue - digit) / 10)
             {
                 return negative ? long.MinValue : long.MaxValue;
@@ -3968,19 +3968,19 @@ internal static class JsonNumberMath
         ReadOnlySpan<byte> rightDigits,
         long rightExponent)
     {
-        var leftOrder = SaturatingAdd(leftExponent, leftDigits.Length);
-        var rightOrder = SaturatingAdd(rightExponent, rightDigits.Length);
-        var comparison = leftOrder.CompareTo(rightOrder);
+        long leftOrder = SaturatingAdd(leftExponent, leftDigits.Length);
+        long rightOrder = SaturatingAdd(rightExponent, rightDigits.Length);
+        int comparison = leftOrder.CompareTo(rightOrder);
         if (comparison != 0)
         {
             return comparison;
         }
 
-        var count = Math.Max(leftDigits.Length, rightDigits.Length);
-        for (var i = 0; i < count; i++)
+        int count = Math.Max(leftDigits.Length, rightDigits.Length);
+        for (int i = 0; i < count; i++)
         {
-            var left = i < leftDigits.Length ? leftDigits[i] : (byte)'0';
-            var right = i < rightDigits.Length ? rightDigits[i] : (byte)'0';
+            byte left = i < leftDigits.Length ? leftDigits[i] : (byte)'0';
+            byte right = i < rightDigits.Length ? rightDigits[i] : (byte)'0';
             comparison = left.CompareTo(right);
             if (comparison != 0)
             {
@@ -4023,9 +4023,9 @@ internal static class JsonNumberMath
 
     internal static UInt128 MultiplyByTenModulo(UInt128 value, UInt128 modulus)
     {
-        var doubled = AddModulo(value, value, modulus);
-        var quadrupled = AddModulo(doubled, doubled, modulus);
-        var octupled = AddModulo(quadrupled, quadrupled, modulus);
+        UInt128 doubled = AddModulo(value, value, modulus);
+        UInt128 quadrupled = AddModulo(doubled, doubled, modulus);
+        UInt128 octupled = AddModulo(quadrupled, quadrupled, modulus);
         return AddModulo(octupled, doubled, modulus);
     }
 
@@ -4051,8 +4051,8 @@ internal static class JsonNumberMath
 
     internal static UInt128 Pow10Modulo(long exponent, UInt128 modulus)
     {
-        var result = (UInt128)1 % modulus;
-        var value = (UInt128)10 % modulus;
+        UInt128 result = (UInt128)1 % modulus;
+        UInt128 value = (UInt128)10 % modulus;
         while (exponent != 0)
         {
             if ((exponent & 1) != 0)
@@ -4116,18 +4116,18 @@ internal sealed class CompiledPropertyTable
     internal CompiledPropertyTable(List<CompiledProperty> properties)
     {
         _properties = [.. properties];
-        var capacity = 4;
+        int capacity = 4;
         while (capacity < properties.Count * 2)
         {
             capacity <<= 1;
         }
 
         _buckets = new int[capacity];
-        for (var i = 0; i < _properties.Length; i++)
+        for (int i = 0; i < _properties.Length; i++)
         {
             ContainsCompositionTraversal |=
                 _properties[i].Schema?.ContainsCompositionTraversal == true;
-            var bucket = (int)(_properties[i].Hash & (uint)(capacity - 1));
+            int bucket = (int)(_properties[i].Hash & (uint)(capacity - 1));
             while (_buckets[bucket] != 0)
             {
                 bucket = (bucket + 1) & (capacity - 1);
@@ -4148,14 +4148,14 @@ internal sealed class CompiledPropertyTable
             return Find(reader.ValueSpan);
         }
 
-        var maximumLength = reader.ValueSpan.Length;
+        int maximumLength = reader.ValueSpan.Length;
         byte[]? rented = null;
         Span<byte> decoded = maximumLength <= 256
             ? stackalloc byte[maximumLength]
             : (rented = ArrayPool<byte>.Shared.Rent(maximumLength));
         try
         {
-            var written = reader.CopyString(decoded);
+            int written = reader.CopyString(decoded);
             return Find(decoded[..written]);
         }
         finally
@@ -4174,17 +4174,17 @@ internal sealed class CompiledPropertyTable
             return name.SequenceEqual(_properties[0].Utf8Name) ? _properties[0] : null;
         }
 
-        var hash = Hash(name);
-        var bucket = (int)(hash & (uint)(_buckets.Length - 1));
+        uint hash = Hash(name);
+        int bucket = (int)(hash & (uint)(_buckets.Length - 1));
         while (true)
         {
-            var stored = _buckets[bucket];
+            int stored = _buckets[bucket];
             if (stored == 0)
             {
                 return null;
             }
 
-            var property = _properties[stored - 1];
+            CompiledProperty property = _properties[stored - 1];
             if (property.Hash == hash && name.SequenceEqual(property.Utf8Name))
             {
                 return property;
@@ -4198,8 +4198,8 @@ internal sealed class CompiledPropertyTable
     {
         const uint offset = 2166136261;
         const uint prime = 16777619;
-        var hash = offset;
-        for (var i = 0; i < value.Length; i++)
+        uint hash = offset;
+        for (int i = 0; i < value.Length; i++)
         {
             hash = (hash ^ value[i]) * prime;
         }
@@ -4232,9 +4232,9 @@ internal struct JsonPathBuilder
         EnsureCapacity(name.Length + 4);
         _buffer[Length++] = '[';
         _buffer[Length++] = '\'';
-        for (var i = 0; i < name.Length; i++)
+        for (int i = 0; i < name.Length; i++)
         {
-            var character = name[i];
+            char character = name[i];
             if (character is '\\' or '\'')
             {
                 EnsureCapacity(1);
@@ -4252,14 +4252,14 @@ internal struct JsonPathBuilder
 
     internal void AppendProperty(ref Utf8JsonReader reader)
     {
-        var maximumLength = reader.ValueSpan.Length;
+        int maximumLength = reader.ValueSpan.Length;
         EnsureCapacity((maximumLength * 2) + 4);
         _buffer[Length++] = '[';
         _buffer[Length++] = '\'';
-        var contentStart = Length;
-        var written = reader.CopyString(_buffer.AsSpan(contentStart, maximumLength));
-        var escapes = 0;
-        for (var i = 0; i < written; i++)
+        int contentStart = Length;
+        int written = reader.CopyString(_buffer.AsSpan(contentStart, maximumLength));
+        int escapes = 0;
+        for (int i = 0; i < written; i++)
         {
             if (_buffer[contentStart + i] is '\\' or '\'')
             {
@@ -4267,10 +4267,10 @@ internal struct JsonPathBuilder
             }
         }
 
-        var destination = contentStart + written + escapes - 1;
-        for (var source = contentStart + written - 1; source >= contentStart; source--)
+        int destination = contentStart + written + escapes - 1;
+        for (int source = contentStart + written - 1; source >= contentStart; source--)
         {
-            var character = _buffer[source];
+            char character = _buffer[source];
             _buffer[destination--] = character;
             if (character is '\\' or '\'')
             {
@@ -4287,7 +4287,7 @@ internal struct JsonPathBuilder
     {
         EnsureCapacity(13);
         _buffer[Length++] = '[';
-        _ = index.TryFormat(_buffer.AsSpan(Length), out var written, provider: CultureInfo.InvariantCulture);
+        _ = index.TryFormat(_buffer.AsSpan(Length), out int written, provider: CultureInfo.InvariantCulture);
         Length += written;
         _buffer[Length++] = ']';
     }
@@ -4309,7 +4309,7 @@ internal struct JsonPathBuilder
             return;
         }
 
-        var expanded = new char[Math.Max(Length + additionalLength, _buffer.Length * 2)];
+        char[] expanded = new char[Math.Max(Length + additionalLength, _buffer.Length * 2)];
         _buffer.AsSpan(0, Length).CopyTo(expanded);
         _buffer = expanded;
         t_buffer = expanded;

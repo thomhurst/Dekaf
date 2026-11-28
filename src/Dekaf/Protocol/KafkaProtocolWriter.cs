@@ -38,7 +38,7 @@ public ref struct KafkaProtocolWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteInt8(sbyte value)
     {
-        var span = _output.GetSpan(1);
+        Span<byte> span = _output.GetSpan(1);
         span[0] = (byte)value;
         _output.Advance(1);
         _bytesWritten += 1;
@@ -47,7 +47,7 @@ public ref struct KafkaProtocolWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteUInt8(byte value)
     {
-        var span = _output.GetSpan(1);
+        Span<byte> span = _output.GetSpan(1);
         span[0] = value;
         _output.Advance(1);
         _bytesWritten += 1;
@@ -56,7 +56,7 @@ public ref struct KafkaProtocolWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteInt16(short value)
     {
-        var span = _output.GetSpan(2);
+        Span<byte> span = _output.GetSpan(2);
         BinaryPrimitives.WriteInt16BigEndian(span, value);
         _output.Advance(2);
         _bytesWritten += 2;
@@ -65,7 +65,7 @@ public ref struct KafkaProtocolWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteInt32(int value)
     {
-        var span = _output.GetSpan(4);
+        Span<byte> span = _output.GetSpan(4);
         BinaryPrimitives.WriteInt32BigEndian(span, value);
         _output.Advance(4);
         _bytesWritten += 4;
@@ -74,7 +74,7 @@ public ref struct KafkaProtocolWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteInt64(long value)
     {
-        var span = _output.GetSpan(8);
+        Span<byte> span = _output.GetSpan(8);
         BinaryPrimitives.WriteInt64BigEndian(span, value);
         _output.Advance(8);
         _bytesWritten += 8;
@@ -83,7 +83,7 @@ public ref struct KafkaProtocolWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteUInt16(ushort value)
     {
-        var span = _output.GetSpan(2);
+        Span<byte> span = _output.GetSpan(2);
         BinaryPrimitives.WriteUInt16BigEndian(span, value);
         _output.Advance(2);
         _bytesWritten += 2;
@@ -92,7 +92,7 @@ public ref struct KafkaProtocolWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteUInt32(uint value)
     {
-        var span = _output.GetSpan(4);
+        Span<byte> span = _output.GetSpan(4);
         BinaryPrimitives.WriteUInt32BigEndian(span, value);
         _output.Advance(4);
         _bytesWritten += 4;
@@ -101,7 +101,7 @@ public ref struct KafkaProtocolWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteUuid(Guid value)
     {
-        var span = _output.GetSpan(16);
+        Span<byte> span = _output.GetSpan(16);
         Dekaf.KafkaGuid.WriteBigEndian(value, span);
         _output.Advance(16);
         _bytesWritten += 16;
@@ -110,7 +110,7 @@ public ref struct KafkaProtocolWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteFloat64(double value)
     {
-        var span = _output.GetSpan(8);
+        Span<byte> span = _output.GetSpan(8);
         BinaryPrimitives.WriteDoubleBigEndian(span, value);
         _output.Advance(8);
         _bytesWritten += 8;
@@ -147,7 +147,7 @@ public ref struct KafkaProtocolWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int WriteVarUIntToSpan(uint value, Span<byte> span)
     {
-        var pos = 0;
+        int pos = 0;
         while (value >= 0x80)
         {
             span[pos++] = (byte)(value | 0x80);
@@ -164,7 +164,7 @@ public ref struct KafkaProtocolWriter
         // Fast path: single byte (0-127) - most common case
         if (value < 0x80)
         {
-            var span = _output.GetSpan(1);
+            Span<byte> span = _output.GetSpan(1);
             span[0] = (byte)value;
             _output.Advance(1);
             _bytesWritten += 1;
@@ -174,7 +174,7 @@ public ref struct KafkaProtocolWriter
         // Two-byte path (128-16383) - second most common
         if (value < 0x4000)
         {
-            var span = _output.GetSpan(2);
+            Span<byte> span = _output.GetSpan(2);
             span[0] = (byte)(value | 0x80);
             span[1] = (byte)(value >> 7);
             _output.Advance(2);
@@ -188,8 +188,8 @@ public ref struct KafkaProtocolWriter
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void WriteVarUIntSlow(uint value)
     {
-        var span = _output.GetSpan(5);
-        var pos = 0;
+        Span<byte> span = _output.GetSpan(5);
+        int pos = 0;
         while (value >= 0x80)
         {
             span[pos++] = (byte)(value | 0x80);
@@ -206,7 +206,7 @@ public ref struct KafkaProtocolWriter
     {
         if (value < 0x80)
         {
-            var span = _output.GetSpan(1);
+            Span<byte> span = _output.GetSpan(1);
             span[0] = (byte)value;
             _output.Advance(1);
             _bytesWritten += 1;
@@ -215,7 +215,7 @@ public ref struct KafkaProtocolWriter
 
         if (value < 0x4000)
         {
-            var span = _output.GetSpan(2);
+            Span<byte> span = _output.GetSpan(2);
             span[0] = (byte)(value | 0x80);
             span[1] = (byte)(value >> 7);
             _output.Advance(2);
@@ -231,8 +231,8 @@ public ref struct KafkaProtocolWriter
     {
         // Maximum 10 bytes for a 64-bit varint
         // Write directly to output span to avoid stackalloc + copy overhead
-        var span = _output.GetSpan(10);
-        var pos = 0;
+        Span<byte> span = _output.GetSpan(10);
+        int pos = 0;
 
         while (value >= 0x80)
         {
@@ -333,7 +333,7 @@ public ref struct KafkaProtocolWriter
         if (value.Length <= StackallocCharThreshold)
         {
             Span<byte> buffer = stackalloc byte[StackallocUtf8ByteCount];
-            var byteCount = Encoding.UTF8.GetBytes(value, buffer);
+            int byteCount = Encoding.UTF8.GetBytes(value, buffer);
             WriteInt16((short)byteCount);
             WriteUtf8Bytes(buffer[..byteCount]);
             return;
@@ -341,13 +341,13 @@ public ref struct KafkaProtocolWriter
 
         if (value.Length > short.MaxValue)
         {
-            var byteCount = Encoding.UTF8.GetByteCount(value);
+            int byteCount = Encoding.UTF8.GetByteCount(value);
             throw new ArgumentException($"String exceeds maximum Kafka short-prefixed string length ({byteCount} bytes > {short.MaxValue}).", nameof(value));
         }
 
-        var maxByteCount = Encoding.UTF8.GetMaxByteCount(value.Length);
-        var span = _output.GetSpan(sizeof(short) + maxByteCount);
-        var actualBytes = Encoding.UTF8.GetBytes(value, span[sizeof(short)..]);
+        int maxByteCount = Encoding.UTF8.GetMaxByteCount(value.Length);
+        Span<byte> span = _output.GetSpan(sizeof(short) + maxByteCount);
+        int actualBytes = Encoding.UTF8.GetBytes(value, span[sizeof(short)..]);
 
         if (actualBytes > short.MaxValue)
         {
@@ -365,14 +365,14 @@ public ref struct KafkaProtocolWriter
         if (value.Length <= StackallocCharThreshold)
         {
             Span<byte> buffer = stackalloc byte[StackallocUtf8ByteCount];
-            var byteCount = Encoding.UTF8.GetBytes(value, buffer);
+            int byteCount = Encoding.UTF8.GetBytes(value, buffer);
             WriteUtf8Bytes(buffer[..byteCount]);
             return;
         }
 
-        var maxByteCount = Encoding.UTF8.GetMaxByteCount(value.Length);
-        var span = _output.GetSpan(maxByteCount);
-        var actualBytes = Encoding.UTF8.GetBytes(value, span);
+        int maxByteCount = Encoding.UTF8.GetMaxByteCount(value.Length);
+        Span<byte> span = _output.GetSpan(maxByteCount);
+        int actualBytes = Encoding.UTF8.GetBytes(value, span);
         _output.Advance(actualBytes);
         _bytesWritten += actualBytes;
     }
@@ -383,16 +383,16 @@ public ref struct KafkaProtocolWriter
         if (value.Length <= StackallocCharThreshold)
         {
             Span<byte> buffer = stackalloc byte[StackallocUtf8ByteCount];
-            var byteCount = Encoding.UTF8.GetBytes(value, buffer);
+            int byteCount = Encoding.UTF8.GetBytes(value, buffer);
             WriteUnsignedVarInt(byteCount + 1);
             WriteUtf8Bytes(buffer[..byteCount]);
             return;
         }
 
-        var maxByteCount = Encoding.UTF8.GetMaxByteCount(value.Length);
-        var span = _output.GetSpan(MaxUnsignedVarIntByteCount + maxByteCount);
-        var actualBytes = Encoding.UTF8.GetBytes(value, span[MaxUnsignedVarIntByteCount..]);
-        var lengthBytes = WriteVarUIntToSpan((uint)(actualBytes + 1), span);
+        int maxByteCount = Encoding.UTF8.GetMaxByteCount(value.Length);
+        Span<byte> span = _output.GetSpan(MaxUnsignedVarIntByteCount + maxByteCount);
+        int actualBytes = Encoding.UTF8.GetBytes(value, span[MaxUnsignedVarIntByteCount..]);
+        int lengthBytes = WriteVarUIntToSpan((uint)(actualBytes + 1), span);
 
         if (actualBytes > 0 && lengthBytes != MaxUnsignedVarIntByteCount)
         {
@@ -411,7 +411,7 @@ public ref struct KafkaProtocolWriter
             return;
         }
 
-        var span = _output.GetSpan(value.Length);
+        Span<byte> span = _output.GetSpan(value.Length);
         value.CopyTo(span);
         _output.Advance(value.Length);
         _bytesWritten += value.Length;
@@ -481,7 +481,7 @@ public ref struct KafkaProtocolWriter
             return;
         }
 
-        var span = _output.GetSpan(value.Length);
+        Span<byte> span = _output.GetSpan(value.Length);
         value.CopyTo(span);
         _output.Advance(value.Length);
         _bytesWritten += value.Length;
@@ -493,7 +493,7 @@ public ref struct KafkaProtocolWriter
     public void WriteArray<T>(ReadOnlySpan<T> items, WriteAction<T> writeItem)
     {
         WriteInt32(items.Length);
-        foreach (ref readonly var item in items)
+        foreach (ref readonly T item in items)
         {
             writeItem(ref this, item);
         }
@@ -506,7 +506,7 @@ public ref struct KafkaProtocolWriter
     public void WriteArray<T>(IReadOnlyList<T> items, WriteAction<T> writeItem)
     {
         WriteInt32(items.Count);
-        for (var i = 0; i < items.Count; i++)
+        for (int i = 0; i < items.Count; i++)
         {
             writeItem(ref this, items[i]);
         }
@@ -519,7 +519,7 @@ public ref struct KafkaProtocolWriter
     public void WriteArray<T>(IReadOnlyCollection<T> items, WriteAction<T> writeItem)
     {
         WriteInt32(items.Count);
-        foreach (var item in items)
+        foreach (T item in items)
         {
             writeItem(ref this, item);
         }
@@ -561,7 +561,7 @@ public ref struct KafkaProtocolWriter
     public void WriteCompactArray<T>(ReadOnlySpan<T> items, WriteAction<T> writeItem)
     {
         WriteUnsignedVarInt(items.Length + 1);
-        foreach (ref readonly var item in items)
+        foreach (ref readonly T item in items)
         {
             writeItem(ref this, item);
         }
@@ -574,7 +574,7 @@ public ref struct KafkaProtocolWriter
     public void WriteCompactArray<T>(IReadOnlyList<T> items, WriteAction<T> writeItem)
     {
         WriteUnsignedVarInt(items.Count + 1);
-        for (var i = 0; i < items.Count; i++)
+        for (int i = 0; i < items.Count; i++)
         {
             writeItem(ref this, items[i]);
         }
@@ -624,7 +624,7 @@ public ref struct KafkaProtocolWriter
     public void WriteArray<T, TState>(IReadOnlyList<T> items, WriteAction<T, TState> writeItem, TState state)
     {
         WriteInt32(items.Count);
-        for (var i = 0; i < items.Count; i++)
+        for (int i = 0; i < items.Count; i++)
         {
             writeItem(ref this, items[i], state);
         }
@@ -652,7 +652,7 @@ public ref struct KafkaProtocolWriter
     public void WriteCompactArray<T, TState>(IReadOnlyList<T> items, WriteAction<T, TState> writeItem, TState state)
     {
         WriteUnsignedVarInt(items.Count + 1);
-        for (var i = 0; i < items.Count; i++)
+        for (int i = 0; i < items.Count; i++)
         {
             writeItem(ref this, items[i], state);
         }
@@ -665,7 +665,7 @@ public ref struct KafkaProtocolWriter
     public void WriteCompactArray<T, TState>(ReadOnlySpan<T> items, WriteAction<T, TState> writeItem, TState state)
     {
         WriteUnsignedVarInt(items.Length + 1);
-        foreach (ref readonly var item in items)
+        foreach (ref readonly T item in items)
         {
             writeItem(ref this, item, state);
         }

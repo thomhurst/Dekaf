@@ -28,14 +28,14 @@ internal sealed class OutboxRemoteNotifications(int bucketCount)
         // EF supplies a HashSet; retain its struct enumerator on the commit path.
         if (buckets is HashSet<int> set)
         {
-            foreach (var bucket in set)
+            foreach (int bucket in set)
             {
                 _hints.Add(bucket);
             }
         }
         else if (buckets is ImmutableHashSet<int> immutable)
         {
-            foreach (var bucket in immutable)
+            foreach (int bucket in immutable)
             {
                 _hints.Add(bucket);
             }
@@ -43,8 +43,8 @@ internal sealed class OutboxRemoteNotifications(int bucketCount)
         else if (buckets is SortedSet<int> sorted && sorted.Count <= 2)
         {
             // These sets need only their endpoints, without a traversal stack.
-            var first = sorted.Min;
-            var last = sorted.Max;
+            int first = sorted.Min;
+            int last = sorted.Max;
             _hints.Add(first);
             if (sorted.Count > 1)
             {
@@ -70,7 +70,7 @@ internal sealed class OutboxRemoteNotifications(int bucketCount)
     public async ValueTask<int> ReadAsync(Memory<int> destination, CancellationToken cancellationToken)
     {
         await _ready.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
-        var count = _hints.Drain(destination.Span, out var unknown);
+        int count = _hints.Drain(destination.Span, out bool unknown);
         if (!unknown)
         {
             return count;
