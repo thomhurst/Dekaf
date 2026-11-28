@@ -268,7 +268,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
             builder = builder
                 .WithPortBinding(9092, true)
-                .WithResourceMapping(RunWrapperScript, "/etc/kafka/docker/run", 0, 0,
+                .WithResourceMapping(RunWrapperScript, FilePath.Of("/etc/kafka/docker/run"), 0, 0,
                     UnixFileModes.UserRead | UnixFileModes.UserWrite | UnixFileModes.UserExecute |
                     UnixFileModes.GroupRead | UnixFileModes.GroupExecute |
                     UnixFileModes.OtherRead | UnixFileModes.OtherExecute)
