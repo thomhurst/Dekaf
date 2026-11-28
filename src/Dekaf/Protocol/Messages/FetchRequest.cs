@@ -19,11 +19,17 @@ public sealed class FetchRequest : IKafkaRequest<FetchResponse>, IRequestWriteSe
     private IRequestWriteSequenceSource? _writeSequenceSource;
     private long _writeSequence;
 
-    public FetchRequest() => _requestWriteStarted = OnRequestWriteStarted;
+    public FetchRequest()
+    {
+        _requestWriteStarted = OnRequestWriteStarted;
+    }
 
     IRequestWriteSequenceSource? IRequestWriteSequenceTarget.WriteSequenceSource
     {
-        set => _writeSequenceSource = value;
+        set
+        {
+            _writeSequenceSource = value;
+        }
     }
 
     Action IRequestWriteSequenceTarget.RequestWriteStarted => _requestWriteStarted;

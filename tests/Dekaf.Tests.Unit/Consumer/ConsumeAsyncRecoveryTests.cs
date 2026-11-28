@@ -1051,9 +1051,15 @@ public sealed class ConsumeAsyncRecoveryTests
     {
         public int Count => 1;
 
-        public Record this[int index] => index == 0
-            ? record
-            : throw new ArgumentOutOfRangeException(nameof(index));
+        public Record this[int index]
+        {
+            get
+            {
+                return index == 0
+                    ? record
+                    : throw new ArgumentOutOfRangeException(nameof(index));
+            }
+        }
 
         public IEnumerator<Record> GetEnumerator()
         {
@@ -1114,8 +1120,13 @@ public sealed class ConsumeAsyncRecoveryTests
     {
         public int Count => 1;
 
-        public Record this[int index] =>
-            throw new MalformedProtocolDataException("Malformed variable-length integer");
+        public Record this[int index]
+        {
+            get
+            {
+                throw new MalformedProtocolDataException("Malformed variable-length integer");
+            }
+        }
 
         public IEnumerator<Record> GetEnumerator()
         {
@@ -1133,8 +1144,13 @@ public sealed class ConsumeAsyncRecoveryTests
     {
         public int Count => 1;
 
-        public Record this[int index] =>
-            throw new OperationCanceledException("Simulated cancellation during record access");
+        public Record this[int index]
+        {
+            get
+            {
+                throw new OperationCanceledException("Simulated cancellation during record access");
+            }
+        }
 
         public IEnumerator<Record> GetEnumerator()
         {

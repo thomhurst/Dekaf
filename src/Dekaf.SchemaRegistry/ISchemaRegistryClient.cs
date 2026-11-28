@@ -1017,7 +1017,10 @@ public sealed class SchemaRuleSet
     public IReadOnlyList<SchemaRule>? DomainRules
     {
         [CompilerGenerated]
-        get => _domainRules;
+        get
+        {
+            return _domainRules;
+        }
         [CompilerGenerated]
         init
         {
@@ -1033,7 +1036,10 @@ public sealed class SchemaRuleSet
     public IReadOnlyList<SchemaRule>? EncodingRules
     {
         [CompilerGenerated]
-        get => _encodingRules;
+        get
+        {
+            return _encodingRules;
+        }
         [CompilerGenerated]
         init
         {

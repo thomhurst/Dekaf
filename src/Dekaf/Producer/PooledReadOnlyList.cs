@@ -25,7 +25,13 @@ internal ref struct PooledReadOnlyList<T>
         get;
     }
 
-    public T this[int index] => _rentedArray is not null ? _rentedArray[index] : _firstItem!;
+    public T this[int index]
+    {
+        get
+        {
+            return _rentedArray is not null ? _rentedArray[index] : _firstItem!;
+        }
+    }
 
     public static PooledReadOnlyList<T> Rent(IEnumerable<T> source) => source switch
     {

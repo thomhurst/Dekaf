@@ -254,8 +254,13 @@ public sealed class SnapshotConsumptionTests
             get;
         } = count;
 
-        public Record this[int index] =>
-            throw new InvalidOperationException($"Record {index} should not be inspected.");
+        public Record this[int index]
+        {
+            get
+            {
+                throw new InvalidOperationException($"Record {index} should not be inspected.");
+            }
+        }
 
         public IEnumerator<Record> GetEnumerator() =>
             throw new InvalidOperationException("Records should not be enumerated.");

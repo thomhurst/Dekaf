@@ -158,8 +158,14 @@ public class KafkaProducerProduceAllTests
 
         public TopicProducerMessage<string, string> this[int index]
         {
-            get => new() { Key = $"k{index}", Value = $"v{index}" };
-            set => throw new NotSupportedException();
+            get
+            {
+                return new() { Key = $"k{index}", Value = $"v{index}" };
+            }
+            set
+            {
+                throw new NotSupportedException();
+            }
         }
 
         public IEnumerator<TopicProducerMessage<string, string>> GetEnumerator() =>

@@ -84,9 +84,15 @@ public sealed class SchemaRegistryRuleContext
     public required string Topic
     {
         [CompilerGenerated]
-        get => _topic;
+        get
+        {
+            return _topic;
+        }
         [CompilerGenerated]
-        init => _topic = value;
+        init
+        {
+            _topic = value;
+        }
     }
 
     /// <summary>
@@ -95,9 +101,15 @@ public sealed class SchemaRegistryRuleContext
     public required SerializationComponent Component
     {
         [CompilerGenerated]
-        get => _component;
+        get
+        {
+            return _component;
+        }
         [CompilerGenerated]
-        init => _component = value;
+        init
+        {
+            _component = value;
+        }
     }
 
     /// <summary>
@@ -106,9 +118,15 @@ public sealed class SchemaRegistryRuleContext
     public required int SchemaId
     {
         [CompilerGenerated]
-        get => _schemaId;
+        get
+        {
+            return _schemaId;
+        }
         [CompilerGenerated]
-        init => _schemaId = value;
+        init
+        {
+            _schemaId = value;
+        }
     }
 
     /// <summary>
@@ -117,9 +135,15 @@ public sealed class SchemaRegistryRuleContext
     public string? Subject
     {
         [CompilerGenerated]
-        get => _subject;
+        get
+        {
+            return _subject;
+        }
         [CompilerGenerated]
-        init => _subject = value;
+        init
+        {
+            _subject = value;
+        }
     }
 
     /// <summary>
@@ -129,9 +153,15 @@ public sealed class SchemaRegistryRuleContext
     public Schema? Schema
     {
         [CompilerGenerated]
-        get => _schema;
+        get
+        {
+            return _schema;
+        }
         [CompilerGenerated]
-        init => _schema = value;
+        init
+        {
+            _schema = value;
+        }
     }
 
     /// <summary>
@@ -155,15 +185,27 @@ public sealed class SchemaRegistryRuleContext
     public required SchemaRegistryPayloadFormat PayloadFormat
     {
         [CompilerGenerated]
-        get => _payloadFormat;
+        get
+        {
+            return _payloadFormat;
+        }
         [CompilerGenerated]
-        init => _payloadFormat = value;
+        init
+        {
+            _payloadFormat = value;
+        }
     }
 
     internal ISchemaRegistryTaggedFieldTransformer? TaggedFieldTransformer
     {
-        get => _taggedFieldTransformer;
-        init => _taggedFieldTransformer = value;
+        get
+        {
+            return _taggedFieldTransformer;
+        }
+        init
+        {
+            _taggedFieldTransformer = value;
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -385,9 +427,15 @@ public sealed class SchemaRegistryRuleHandlerContext
     public required SchemaRegistryRuleContext PayloadContext
     {
         [CompilerGenerated]
-        get => _payloadContext!;
+        get
+        {
+            return _payloadContext!;
+        }
         [CompilerGenerated]
-        init => _payloadContext = value;
+        init
+        {
+            _payloadContext = value;
+        }
     }
 
     /// <summary>
@@ -396,9 +444,15 @@ public sealed class SchemaRegistryRuleHandlerContext
     public required SchemaRule Rule
     {
         [CompilerGenerated]
-        get => _rule!;
+        get
+        {
+            return _rule!;
+        }
         [CompilerGenerated]
-        init => _rule = value;
+        init
+        {
+            _rule = value;
+        }
     }
 
     /// <summary>
@@ -407,9 +461,15 @@ public sealed class SchemaRegistryRuleHandlerContext
     public required SchemaRegistryRuleDirection Direction
     {
         [CompilerGenerated]
-        get => _direction;
+        get
+        {
+            return _direction;
+        }
         [CompilerGenerated]
-        init => _direction = value;
+        init
+        {
+            _direction = value;
+        }
     }
 
     internal SchemaRegistryRuleHandlerContext? PoolNext

@@ -69,7 +69,10 @@ public sealed class FetchResponse : IKafkaResponse
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _pooled) != 0, this);
             return _responses;
         }
-        internal set => _responses = value;
+        internal set
+        {
+            _responses = value;
+        }
     }
 
     /// <summary>
@@ -254,7 +257,10 @@ public sealed class FetchResponseTopic
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _pooled) != 0, this);
             return _partitions;
         }
-        internal set => _partitions = value;
+        internal set
+        {
+            _partitions = value;
+        }
     }
 
     /// <summary>
@@ -494,7 +500,10 @@ public sealed class FetchResponsePartition
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _pooled) != 0, this);
             return _abortedTransactions;
         }
-        internal set => _abortedTransactions = value;
+        internal set
+        {
+            _abortedTransactions = value;
+        }
     }
 
     /// <summary>
@@ -520,7 +529,10 @@ public sealed class FetchResponsePartition
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _pooled) != 0, this);
             return _records;
         }
-        internal set => _records = value;
+        internal set
+        {
+            _records = value;
+        }
     }
 
     /// <summary>

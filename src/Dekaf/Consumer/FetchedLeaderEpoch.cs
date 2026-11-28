@@ -26,7 +26,10 @@ internal sealed class FetchedLeaderEpoch
     {
     }
 
-    public FetchedLeaderEpoch(long fetchOffset, int leaderEpoch) => Record(fetchOffset, leaderEpoch);
+    public FetchedLeaderEpoch(long fetchOffset, int leaderEpoch)
+    {
+        Record(fetchOffset, leaderEpoch);
+    }
 
     public void Record(long fetchOffset, int leaderEpoch)
     {

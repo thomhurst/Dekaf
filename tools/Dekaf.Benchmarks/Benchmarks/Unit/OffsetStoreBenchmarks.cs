@@ -67,7 +67,13 @@ public class OffsetStoreBenchmarks
     {
         public int Count => offsets.Length;
 
-        public TopicPartitionOffset this[int index] => offsets[index];
+        public TopicPartitionOffset this[int index]
+        {
+            get
+            {
+                return offsets[index];
+            }
+        }
 
         public IEnumerator<TopicPartitionOffset> GetEnumerator() =>
             ((IEnumerable<TopicPartitionOffset>)offsets).GetEnumerator();

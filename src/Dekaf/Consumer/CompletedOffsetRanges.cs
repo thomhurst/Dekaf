@@ -201,7 +201,10 @@ internal sealed class OffsetCompletionPair : IDisposable
     internal int ReservationIndex = -1;
     internal bool IsFull => _first is not null && _second is not null;
 
-    internal OffsetCompletionPair(CompletedOffsetRanges lane) => LaneIdentity = lane;
+    internal OffsetCompletionPair(CompletedOffsetRanges lane)
+    {
+        LaneIdentity = lane;
+    }
 
     ~OffsetCompletionPair()
     {

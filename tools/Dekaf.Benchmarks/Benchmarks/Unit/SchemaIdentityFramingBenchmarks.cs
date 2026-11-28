@@ -205,11 +205,14 @@ public class SchemaIdentityFramingBenchmarks
 
     private sealed class FramingConfig : ManualConfig
     {
-        public FramingConfig() => AddColumn(
-            StatisticColumn.OperationsPerSecond,
-            StatisticColumn.P50,
-            P99Column.Instance,
-            StatisticColumn.Max);
+        public FramingConfig()
+        {
+            AddColumn(
+                StatisticColumn.OperationsPerSecond,
+                StatisticColumn.P50,
+                P99Column.Instance,
+                StatisticColumn.Max);
+        }
     }
 
     private sealed class P99Column : IColumn

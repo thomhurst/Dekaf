@@ -418,8 +418,14 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
 
         public TimeSpan Offset
         {
-            get => TimeSpan.FromTicks(Volatile.Read(ref _offsetTicks));
-            set => Volatile.Write(ref _offsetTicks, value.Ticks);
+            get
+            {
+                return TimeSpan.FromTicks(Volatile.Read(ref _offsetTicks));
+            }
+            set
+            {
+                Volatile.Write(ref _offsetTicks, value.Ticks);
+            }
         }
 
         public override DateTimeOffset GetUtcNow() => trueTime.GetUtcNow() + Offset;

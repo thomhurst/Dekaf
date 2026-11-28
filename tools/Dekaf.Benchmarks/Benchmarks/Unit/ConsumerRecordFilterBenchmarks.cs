@@ -29,11 +29,14 @@ public class ConsumerRecordFilterBenchmarks
 
     private sealed class FilterConfig : ManualConfig
     {
-        public FilterConfig() => AddColumn(
-            StatisticColumn.OperationsPerSecond,
-            StatisticColumn.P50,
-            P99Column.Instance,
-            StatisticColumn.Max);
+        public FilterConfig()
+        {
+            AddColumn(
+                StatisticColumn.OperationsPerSecond,
+                StatisticColumn.P50,
+                P99Column.Instance,
+                StatisticColumn.Max);
+        }
     }
 
     [GlobalSetup]
@@ -128,9 +131,15 @@ public class ConsumerRecordFilterBenchmarks
             get; set;
         } = null!;
         public int Count => 1;
-        public RecordBatch this[int index] => index == 0
-            ? Batch
-            : throw new ArgumentOutOfRangeException(nameof(index));
+        public RecordBatch this[int index]
+        {
+            get
+            {
+                return index == 0
+                    ? Batch
+                    : throw new ArgumentOutOfRangeException(nameof(index));
+            }
+        }
 
         public IEnumerator<RecordBatch> GetEnumerator()
         {

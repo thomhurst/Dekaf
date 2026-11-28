@@ -148,8 +148,14 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     internal static Action? AfterLagWatermarkReadForTest
     {
-        get => _afterLagWatermarkReadForTest;
-        set => _afterLagWatermarkReadForTest = value;
+        get
+        {
+            return _afterLagWatermarkReadForTest;
+        }
+        set
+        {
+            _afterLagWatermarkReadForTest = value;
+        }
     }
 
     public InMemoryConsumer(InMemoryKafkaCluster cluster)

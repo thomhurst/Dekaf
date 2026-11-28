@@ -218,8 +218,14 @@ internal sealed class BufferWriterStream : Stream
     public override long Length => throw new NotSupportedException();
     public override long Position
     {
-        get => throw new NotSupportedException();
-        set => throw new NotSupportedException();
+        get
+        {
+            throw new NotSupportedException();
+        }
+        set
+        {
+            throw new NotSupportedException();
+        }
     }
 
     public override void Flush()
@@ -272,8 +278,14 @@ internal sealed class ReadOnlySequenceStream : Stream
     public override long Length => _sequence.Length;
     public override long Position
     {
-        get => _sequence.Slice(_sequence.Start, _position).Length;
-        set => throw new NotSupportedException();
+        get
+        {
+            return _sequence.Slice(_sequence.Start, _position).Length;
+        }
+        set
+        {
+            throw new NotSupportedException();
+        }
     }
 
     public override void Flush()

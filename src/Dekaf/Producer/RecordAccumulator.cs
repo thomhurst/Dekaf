@@ -1788,16 +1788,37 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private short _producerEpoch = -1;
     internal long ProducerId
     {
-        get => Volatile.Read(ref _producerId); set => Volatile.Write(ref _producerId, value);
+        get
+        {
+            return Volatile.Read(ref _producerId);
+        }
+        set
+        {
+            Volatile.Write(ref _producerId, value);
+        }
     }
     internal short ProducerEpoch
     {
-        get => Volatile.Read(ref _producerEpoch); set => Volatile.Write(ref _producerEpoch, value);
+        get
+        {
+            return Volatile.Read(ref _producerEpoch);
+        }
+        set
+        {
+            Volatile.Write(ref _producerEpoch, value);
+        }
     }
     private bool _isTransactional;
     internal bool IsTransactional
     {
-        get => Volatile.Read(ref _isTransactional); set => Volatile.Write(ref _isTransactional, value);
+        get
+        {
+            return Volatile.Read(ref _isTransactional);
+        }
+        set
+        {
+            Volatile.Write(ref _isTransactional, value);
+        }
     }
 
     /// <summary>
@@ -10287,18 +10308,21 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         public long this[int index]
         {
-            readonly get => index switch
+            readonly get
             {
-                0 => _w0,
-                1 => _w1,
-                2 => _w2,
-                3 => _w3,
-                4 => _w4,
-                5 => _w5,
-                6 => _w6,
-                7 => _w7,
-                _ => throw new ArgumentOutOfRangeException(nameof(index))
-            };
+                return index switch
+                {
+                    0 => _w0,
+                    1 => _w1,
+                    2 => _w2,
+                    3 => _w3,
+                    4 => _w4,
+                    5 => _w5,
+                    6 => _w6,
+                    7 => _w7,
+                    _ => throw new ArgumentOutOfRangeException(nameof(index))
+                };
+            }
             set
             {
                 switch (index)
@@ -13164,7 +13188,10 @@ internal sealed class ReadyBatch
     internal bool IsPreSerialized
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => Volatile.Read(ref _preSerialized) != 0;
+        get
+        {
+            return Volatile.Read(ref _preSerialized) != 0;
+        }
     }
     private int _preSerialized;
 

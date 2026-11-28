@@ -63,7 +63,13 @@ public sealed class InMemoryClassicGroupDescriptionTests
             }
         }
 
-        public ClassicGroupMemberDescription this[int index] => throw new ArgumentOutOfRangeException(nameof(index));
+        public ClassicGroupMemberDescription this[int index]
+        {
+            get
+            {
+                throw new ArgumentOutOfRangeException(nameof(index));
+            }
+        }
         public IEnumerator<ClassicGroupMemberDescription> GetEnumerator() =>
             ((IEnumerable<ClassicGroupMemberDescription>)Array.Empty<ClassicGroupMemberDescription>()).GetEnumerator();
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();

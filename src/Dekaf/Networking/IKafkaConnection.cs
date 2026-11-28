@@ -207,7 +207,10 @@ internal readonly struct PipelinedResponse<TResponse>
     private readonly int _ownershipGeneration;
     private readonly short _token;
 
-    public PipelinedResponse(Task<TResponse> task) => _task = task;
+    public PipelinedResponse(Task<TResponse> task)
+    {
+        _task = task;
+    }
 
     public PipelinedResponse(
         IPipelinedResponseSource<TResponse> source,

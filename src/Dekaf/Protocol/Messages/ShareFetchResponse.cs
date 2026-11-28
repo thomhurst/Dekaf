@@ -17,7 +17,10 @@ public sealed class ShareFetchResponse : IKafkaResponse, IDisposable
 
     internal IPooledMemory? PooledMemoryOwner
     {
-        get => _errorMessageOrMemoryOwner as IPooledMemory;
+        get
+        {
+            return _errorMessageOrMemoryOwner as IPooledMemory;
+        }
         set
         {
             var message = ErrorMessage;
@@ -93,9 +96,15 @@ public sealed class ShareFetchResponse : IKafkaResponse, IDisposable
     /// </summary>
     public string? ErrorMessage
     {
-        get => _errorMessageOrMemoryOwner is ErrorMessageWithMemory owned ? owned.Message
-            : _errorMessageOrMemoryOwner as string;
-        init => _errorMessageOrMemoryOwner = value;
+        get
+        {
+            return _errorMessageOrMemoryOwner is ErrorMessageWithMemory owned ? owned.Message
+                : _errorMessageOrMemoryOwner as string;
+        }
+        init
+        {
+            _errorMessageOrMemoryOwner = value;
+        }
     }
 
     /// <summary>

@@ -95,7 +95,10 @@ public sealed class ProducerOptions
     /// </summary>
     public int ReconnectBackoffMs
     {
-        get => _reconnectBackoffMs;
+        get
+        {
+            return _reconnectBackoffMs;
+        }
         init
         {
             _reconnectBackoffMs = value;
@@ -109,7 +112,10 @@ public sealed class ProducerOptions
     /// </summary>
     public int ReconnectBackoffMaxMs
     {
-        get => _reconnectBackoffMaxMs;
+        get
+        {
+            return _reconnectBackoffMaxMs;
+        }
         init
         {
             _reconnectBackoffMaxMs = value;
@@ -145,8 +151,14 @@ public sealed class ProducerOptions
     /// </summary>
     public TimeSpan ConnectionTimeoutMax
     {
-        get => _connectionTimeoutMax ?? ConnectionTimeout;
-        init => _connectionTimeoutMax = value;
+        get
+        {
+            return _connectionTimeoutMax ?? ConnectionTimeout;
+        }
+        init
+        {
+            _connectionTimeoutMax = value;
+        }
     }
 
     internal bool IsConnectionTimeoutMaxConfigured => _connectionTimeoutMax.HasValue;
@@ -283,7 +295,10 @@ public sealed class ProducerOptions
     /// </summary>
     public int DeliveryLatencyTargetMs
     {
-        get => _deliveryLatencyTargetMs;
+        get
+        {
+            return _deliveryLatencyTargetMs;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
@@ -334,7 +349,10 @@ public sealed class ProducerOptions
     /// </summary>
     public int MaxInFlightRequestsPerConnection
     {
-        get => _maxInFlightRequestsPerConnection;
+        get
+        {
+            return _maxInFlightRequestsPerConnection;
+        }
         init
         {
             _maxInFlightRequestsPerConnection = value;
@@ -529,7 +547,10 @@ public sealed class ProducerOptions
     /// </summary>
     public int MaxBlockMs
     {
-        get => _maxBlockMs;
+        get
+        {
+            return _maxBlockMs;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
@@ -694,7 +715,10 @@ public sealed class ProducerOptions
     /// </summary>
     public int SaslScramMaxIterations
     {
-        get => _saslScramMaxIterations;
+        get
+        {
+            return _saslScramMaxIterations;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
@@ -958,7 +982,10 @@ public sealed class ProducerOptions
     /// </summary>
     public int MaxConnectionsPerBroker
     {
-        get => _maxConnectionsPerBroker;
+        get
+        {
+            return _maxConnectionsPerBroker;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
